@@ -314,6 +314,17 @@
   white-space: nowrap;
 }
 .kl-tv:hover { color: var(--accent); border-color: rgba(252, 213, 53, .4); }
+.kl-fit {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: var(--r-md);
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.kl-fit:hover { color: var(--accent); border-color: rgba(252, 213, 53, .4); }
 .kl-chart-wrap { flex: 1 1 auto; min-height: 0; position: relative; }
 .kl-chart { width: 100%; height: 100%; }
 .kl-legend {

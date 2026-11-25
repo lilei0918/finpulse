@@ -683,6 +683,12 @@ function setupControls() {
 
   document.getElementById("kl-close").addEventListener("click", closeKline);
   document.getElementById("kl-backdrop").addEventListener("click", closeKline);
+  document.getElementById("kl-fit").addEventListener("click", () => {
+    if (kl.chart) {
+      kl.chart.timeScale().fitContent();
+      kl.needFit = false;
+    }
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeKline();
   });

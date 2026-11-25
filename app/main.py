@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -158,9 +159,17 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
             params = {"symbol": symbol, "interval": interval, "limit": chunk}
             if end is not None:
                 params["endTime"] = end
-            r = await client.get(f"{BINANCE_FAPI}/fapi/v1/klines", params=params)
-            r.raise_for_status()
-            data = r.json()
+            data = None
+            for attempt in range(3):
+                try:
+                    r = await client.get(f"{BINANCE_FAPI}/fapi/v1/klines", params=params)
+                    r.raise_for_status()
+                    data = r.json()
+                    break
+                except Exception:  # noqa: BLE001
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.5)
             if not data:
                 break
             bars = data + bars
@@ -195,8 +204,10 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
 
     client = app.state.http
     path = f"/api/v1.0/quote/{symbol}/history-kline"
-    end = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%d")
-    extended = 1 if interval in ("1m", "5m", "15m", "1h", "4h") else 0
+    # 用标的市场时区的"明天"作为截止，避免未来空分钟
+    end = (datetime.now(ZoneInfo("America/New_York")) + timedelta(days=1)).strftime("%Y-%m-%d")
+    # 常规交易时段（extended_time=0）：避免盘前/盘后/未来空分钟产生 0 值
+    extended = 0
 
     bars: list = []
     remaining = limit
@@ -211,11 +222,21 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
                 params["next_time"] = next_time
             else:
                 params["end"] = end
-            query = urlencode(params)
-            headers = await creds.headers("GET", path, query=query)
-            r = await client.get(API_HOST + path + "?" + query, headers=headers)
-            r.raise_for_status()
-            d = r.json()
+            d = None
+            for attempt in range(3):
+                try:
+                    query = urlencode(params)
+                    headers = await creds.headers("GET", path, query=query)
+                    r = await client.get(API_HOST + path + "?" + query, headers=headers)
+                    r.raise_for_status()
+                    d = r.json()
+                    break
+                except Exception:  # noqa: BLE001
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.6)
+            if not d:
+                break
             if d.get("ret_code") not in (0, None):
                 return JSONResponse(
                     {"error": f"futu ret_code={d.get('ret_code')} {d.get('ret_msg')}"},
@@ -228,11 +249,16 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
             prec = int(data.get("volume_precision") or 0)
             mapped = []
             for k in page:
+                o = k.get("open")
+                h = k.get("high")
+                l = k.get("low")
+                c = k.get("close")
+                if o in (None, 0) or c in (None, 0):
+                    continue  # 盘前/盘后/无成交的空分钟
                 vol = float(k.get("volume") or 0)
                 if prec:
                     vol /= 10 ** prec
-                mapped.append([k.get("time_key"), k.get("open"), k.get("high"),
-                               k.get("low"), k.get("close"), vol])
+                mapped.append([k.get("time_key"), o, h, l, c, vol])
             bars = mapped + bars
             remaining -= len(page)
             has_more = bool((d.get("pagination") or {}).get("has_more"))
