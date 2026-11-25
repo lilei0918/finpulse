@@ -1,6 +1,12 @@
 "use strict";
 
-// 美股永续 · 紧凑卡片网格：代码 / 名称 / 价格 / 24h 涨跌幅同块显示
+// 美股永续 · 紧凑卡片网格
+//  - 币安永续：成交额 > $10M，按成交额倒序，点击看 K 线（实时更新当前蜡烛）
+//  - 富途美股：盘前/盘后，同款卡片
+
+const TURNOVER_MIN = 10_000_000;
+const INTERVAL_SEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+const SESSION_LABEL = { pre: "盘前", post: "盘后", overnight: "夜盘", regular: "盘中", closed: "休市" };
 
 const state = {
   meta: null,
@@ -10,11 +16,14 @@ const state = {
   order: [],
   sortField: "turnover",
   sortDir: -1,
+  search: "",
+  futuRefs: {},
+  futuOrder: [],
 };
 
 const kl = {
   chart: null, series: null, ro: null, timer: null,
-  key: null, symbol: null, interval: "1m", needFit: true,
+  key: null, symbol: null, interval: "1m", needFit: true, bars: [],
 };
 
 function el(tag, cls, text) {
@@ -63,6 +72,8 @@ function flash(elem, prev, next) {
   }
 }
 
+// ---------------- 构建 ----------------
+
 function buildRows(meta) {
   state.meta = meta;
   const group = (meta.groups || []).find((g) => g.id === "us_perp:all")
@@ -106,48 +117,170 @@ function buildRows(meta) {
       name: (item.label || "").toLowerCase(),
     };
   }
+
+  buildFutu(meta);
   applySort();
-  updateCount();
+  applyVisibility();
 
   const open = new URLSearchParams(location.search).get("open");
   if (open && state.refs[open]) openKline(open);
 }
 
-function updateCount() {
-  const total = state.order.length;
-  const visible = Object.values(state.refs).filter((r) => r.card.style.display !== "none").length;
-  document.getElementById("mk-count").textContent = `${visible} / ${total}`;
+function buildFutu(meta) {
+  const seen = new Set();
+  const keys = [];
+  for (const g of meta.groups || []) {
+    if (g.market !== "us") continue;
+    for (const k of g.keys) {
+      if (!seen.has(k)) { seen.add(k); keys.push(k); }
+    }
+  }
+  state.futuOrder = keys;
+  const grid = document.getElementById("futu-grid");
+  grid.innerHTML = "";
+  state.futuRefs = {};
+
+  for (const key of keys) {
+    const item = meta.items[key];
+    if (!item) continue;
+    const card = el("div", "mk-card static");
+    card.dataset.key = key;
+
+    const head = el("div", "mk-card-head");
+    const sym = (item.symbol || "").replace(/^US\./i, "");
+    head.appendChild(el("span", "mk-sym", sym));
+    const session = el("span", "mk-session", "");
+    head.appendChild(session);
+    const name = el("div", "mk-name", item.label || "");
+
+    const foot = el("div", "mk-card-foot");
+    const price = el("span", "mk-price", "—");
+    const change = el("span", "chg-pill", "—");
+    foot.appendChild(price);
+    foot.appendChild(change);
+
+    card.appendChild(head);
+    card.appendChild(name);
+    card.appendChild(foot);
+    grid.appendChild(card);
+
+    state.futuRefs[key] = {
+      card, price, change, session,
+      sym: sym.toLowerCase(),
+      name: (item.label || "").toLowerCase(),
+    };
+  }
 }
+
+// ---------------- 可见性 / 排序 ----------------
+
+function qualifies(t) {
+  if (!t || t.price === null || t.price === undefined) return false;
+  const tv = t.extra ? t.extra.turnover : null;
+  return tv === null || tv === undefined || Number(tv) >= TURNOVER_MIN;
+}
+
+function matchesSearch(ref) {
+  return !state.search || ref.sym.includes(state.search) || ref.name.includes(state.search);
+}
+
+function applyVisibility() {
+  let shown = 0;
+  for (const [key, ref] of Object.entries(state.refs)) {
+    const show = qualifies(state.ticks[key]) && matchesSearch(ref);
+    ref.card.style.display = show ? "" : "none";
+    if (show) shown++;
+  }
+  document.getElementById("mk-count").textContent = `${shown} / ${state.order.length}`;
+  document.getElementById("mk-empty").classList.toggle("hidden", shown > 0);
+
+  let fshown = 0;
+  for (const [key, ref] of Object.entries(state.futuRefs)) {
+    const t = state.ticks[key];
+    const show = !!(t && t.price !== null && t.price !== undefined) && matchesSearch(ref);
+    ref.card.style.display = show ? "" : "none";
+    if (show) fshown++;
+  }
+  document.getElementById("futu-count").textContent = `${fshown} / ${state.futuOrder.length}`;
+  document.getElementById("futu-empty").classList.toggle("hidden", fshown > 0);
+}
+
+function sortVal(t, field) {
+  if (!t) return -Infinity;
+  if (field === "turnover") {
+    return t.extra && t.extra.turnover !== null && t.extra.turnover !== undefined
+      ? Number(t.extra.turnover) : -Infinity;
+  }
+  const v = t[field];
+  return v !== null && v !== undefined ? v : -Infinity;
+}
+
+function applySort() {
+  const grid = document.getElementById("mk-grid");
+  if (!state.sortField) {
+    for (const key of state.order) {
+      const r = state.refs[key];
+      if (r) grid.appendChild(r.card);
+    }
+    return;
+  }
+  const field = state.sortField;
+  const dir = state.sortDir;
+  const arr = Object.entries(state.refs).slice().sort((a, b) => {
+    if (field === "name") return dir * a[1].name.localeCompare(b[1].name);
+    const va = sortVal(state.ticks[a[0]], field);
+    const vb = sortVal(state.ticks[b[0]], field);
+    return dir * (va - vb);
+  });
+  for (const [, r] of arr) grid.appendChild(r.card);
+}
+
+// ---------------- 快照更新 ----------------
 
 function updateSnapshot(snap) {
   const ticks = snap.ticks || {};
   state.ticks = ticks;
-  let hasData = 0;
   let newest = 0;
-  let up = 0;
-  let down = 0;
-  let flat = 0;
 
   for (const [key, ref] of Object.entries(state.refs)) {
     const t = ticks[key];
     if (!t || t.price === null || t.price === undefined) continue;
-    hasData++;
-    const c = t.change_pct;
-    if (c > 0) up++;
-    else if (c < 0) down++;
-    else flat++;
-
     flash(ref.price, state.prevPrices[key], t.price);
     ref.price.textContent = fmtPrice(t.price);
-    ref.price.className = "mk-price " + upDown(c);
-    ref.change.textContent = fmtPct(c);
-    ref.change.className = "chg-pill " + upDown(c);
+    ref.price.className = "mk-price " + upDown(t.change_pct);
+    ref.change.textContent = fmtPct(t.change_pct);
+    ref.change.className = "chg-pill " + upDown(t.change_pct);
     const tv = t.extra && t.extra.turnover;
     ref.turnover.textContent = "成交额 " + (tv !== null && tv !== undefined ? "$" + fmtCompact(tv) : "—");
     ref.card.classList.toggle("stale", !!t.stale);
     if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
   }
 
+  for (const [key, ref] of Object.entries(state.futuRefs)) {
+    const t = ticks[key];
+    if (!t || t.price === null || t.price === undefined) continue;
+    flash(ref.price, state.prevPrices[key], t.price);
+    ref.price.textContent = fmtPrice(t.price);
+    ref.price.className = "mk-price " + upDown(t.change_pct);
+    ref.change.textContent = fmtPct(t.change_pct);
+    ref.change.className = "chg-pill " + upDown(t.change_pct);
+    const sess = t.session || "";
+    ref.session.textContent = SESSION_LABEL[sess] || "";
+    ref.session.className = "mk-session " + sess;
+    ref.card.classList.toggle("stale", !!t.stale);
+  }
+
+  let up = 0;
+  let down = 0;
+  let flat = 0;
+  for (const [key] of Object.entries(state.refs)) {
+    const t = ticks[key];
+    if (!qualifies(t)) continue;
+    const c = t.change_pct;
+    if (c > 0) up++;
+    else if (c < 0) down++;
+    else flat++;
+  }
   document.getElementById("mk-up").textContent = up;
   document.getElementById("mk-down").textContent = down;
   document.getElementById("mk-flat").textContent = flat;
@@ -160,15 +293,35 @@ function updateSnapshot(snap) {
     if (t.price !== null && t.price !== undefined) state.prevPrices[k] = t.price;
   }
 
-  document.getElementById("mk-empty").classList.toggle("hidden", hasData > 0);
-  updateCount();
+  applyVisibility();
   updateSource(snap.sources || {});
   if (newest) {
     document.getElementById("mk-updated").textContent =
       "更新 " + new Date(newest).toLocaleTimeString("zh-CN", { hour12: false });
   }
   if (state.sortField) applySort();
+
   updateModalQuote();
+  if (kl.key) updateKlineFromTick(ticks[kl.key]);
+}
+
+function updateSource(sources) {
+  const host = document.getElementById("sources");
+  const b = sources["binance_us_perps"];
+  const f = sources["futu"];
+  host.innerHTML = "";
+
+  const row = el("span", "source " + (b && b.connected ? "up" : "down"));
+  row.appendChild(el("span", "dot"));
+  row.appendChild(el("span", "name", "币安永续"));
+  row.appendChild(el("span", "detail", b ? (b.connected ? "在线" : (b.detail || "离线")) : "未启动"));
+  host.appendChild(row);
+
+  const row2 = el("span", "source " + (f && f.connected ? "up" : "down"));
+  row2.appendChild(el("span", "dot"));
+  row2.appendChild(el("span", "name", "富途"));
+  row2.appendChild(el("span", "detail", f ? (f.connected ? "在线" : (f.detail || "离线")) : "未启动"));
+  host.appendChild(row2);
 }
 
 // ---------------- K 线弹窗（TradingView Lightweight Charts） ----------------
@@ -178,6 +331,7 @@ function openKline(key) {
   if (!item || !window.LightweightCharts) return;
   kl.key = key;
   kl.symbol = item.symbol;
+  kl.bars = [];
   document.getElementById("kl-sym").textContent = item.symbol;
   document.getElementById("kl-name").textContent = item.label || "";
   document.getElementById("kline-modal").classList.remove("hidden");
@@ -212,10 +366,10 @@ function openKline(key) {
   });
   kl.ro.observe(host);
 
+  kl.needFit = true;
   loadKlines();
   if (kl.timer) clearInterval(kl.timer);
   kl.timer = setInterval(loadKlines, 10000);
-  kl.needFit = true;
 }
 
 async function loadKlines() {
@@ -232,14 +386,40 @@ async function loadKlines() {
       time: Math.floor(k[0] / 1000),
       open: +k[1], high: +k[2], low: +k[3], close: +k[4],
     }));
+    kl.bars = data;
     kl.series.setData(data);
     if (kl.needFit) {
       kl.chart.timeScale().fitContent();
       kl.needFit = false;
     }
-    status.textContent = `${kl.symbol} · ${kl.interval} · ${data.length} 根K线 · ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+    status.textContent = `${kl.symbol} · ${kl.interval} · ${data.length} 根K线 · 实时更新 · ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
   } catch (e) {
     status.textContent = "K线加载失败：" + (e && e.message ? e.message : e);
+  }
+}
+
+// 任意周期：用最新成交价实时更新当前蜡烛
+function updateKlineFromTick(t) {
+  if (!kl.chart || !kl.series || !kl.bars.length || !t || t.price === null || t.price === undefined) return;
+  const dur = INTERVAL_SEC[kl.interval] || 60;
+  const bucket = Math.floor(Date.now() / 1000 / dur) * dur;
+  const price = Number(t.price);
+  const last = kl.bars[kl.bars.length - 1];
+  if (bucket === last.time) {
+    last.close = price;
+    last.high = Math.max(last.high, price);
+    last.low = Math.min(last.low, price);
+    kl.series.update({ time: last.time, open: last.open, high: last.high, low: last.low, close: last.close });
+  } else if (bucket > last.time) {
+    const bar = {
+      time: bucket,
+      open: last.close,
+      high: Math.max(last.close, price),
+      low: Math.min(last.close, price),
+      close: price,
+    };
+    kl.bars.push(bar);
+    kl.series.update(bar);
   }
 }
 
@@ -251,6 +431,7 @@ function closeKline() {
   if (kl.chart) { kl.chart.remove(); kl.chart = null; kl.series = null; }
   kl.key = null;
   kl.symbol = null;
+  kl.bars = [];
 }
 
 function updateModalQuote() {
@@ -269,76 +450,22 @@ function updateModalQuote() {
   chgEl.className = "chg-pill " + upDown(t.change_pct);
 }
 
-function updateSource(sources) {
-  const host = document.getElementById("sources");
-  const s = sources["binance_us_perps"];
-  host.innerHTML = "";
-  const row = el("span", "source " + (s && s.connected ? "up" : "down"));
-  row.appendChild(el("span", "dot"));
-  row.appendChild(el("span", "name", "币安美股永续"));
-  let detail = "未启动";
-  if (s) detail = s.connected ? `在线 · ${s.detail || ""}` : (s.detail || "离线");
-  row.appendChild(el("span", "detail", detail));
-  host.appendChild(row);
-}
-
-function sortVal(t, field) {
-  if (!t) return -Infinity;
-  if (field === "turnover") {
-    return t.extra && t.extra.turnover !== null && t.extra.turnover !== undefined
-      ? Number(t.extra.turnover) : -Infinity;
-  }
-  const v = t[field];
-  return v !== null && v !== undefined ? v : -Infinity;
-}
-
-function applySort() {
-  const grid = document.getElementById("mk-grid");
-  if (!state.sortField) {
-    for (const key of state.order) {
-      const r = state.refs[key];
-      if (r) grid.appendChild(r.card);
-    }
-    return;
-  }
-  const field = state.sortField;
-  const dir = state.sortDir;
-  const arr = Object.entries(state.refs).slice().sort((a, b) => {
-    if (field === "name") return dir * a[1].name.localeCompare(b[1].name);
-    const va = sortVal(state.ticks[a[0]], field);
-    const vb = sortVal(state.ticks[b[0]], field);
-    return dir * (va - vb);
-  });
-  for (const [, r] of arr) grid.appendChild(r.card);
-}
+// ---------------- 控件 ----------------
 
 function setupControls() {
   document.querySelectorAll(".mk-tabs button").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".mk-tabs button").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      const f = btn.dataset.sort;
-      if (f === "config") {
-        state.sortField = null;
-        applySort();
-        return;
-      }
-      if (state.sortField === f) state.sortDir = -state.sortDir;
-      else {
-        state.sortField = f;
-        state.sortDir = f === "name" ? 1 : -1;
-      }
+      state.sortField = btn.dataset.sort;
+      state.sortDir = state.sortField === "name" ? 1 : -1;
       applySort();
     });
   });
 
   document.getElementById("mk-search").addEventListener("input", (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    for (const r of Object.values(state.refs)) {
-      const hit = !q || r.sym.includes(q) || r.name.includes(q);
-      r.card.style.display = hit ? "" : "none";
-    }
-    updateCount();
+    state.search = e.target.value.trim().toLowerCase();
+    applyVisibility();
   });
 
   document.getElementById("kl-close").addEventListener("click", closeKline);
