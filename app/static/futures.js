@@ -6,6 +6,12 @@
 
 const TURNOVER_MIN = 10_000_000;
 const INTERVAL_SEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+const KL_LIMIT = {
+  "1m": 3000, "5m": 3000, "15m": 3000, "1h": 5000, "4h": 5000,
+  "1d": 20000, "1w": 20000, "1M": 20000,
+};
+const KL_INTERVALS = new Set(Object.keys(KL_LIMIT));
+let pendingInterval = null;
 const SESSION_LABEL = { pre: "盘前", post: "盘后", overnight: "夜盘", regular: "盘中", closed: "休市", "24x7": "24h" };
 const TICKER_ALIAS = {
   "US..VIX": "VIX",
@@ -78,6 +84,23 @@ function flash(elem, prev, next) {
   }
 }
 
+// 当前蜡烛的起始时间（周=周一 UTC，月=当月 1 号 UTC）
+function bucketStart(interval) {
+  const now = Math.floor(Date.now() / 1000);
+  if (interval === "1w") {
+    const day = Math.floor(now / 86400);
+    const weekday = (day + 4) % 7; // 0=周日；1970-01-01 是周四
+    const daysSinceMonday = (weekday + 6) % 7;
+    return (day - daysSinceMonday) * 86400;
+  }
+  if (interval === "1M") {
+    const d = new Date();
+    return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000);
+  }
+  const dur = INTERVAL_SEC[interval] || 60;
+  return Math.floor(now / dur) * dur;
+}
+
 // ---------------- 构建 ----------------
 
 function buildRows(meta) {
@@ -128,7 +151,10 @@ function buildRows(meta) {
   applySort();
   applyVisibility();
 
-  const open = new URLSearchParams(location.search).get("open");
+  const params = new URLSearchParams(location.search);
+  const open = params.get("open");
+  const qi = params.get("interval");
+  if (qi && KL_INTERVALS.has(qi)) pendingInterval = qi;
   if (open && state.refs[open]) openKline(open);
 }
 
@@ -346,6 +372,14 @@ function openKline(key) {
   document.getElementById("kline-modal").setAttribute("aria-hidden", "false");
   updateModalQuote();
 
+  if (pendingInterval && KL_INTERVALS.has(pendingInterval)) {
+    kl.interval = pendingInterval;
+    pendingInterval = null;
+    document.querySelectorAll("#kl-intervals button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.interval === kl.interval);
+    });
+  }
+
   const host = document.getElementById("kl-chart");
   if (kl.chart) { kl.chart.remove(); kl.chart = null; kl.series = null; }
   host.innerHTML = "";
@@ -385,7 +419,8 @@ async function loadKlines() {
   const status = document.getElementById("kl-status");
   status.textContent = `加载 ${kl.symbol} ${kl.interval} K线…`;
   try {
-    const url = `/api/klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=500`;
+    const limit = KL_LIMIT[kl.interval] || 3000;
+    const url = `/api/klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`;
     const r = await fetch(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const raw = await r.json();
@@ -400,7 +435,12 @@ async function loadKlines() {
       kl.chart.timeScale().fitContent();
       kl.needFit = false;
     }
-    status.textContent = `${kl.symbol} · ${kl.interval} · ${data.length} 根K线 · 实时更新 · ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+    const first = data.length ? new Date(data[0].time * 1000) : null;
+    const lastBar = data.length ? new Date(data[data.length - 1].time * 1000) : null;
+    const range = first && lastBar
+      ? `${first.toLocaleDateString("zh-CN")} ~ ${lastBar.toLocaleDateString("zh-CN")}`
+      : "";
+    status.textContent = `${kl.symbol} · ${kl.interval} · ${data.length} 根K线 · ${range} · 实时更新 · ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
   } catch (e) {
     status.textContent = "K线加载失败：" + (e && e.message ? e.message : e);
   }
@@ -409,8 +449,7 @@ async function loadKlines() {
 // 任意周期：用最新成交价实时更新当前蜡烛
 function updateKlineFromTick(t) {
   if (!kl.chart || !kl.series || !kl.bars.length || !t || t.price === null || t.price === undefined) return;
-  const dur = INTERVAL_SEC[kl.interval] || 60;
-  const bucket = Math.floor(Date.now() / 1000 / dur) * dur;
+  const bucket = bucketStart(kl.interval);
   const price = Number(t.price);
   const last = kl.bars[kl.bars.length - 1];
   if (bucket === last.time) {

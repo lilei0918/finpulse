@@ -31,7 +31,7 @@ log = logging.getLogger("tboard")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 BINANCE_FAPI = "https://fapi.binance.com"
-KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"}
+KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
 
 
 class ConnectionManager:
@@ -127,24 +127,45 @@ async def futures_page():
 
 
 @app.get("/api/klines")
-async def api_klines(symbol: str, interval: str = "1m", limit: int = 500):
-    """代理 Binance USDⓈ-M K 线（只读）。仅允许已配置的标的，避免任意代理。"""
+async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
+    """代理 Binance USDⓈ-M K 线（只读），分页拉取以支持全历史。
+
+    limit 为返回总根数上限（≤20000）；从最新往前按 1500/页回溯，
+    直到取满或没有更早数据。仅允许已配置的标的。
+    """
     store: SnapshotStore = app.state.store
     allowed = {it.symbol for it in store.config.items.values()}
     if symbol not in allowed:
         return JSONResponse({"error": "symbol not allowed"}, status_code=400)
     if interval not in KL_INTERVALS:
         return JSONResponse({"error": "invalid interval"}, status_code=400)
-    limit = max(10, min(int(limit), 1000))
+    limit = max(10, min(int(limit), 20000))
+
+    client = app.state.http
+    bars: list = []
+    end: int | None = None
+    remaining = limit
     try:
-        r = await app.state.http.get(
-            f"{BINANCE_FAPI}/fapi/v1/klines",
-            params={"symbol": symbol, "interval": interval, "limit": limit},
-        )
-        r.raise_for_status()
+        while remaining > 0:
+            chunk = min(1500, remaining)
+            params = {"symbol": symbol, "interval": interval, "limit": chunk}
+            if end is not None:
+                params["endTime"] = end
+            r = await client.get(f"{BINANCE_FAPI}/fapi/v1/klines", params=params)
+            r.raise_for_status()
+            data = r.json()
+            if not data:
+                break
+            bars = data + bars
+            remaining -= len(data)
+            if len(data) < chunk:
+                break
+            end = int(data[0][0]) - 1
+            if end <= 0:
+                break
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)
-    return JSONResponse(r.json())
+    return JSONResponse(bars)
 
 
 @app.get("/healthz")
