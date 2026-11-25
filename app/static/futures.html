@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>美股永续 · Tboard</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/futures.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="source-bar">
+      <span class="brand">Tboard</span>
+      <nav class="nav"><a href="/">看板</a><a href="/futures" class="active">美股永续</a></nav>
+      <div id="sources"><span class="source"><span class="dot"></span><span class="name">连接中…</span></span></div>
+      <span id="clock">--:--:--</span>
+    </header>
+
+    <main class="mk-page">
+      <div class="mk-head">
+        <div class="mk-title">
+          <h1>美股永续 <span class="mk-sub">Binance USDⓈ-M · 知名美股</span></h1>
+          <div class="mk-meta"><span id="mk-count">--</span> 个合约 · 约 2.5s 刷新 · <span id="mk-updated">--</span></div>
+        </div>
+        <div class="mk-tools">
+          <input id="mk-search" type="search" placeholder="搜索代码 / 名称，如 NVDA" autocomplete="off" />
+          <div class="mk-tabs">
+            <button data-sort="config" class="active">默认</button>
+            <button data-sort="change_pct">24h 涨跌幅</button>
+            <button data-sort="price">价格</button>
+            <button data-sort="name">名称</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mk-table-wrap">
+        <table class="mk-table">
+          <thead>
+            <tr>
+              <th class="col-name">合约</th>
+              <th class="col-price">最新价</th>
+              <th class="col-change">24h 涨跌幅</th>
+            </tr>
+          </thead>
+          <tbody id="mk-body"></tbody>
+        </table>
+        <div id="mk-empty" class="mk-empty">等待行情…</div>
+      </div>
+    </main>
+  </div>
+  <script src="/static/futures.js"></script>
+</body>
+</html>

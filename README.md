@@ -21,6 +21,18 @@
 
 ---
 
+## 页面
+
+| 路径 | 内容 |
+|---|---|
+| `/` | 看板：宏观定盘 + 加密永续 + 美股/A股 |
+| `/futures` | **美股永续**：币安 USDⓈ-M 知名美股永续行情列表（合约 / 最新价 / 24h 涨跌幅），支持搜索与排序 |
+
+美股永续清单在 `config/us_perps.yaml`（代码 + 中文名，可自由增删）。默认覆盖约 96 个知名美股，
+价格来自 `markPrice@1s` + `aggTrade`，24h 涨跌幅来自一次批量 `/fapi/v1/ticker/24hr`。
+
+---
+
 ## 快速开始
 
 ```bash
@@ -89,6 +101,7 @@ chmod 600 ~/.config/tboard/futu_key.json
 | `~/.config/tboard/futu_key.json` | 富途 AppKey + 私钥（600，勿提交） |
 | `config/watchlist.yaml` | 展示分组、自选股、`prominent`（顶部定盘重点项） |
 | `config/sources.yaml` | 展示项 → 数据源 + 富途代码 + 质量/代理元数据 |
+| `config/us_perps.yaml` | 币安美股永续清单（ticker + 中文名），用于 `/futures` 页面 |
 
 改完配置重启后端生效。
 
@@ -109,6 +122,7 @@ chmod 600 ~/.config/tboard/futu_key.json
 ## 实现要点（详见 `docs/FINDINGS.md`）
 
 - **富途**：`POST /api/v1.0/quote/snapshot` 批量取数，2.5s 轮询（≈24 次/分钟，低于入口 100/分钟）；Ed25519 签名。
+- **币安美股永续**：`markPrice@1s` + `aggTrade` 实时，24h 涨跌用一次批量 `/fapi/v1/ticker/24hr`；96 个知名美股。
 - **Binance WS 已拆分**（2026-03）：`/public`（bookTicker）与 `/market`（markPrice、aggTrade），旧端点只收 public。
 - 基差 = 永续标记价 − 现货价，在 `store` 中派生。
 - NixOS 上 `websockets` 必须用 certifi CA bundle。
@@ -130,7 +144,7 @@ app/
     binance_futures.py  加密永续
     binance_spot.py     现货（算基差）
     futu_quotes.py      美股/ETF/港股（快照轮询）
-  static/            index.html / app.js / style.css
+  static/            index.html / app.js / style.css / futures.html / futures.js / futures.css
 config/              watchlist.yaml / sources.yaml
 scripts/             probe_binance.py / probe_futu.py / futu_auth.py / run.sh
 docs/FINDINGS.md     探测与实测结论

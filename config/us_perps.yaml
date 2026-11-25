@@ -1,0 +1,110 @@
+# =====================================================================
+# 知名美股永续（Binance USDⓈ-M · TRADIFI_PERPETUAL）
+# ticker: 美股代码；name: 显示名
+# 生成的合约代码为 <TICKER>USDT（永续），仅用于行情展示（只读）。
+# 可自由增删；不在此列表的合约不会订阅。
+# =====================================================================
+- { ticker: NVDA,  name: 英伟达 }
+- { ticker: AAPL,  name: 苹果 }
+- { ticker: MSFT,  name: 微软 }
+- { ticker: GOOGL, name: 谷歌 }
+- { ticker: AMZN,  name: 亚马逊 }
+- { ticker: META,  name: Meta }
+- { ticker: TSLA,  name: 特斯拉 }
+
+- { ticker: AVGO,  name: 博通 }
+- { ticker: TSM,   name: 台积电 }
+- { ticker: AMD,   name: AMD }
+- { ticker: MU,    name: 美光 }
+- { ticker: SMCI,  name: 超微电脑 }
+- { ticker: ARM,   name: Arm }
+- { ticker: ASML,  name: 阿斯麦 }
+- { ticker: QCOM,  name: 高通 }
+- { ticker: TXN,   name: 德州仪器 }
+- { ticker: AMAT,  name: 应用材料 }
+- { ticker: LRCX,  name: 泛林 }
+- { ticker: KLAC,  name: 科磊 }
+- { ticker: MRVL,  name: 迈威尔 }
+- { ticker: INTC,  name: 英特尔 }
+- { ticker: ALAB,  name: Astera }
+- { ticker: CRWV,  name: CoreWeave }
+
+- { ticker: NFLX,  name: 奈飞 }
+- { ticker: ORCL,  name: 甲骨文 }
+- { ticker: CRM,   name: Salesforce }
+- { ticker: ADBE,  name: Adobe }
+- { ticker: NOW,   name: ServiceNow }
+- { ticker: PLTR,  name: Palantir }
+- { ticker: SNOW,  name: Snowflake }
+- { ticker: CRWD,  name: CrowdStrike }
+- { ticker: PANW,  name: Palo Alto }
+- { ticker: DDOG,  name: Datadog }
+- { ticker: NET,   name: Cloudflare }
+- { ticker: SHOP,  name: Shopify }
+- { ticker: BABA,  name: 阿里巴巴 }
+- { ticker: PDD,   name: 拼多多 }
+- { ticker: UBER,  name: Uber }
+- { ticker: COIN,  name: Coinbase }
+- { ticker: HOOD,  name: Robinhood }
+- { ticker: RDDT,  name: Reddit }
+- { ticker: MELI,  name: MercadoLibre }
+- { ticker: NU,    name: Nu Holdings }
+
+- { ticker: JPM,   name: 摩根大通 }
+- { ticker: GS,    name: 高盛 }
+- { ticker: BAC,   name: 美国银行 }
+- { ticker: V,     name: Visa }
+- { ticker: IBKR,  name: 盈透 }
+- { ticker: PYPL,  name: PayPal }
+
+- { ticker: LLY,   name: 礼来 }
+- { ticker: UNH,   name: 联合健康 }
+- { ticker: JNJ,   name: 强生 }
+- { ticker: ABBV,  name: 艾伯维 }
+- { ticker: MRK,   name: 默沙东 }
+- { ticker: PFE,   name: 辉瑞 }
+- { ticker: AMGN,  name: 安进 }
+- { ticker: MRNA,  name: Moderna }
+
+- { ticker: WMT,   name: 沃尔玛 }
+- { ticker: COST,  name: 好市多 }
+- { ticker: HD,    name: 家得宝 }
+- { ticker: MCD,   name: 麦当劳 }
+- { ticker: NKE,   name: 耐克 }
+- { ticker: KO,    name: 可口可乐 }
+- { ticker: DIS,   name: 迪士尼 }
+
+- { ticker: CAT,   name: 卡特彼勒 }
+- { ticker: ETN,   name: 伊顿 }
+- { ticker: GEV,   name: GE Vernova }
+- { ticker: XOM,   name: 埃克森美孚 }
+- { ticker: OXY,   name: 西方石油 }
+- { ticker: CCJ,   name: 卡梅科 }
+- { ticker: OKLO,  name: Oklo }
+- { ticker: SMR,   name: NuScale }
+- { ticker: CEG,   name: Constellation }
+- { ticker: VRT,   name: Vertiv }
+- { ticker: VST,   name: Vistra }
+
+- { ticker: MSTR,  name: Strategy }
+- { ticker: MARA,  name: MARA }
+- { ticker: IREN,  name: IREN }
+- { ticker: CRCL,  name: Circle }
+
+- { ticker: APP,   name: AppLovin }
+- { ticker: CVNA,  name: Carvana }
+- { ticker: SOFI,  name: SoFi }
+- { ticker: RKLB,  name: Rocket Lab }
+- { ticker: IONQ,  name: IonQ }
+- { ticker: ASTS,  name: AST SpaceMobile }
+- { ticker: TEM,   name: Tempus }
+- { ticker: GME,   name: 游戏驿站 }
+- { ticker: AMC,   name: AMC }
+- { ticker: RIVN,  name: Rivian }
+- { ticker: NIO,   name: 蔚来 }
+- { ticker: IBM,   name: IBM }
+- { ticker: CSCO,  name: 思科 }
+- { ticker: DELL,  name: 戴尔 }
+- { ticker: NVO,   name: 诺和诺德 }
+- { ticker: SONY,  name: 索尼 }
+- { ticker: BX,    name: 黑石 }

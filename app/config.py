@@ -24,12 +24,14 @@ MARKET_FRESHNESS_MS = {
     "crypto": 3000,
     "macro": 5000,
     "us": 5000,
+    "us_perp": 5000,
     "cn": 5000,
     "hk": 5000,
 }
 MARKET_UP_COLOR = {
     "crypto": "green",   # 绿涨红跌
     "us": "green",
+    "us_perp": "green",
     "macro": "green",
     "cn": "red",         # A股 红涨绿跌
     "hk": "red",
@@ -189,6 +191,37 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
     return items, groups
 
 
+def _load_us_perps() -> tuple[dict[str, DisplayItem], Optional[DisplayGroup]]:
+    """从 config/us_perps.yaml 生成 Binance 美股永续展示项。"""
+    path = CONFIG_DIR / "us_perps.yaml"
+    if not path.exists():
+        return {}, None
+    entries = _load_yaml(path)
+    if not isinstance(entries, list):
+        return {}, None
+    items: dict[str, DisplayItem] = {}
+    keys: list[str] = []
+    for e in entries:
+        if not isinstance(e, dict) or not e.get("ticker"):
+            continue
+        ticker = str(e["ticker"]).upper()
+        key = f"{ticker}USDT.PERP"
+        items[key] = DisplayItem(
+            key=key,
+            label=e.get("name", ticker),
+            market="us_perp",
+            source="binance_tradifi",
+            symbol=f"{ticker}USDT",
+        )
+        keys.append(key)
+    if not keys:
+        return {}, None
+    return items, DisplayGroup(
+        id="us_perp:all", title="美股永续", market="us_perp",
+        keys=keys, up_color="green",
+    )
+
+
 def load_config() -> AppConfig:
     if load_dotenv is not None:
         load_dotenv(ROOT / ".env")
@@ -197,6 +230,11 @@ def load_config() -> AppConfig:
     raw_sources = _load_yaml(CONFIG_DIR / "sources.yaml")
     sources = _flatten_sources(raw_sources)
     items, groups = _build_registry(watchlist, sources)
+
+    us_perp_items, us_perp_group = _load_us_perps()
+    items.update(us_perp_items)
+    if us_perp_group is not None:
+        groups.append(us_perp_group)
 
     return AppConfig(
         items=items,

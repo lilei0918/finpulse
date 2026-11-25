@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from app.config import AppConfig, DisplayItem
+from app.config import AppConfig, DisplayItem, load_config
 from app.models import Tick
 from app.store import SnapshotStore
 
@@ -77,3 +77,13 @@ def test_proxy_quality_preserved():
     assert t["quality"] == "proxy"
     assert t["proxy_of"] == "标普500指数"
     assert t["stale"] is False
+
+
+def test_us_perps_config():
+    cfg = load_config()
+    assert "NVDAUSDT.PERP" in cfg.items
+    it = cfg.items["NVDAUSDT.PERP"]
+    assert it.market == "us_perp"
+    assert it.source == "binance_tradifi"
+    assert it.symbol == "NVDAUSDT"
+    assert any(g.id == "us_perp:all" and g.market == "us_perp" for g in cfg.groups)

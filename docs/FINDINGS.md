@@ -47,6 +47,13 @@ Binance USDⓈ-M Futures 将 WS 拆成三个路由端点，**未带路由路径�
 系统 CA 库未配置时，`websockets` 连接 Binance 报 `SSLCertVerificationError: self-signed certificate in certificate chain`。
 **解决：`ssl.create_default_context(cafile=certifi.where())` 传给 `websockets.connect(ssl=...)`。**
 
+### 1.5 美股永续（TradFi EQUITY）
+
+- `TRADIFI_PERPETUAL` 且 `underlyingType=EQUITY` 约 160 个，已精选 **96 个知名美股**写入 `config/us_perps.yaml`。
+- 合约代码 `<TICKER>USDT`（如 `NVDAUSDT`），24/7 交易，公共行情无需 Key。
+- 实时价格：`markPrice@1s` + `aggTrade`；24h 涨跌幅/成交额：批量 `/fapi/v1/ticker/24hr`（一次取全市场后过滤，避免逐标的请求）。
+- 页面 `/futures` 仅展示：合约名 / 最新价 / 24h 涨跌幅，支持搜索与排序。
+
 ---
 
 ## 2. 富途 OpenAPI（已接入，Ed25519 AppKey 认证）

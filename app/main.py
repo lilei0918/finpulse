@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import load_config
 from .futu_auth import FutuCredentials
-from .sources.binance_futures import BinanceFuturesSource
+from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
 from .sources.futu_quotes import FutuSource
 from .store import SnapshotStore
@@ -61,7 +61,8 @@ def build_sources(cfg, store: SnapshotStore):
     futures = BinanceFuturesSource(items, store.update_status)
     spot = BinanceSpotSource(items, store.update_status)
     futu = FutuSource(items, store.update_status, FutuCredentials())
-    return [futures, spot, futu]
+    us_perps = BinanceUsPerpsSource(items, store.update_status)
+    return [futures, spot, futu, us_perps]
 
 
 async def _broadcaster(store: SnapshotStore) -> None:
@@ -113,6 +114,11 @@ if STATIC_DIR.exists():
 @app.get("/")
 async def index():
     return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/futures")
+async def futures_page():
+    return FileResponse(str(STATIC_DIR / "futures.html"))
 
 
 @app.get("/healthz")
