@@ -2,13 +2,12 @@
 
 在 NixOS（Wayland，flakes）上运行的桌面行情看板。**只读**：不实现、不调用、不暴露任何下单 / 撤单 / 划转函数。
 
-- **加密（主战场）**：BTC / ETH 永续价格、涨跌、资金费率 + 结算倒计时、持仓量、基差、多空比。
-- **宏观定盘（顶部，最醒目）**：VIX、美元指数、标普/纳指/道指/罗素，另附 TradingView 股指期货 Ticker Tape（ES / NQ / YM / RTY）。
-- **美股**：Mag7 + AI 硬件（含盘前/盘后/夜盘字段）。
-- **A股**：自选股（需富途 A股 行情权限，见下）。
-- **主图**：TradingView Advanced Chart，点击任意品种切换。
+**唯一页面：美股永续（`/`）**
+- 币安 USDⓈ-M 永续：BTCUSDT 置顶，其余仅显示成交额 > $10M 的标的，按成交额倒序。
+- 富途美股：Mag7 + AI 硬件（盘前/盘后），以及 VIX、美元指数、30Y/10Y 美债收益率、Anthropic。
+- 点击任意卡片看 K 线：OHLC、成交量、MA5/10/20/60/200、最高最低价线与载入区间高低点、十字光标、「适配/全部」、TradingView 完整版入口。
 
-数据源：**Binance**（加密）+ **富途 OpenAPI**（美股/ETF/港股）。已从长桥切换为富途。
+数据源：**Binance**（加密/美股永续）+ **富途 OpenAPI**（美股/指数/收益率）。
 
 ---
 
@@ -25,8 +24,10 @@
 
 | 路径 | 内容 |
 |---|---|
-| `/` | 看板：宏观定盘 + 加密永续 + 美股/A股 |
-| `/futures` | **美股永续**：上半部分为币安 USDⓈ-M 永续（仅成交额 > $10M，按成交额倒序），下半部分为富途美股盘前/盘后；点击任意卡片（币安或富途）看 K 线（Lightweight Charts：OHLC/成交量/MA5-10-20-60-200/最高最低价线与载入区间高低点，工具栏「⤢ 适配」一键缩放，日/周/月全历史，实时蜡烛，另附 TradingView 完整版入口） |
+| `/` | **美股永续（唯一页面）**：币安 USDⓈ-M 永续（仅成交额 > $10M，按成交额倒序）+ 富途美股盘前/盘后；点击任意卡片看 K 线 |
+| `/futures` | 同上（兼容旧链接） |
+
+> 原「看板」页面已移除。
 
 美股永续清单在 `config/us_perps.yaml`（代码 + 中文名，可自由增删）。默认覆盖约 96 个知名美股，
 价格来自 `markPrice@1s` + `aggTrade`，24h 涨跌幅来自一次批量 `/fapi/v1/ticker/24hr`。
@@ -51,6 +52,37 @@ nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 - 页面：<http://127.0.0.1:8765>
 - 健康检查：<http://127.0.0.1:8765/healthz>（`status: ok` 表示各源在线）
+
+---
+
+## 开机自启（systemd 用户服务）
+
+已配置并启用：
+- `tboard-backend.service`：后端（`127.0.0.1:8765`），`enabled` + linger → **开机即启动**（无需登录）。
+- `tboard-window.service`：登录图形会话（niri）后自动打开 `google-chrome --app=http://127.0.0.1:8765`。
+
+重新安装 / 查看：
+
+```bash
+cp desktop/tboard-backend.service desktop/tboard-window.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now tboard-backend.service
+systemctl --user enable tboard-window.service
+loginctl enable-linger "$USER"      # 后端开机启动（窗口仍需登录图形会话）
+```
+
+```bash
+systemctl --user status tboard-backend.service
+systemctl --user status tboard-window.service
+journalctl --user -u tboard-backend.service -f
+```
+
+关闭自启：
+
+```bash
+systemctl --user disable --now tboard-backend.service
+systemctl --user disable tboard-window.service
+```
 
 ---
 
@@ -149,9 +181,10 @@ app/
     binance_futures.py  加密永续
     binance_spot.py     现货（算基差）
     futu_quotes.py      美股/ETF/港股（快照轮询）
-  static/            index.html / app.js / style.css / futures.html / futures.js / futures.css
-config/              watchlist.yaml / sources.yaml
-scripts/             probe_binance.py / probe_futu.py / futu_auth.py / run.sh
+  static/            futures.html / futures.js / futures.css / style.css / vendor/lightweight-charts.js
+config/              watchlist.yaml / sources.yaml / us_perps.yaml
+scripts/             probe_binance.py / probe_futu.py / futu_auth.py / run.sh / open-window.sh
+desktop/             tboard-backend.service / tboard-window.service / tboard.desktop
 docs/FINDINGS.md     探测与实测结论
 tests/               单元测试
 ```

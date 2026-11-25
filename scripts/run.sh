@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# 启动 Tboard：后端(127.0.0.1:8765) + Chromium app 窗口。
-# 退出时清理后端进程。Wayland 下加 --ozone-platform=wayland。
+# 启动 Tboard：优先使用已运行的 systemd 后端；否则临时启动后端。
+# 退出时只清理本脚本启动的后端。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-ROOT="$(pwd)"
 HOST="127.0.0.1"
 PORT="${TBOARD_PORT:-8765}"
 URL="http://${HOST}:${PORT}"
 
-# 优先用 chromium，退回 google-chrome
+# 后端已由 systemd 运行时，直接打开窗口
+if curl -fsS "$URL/healthz" >/dev/null 2>&1; then
+  echo "后端已在运行（systemd），直接打开窗口"
+  exec bash scripts/open-window.sh
+fi
+
+# 选择浏览器
 BROWSER="${TBOARD_BROWSER:-}"
 if [[ -z "$BROWSER" ]]; then
   for c in chromium chromium-browser google-chrome google-chrome-stable; do
@@ -33,13 +38,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# 等 /healthz 就绪（最多 30s）
 echo -n "等待后端就绪"
 for i in $(seq 1 60); do
-  if curl -fsS "http://${HOST}:${PORT}/healthz" >/dev/null 2>&1; then
-    echo " ✓"
-    break
-  fi
+  if curl -fsS "$URL/healthz" >/dev/null 2>&1; then echo " ✓"; break; fi
   echo -n "."
   sleep 0.5
   if [[ $i -eq 60 ]]; then
@@ -48,14 +49,11 @@ for i in $(seq 1 60); do
   fi
 done
 
-# 拉起 app 窗口
 ARGS=(--app="$URL" --class=Tboard --no-first-run --no-default-browser-check)
 if [[ "${XDG_SESSION_TYPE:-}" == "wayland" ]]; then
   ARGS+=(--ozone-platform=wayland)
 fi
 echo "启动窗口: $BROWSER ${ARGS[*]}"
 "$BROWSER" "${ARGS[@]}" >/dev/null 2>&1 &
-
-# 等待浏览器退出，或后端退出
 BROWSER_PID=$!
 wait "$BROWSER_PID" 2>/dev/null || true

@@ -126,7 +126,7 @@ if STATIC_DIR.exists():
 
 @app.get("/")
 async def index():
-    return FileResponse(str(STATIC_DIR / "index.html"))
+    return FileResponse(str(STATIC_DIR / "futures.html"))
 
 
 @app.get("/futures")

@@ -1,0 +1,14 @@
+[Unit]
+Description=Tboard 行情看板窗口
+After=tboard-backend.service niri.service graphical-session.target
+Wants=tboard-backend.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/home/lilei/Documents/Tboard/scripts/open-window.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
