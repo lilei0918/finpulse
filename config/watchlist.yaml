@@ -6,10 +6,10 @@
 # ---- 加密（主战场）----
 crypto:
   - key: BTCUSDT.PERP
-    label: BTC 永续
+    label: 比特币
     market: crypto
   - key: ETHUSDT.PERP
-    label: ETH 永续
+    label: 以太坊
     market: crypto
 
 # ---- 宏观定盘（富途 ETF 代理；真期货需开通 CME 行情）----

@@ -287,16 +287,20 @@ class BinanceFapiSource(DataSource):
         try:
             change = d.get("priceChangePercent")
             vol = d.get("volume")
+            qvol = d.get("quoteVolume")
             last = d.get("lastPrice")
             price = float(last) if last not in (None, "") else None
             if price is not None and price <= 0:
                 price = None
+            extra = {}
+            if qvol not in (None, ""):
+                extra["turnover"] = float(qvol)
             self._emit(Tick(
                 key=item.key, source=self.name, symbol=item.symbol, market=item.market,
                 price=price,
                 change_pct=float(change) if change is not None else None,
                 volume=float(vol) if vol is not None else None,
-                session=SESSION_247, quality=item.quality,
+                session=SESSION_247, quality=item.quality, extra=extra,
             ))
         except (ValueError, TypeError):
             pass

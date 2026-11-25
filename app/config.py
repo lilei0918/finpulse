@@ -234,6 +234,9 @@ def load_config() -> AppConfig:
     us_perp_items, us_perp_group = _load_us_perps()
     items.update(us_perp_items)
     if us_perp_group is not None:
+        # BTCUSDT 已由加密源提供，这里只把它的 key 放到美股永续页首位
+        if "BTCUSDT.PERP" in items:
+            us_perp_group.keys.insert(0, "BTCUSDT.PERP")
         groups.append(us_perp_group)
 
     return AppConfig(

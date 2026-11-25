@@ -128,7 +128,7 @@
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   padding: 10px 12px;
-  min-height: 92px;
+  min-height: 104px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -178,6 +178,8 @@
 .chg-pill.down { color: var(--down-green); }
 .chg-pill.up::before { content: "▲"; font-size: 8px; }
 .chg-pill.down::before { content: "▼"; font-size: 8px; }
+
+.mk-turnover { font-size: 10.5px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
 
 .mk-empty { color: var(--muted); font-size: 13px; padding: 28px; text-align: center; }
 .mk-empty.hidden { display: none; }
