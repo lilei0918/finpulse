@@ -14,12 +14,24 @@
       <span id="clock">--:--:--</span>
     </header>
 
+    <!-- ===== 宏观定盘（最显眼，全宽）===== -->
+    <section id="macro-strip" class="panel macro-strip" data-up-color="green">
+      <div class="macro-strip-head">
+        <h2>宏观定盘 <span class="color-hint">绿涨红跌</span></h2>
+        <span class="macro-note">VIX 恐慌 · 美元指数 · 标普/道指 · 股指期货代理</span>
+      </div>
+      <div id="macro-tiles" class="macro-tiles"></div>
+      <div class="futures-tape">
+        <div class="futures-tape-label">股指期货（TradingView 对照 · 非本机行情）：ES / NQ / YM / RTY · VIX · DXY</div>
+        <div id="tv-tape" class="tv-tape"></div>
+      </div>
+    </section>
+
     <main class="grid">
       <section class="left">
         <div id="crypto-panel" class="panel" data-up-color="green">
           <h2>加密永续 <span class="color-hint">绿涨红跌</span></h2>
           <div id="crypto-cards" class="crypto-cards"></div>
-          <div id="liq-feed" class="liq-feed"></div>
         </div>
 
         <div class="panel chart-panel">
@@ -35,12 +47,6 @@
       </section>
 
       <aside class="right">
-        <div id="macro-panel" class="panel" data-up-color="green">
-          <h2>宏观（代理） <span class="color-hint">绿涨红跌</span></h2>
-          <div id="macro-grid" class="macro-grid"></div>
-          <div class="disclaimer">代理价 ≠ 真实指数价；以各格质量标签为准。道指/标普/VIX 来自长桥，美元指数用 UUP 代理，纳指用 QQQ 代理。</div>
-        </div>
-
         <div id="us-panel" class="panel" data-up-color="green">
           <h2>美股 <span class="color-hint">绿涨红跌</span></h2>
           <div id="us-tables"></div>
@@ -49,6 +55,12 @@
         <div id="cn-panel" class="panel" data-up-color="red">
           <h2>A股自选 <span class="color-hint">红涨绿跌</span></h2>
           <div id="cn-table"></div>
+        </div>
+
+        <div id="proxy-panel" class="panel" data-up-color="green">
+          <h2>其他宏观代理 <span class="color-hint">绿涨红跌</span></h2>
+          <div id="proxy-grid" class="macro-grid"></div>
+          <div class="disclaimer">代理价 ≠ 真实指数价；以各格质量标签为准。</div>
         </div>
       </aside>
     </main>

@@ -6,7 +6,7 @@ import time
 import pytest
 
 from app.config import AppConfig, DisplayItem
-from app.models import Liquidation, Tick
+from app.models import Tick
 from app.store import SnapshotStore
 
 
@@ -77,11 +77,3 @@ def test_proxy_quality_preserved():
     assert t["quality"] == "proxy"
     assert t["proxy_of"] == "标普500指数"
     assert t["stale"] is False
-
-
-def test_liquidation_recorded():
-    store = SnapshotStore(make_config())
-    store.add_liquidation(Liquidation(symbol="BTCUSDT", side="SELL", price=1.0, qty=2.0, ts=123))
-    snap = store.snapshot()
-    assert len(snap["liquidations"]) == 1
-    assert snap["liquidations"][0]["side"] == "SELL"

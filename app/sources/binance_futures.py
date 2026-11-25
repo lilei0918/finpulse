@@ -1,8 +1,7 @@
 """Binance USDⓈ-M 期货数据源基类 + 加密永续实现。
 
 WS：
-  /market : <sym>@markPrice@1s（标记价+资金费率+结算时间）、<sym>@aggTrade（最新成交）、
-            !forceOrder@arr（爆仓流）
+  /market : <sym>@markPrice@1s（标记价+资金费率+结算时间）、<sym>@aggTrade（最新成交）
   /public : <sym>@bookTicker（买一卖一）
 REST（免签名，见 FINDINGS §1.4）：
   /fapi/v1/premiumIndex、/fapi/v1/openInterest、/futures/data/*、/fapi/v1/ticker/24hr
@@ -15,7 +14,7 @@ from typing import Optional
 
 import httpx
 
-from ..models import SESSION_247, Liquidation, SourceStatus, Tick
+from ..models import SESSION_247, SourceStatus, Tick
 from .base import DataSource, EmitFn, now_ms
 from .binance_ws import BinanceWSConnection, StatusAggregator
 
@@ -45,10 +44,6 @@ class BinanceFapiSource(DataSource):
         self._tasks: list[asyncio.Task] = []
         self._conns: list[BinanceWSConnection] = []
         self._client: Optional[httpx.AsyncClient] = None
-        self._liq_cb = None
-
-    def set_liquidation_cb(self, cb) -> None:
-        self._liq_cb = cb
 
     # ---------------- 生命周期 ----------------
 
@@ -63,8 +58,6 @@ class BinanceFapiSource(DataSource):
 
         market_streams = [f"{s.lower()}@markPrice@1s" for s in symbols]
         market_streams += [f"{s.lower()}@aggTrade" for s in symbols if s in self.perp_symbols]
-        if self.perp_symbols:
-            market_streams.append("!forceOrder@arr")
         public_streams = [f"{s.lower()}@bookTicker" for s in symbols if s in self.perp_symbols]
 
         market_state = self.agg.add_conn("market")
@@ -118,8 +111,6 @@ class BinanceFapiSource(DataSource):
             await self._on_mark_price(data)
         elif etype == "aggTrade":
             await self._on_agg_trade(data)
-        elif etype == "forceOrder":
-            await self._on_force_order(data)
 
     async def _on_public(self, data: dict) -> None:
         if data.get("e") == "bookTicker":
@@ -180,21 +171,6 @@ class BinanceFapiSource(DataSource):
             key=item.key, source=self.name, symbol=symbol, market=item.market,
             bid=bid, ask=ask, quality=item.quality, session=SESSION_247,
         ))
-
-    async def _on_force_order(self, data: dict) -> None:
-        o = data.get("o", {})
-        try:
-            liq = Liquidation(
-                symbol=o.get("s", "?"),
-                side=o.get("S", "?"),
-                price=float(o.get("p", 0)),
-                qty=float(o.get("q", 0)),
-                ts=int(o.get("T", now_ms())),
-            )
-        except (ValueError, TypeError):
-            return
-        if liq.symbol in self.perp_symbols and self._liq_cb:
-            self._liq_cb(liq)
 
     # ---------------- REST 轮询 ----------------
 
@@ -301,7 +277,7 @@ class BinanceFapiSource(DataSource):
 
 
 class BinanceFuturesSource(BinanceFapiSource):
-    """加密永续（BTC/ETH）：含成交、盘口、爆仓、持仓量、多空比。"""
+    """加密永续（BTC/ETH）：含成交、盘口、持仓量、多空比。"""
 
     def __init__(self, items, status_cb):
         super().__init__(

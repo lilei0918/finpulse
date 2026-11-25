@@ -59,7 +59,6 @@ manager = ConnectionManager()
 def build_sources(cfg, store: SnapshotStore):
     items = list(cfg.items.values())
     futures = BinanceFuturesSource(items, store.update_status)
-    futures.set_liquidation_cb(store.add_liquidation)
     proxy = ProxySource(items, store.update_status)
     spot = BinanceSpotSource(items, store.update_status)
     longbridge = LongbridgeSource(

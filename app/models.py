@@ -84,23 +84,3 @@ class SourceStatus:
             "reconnects": self.reconnects,
             "detail": self.detail,
         }
-
-
-@dataclass
-class Liquidation:
-    """爆仓事件（!forceOrder@arr）。"""
-
-    symbol: str
-    side: str          # SELL = 多单被爆，BUY = 空单被爆
-    price: float
-    qty: float
-    ts: int            # 交易所成交时间 (ms)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "symbol": self.symbol,
-            "side": self.side,
-            "price": self.price,
-            "qty": self.qty,
-            "ts": self.ts,
-        }

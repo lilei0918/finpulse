@@ -119,7 +119,7 @@ Binance USDⓈ-M Futures 将 WS 拆成三个路由端点，**未带路由路径�
 | 品种 | 状态 | 来源 |
 |---|---|---|
 | BTC/ETH 永续、标记价、资金费率 | ✅ realtime | Binance WS/REST |
-| 持仓量、多空比、爆仓流 | ✅ realtime | Binance REST + WS |
+| 持仓量、多空比 | ✅ realtime | Binance REST |
 | 基差（永续标记−现货） | ✅ 派生 | Binance futures + spot |
 | 道指 / 标普500 / VIX | ✅ realtime | Longbridge `.DJI.US` `.SPX.US` `.VIX.US` |
 | 美元指数 | 🟡 proxy (UUP.US) | Longbridge ETF 代理 |

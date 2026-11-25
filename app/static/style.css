@@ -133,6 +133,23 @@ main.grid {
 .macro-cell .tags { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
 .disclaimer { color: var(--muted); font-size: 11px; margin-top: 8px; }
 
+/* ---------- 宏观定盘条（全宽） ---------- */
+#macro-strip { flex: 0 0 auto; }
+.macro-strip-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.macro-strip-head h2 { margin: 0; }
+.macro-note { color: var(--muted); font-size: 12px; }
+.macro-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.macro-tiles .macro-cell { padding: 10px 12px; }
+.macro-tiles .macro-cell .label { font-size: 12px; }
+.macro-tiles .macro-cell .price { font-size: 24px; font-weight: 600; margin-top: 2px; }
+.macro-tiles .macro-cell .chg { font-size: 13px; }
+@media (max-width: 1400px) { .macro-tiles { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 760px) { .macro-tiles { grid-template-columns: repeat(2, 1fr); } }
+.futures-tape { margin-top: 8px; }
+.futures-tape-label { color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+.tv-tape { height: 52px; }
+.tv-tape iframe { border-radius: 6px; }
+
 /* ---------- 表格 ---------- */
 table.quote-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 table.quote-table th {
@@ -167,13 +184,6 @@ table.quote-table tr.stale td { opacity: .45; }
 .flash-down { animation: flashDown .5s ease-out; }
 @keyframes flashUp { from { background: rgba(38,166,154,.35); } to { background: transparent; } }
 @keyframes flashDown { from { background: rgba(239,83,80,.35); } to { background: transparent; } }
-
-/* ---------- 爆仓流 ---------- */
-.liq-feed { margin-top: 8px; font-family: var(--mono); font-size: 11px; max-height: 84px; overflow-y: auto; }
-.liq-item { display: flex; gap: 8px; padding: 1px 0; color: var(--muted); }
-.liq-item .sym { color: var(--text); }
-.liq-item .SELL { color: var(--down-red); }
-.liq-item .BUY { color: var(--up-green); }
 
 @media (max-width: 1100px) {
   main.grid { grid-template-columns: 1fr; overflow-y: auto; }

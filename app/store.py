@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections import deque
 from typing import Any, Optional
 
 from .config import METRIC_FRESHNESS_MS, MARKET_FRESHNESS_MS, AppConfig
@@ -19,7 +18,6 @@ from .models import (
     QUALITY_REALTIME,
     SESSION_247,
     SESSION_CLOSED,
-    Liquidation,
     SourceStatus,
     Tick,
 )
@@ -34,12 +32,11 @@ def now_ms() -> int:
 
 
 class SnapshotStore:
-    def __init__(self, config: AppConfig, liquidation_limit: int = 50):
+    def __init__(self, config: AppConfig):
         self.config = config
         self._lock = threading.Lock()
         self._ticks: dict[str, Tick] = {}
         self._sources: dict[str, SourceStatus] = {}
-        self._liquidations: deque[Liquidation] = deque(maxlen=liquidation_limit)
         self._version = 0
 
     # ---------------- 写入（线程安全）----------------
@@ -78,11 +75,6 @@ class SnapshotStore:
     def update_status(self, status: SourceStatus) -> None:
         with self._lock:
             self._sources[status.name] = status
-            self._version += 1
-
-    def add_liquidation(self, liq: Liquidation) -> None:
-        with self._lock:
-            self._liquidations.appendleft(liq)
             self._version += 1
 
     @property
@@ -143,7 +135,6 @@ class SnapshotStore:
                 for k, t in self._ticks.items()
             }
             sources = {k: v.to_dict() for k, v in self._sources.items()}
-            liquidations = [l.to_dict() for l in list(self._liquidations)[:20]]
 
         self._compute_basis(ticks, now)
 
@@ -177,7 +168,6 @@ class SnapshotStore:
             "version": self._version,
             "sources": sources,
             "ticks": out_ticks,
-            "liquidations": liquidations,
         }
 
     def meta(self) -> dict[str, Any]:
@@ -193,6 +183,7 @@ class SnapshotStore:
                     "market": g.market,
                     "keys": g.keys,
                     "up_color": g.up_color,
+                    "prominent": g.prominent,
                 }
                 for g in self.config.groups
             ],

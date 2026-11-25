@@ -11,7 +11,6 @@ const state = {
   meta: null,
   ticks: {},
   sources: {},
-  liquidations: [],
   selectedKey: null,
   chartSymbol: null,
   cardRefs: {},   // key -> {el, price, change, funding, settle, oi, oiUsd, basis, ratio, badge, note}
@@ -104,8 +103,17 @@ function el(tag, cls, text) {
 function tvSymbolFor(item) {
   if (!item) return null;
   const sym = item.symbol || "";
-  if (item.market === "crypto" || item.market === "macro") {
+  if (item.market === "crypto") {
     return "BINANCE:" + sym.toUpperCase() + ".P";
+  }
+  if (item.market === "macro") {
+    if (sym.toUpperCase().endsWith("USDT")) return "BINANCE:" + sym.toUpperCase() + ".P";
+    const map = {
+      ".DJI.US": "DJ:DJI", ".SPX.US": "SP:SPX", ".VIX.US": "CBOE:VIX",
+      ".IXIC.US": "NASDAQ:IXIC", ".NDX.US": "NASDAQ:NDX",
+      "UUP.US": "AMEX:UUP", "SPY.US": "AMEX:SPY", "QQQ.US": "NASDAQ:QQQ",
+    };
+    return map[sym] || null;
   }
   if (item.market === "us") {
     const ticker = sym.replace(/\.US$/i, "").toUpperCase();
@@ -171,6 +179,41 @@ function setChart(key) {
 }
 
 // ------------------------------------------------------------
+// 股指期货 / VIX / DXY 对照（TradingView Ticker Tape）
+// ------------------------------------------------------------
+function initFuturesTape() {
+  const host = document.getElementById("tv-tape");
+  if (!host) return;
+  host.innerHTML = "";
+  const container = el("div", "tradingview-widget-container");
+  const inner = el("div", "tradingview-widget-container__widget");
+  container.appendChild(inner);
+  host.appendChild(container);
+  const script = document.createElement("script");
+  script.src = "https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js";
+  script.async = true;
+  script.innerHTML = JSON.stringify({
+    symbols: [
+      { proName: "CME_MINI:ES1!", title: "标普期货 ES" },
+      { proName: "CME_MINI:NQ1!", title: "纳指期货 NQ" },
+      { proName: "CBOT_MINI:YM1!", title: "道指期货 YM" },
+      { proName: "CME_MINI:RTY1!", title: "罗素期货 RTY" },
+      { proName: "CBOE:VIX", title: "VIX" },
+      { proName: "TVC:DXY", title: "美元指数" }
+    ],
+    showSymbolLogo: true,
+    isTransparent: true,
+    displayMode: "compact",
+    colorTheme: "dark",
+    locale: "zh_CN"
+  });
+  script.onerror = () => {
+    host.appendChild(el("div", "disclaimer", "TradingView 期货行情加载失败（可能无外网）"));
+  };
+  container.appendChild(script);
+}
+
+// ------------------------------------------------------------
 // 静态结构构建
 // ------------------------------------------------------------
 function buildStatic(meta) {
@@ -229,9 +272,11 @@ function buildStatic(meta) {
     state.cardRefs[key] = { el: card, price, change, funding, settle, oi, oiUsd, basis, ratio, badge, note, base };
   }
 
-  // 宏观格
-  const mg = document.getElementById("macro-grid");
-  mg.innerHTML = "";
+  // 宏观：重点项 → 顶部定盘条；其余 → 右侧代理面板
+  const tilesHost = document.getElementById("macro-tiles");
+  const proxyHost = document.getElementById("proxy-grid");
+  tilesHost.innerHTML = "";
+  proxyHost.innerHTML = "";
   state.macroRefs = {};
   for (const g of meta.groups) {
     if (g.market !== "macro") continue;
@@ -248,9 +293,10 @@ function buildStatic(meta) {
     cell.appendChild(price);
     cell.appendChild(chg);
     cell.appendChild(tags);
-    mg.appendChild(cell);
+    (g.prominent ? tilesHost : proxyHost).appendChild(cell);
     state.macroRefs[key] = { el: cell, price, chg, tags, label: item.label };
   }
+  initFuturesTape();
 
   // 美股分组表
   const usHost = document.getElementById("us-tables");
@@ -424,7 +470,6 @@ function updateCrypto(ticks) {
       ref.note.classList.add("hidden");
     }
   }
-  updateLiquidations();
 }
 
 function updateMacro(ticks) {
@@ -483,25 +528,8 @@ function updateRows(ticks) {
   }
 }
 
-function updateLiquidations() {
-  const host = document.getElementById("liq-feed");
-  host.innerHTML = "";
-  const items = state.liquidations.slice(0, 6);
-  if (!items.length) return;
-  for (const l of items) {
-    const row = el("div", "liq-item");
-    row.appendChild(el("span", "sym", l.symbol.replace("USDT", "")));
-    row.appendChild(el("span", "", l.side === "SELL" ? "多爆" : "空爆"));
-    row.appendChild(el("span", l.side, fmtCompact(l.qty) + " @ " + fmtNum(l.price)));
-    const s = Math.max(0, Math.floor((Date.now() - l.ts) / 1000));
-    row.appendChild(el("span", "", s + "s前"));
-    host.appendChild(row);
-  }
-}
-
 function updateSnapshot(snap) {
   state.sources = snap.sources || {};
-  state.liquidations = snap.liquidations || [];
   updateSources(state.sources);
   updateCrypto(snap.ticks || {});
   updateMacro(snap.ticks || {});
@@ -545,7 +573,6 @@ function tickTimers() {
   const now = new Date();
   document.getElementById("clock").textContent =
     now.toLocaleTimeString("zh-CN", { hour12: false }) + " CST";
-  updateLiquidations();
 }
 
 // ------------------------------------------------------------

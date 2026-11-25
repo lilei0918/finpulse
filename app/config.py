@@ -61,6 +61,7 @@ class DisplayItem:
     quality: str = "realtime"
     hidden: bool = False
     proxy_of: Optional[str] = None
+    prominent: bool = False
 
 
 @dataclass
@@ -70,6 +71,7 @@ class DisplayGroup:
     market: str
     keys: list[str] = field(default_factory=list)
     up_color: str = "green"
+    prominent: bool = False
 
 
 @dataclass
@@ -112,7 +114,7 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
     items: dict[str, DisplayItem] = {}
     groups: list[DisplayGroup] = []
 
-    def register(key: str, label: str, market: str) -> None:
+    def register(key: str, label: str, market: str, prominent: bool = False) -> None:
         if key in items:
             return
         spec = sources.get(key, {})
@@ -128,6 +130,7 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
             quality=spec.get("quality", "realtime"),
             hidden=bool(spec.get("hidden", False)),
             proxy_of=spec.get("proxy_of"),
+            prominent=prominent,
         )
 
     # crypto / macro 是扁平列表；us 是分组列表；cn 是 {items: [...]}
@@ -136,13 +139,15 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
             if not isinstance(entry, dict):
                 continue
             key = entry["key"]
-            register(key, entry.get("label", key), entry.get("market", section))
+            prom = bool(entry.get("prominent", False))
+            register(key, entry.get("label", key), entry.get("market", section), prom)
             groups.append(DisplayGroup(
                 id=f"{section}:{key}",
                 title=entry.get("label", key),
                 market=entry.get("market", section),
                 keys=[key],
                 up_color=MARKET_UP_COLOR.get(entry.get("market", section), "green"),
+                prominent=prom,
             ))
 
     for entry in watchlist.get("us", []) or []:
