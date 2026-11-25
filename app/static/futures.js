@@ -433,6 +433,18 @@ function showLastLegend() {
   updateLegend(b, b.volume);
 }
 
+// 适配：显示最近 N 根，让每根 K 线都清晰可见（按窗口宽度计算）
+function fitReadable() {
+  if (!kl.chart || !kl.bars.length) return;
+  const host = document.getElementById("kl-chart");
+  const width = host.clientWidth || 1000;
+  const n = Math.max(60, Math.min(300, Math.floor(width / 9)));
+  const total = kl.bars.length;
+  const from = Math.max(0, total - n);
+  const to = total + 2;
+  kl.chart.timeScale().setVisibleLogicalRange({ from, to });
+}
+
 function openKline(key) {
   const item = state.meta && state.meta.items[key];
   if (!item || !window.LightweightCharts) return;
@@ -580,7 +592,7 @@ async function loadKlines() {
     updateHighLow(data);
     showLastLegend();
     if (kl.needFit) {
-      kl.chart.timeScale().fitContent();
+      fitReadable();
       kl.needFit = false;
     }
     const first = data.length ? new Date(data[0].time * 1000) : null;
@@ -684,6 +696,10 @@ function setupControls() {
   document.getElementById("kl-close").addEventListener("click", closeKline);
   document.getElementById("kl-backdrop").addEventListener("click", closeKline);
   document.getElementById("kl-fit").addEventListener("click", () => {
+    fitReadable();
+    kl.needFit = false;
+  });
+  document.getElementById("kl-all").addEventListener("click", () => {
     if (kl.chart) {
       kl.chart.timeScale().fitContent();
       kl.needFit = false;
