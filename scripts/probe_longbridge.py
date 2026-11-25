@@ -30,12 +30,12 @@ def load_dotenv(path=".env"):
 
 load_dotenv()
 
-US_STOCKS = ["NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA",
-             "AVGO", "TSM", "AMD", "MU", "SMCI"]
-US_INDEX_CANDIDATES = [".IXIC.US", ".DJI.US", ".SPX.US", ".VIX.US",
-                       ".IXIC", ".DJI", ".SPX", ".VIX", "IXIC.US", "DJI.US",
-                       "SPX.US", "VIX.US", "SP500.US", "NDX.US"]
-US_ETFS = ["UUP", "SPY", "QQQ", "VIXY", "DXY.US", "DX-Y.NYB"]
+US_STOCKS = ["NVDA.US", "AAPL.US", "MSFT.US", "GOOGL.US", "AMZN.US", "META.US",
+             "TSLA.US", "AVGO.US", "TSM.US", "AMD.US", "MU.US", "SMCI.US"]
+US_INDEX_CANDIDATES = [".IXIC.US", ".DJI.US", ".SPX.US", ".VIX.US", ".IXIC",
+                       ".NDX.US", ".COMP.US", ".DJI", ".SPX", ".VIX",
+                       "IXIC.US", "NDX.US", "SPX.US"]
+US_ETFS = ["UUP.US", "SPY.US", "QQQ.US", "VIXY.US", ".DXY.US", "DX-Y.NYB"]
 CN_STOCKS = ["600519.SH", "000001.SZ", "300750.SZ"]
 CN_INDEX_CANDIDATES = ["000001.SH", "399001.SZ", "399106.SZ", "000300.SH",
                        "000688.SH", "000001.HK", "HSI.HK", "HSCEI.HK"]
@@ -162,7 +162,12 @@ def main():
             try:
                 last = getattr(q, "last_done", None)
                 prev = getattr(q, "prev_close", None)
-                chg = getattr(q, "change_rate", None) or getattr(q, "change_pct", None)
+                chg = getattr(q, "change_rate", None)
+                if chg is None and prev and last:
+                    try:
+                        chg = round((float(last) / float(prev) - 1) * 100, 3)
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        chg = None
                 ts = getattr(q, "timestamp", None)
                 status = getattr(q, "trade_status", None)
                 if hasattr(status, "name"):

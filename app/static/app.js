@@ -443,7 +443,13 @@ function updateMacro(ticks) {
       ref.tags.appendChild(el("span", "badge stale", "延迟 " + Math.round((t.age_ms || 0) / 1000) + "s"));
     } else {
       ref.el.classList.remove("stale");
-      ref.tags.appendChild(el("span", "badge proxy", "代理"));
+      if (t.session === "closed") {
+        ref.tags.appendChild(el("span", "badge closed", "休市"));
+      } else if (t.quality === "proxy") {
+        ref.tags.appendChild(el("span", "badge proxy", "代理"));
+      } else {
+        ref.tags.appendChild(el("span", "badge realtime", "实时"));
+      }
       if (t.proxy_of) ref.tags.appendChild(el("span", "badge", t.proxy_of));
     }
   }

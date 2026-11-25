@@ -19,6 +19,20 @@ crypto:
 
 # ---- 宏观（含代理品种）----
 macro:
+  # 长桥：真实指数 / VIX（realtime）+ 美元指数用 UUP 代理（proxy）
+  - key: DJI.US
+    label: 道琼斯指数
+    market: macro
+  - key: SPX.US
+    label: 标普500指数
+    market: macro
+  - key: VIX.US
+    label: VIX 恐慌指数
+    market: macro
+  - key: UUP.US
+    label: 美元指数（UUP 代理）
+    market: macro
+  # Binance TradFi 永续：24 小时代理（proxy）
   - key: SPYUSDT.PROXY
     label: 标普500（SPY 代理）
     market: macro
@@ -40,7 +54,6 @@ macro:
   - key: IBITUSDT.PROXY
     label: BTC ETF（IBIT 代理）
     market: macro
-  # VIX 与美元指数：待长桥授权后用 .VIX.US 与 DXY/UUP，见 docs/FINDINGS.md
 
 # ---- 美股（Mag7 + AI 硬件；经长桥）----
 us:

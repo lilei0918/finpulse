@@ -69,36 +69,48 @@ Binance USDⓈ-M Futures 将 WS 拆成三个路由端点，**未带路由路径�
 
 ---
 
-## 2. Longbridge（状态：待用户重新授权）
+## 2. Longbridge（已授权，实测通过 2026-11-25）
 
-### 2.1 现状
+### 2.1 认证与区域
 
-- SDK：`pip install longbridge`（PyPI 包名，旧名 `longport` 已弃用），实测 5.5.0，纯 Python，**在 NixOS 上无需 nix-ld / LD_LIBRARY_PATH 即可 import**。
-- 认证：API Key 模式 `Config.from_apikey(app_key, app_secret, access_token)`，或 OAuth（`OAuthBuilder(client_id).build(...)`，token 存 `~/.longbridge/openapi/tokens/<client_id>`）。
-- 账户区域：**CN**（`openapi.longbridge.cn` 延迟 ~21ms；global ~199ms）。SDK 默认走 global，CN 账户需显式指定 `http_url/quote_ws_url/trade_ws_url` 或用 `LONGBRIDGE_REGION=cn`（Go 版有该环境变量，Python 版用三个 URL 环境变量）。
-- 夜盘：`Config.from_apikey(..., enable_overnight=True)` —— 对应计划中的"夜盘参数"，已确认。
+- SDK：`pip install longbridge`（PyPI 包名，旧名 `longport` 已弃用），实测 5.5.0，纯 Python，**NixOS 上无需 nix-ld / LD_LIBRARY_PATH 即可 import 并连接**。
+- 认证：**API Key 模式实测可用** —— `Config.from_apikey(app_key, app_secret, access_token)`。
+  也保留了 OAuth 路径（`OAuthBuilder(client_id).build(...)`，token 存 `~/.longbridge/openapi/tokens/<client_id>`），但本机 CLI 的 OAuth token 当前被 revoke。
+- 账户区域：**CN**。SDK 默认 global 端点，实测 API Key 亦可直连；如需 CN 端点可传 `http_url="https://openapi.longbridge.cn"` 等。
+- 夜盘：`Config.from_apikey(..., enable_overnight=True)`。
+- 用户于 2026-11-25 重新生成 access_token 后，`probe_longbridge.py` 全量通过。
 
-### 2.2 当前阻塞
+### 2.2 符号与可得性（实测）
 
-- daA `config.json` 中的 access_token **已过期**（401003 token expired，global 与 CN 端点均如此）。
-- CLI 的 OAuth token 被 revoke；尝试用 refresh_token 走 CN 端点刷新成功过一次，但 **refresh token 一次性**，未保存新 refresh_token，现已失效。
-- **需要用户操作之一**：
-  1. open.longbridge.com → 密钥管理 重新生成 Access Token（写入 `.env`）；或
-  2. 终端 `longbridge auth login` 重新走 OAuth。
+| 类别 | 符号 | 结果 |
+|---|---|---|
+| 美股个股 | `NVDA.US` `AAPL.US` `MSFT.US` `GOOGL.US` `AMZN.US` `META.US` `TSLA.US` `AVGO.US` `TSM.US` `AMD.US` `MU.US` `SMCI.US` | ✅ 有报价，含 `pre_market_quote` / `post_market_quote` |
+| 道指 | `.DJI.US` | ✅ |
+| 标普500 | `.SPX.US` | ✅ |
+| VIX | `.VIX.US` | ✅ |
+| 纳指综合 | `.IXIC.US` | ⚠️ `static_info` 有名称，`quote` 无数据 |
+| 纳指100 | `.NDX.US` | ⚠️ `static_info` 有名称，`quote` 无数据 |
+| 美元指数 | 无直接符号 | ❌ 不可得；用 `UUP.US` 代理 |
+| ETF | `UUP.US` `SPY.US` `QQQ.US` `VIXY.US` | ✅ |
+| A股 | `600519.SH` `000001.SZ` `300750.SZ` | ✅ |
+| 沪指 | `000001.SH` | ✅ |
+| 深成指 | `399001.SZ` | ✅ |
+| 沪深300 | `000300.SH` | ✅ |
+| 科创50 | `000688.SH` | ✅ |
+| 港股 | `700.HK` `HSI.HK` `HSCEI.HK` | ✅ |
 
-### 2.3 符号格式（来自 longbridge CLI 帮助，权威）
+要点：
+- **美股符号必须带 `.US`**（裸 `NVDA` 无数据）。
+- 盘前/盘后：`quote()` 返回 `pre_market_quote` / `post_market_quote`（last/high/low/volume/timestamp）。
+- 夜盘：`enable_overnight=True` 下存在 `overnight_quote` 字段，但实测这些标的当前无夜盘数据。
+- 现金指数在常规时段外为上一收盘值；代码把 `.XXX.US` 指数在 09:30–16:00 ET 之外判为 `closed`。
+- 无扩展时段成交的 ETF/个股（如 UUP 盘前 `last_done=0`）判为 `closed`，避免把"无成交"误报为"延迟"。
 
-```
-TSLA.US      美股
-700.HK       港股
-600519.SH    沪 A 股
-000568.SZ    深 A 股
-.VIX.US      美股指数（VIX）
-BTCUSD.HAS   加密（Longbridge 自用后缀，多数账户不可用）
-```
+### 2.3 数据流
 
-指数候选（待授权后实测）：`.IXIC.US` `.DJI.US` `.SPX.US` `.VIX.US`。
-CLI 提供 `quote --format json` 可作机器可读探测工具。
+- 实时：`AsyncQuoteContext` 的 `set_on_quote` 推送 + `subscribe(symbols, [SubType.Quote])`。
+- `quote()` 只用于补齐 `prev_close` 与扩展行情（60s 一次），不替代实时推送。
+- 首次连接先 REST 拉一轮（填满表格 + 正确涨跌幅），再订阅推送，避免"首批推送早于 prev_close"导致涨跌幅为空。
 
 ---
 
@@ -109,20 +121,18 @@ CLI 提供 `quote --format json` 可作机器可读探测工具。
 | BTC/ETH 永续、标记价、资金费率 | ✅ realtime | Binance WS/REST |
 | 持仓量、多空比、爆仓流 | ✅ realtime | Binance REST + WS |
 | 基差（永续标记−现货） | ✅ 派生 | Binance futures + spot |
-| 标普500 | 🟡 proxy (SPYUSDT) | Binance TradFi |
-| 纳指 | 🟡 proxy (QQQUSDT) | Binance TradFi |
-| 半导体 | 🟡 proxy (SMHUSDT) | Binance TradFi |
-| 黄金/美债/原油 | 🟡 proxy (GDX/TMF/CL) | Binance TradFi |
-| VIX | ⏳ 待长桥 | 长桥 `.VIX.US`；否则 TradingView 小部件对照 |
-| 美元指数 | ⏳ 待长桥 | 长桥或 UUP ETF；否则 TradingView |
-| 美股个股 | ⏳ 待长桥授权 | 长桥 |
-| A股 | ⏳ 待长桥授权 | 长桥 |
+| 道指 / 标普500 / VIX | ✅ realtime | Longbridge `.DJI.US` `.SPX.US` `.VIX.US` |
+| 美元指数 | 🟡 proxy (UUP.US) | Longbridge ETF 代理 |
+| 纳指（100） | 🟡 proxy (QQQUSDT / QQQ.US) | 指数无报价，用 ETF/永续代理 |
+| 半导体/黄金/美债/BTC ETF 24h | 🟡 proxy (SMH/GDX/TMF/IBIT) | Binance TradFi 永续 |
+| 美股个股（Mag7 + AI 硬件） | ✅ realtime（含盘前/盘后） | Longbridge |
+| A股自选 + 沪深指数 | ✅ realtime | Longbridge |
 
 ## 4. 后续阶段要验证的项
 
-- 长桥指数完整符号与盘前/盘后/夜盘字段（`enable_overnight=True` 下 `overnight_quote`）。
-- 长桥 A 股实时权限（账户是否开通）。
-- TradingView 小部件在 Wayland chromium 下的行为。
+- 长桥夜盘 `overnight_quote` 在有夜盘资格的标的上是否正确推送。
+- 纳指综合/纳指100 的正式报价（可能需要更高数据权限或换符号）。
+- TradingView 小部件在本机代理（Clash/Mihomo）下的稳定性。
 
 ---
 

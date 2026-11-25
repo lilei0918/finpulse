@@ -62,7 +62,6 @@ macro:
     quality: proxy
     proxy_of: iShares 比特币信托
   # VIX / 美元指数：长桥可用后补 .VIX.US 与 UUP（quality=realtime）
-
 # ---- 美股 / A股 / 港股：Longbridge（待授权后启用）----
 longbridge:
   NVDA.US:      { symbol: NVDA.US }
@@ -80,6 +79,12 @@ longbridge:
   600519.SH:    { symbol: 600519.SH }
   000001.SZ:    { symbol: 000001.SZ }
   300750.SZ:    { symbol: 300750.SZ }
-  # 指数（待探测确认符号写法）
-  # .IXIC.US:   { symbol: .IXIC.US }
-  # .VIX.US:    { symbol: .VIX.US }
+  # 宏观：真实指数 / VIX（realtime）+ 美元指数 UUP 代理（proxy）
+  DJI.US:       { symbol: .DJI.US }
+  SPX.US:       { symbol: .SPX.US }
+  VIX.US:       { symbol: .VIX.US }
+  UUP.US:       { symbol: UUP.US, quality: proxy, proxy_of: 美元指数 }
+  # 纳指：.IXIC.US / .NDX.US 在本账户仅有静态信息、无报价，改用 QQQ（Binance 24h 或 QQQ.US）
+  # .IXIC.US:   { symbol: .IXIC.US }   # 实测 quote 无数据
+  # .NDX.US:    { symbol: .NDX.US }    # 实测 quote 无数据
+

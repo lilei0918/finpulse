@@ -42,6 +42,13 @@ _SESSION_MAP = {
 def schedule_session(market: str, ts_ms: int) -> str:
     """本地交易时段表（不处理节假日；节假日会显示为延迟而非休市）。"""
     dt_utc = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc)
+    if market == "us_index":
+        # 现金指数只在美股常规时段(09:30-16:00 ET)更新，盘前/盘后视为休市
+        dt = dt_utc.astimezone(US_TZ)
+        if dt.weekday() >= 5:
+            return SESSION_CLOSED
+        m = dt.hour * 60 + dt.minute
+        return "regular" if 9 * 60 + 30 <= m < 16 * 60 else SESSION_CLOSED
     if market == "us":
         dt = dt_utc.astimezone(US_TZ)
         if dt.weekday() >= 5:
@@ -93,6 +100,7 @@ class LongbridgeSource(DataSource):
         self._stop = False
         self._ctx = None
         self._prev_close: dict[str, float] = {}
+        self._session_override: dict[str, str] = {}
         self._connected = False
         self._detail = "未启动"
         self._last_msg_ts: Optional[int] = None
@@ -139,6 +147,20 @@ class LongbridgeSource(DataSource):
             self.status_cb(self.status())
         except Exception:  # noqa: BLE001
             pass
+
+    @staticmethod
+    def _calendar(item) -> str:
+        """按符号后缀判定交易时段（指数与 ETF/个股的时段不同）。"""
+        sym = (item.symbol or "").upper()
+        if sym.startswith(".") and sym.endswith(".US"):
+            return "us_index"
+        if sym.endswith(".US"):
+            return "us"
+        if sym.endswith((".SH", ".SZ", ".BJ")):
+            return "cn"
+        if sym.endswith(".HK"):
+            return "hk"
+        return item.market
 
     # ---------------- 主循环 ----------------
 
@@ -207,9 +229,14 @@ class LongbridgeSource(DataSource):
                 cfg = make_cfg()
                 ctx = await _maybe_await(AsyncQuoteContext.create(cfg, loop_=loop))
                 ctx.set_on_quote(self._on_push)
+                # 先取一轮 REST，补齐 prev_close 与初始行情，再订阅推送，
+                # 避免"首批推送早于 prev_close 缓存"导致涨跌幅为空。
+                self._ctx = ctx
+                await self._refresh_quotes(emit_initial=True)
                 await _maybe_await(ctx.subscribe(symbols, [SubType.Quote]))
             except Exception as e:  # noqa: BLE001
                 last_err = e
+                self._ctx = None
                 log.warning("[%s] %s 认证/订阅失败: %s", self.name, label, str(e)[:120])
                 continue
             self._ctx = ctx
@@ -242,8 +269,15 @@ class LongbridgeSource(DataSource):
         for it in self.items:
             self._emit(Tick(
                 key=it.key, source=self.name, symbol=it.symbol, market=it.market,
-                session=schedule_session(it.market, now), quality=it.quality or QUALITY_REALTIME,
+                session=self._session_for(it, now), quality=it.quality or QUALITY_REALTIME,
             ))
+
+    def _session_for(self, item, now: int) -> str:
+        """盘前/盘后/夜盘若该品种无成交，则视为休市（不误报延迟）。"""
+        cal = schedule_session(self._calendar(item), now)
+        if cal in ("pre", "post", "overnight") and self._session_override.get(item.symbol) == SESSION_CLOSED:
+            return SESSION_CLOSED
+        return cal
 
     # ---------------- 推送与 REST ----------------
 
@@ -255,11 +289,13 @@ class LongbridgeSource(DataSource):
             last = float(event.last_done)
         except (TypeError, ValueError):
             return
+        if last <= 0:
+            return  # 无成交的推送，忽略，避免把价格覆盖成 0
         prev = self._prev_close.get(symbol)
         change = ((last / prev - 1) * 100.0) if prev else None
         sess = _SESSION_MAP.get(getattr(event.trade_session, "name", ""), None)
         if sess is None:
-            sess = schedule_session(item.market, now_ms())
+            sess = self._session_for(item, now_ms())
         ts = getattr(event, "timestamp", None)
         ts_ms = int(ts.timestamp() * 1000) if isinstance(ts, datetime) else now_ms()
         try:
@@ -274,20 +310,73 @@ class LongbridgeSource(DataSource):
             ts_exchange=ts_ms,
         ))
 
-    async def _refresh_quotes(self) -> None:
+    async def _refresh_quotes(self, emit_initial: bool = False) -> None:
         if self._ctx is None:
             return
         symbols = list(self.by_symbol.keys())
         resp = await _maybe_await(self._ctx.quote(symbols))
+        now = now_ms()
         for q in resp:
             symbol = str(getattr(q, "symbol", ""))
             item = self.by_symbol.get(symbol)
             if item is None:
                 continue
+            prev = None
             try:
                 prev = float(q.prev_close)
                 if prev:
                     self._prev_close[symbol] = prev
             except (TypeError, ValueError):
                 pass
+
+            # 判定当前扩展时段是否有成交（无成交则视为休市，避免误报延迟）
+            cal = schedule_session(self._calendar(item), now)
+            ext_attr = {"pre": "pre_market_quote", "post": "post_market_quote",
+                        "overnight": "overnight_quote"}.get(cal)
+            if ext_attr:
+                ext = getattr(q, ext_attr, None)
+                try:
+                    ext_last = float(ext.last_done) if ext is not None else 0.0
+                except (TypeError, ValueError):
+                    ext_last = 0.0
+                self._session_override[symbol] = SESSION_CLOSED if ext_last <= 0 else cal
+            else:
+                self._session_override.pop(symbol, None)
+
+            if not emit_initial or self._emit is None:
+                continue
+
+            # 初始行情：用 REST 快照先填满表格（推送到达后再逐笔覆盖）
+            try:
+                last = float(q.last_done)
+            except (TypeError, ValueError):
+                continue
+            if last <= 0:
+                continue
+            change = ((last / prev - 1) * 100.0) if prev else None
+            ts = getattr(q, "timestamp", None)
+            ts_ms = int(ts.timestamp() * 1000) if isinstance(ts, datetime) else now
+            extra: dict[str, Any] = {}
+            for attr, key in (("pre_market_quote", "pre_market"),
+                              ("post_market_quote", "post_market"),
+                              ("overnight_quote", "overnight")):
+                obj = getattr(q, attr, None)
+                if obj is None:
+                    continue
+                try:
+                    ets = getattr(obj, "timestamp", None)
+                    extra[key] = {
+                        "last": float(obj.last_done),
+                        "prev_close": float(obj.prev_close) if obj.prev_close else None,
+                        "ts": int(ets.timestamp() * 1000) if isinstance(ets, datetime) else None,
+                    }
+                except (TypeError, ValueError):
+                    pass
+            self._emit(Tick(
+                key=item.key, source=self.name, symbol=symbol, market=item.market,
+                price=last, change_pct=change,
+                session=self._session_for(item, now),
+                quality=item.quality or QUALITY_REALTIME,
+                ts_exchange=ts_ms, extra=extra,
+            ))
         self._last_quote_refresh = now_ms() / 1000.0

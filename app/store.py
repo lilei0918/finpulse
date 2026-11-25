@@ -121,6 +121,13 @@ class SnapshotStore:
             t.extra["basis_pct"] = round(basis_pct, 6)
             t.extra["basis_ts"] = basis_ts
 
+    @staticmethod
+    def _threshold_ms(market: str, session: str) -> int:
+        # 盘前/盘后/夜盘成交稀疏，"无新成交"不等于"数据过期"，放宽阈值
+        if session in ("pre", "post", "overnight"):
+            return 30_000
+        return MARKET_FRESHNESS_MS.get(market, 5000)
+
     def snapshot(self) -> dict[str, Any]:
         now = now_ms()
         with self._lock:
@@ -148,7 +155,7 @@ class SnapshotStore:
             d["proxy_of"] = item.proxy_of if item else None
             d["hidden"] = bool(item.hidden) if item else False
 
-            threshold = MARKET_FRESHNESS_MS.get(t.market, 5000)
+            threshold = self._threshold_ms(t.market, t.session)
             age = (now - t.ts_recv) if t.ts_recv else None
             d["age_ms"] = age
             closed = t.session == SESSION_CLOSED

@@ -22,7 +22,7 @@ CONFIG_DIR = ROOT / "config"
 # 各市场"新鲜度"阈值(ms)与配色
 MARKET_FRESHNESS_MS = {
     "crypto": 3000,
-    "macro": 3000,
+    "macro": 5000,
     "us": 5000,
     "cn": 5000,
     "hk": 5000,

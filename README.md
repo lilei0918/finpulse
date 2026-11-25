@@ -83,21 +83,23 @@ nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 ---
 
-## Longbridge 凭证续期（重要）
+## Longbridge 凭证
 
-当前账户的 Longbridge access_token 已过期（探测报 `401003 token expired`）。二选一：
+当前 `.env` 已配置可用的 API Key（`LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN`），`/healthz` 中 `longbridge` 应为 `connected`。
 
-1. 打开 <https://open.longbridge.com> → OpenAPI → 密钥管理 → **重新生成 Access Token**，把新的值填入 `.env` 的 `LONGBRIDGE_ACCESS_TOKEN`；
-2. 或终端运行 `longbridge auth login` 走 OAuth 授权（CLI 工具已安装在 `~/.local/bin/longbridge`）。
+若日后过期（探测报 `401003 token expired`），二选一：
 
-续期后重启后端，`/healthz` 中 `longbridge` 变为 `connected`，美股 / A 股面板自动出数，并可运行：
+1. 打开 <https://open.longbridge.com> → OpenAPI → 密钥管理 → **重新生成 Access Token**，填入 `.env`；
+2. 或终端运行 `longbridge auth login` 走 OAuth（本项目同时支持两种认证）。
+
+续期后重启后端，并可运行：
 
 ```bash
-uv run python scripts/probe_longbridge.py   # 重跑探测，补全 FINDINGS
+uv run python scripts/probe_longbridge.py   # 重跑探测
 ```
 
-> 账户区域为 CN，SDK 默认走全球端点。若续期后仍报区域相关错误，请在 `app/sources/longbridge_quotes.py`
-> 的 `Config.from_apikey(...)` 中指定 `http_url="https://openapi.longbridge.cn"` 等 CN 端点。
+> 账户区域 CN。若续期后报区域错误，可在 `app/sources/longbridge_quotes.py` 的 `Config.from_apikey(...)` 指定
+> `http_url="https://openapi.longbridge.cn"` 等 CN 端点。
 
 ---
 
@@ -139,8 +141,9 @@ tests/               单元测试
 
 ## 验收状态
 
-- 阶段 0：Binance 全部实测通过；Longbridge 标记"待授权"（见 FINDINGS）。
+- 阶段 0：Binance 与 Longbridge 均已实测通过（结论见 FINDINGS）。
 - 阶段 1：BTC/ETH 永续 + 资金费率/倒计时/持仓量/基差/多空比/爆仓流 + 源状态条；单元测试通过。
 - 阶段 2：三栏布局 + TradingView 主图 + 加载失败提示。
-- 阶段 3–4：长桥接入代码就绪，待凭证续期后启用；宏观代理已上线。
-- 阶段 5：`run.sh` 一键启动（后端就绪检测 + 窗口拉起 + 退出清理）。
+- 阶段 3：长桥美股（Mag7 + AI 硬件，含盘前/盘后标记）与 A 股自选已接入。
+- 阶段 4：道指/标普/VIX 真值（长桥）+ 美元指数 UUP 代理 + 纳指 QQQ/TQQQ 代理 + 24h TradFi 永续。
+- 阶段 5：`run.sh` 一键启动（后端就绪检测 + 窗口拉起 + 退出清理）；`desktop/` 提供 .desktop 与 systemd 模板。
