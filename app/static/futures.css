@@ -188,3 +188,81 @@
   #mk-search { width: 170px; }
   .mk-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
+
+/* ---------- K 线弹窗 ---------- */
+.mk-card { cursor: pointer; }
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.modal.hidden { display: none; }
+.modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .68); }
+.modal-panel {
+  position: relative;
+  width: min(1120px, 94vw);
+  height: min(740px, 88vh);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.modal-title { display: flex; align-items: baseline; gap: 8px; }
+.kl-sym { font-family: var(--mono); font-weight: 700; font-size: 16px; color: var(--text); }
+.kl-name { color: var(--muted); font-size: 12px; }
+.modal-quote { display: flex; align-items: baseline; gap: 10px; }
+.kl-price { font-family: var(--mono); font-size: 20px; font-weight: 600; color: var(--text); }
+.kl-price.up { color: var(--up-red); }
+.kl-price.down { color: var(--down-green); }
+.modal-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.kl-intervals {
+  display: flex;
+  gap: 2px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 3px;
+}
+.kl-intervals button {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  border-radius: var(--r-sm);
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.kl-intervals button:hover { color: var(--text); }
+.kl-intervals button.active { color: var(--accent); background: rgba(252, 213, 53, .10); }
+.kl-close {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.kl-close:hover { color: var(--text); }
+.kl-chart { flex: 1 1 auto; min-height: 0; }
+.kl-status {
+  padding: 6px 16px;
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+}

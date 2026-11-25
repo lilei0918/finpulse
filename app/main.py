@@ -7,6 +7,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +30,8 @@ logging.getLogger("websockets").setLevel(logging.WARNING)
 log = logging.getLogger("tboard")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+BINANCE_FAPI = "https://fapi.binance.com"
+KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"}
 
 
 class ConnectionManager:
@@ -92,12 +95,14 @@ async def lifespan(app: FastAPI):
             log.error("数据源 %s 启动失败（不影响其他源）: %s", src.name, e)
 
     log.info("已启动 %d 个数据源", len(app.state.sources))
+    app.state.http = httpx.AsyncClient(timeout=15)
     task = asyncio.create_task(_broadcaster(store), name="broadcaster")
     try:
         yield
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+        await app.state.http.aclose()
         for src in reversed(app.state.sources):
             try:
                 await src.stop()
@@ -119,6 +124,27 @@ async def index():
 @app.get("/futures")
 async def futures_page():
     return FileResponse(str(STATIC_DIR / "futures.html"))
+
+
+@app.get("/api/klines")
+async def api_klines(symbol: str, interval: str = "1m", limit: int = 500):
+    """代理 Binance USDⓈ-M K 线（只读）。仅允许已配置的标的，避免任意代理。"""
+    store: SnapshotStore = app.state.store
+    allowed = {it.symbol for it in store.config.items.values()}
+    if symbol not in allowed:
+        return JSONResponse({"error": "symbol not allowed"}, status_code=400)
+    if interval not in KL_INTERVALS:
+        return JSONResponse({"error": "invalid interval"}, status_code=400)
+    limit = max(10, min(int(limit), 1000))
+    try:
+        r = await app.state.http.get(
+            f"{BINANCE_FAPI}/fapi/v1/klines",
+            params={"symbol": symbol, "interval": interval, "limit": limit},
+        )
+        r.raise_for_status()
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)
+    return JSONResponse(r.json())
 
 
 @app.get("/healthz")

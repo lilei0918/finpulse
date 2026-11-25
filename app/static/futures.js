@@ -12,6 +12,11 @@ const state = {
   sortDir: -1,
 };
 
+const kl = {
+  chart: null, series: null, ro: null, timer: null,
+  key: null, symbol: null, interval: "1m", needFit: true,
+};
+
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -92,6 +97,7 @@ function buildRows(meta) {
     card.appendChild(name);
     card.appendChild(foot);
     card.appendChild(turnover);
+    card.addEventListener("click", () => openKline(key));
     grid.appendChild(card);
 
     state.refs[key] = {
@@ -102,6 +108,9 @@ function buildRows(meta) {
   }
   applySort();
   updateCount();
+
+  const open = new URLSearchParams(location.search).get("open");
+  if (open && state.refs[open]) openKline(open);
 }
 
 function updateCount() {
@@ -159,6 +168,105 @@ function updateSnapshot(snap) {
       "更新 " + new Date(newest).toLocaleTimeString("zh-CN", { hour12: false });
   }
   if (state.sortField) applySort();
+  updateModalQuote();
+}
+
+// ---------------- K 线弹窗（TradingView Lightweight Charts） ----------------
+
+function openKline(key) {
+  const item = state.meta && state.meta.items[key];
+  if (!item || !window.LightweightCharts) return;
+  kl.key = key;
+  kl.symbol = item.symbol;
+  document.getElementById("kl-sym").textContent = item.symbol;
+  document.getElementById("kl-name").textContent = item.label || "";
+  document.getElementById("kline-modal").classList.remove("hidden");
+  document.getElementById("kline-modal").setAttribute("aria-hidden", "false");
+  updateModalQuote();
+
+  const host = document.getElementById("kl-chart");
+  if (kl.chart) { kl.chart.remove(); kl.chart = null; kl.series = null; }
+  host.innerHTML = "";
+
+  const chart = LightweightCharts.createChart(host, {
+    layout: { background: { type: "solid", color: "#1e2329" }, textColor: "#929aa5" },
+    grid: { vertLines: { color: "#2b3139" }, horzLines: { color: "#2b3139" } },
+    timeScale: { borderColor: "#2b3139", timeVisible: true, secondsVisible: false },
+    rightPriceScale: { borderColor: "#2b3139" },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    width: host.clientWidth || 900,
+    height: host.clientHeight || 500,
+  });
+  const series = chart.addCandlestickSeries({
+    upColor: "#f6465d", downColor: "#0ecb81",
+    borderUpColor: "#f6465d", borderDownColor: "#0ecb81",
+    wickUpColor: "#f6465d", wickDownColor: "#0ecb81",
+  });
+  kl.chart = chart;
+  kl.series = series;
+
+  if (kl.ro) kl.ro.disconnect();
+  kl.ro = new ResizeObserver(() => {
+    if (!kl.chart) return;
+    kl.chart.applyOptions({ width: host.clientWidth, height: host.clientHeight });
+  });
+  kl.ro.observe(host);
+
+  loadKlines();
+  if (kl.timer) clearInterval(kl.timer);
+  kl.timer = setInterval(loadKlines, 10000);
+  kl.needFit = true;
+}
+
+async function loadKlines() {
+  if (!kl.symbol || !kl.series) return;
+  const status = document.getElementById("kl-status");
+  status.textContent = `加载 ${kl.symbol} ${kl.interval} K线…`;
+  try {
+    const url = `/api/klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=500`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const raw = await r.json();
+    if (!Array.isArray(raw)) throw new Error(raw.error || "bad response");
+    const data = raw.map((k) => ({
+      time: Math.floor(k[0] / 1000),
+      open: +k[1], high: +k[2], low: +k[3], close: +k[4],
+    }));
+    kl.series.setData(data);
+    if (kl.needFit) {
+      kl.chart.timeScale().fitContent();
+      kl.needFit = false;
+    }
+    status.textContent = `${kl.symbol} · ${kl.interval} · ${data.length} 根K线 · ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+  } catch (e) {
+    status.textContent = "K线加载失败：" + (e && e.message ? e.message : e);
+  }
+}
+
+function closeKline() {
+  document.getElementById("kline-modal").classList.add("hidden");
+  document.getElementById("kline-modal").setAttribute("aria-hidden", "true");
+  if (kl.timer) { clearInterval(kl.timer); kl.timer = null; }
+  if (kl.ro) { kl.ro.disconnect(); kl.ro = null; }
+  if (kl.chart) { kl.chart.remove(); kl.chart = null; kl.series = null; }
+  kl.key = null;
+  kl.symbol = null;
+}
+
+function updateModalQuote() {
+  if (!kl.key) return;
+  const t = state.ticks[kl.key];
+  const priceEl = document.getElementById("kl-price");
+  const chgEl = document.getElementById("kl-change");
+  if (!t) {
+    priceEl.textContent = "—";
+    chgEl.textContent = "—";
+    return;
+  }
+  priceEl.textContent = fmtPrice(t.price);
+  priceEl.className = "kl-price " + upDown(t.change_pct);
+  chgEl.textContent = fmtPct(t.change_pct);
+  chgEl.className = "chg-pill " + upDown(t.change_pct);
 }
 
 function updateSource(sources) {
@@ -231,6 +339,21 @@ function setupControls() {
       r.card.style.display = hit ? "" : "none";
     }
     updateCount();
+  });
+
+  document.getElementById("kl-close").addEventListener("click", closeKline);
+  document.getElementById("kl-backdrop").addEventListener("click", closeKline);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeKline();
+  });
+  document.querySelectorAll("#kl-intervals button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#kl-intervals button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      kl.interval = btn.dataset.interval;
+      kl.needFit = true;
+      loadKlines();
+    });
   });
 }
 
