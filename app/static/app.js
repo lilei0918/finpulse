@@ -211,6 +211,11 @@ function initFuturesTape() {
     host.appendChild(el("div", "disclaimer", "TradingView 期货行情加载失败（可能无外网）"));
   };
   container.appendChild(script);
+  setTimeout(() => {
+    if (!host.querySelector("iframe")) {
+      host.appendChild(el("div", "disclaimer", "TradingView 期货行情未加载（可能无外网）"));
+    }
+  }, 8000);
 }
 
 // ------------------------------------------------------------
