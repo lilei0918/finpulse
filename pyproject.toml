@@ -1,0 +1,26 @@
+[project]
+name = "tboard"
+version = "0.1.0"
+description = "只读行情看板：加密 + 美股 + A股（FastAPI + WebSocket）"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "websockets>=12",
+    "httpx>=0.27",
+    "longbridge>=0.4",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]

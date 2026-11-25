@@ -1,0 +1,103 @@
+# =====================================================================
+# Tboard 展示分组与自选股（用户可编辑）
+# 每个条目是一个展示项：
+#   key        : 展示项唯一键（前端/存储用）
+#   label      : 显示名
+#   market     : crypto | us | cn | macro | hk
+#   group      : 所属板块分组
+# 数据源映射见 config/sources.yaml（key 与 source+symbol 对应）
+# =====================================================================
+
+# ---- 加密（主战场）----
+crypto:
+  - key: BTCUSDT.PERP
+    label: BTC 永续
+    market: crypto
+  - key: ETHUSDT.PERP
+    label: ETH 永续
+    market: crypto
+
+# ---- 宏观（含代理品种）----
+macro:
+  - key: SPYUSDT.PROXY
+    label: 标普500（SPY 代理）
+    market: macro
+  - key: QQQUSDT.PROXY
+    label: 纳指（QQQ 代理）
+    market: macro
+  - key: TQQQUSDT.PROXY
+    label: 纳指3x（TQQQ 代理）
+    market: macro
+  - key: SMHUSDT.PROXY
+    label: 半导体（SMH 代理）
+    market: macro
+  - key: GDXUSDT.PROXY
+    label: 黄金矿业（GDX 代理）
+    market: macro
+  - key: TMFUSDT.PROXY
+    label: 长债3x（TMF 代理）
+    market: macro
+  - key: IBITUSDT.PROXY
+    label: BTC ETF（IBIT 代理）
+    market: macro
+  # VIX 与美元指数：待长桥授权后用 .VIX.US 与 DXY/UUP，见 docs/FINDINGS.md
+
+# ---- 美股（Mag7 + AI 硬件；经长桥）----
+us:
+  - group: Mag7
+    items:
+      - key: NVDA.US
+        label: 英伟达
+        market: us
+      - key: AAPL.US
+        label: 苹果
+        market: us
+      - key: MSFT.US
+        label: 微软
+        market: us
+      - key: GOOGL.US
+        label: 谷歌
+        market: us
+      - key: AMZN.US
+        label: 亚马逊
+        market: us
+      - key: META.US
+        label: Meta
+        market: us
+      - key: TSLA.US
+        label: 特斯拉
+        market: us
+  - group: AI硬件
+    items:
+      - key: NVDA.US
+        label: 英伟达
+        market: us
+      - key: AVGO.US
+        label: 博通
+        market: us
+      - key: TSM.US
+        label: 台积电
+        market: us
+      - key: AMD.US
+        label: AMD
+        market: us
+      - key: MU.US
+        label: 美光
+        market: us
+      - key: SMCI.US
+        label: 超微
+        market: us
+
+# ---- A 股（自选；经长桥）----
+cn:
+  items:
+    - key: 600519.SH
+      label: 贵州茅台
+      market: cn
+    - key: 000001.SZ
+      label: 平安银行
+      market: cn
+    # 在此追加你的自选股，例如：
+    # - key: 300750.SZ
+    #   label: 宁德时代
+    #   market: cn

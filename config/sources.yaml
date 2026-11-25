@@ -1,0 +1,85 @@
+# =====================================================================
+# 数据源映射：每个展示项 key → 数据源 + 源内符号
+#   source  : binance_futures | binance_spot | binance_tradifi | longbridge
+#   symbol  : 源内原始符号
+#   quality : realtime | proxy | delayed（默认根据源自动判断）
+#   extra   : 源特有参数
+# =====================================================================
+
+# ---- 加密：Binance USDⓈ-M 永续 + 现货 ----
+crypto:
+  BTCUSDT.PERP:
+    source: binance_futures
+    symbol: BTCUSDT
+  ETHUSDT.PERP:
+    source: binance_futures
+    symbol: ETHUSDT
+  # 现货用于计算基差（在 store 中派生，不在前端单独展示）
+  BTCUSDT.SPOT:
+    source: binance_spot
+    symbol: BTCUSDT
+    hidden: true
+  ETHUSDT.SPOT:
+    source: binance_spot
+    symbol: ETHUSDT
+    hidden: true
+
+# ---- 宏观：Binance TradFi 永续代理（24h 交易，quality=proxy）----
+macro:
+  SPYUSDT.PROXY:
+    source: binance_tradifi
+    symbol: SPYUSDT
+    quality: proxy
+    proxy_of: 标普500指数
+  QQQUSDT.PROXY:
+    source: binance_tradifi
+    symbol: QQQUSDT
+    quality: proxy
+    proxy_of: 纳斯达克100
+  TQQQUSDT.PROXY:
+    source: binance_tradifi
+    symbol: TQQQUSDT
+    quality: proxy
+    proxy_of: 纳斯达克100 (3x)
+  SMHUSDT.PROXY:
+    source: binance_tradifi
+    symbol: SMHUSDT
+    quality: proxy
+    proxy_of: 费城半导体ETF
+  GDXUSDT.PROXY:
+    source: binance_tradifi
+    symbol: GDXUSDT
+    quality: proxy
+    proxy_of: 黄金矿业ETF
+  TMFUSDT.PROXY:
+    source: binance_tradifi
+    symbol: TMFUSDT
+    quality: proxy
+    proxy_of: 20年期美债 3x
+  IBITUSDT.PROXY:
+    source: binance_tradifi
+    symbol: IBITUSDT
+    quality: proxy
+    proxy_of: iShares 比特币信托
+  # VIX / 美元指数：长桥可用后补 .VIX.US 与 UUP（quality=realtime）
+
+# ---- 美股 / A股 / 港股：Longbridge（待授权后启用）----
+longbridge:
+  NVDA.US:      { symbol: NVDA.US }
+  AAPL.US:      { symbol: AAPL.US }
+  MSFT.US:      { symbol: MSFT.US }
+  GOOGL.US:     { symbol: GOOGL.US }
+  AMZN.US:      { symbol: AMZN.US }
+  META.US:      { symbol: META.US }
+  TSLA.US:      { symbol: TSLA.US }
+  AVGO.US:      { symbol: AVGO.US }
+  TSM.US:       { symbol: TSM.US }
+  AMD.US:       { symbol: AMD.US }
+  MU.US:        { symbol: MU.US }
+  SMCI.US:      { symbol: SMCI.US }
+  600519.SH:    { symbol: 600519.SH }
+  000001.SZ:    { symbol: 000001.SZ }
+  300750.SZ:    { symbol: 300750.SZ }
+  # 指数（待探测确认符号写法）
+  # .IXIC.US:   { symbol: .IXIC.US }
+  # .VIX.US:    { symbol: .VIX.US }

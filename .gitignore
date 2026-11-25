@@ -1,0 +1,28 @@
+# ===== Secrets — never commit =====
+.env
+.env.local
+.env.*.local
+*.secret.*
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+
+# ===== Nix =====
+result
+.direnv/
+
+# ===== Runtime =====
+logs/
+*.log
+data/
+.cache/
+
+# ===== Editor / OS =====
+.DS_Store
+*.swp
