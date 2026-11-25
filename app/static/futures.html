@@ -86,10 +86,21 @@
               <button data-interval="1w">1周</button>
               <button data-interval="1M">1月</button>
             </div>
+            <div class="kl-ma" id="kl-ma">
+              <button data-ma="5" class="active">MA5</button>
+              <button data-ma="10">MA10</button>
+              <button data-ma="20">MA20</button>
+              <button data-ma="60">MA60</button>
+            </div>
+            <a id="kl-tv" class="kl-tv" target="_blank" rel="noopener">TradingView ↗</a>
             <button id="kl-close" class="kl-close" title="关闭 (Esc)">×</button>
           </div>
         </div>
-        <div id="kl-chart" class="kl-chart"></div>
+        <div class="kl-chart-wrap">
+          <div id="kl-chart" class="kl-chart"></div>
+          <div id="kl-legend" class="kl-legend"></div>
+          <div id="kl-range" class="kl-range"></div>
+        </div>
         <div id="kl-status" class="kl-status">—</div>
       </div>
     </div>

@@ -36,6 +36,8 @@ const state = {
 const kl = {
   chart: null, series: null, ro: null, timer: null,
   key: null, symbol: null, interval: "1m", needFit: true, bars: [],
+  volumeSeries: null, maSeries: {}, showMA: { 5: true, 10: false, 20: false, 60: false },
+  highLine: null, lowLine: null, hovering: false,
 };
 
 function el(tag, cls, text) {
@@ -360,6 +362,80 @@ function updateSource(sources) {
 
 // ---------------- K 线弹窗（TradingView Lightweight Charts） ----------------
 
+function calcMA(bars, period) {
+  const out = [];
+  let sum = 0;
+  for (let i = 0; i < bars.length; i++) {
+    sum += bars[i].close;
+    if (i >= period) sum -= bars[i - period].close;
+    if (i >= period - 1) out.push({ time: bars[i].time, value: sum / period });
+  }
+  return out;
+}
+
+function updateHighLow(data) {
+  if (!kl.series || !data.length) return;
+  let hi = -Infinity;
+  let lo = Infinity;
+  let hiBar = null;
+  let loBar = null;
+  for (const b of data) {
+    if (b.high > hi) { hi = b.high; hiBar = b; }
+    if (b.low < lo) { lo = b.low; loBar = b; }
+  }
+  if (kl.highLine) { kl.series.removePriceLine(kl.highLine); kl.highLine = null; }
+  if (kl.lowLine) { kl.series.removePriceLine(kl.lowLine); kl.lowLine = null; }
+  kl.highLine = kl.series.createPriceLine({
+    price: hi, color: "#f6465d", lineWidth: 1,
+    lineStyle: LightweightCharts.LineStyle.Dashed,
+    axisLabelVisible: true, title: "最高",
+  });
+  kl.lowLine = kl.series.createPriceLine({
+    price: lo, color: "#0ecb81", lineWidth: 1,
+    lineStyle: LightweightCharts.LineStyle.Dashed,
+    axisLabelVisible: true, title: "最低",
+  });
+  kl.series.setMarkers([
+    { time: hiBar.time, position: "aboveBar", color: "#f6465d", shape: "arrowDown", text: "最高 " + fmtPrice(hi) },
+    { time: loBar.time, position: "belowBar", color: "#0ecb81", shape: "arrowUp", text: "最低 " + fmtPrice(lo) },
+  ]);
+}
+
+function updateLegend(bar, vol) {
+  const el = document.getElementById("kl-legend");
+  if (!bar) { el.innerHTML = ""; return; }
+  const up = bar.close >= bar.open;
+  const chg = bar.open ? ((bar.close - bar.open) / bar.open) * 100 : 0;
+  el.innerHTML =
+    `<span class="lg-o">O</span> ${fmtPrice(bar.open)}  ` +
+    `<span class="lg-h">H</span> ${fmtPrice(bar.high)}  ` +
+    `<span class="lg-l">L</span> ${fmtPrice(bar.low)}  ` +
+    `<span class="${up ? "up" : "down"}">C</span> ${fmtPrice(bar.close)}  ` +
+    `<span class="${up ? "up" : "down"}">${fmtPct(chg)}</span>  ` +
+    `<span class="lg-v">Vol</span> ${vol !== null && vol !== undefined ? fmtCompact(vol) : "—"}`;
+}
+
+function showLastLegend() {
+  if (!kl.bars.length) {
+    document.getElementById("kl-legend").innerHTML = "";
+    return;
+  }
+  const b = kl.bars[kl.bars.length - 1];
+  updateLegend(b, b.volume);
+}
+
+function updateRangeStats() {
+  const el = document.getElementById("kl-range");
+  if (!kl.bars.length) { el.textContent = ""; return; }
+  let hi = -Infinity;
+  let lo = Infinity;
+  for (const b of kl.bars) {
+    if (b.high > hi) hi = b.high;
+    if (b.low < lo) lo = b.low;
+  }
+  el.textContent = hi !== -Infinity ? `数据区间 高 ${fmtPrice(hi)} / 低 ${fmtPrice(lo)}` : "";
+}
+
 function openKline(key) {
   const item = state.meta && state.meta.items[key];
   if (!item || !window.LightweightCharts) return;
@@ -401,6 +477,57 @@ function openKline(key) {
   kl.chart = chart;
   kl.series = series;
 
+  // 成交量
+  const vol = chart.addHistogramSeries({
+    priceFormat: { type: "volume" },
+    priceScaleId: "vol",
+    priceLineVisible: false,
+    lastValueVisible: false,
+  });
+  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+  kl.volumeSeries = vol;
+
+  // 均线
+  kl.maSeries = {};
+  const maColors = { 5: "#fcd535", 10: "#2dbdb6", 20: "#b18cff", 60: "#929aa5" };
+  for (const p of [5, 10, 20, 60]) {
+    const s = chart.addLineSeries({
+      color: maColors[p],
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      title: "MA" + p,
+    });
+    s.applyOptions({ visible: !!kl.showMA[p] });
+    kl.maSeries[p] = s;
+  }
+  kl.highLine = null;
+  kl.lowLine = null;
+  kl.hovering = false;
+  document.querySelectorAll("#kl-ma button").forEach((b) => {
+    b.classList.toggle("active", !!kl.showMA[Number(b.dataset.ma)]);
+  });
+
+  chart.subscribeCrosshairMove((param) => {
+    if (!param || !param.time || !param.seriesData) {
+      kl.hovering = false;
+      showLastLegend();
+      return;
+    }
+    const bar = param.seriesData.get(series);
+    if (!bar) {
+      kl.hovering = false;
+      showLastLegend();
+      return;
+    }
+    kl.hovering = true;
+    const v = param.seriesData.get(vol);
+    updateLegend(bar, v ? v.value : null);
+  });
+  const tvEl = document.getElementById("kl-tv");
+  tvEl.href = "https://www.tradingview.com/chart/?symbol=" +
+    encodeURIComponent("BINANCE:" + item.symbol + ".P");
+
   if (kl.ro) kl.ro.disconnect();
   kl.ro = new ResizeObserver(() => {
     if (!kl.chart) return;
@@ -427,14 +554,25 @@ async function loadKlines() {
     if (!Array.isArray(raw)) throw new Error(raw.error || "bad response");
     const data = raw.map((k) => ({
       time: Math.floor(k[0] / 1000),
-      open: +k[1], high: +k[2], low: +k[3], close: +k[4],
+      open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5],
     }));
     kl.bars = data;
     kl.series.setData(data);
+    kl.volumeSeries.setData(data.map((b) => ({
+      time: b.time,
+      value: b.volume,
+      color: b.close >= b.open ? "rgba(246, 70, 93, .45)" : "rgba(14, 203, 129, .45)",
+    })));
+    for (const p of [5, 10, 20, 60]) {
+      if (kl.maSeries[p]) kl.maSeries[p].setData(calcMA(data, p));
+    }
+    updateHighLow(data);
+    showLastLegend();
     if (kl.needFit) {
       kl.chart.timeScale().fitContent();
       kl.needFit = false;
     }
+    setTimeout(updateRangeStats, 0);
     const first = data.length ? new Date(data[0].time * 1000) : null;
     const lastBar = data.length ? new Date(data[data.length - 1].time * 1000) : null;
     const range = first && lastBar
@@ -468,6 +606,16 @@ function updateKlineFromTick(t) {
     kl.bars.push(bar);
     kl.series.update(bar);
   }
+
+  // 实时更新 MA 末值
+  for (const p of [5, 10, 20, 60]) {
+    const s = kl.maSeries[p];
+    if (!s || kl.bars.length < p) continue;
+    let sum = 0;
+    for (let i = kl.bars.length - p; i < kl.bars.length; i++) sum += kl.bars[i].close;
+    s.update({ time: kl.bars[kl.bars.length - 1].time, value: sum / p });
+  }
+  if (!kl.hovering) showLastLegend();
 }
 
 function closeKline() {
@@ -479,6 +627,13 @@ function closeKline() {
   kl.key = null;
   kl.symbol = null;
   kl.bars = [];
+  kl.volumeSeries = null;
+  kl.maSeries = {};
+  kl.highLine = null;
+  kl.lowLine = null;
+  kl.hovering = false;
+  document.getElementById("kl-legend").innerHTML = "";
+  document.getElementById("kl-range").textContent = "";
 }
 
 function updateModalQuote() {
@@ -527,6 +682,15 @@ function setupControls() {
       kl.interval = btn.dataset.interval;
       kl.needFit = true;
       loadKlines();
+    });
+  });
+
+  document.querySelectorAll("#kl-ma button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = Number(btn.dataset.ma);
+      kl.showMA[p] = !kl.showMA[p];
+      btn.classList.toggle("active", !!kl.showMA[p]);
+      if (kl.maSeries[p]) kl.maSeries[p].applyOptions({ visible: !!kl.showMA[p] });
     });
   });
 }
