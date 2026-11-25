@@ -1,0 +1,207 @@
+"""内存快照存储 + 新鲜度判断。
+
+- 线程安全：Longbridge 推送回调可能在独立线程触发，用 Lock 保护。
+- 合并：价格类字段与附加指标分频率更新，None 表示"本批未更新"。
+- 新鲜度：基于 ts_recv（最近一次"价格"更新的本机时间）与市场阈值，
+  超时置 quality=stale 并给出延迟秒数；休市(closed)不算 stale。
+- 派生：加密永续基差 = 永续标记价 − 现货价（两个 tick 都在时计算）。
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import deque
+from typing import Any, Optional
+
+from .config import METRIC_FRESHNESS_MS, MARKET_FRESHNESS_MS, AppConfig
+from .models import (
+    QUALITY_REALTIME,
+    SESSION_247,
+    SESSION_CLOSED,
+    Liquidation,
+    SourceStatus,
+    Tick,
+)
+
+log = logging.getLogger(__name__)
+
+_PRICE_FIELDS = ("price", "change_pct", "bid", "ask", "volume")
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+class SnapshotStore:
+    def __init__(self, config: AppConfig, liquidation_limit: int = 50):
+        self.config = config
+        self._lock = threading.Lock()
+        self._ticks: dict[str, Tick] = {}
+        self._sources: dict[str, SourceStatus] = {}
+        self._liquidations: deque[Liquidation] = deque(maxlen=liquidation_limit)
+        self._version = 0
+
+    # ---------------- 写入（线程安全）----------------
+
+    def update_tick(self, tick: Tick) -> None:
+        with self._lock:
+            cur = self._ticks.get(tick.key)
+            if cur is None:
+                cur = Tick(
+                    key=tick.key,
+                    source=tick.source,
+                    symbol=tick.symbol,
+                    market=tick.market,
+                    quality=tick.quality or QUALITY_REALTIME,
+                    session=tick.session or SESSION_247,
+                )
+                self._ticks[tick.key] = cur
+
+            has_price = any(getattr(tick, f) is not None for f in _PRICE_FIELDS)
+            for f in _PRICE_FIELDS:
+                v = getattr(tick, f)
+                if v is not None:
+                    setattr(cur, f, v)
+            if tick.session is not None:
+                cur.session = tick.session
+            if tick.quality is not None:
+                cur.quality = tick.quality
+            if tick.extra:
+                cur.extra.update(tick.extra)
+            if has_price:
+                cur.ts_recv = now_ms()
+                if tick.ts_exchange is not None:
+                    cur.ts_exchange = tick.ts_exchange
+            self._version += 1
+
+    def update_status(self, status: SourceStatus) -> None:
+        with self._lock:
+            self._sources[status.name] = status
+            self._version += 1
+
+    def add_liquidation(self, liq: Liquidation) -> None:
+        with self._lock:
+            self._liquidations.appendleft(liq)
+            self._version += 1
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    # ---------------- 读取（生成快照）----------------
+
+    def _annotate_metric_ages(self, extra: dict, now: int) -> None:
+        for prefix, threshold in METRIC_FRESHNESS_MS.items():
+            ts = extra.get(f"{prefix}_ts")
+            if not ts:
+                continue
+            age = now - int(ts)
+            extra[f"{prefix}_age_ms"] = age
+            extra[f"{prefix}_stale"] = age > threshold
+
+    def _compute_basis(self, ticks: dict[str, Tick], now: int) -> None:
+        """为加密永续计算基差（需要同 symbol 的现货 tick）。"""
+        spot_by_symbol: dict[str, Tick] = {}
+        for key, t in ticks.items():
+            if key.endswith(".SPOT") and t.price is not None:
+                spot_by_symbol[t.symbol] = t
+        for key, t in ticks.items():
+            if t.market != "crypto" or key.endswith(".SPOT"):
+                continue
+            spot = spot_by_symbol.get(t.symbol)
+            mark = t.extra.get("mark_price")
+            if spot is None or mark is None or spot.price in (None, 0):
+                continue
+            basis = float(mark) - float(spot.price)
+            basis_pct = basis / float(spot.price) * 100.0
+            mark_ts = t.extra.get("mark_ts") or t.ts_recv
+            basis_ts = min(int(mark_ts), int(spot.ts_recv))
+            t.extra["basis"] = round(basis, 6)
+            t.extra["basis_pct"] = round(basis_pct, 6)
+            t.extra["basis_ts"] = basis_ts
+
+    def snapshot(self) -> dict[str, Any]:
+        now = now_ms()
+        with self._lock:
+            # 浅拷贝 tick 列表，派生计算直接改副本的 extra
+            ticks = {
+                k: Tick(
+                    key=t.key, source=t.source, symbol=t.symbol, market=t.market,
+                    price=t.price, change_pct=t.change_pct, bid=t.bid, ask=t.ask,
+                    volume=t.volume, session=t.session, quality=t.quality,
+                    ts_exchange=t.ts_exchange, ts_recv=t.ts_recv,
+                    extra=dict(t.extra),
+                )
+                for k, t in self._ticks.items()
+            }
+            sources = {k: v.to_dict() for k, v in self._sources.items()}
+            liquidations = [l.to_dict() for l in list(self._liquidations)[:20]]
+
+        self._compute_basis(ticks, now)
+
+        out_ticks: dict[str, dict] = {}
+        for key, t in ticks.items():
+            item = self.config.items.get(key)
+            d = t.to_dict()
+            d["label"] = item.label if item else key
+            d["proxy_of"] = item.proxy_of if item else None
+            d["hidden"] = bool(item.hidden) if item else False
+
+            threshold = MARKET_FRESHNESS_MS.get(t.market, 5000)
+            age = (now - t.ts_recv) if t.ts_recv else None
+            d["age_ms"] = age
+            closed = t.session == SESSION_CLOSED
+            if closed:
+                d["stale"] = False
+            elif age is not None and age > threshold:
+                d["stale"] = True
+                d["quality"] = "stale"
+                d["stale_secs"] = round(age / 1000.0, 1)
+            else:
+                d["stale"] = False
+
+            self._annotate_metric_ages(d["extra"], now)
+            out_ticks[key] = d
+
+        return {
+            "type": "snapshot",
+            "server_ts": now,
+            "version": self._version,
+            "sources": sources,
+            "ticks": out_ticks,
+            "liquidations": liquidations,
+        }
+
+    def meta(self) -> dict[str, Any]:
+        """静态元数据：分组、配色、展示项来源标签。"""
+        from .config import MARKET_FRESHNESS_MS, MARKET_UP_COLOR, METRIC_FRESHNESS_MS
+
+        return {
+            "type": "meta",
+            "groups": [
+                {
+                    "id": g.id,
+                    "title": g.title,
+                    "market": g.market,
+                    "keys": g.keys,
+                    "up_color": g.up_color,
+                }
+                for g in self.config.groups
+            ],
+            "items": {
+                k: {
+                    "label": v.label,
+                    "market": v.market,
+                    "symbol": v.symbol,
+                    "source": v.source,
+                    "quality": v.quality,
+                    "proxy_of": v.proxy_of,
+                    "hidden": v.hidden,
+                }
+                for k, v in self.config.items.items()
+            },
+            "freshness_ms": MARKET_FRESHNESS_MS,
+            "metric_freshness_ms": METRIC_FRESHNESS_MS,
+            "up_color": MARKET_UP_COLOR,
+        }

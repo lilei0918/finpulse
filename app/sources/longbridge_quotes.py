@@ -1,0 +1,260 @@
+"""Longbridge 行情源（美股 / A股 / 港股）。
+
+- 使用 AsyncQuoteContext 的推送回调（不用轮询替代实时订阅）。
+- 盘前/盘后/夜盘：Config.from_apikey(..., enable_overnight=True)，
+  push 的 trade_session 与本地交易时段表共同决定 session 字段。
+- 当前凭证可能已过期：连不上时进入 degraded 状态并每 5 分钟重试，
+  不影响其他数据源（BTC/ETH 照常）。
+- 绝不调用任何交易/下单接口。
+
+符号格式（实测/文档）：TSLA.US / 600519.SH / 000001.SZ / .VIX.US
+"""
+from __future__ import annotations
+
+import asyncio
+import inspect
+import logging
+from datetime import datetime, timezone
+from typing import Any, Optional
+from zoneinfo import ZoneInfo
+
+from ..models import (
+    QUALITY_REALTIME,
+    SESSION_CLOSED,
+    SourceStatus,
+    Tick,
+)
+from .base import DataSource, EmitFn, now_ms
+
+log = logging.getLogger(__name__)
+
+US_TZ = ZoneInfo("America/New_York")
+CN_TZ = ZoneInfo("Asia/Shanghai")
+
+_SESSION_MAP = {
+    "Intraday": "regular",
+    "Pre": "pre",
+    "Post": "post",
+    "Overnight": "overnight",
+}
+
+
+def schedule_session(market: str, ts_ms: int) -> str:
+    """本地交易时段表（不处理节假日；节假日会显示为延迟而非休市）。"""
+    dt_utc = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc)
+    if market == "us":
+        dt = dt_utc.astimezone(US_TZ)
+        if dt.weekday() >= 5:
+            return SESSION_CLOSED
+        m = dt.hour * 60 + dt.minute
+        if 4 * 60 <= m < 9 * 60 + 30:
+            return "pre"
+        if 9 * 60 + 30 <= m < 16 * 60:
+            return "regular"
+        if 16 * 60 <= m < 20 * 60:
+            return "post"
+        return "overnight"
+    if market in ("cn", "hk"):
+        dt = dt_utc.astimezone(CN_TZ)
+        if dt.weekday() >= 5:
+            return SESSION_CLOSED
+        m = dt.hour * 60 + dt.minute
+        if market == "cn":
+            if (9 * 60 + 30 <= m < 11 * 60 + 30) or (13 * 60 <= m < 15 * 60):
+                return "regular"
+            return SESSION_CLOSED
+        # HK: 09:30-12:00, 13:00-16:00
+        if (9 * 60 + 30 <= m < 12 * 60) or (13 * 60 <= m < 16 * 60):
+            return "regular"
+        return SESSION_CLOSED
+    return SESSION_CLOSED
+
+
+async def _maybe_await(v: Any) -> Any:
+    if inspect.isawaitable(v):
+        return await v
+    return v
+
+
+class LongbridgeSource(DataSource):
+    name = "longbridge"
+
+    def __init__(self, items, status_cb, app_key: str, app_secret: str,
+                 access_token: str, language: str = "zh-CN"):
+        self.items = [it for it in items if it.source == "longbridge"]
+        self.by_symbol = {it.symbol: it for it in self.items}
+        self.status_cb = status_cb
+        self.app_key = app_key
+        self.app_secret = app_secret
+        self.access_token = access_token
+        self.language = language
+        self._emit: Optional[EmitFn] = None
+        self._task: Optional[asyncio.Task] = None
+        self._stop = False
+        self._ctx = None
+        self._prev_close: dict[str, float] = {}
+        self._connected = False
+        self._detail = "未启动"
+        self._last_msg_ts: Optional[int] = None
+        self._error_count = 0
+        self._reconnects = 0
+        self._last_quote_refresh = 0.0
+
+    # ---------------- 生命周期 ----------------
+
+    async def start(self, emit: EmitFn) -> None:
+        self._emit = emit
+        if not self.items:
+            self._detail = "无展示项"
+            self._push_status()
+            return
+        if not (self.app_key and self.app_secret and self.access_token):
+            self._detail = "凭证未配置（.env 缺 LONGBRIDGE_*）"
+            self._push_status()
+            return
+        self._task = asyncio.create_task(self._run(), name="longbridge")
+
+    async def stop(self) -> None:
+        self._stop = True
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+        self._ctx = None
+        self._connected = False
+        self._push_status()
+
+    def status(self) -> SourceStatus:
+        return SourceStatus(
+            name=self.name,
+            connected=self._connected,
+            last_msg_ts=self._last_msg_ts,
+            error_count=self._error_count,
+            reconnects=self._reconnects,
+            detail=self._detail,
+        )
+
+    def _push_status(self) -> None:
+        try:
+            self.status_cb(self.status())
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ---------------- 主循环 ----------------
+
+    async def _run(self) -> None:
+        while not self._stop:
+            try:
+                await self._connect_and_subscribe()
+                # 连接正常后长驻：会话 ticker + 周期性 REST 刷新
+                await self._serve()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                self._error_count += 1
+                self._reconnects += 1
+                self._connected = False
+                self._detail = f"连接失败：{type(e).__name__}: {str(e)[:80]}（5分钟后重试）"
+                self._push_status()
+                log.warning("[%s] %s", self.name, self._detail)
+                self._ctx = None
+                try:
+                    await asyncio.sleep(300)
+                except asyncio.CancelledError:
+                    raise
+
+    async def _connect_and_subscribe(self) -> None:
+        from longbridge.openapi import AsyncQuoteContext, Config, Language, SubType
+
+        lang = Language.ZH_CN if "zh" in self.language.lower() else Language.EN
+        cfg = Config.from_apikey(
+            app_key=self.app_key,
+            app_secret=self.app_secret,
+            access_token=self.access_token,
+            language=lang,
+            enable_overnight=True,
+            enable_print_quote_packages=False,
+        )
+        loop = asyncio.get_running_loop()
+        ctx = await _maybe_await(AsyncQuoteContext.create(cfg, loop_=loop))
+        ctx.set_on_quote(self._on_push)
+        symbols = list(self.by_symbol.keys())
+        await _maybe_await(ctx.subscribe(symbols, [SubType.Quote]))
+        self._ctx = ctx
+        self._connected = True
+        self._detail = f"已订阅 {len(symbols)} 个符号"
+        self._push_status()
+        log.info("[%s] 已连接并订阅 %d 个符号", self.name, len(symbols))
+        # 首次 REST 拉取，补齐 prev_close 与盘前/盘后/夜盘
+        await self._refresh_quotes()
+
+    async def _serve(self) -> None:
+        """连接正常期间：每 5s 广播 session，每 60s 刷新 prev_close/扩展行情。"""
+        last_session_push = 0.0
+        while not self._stop:
+            now = now_ms()
+            if now - last_session_push > 5000:
+                self._emit_sessions(now)
+                last_session_push = now
+            if now - self._last_quote_refresh * 1000 > 60_000:
+                try:
+                    await self._refresh_quotes()
+                except Exception as e:  # noqa: BLE001
+                    log.debug("[%s] 刷新报价失败: %s", self.name, e)
+            await asyncio.sleep(1)
+
+    def _emit_sessions(self, now: int) -> None:
+        if not self._emit:
+            return
+        for it in self.items:
+            self._emit(Tick(
+                key=it.key, source=self.name, symbol=it.symbol, market=it.market,
+                session=schedule_session(it.market, now), quality=it.quality or QUALITY_REALTIME,
+            ))
+
+    # ---------------- 推送与 REST ----------------
+
+    def _on_push(self, symbol: str, event: Any) -> None:
+        item = self.by_symbol.get(symbol)
+        if item is None or self._emit is None:
+            return
+        try:
+            last = float(event.last_done)
+        except (TypeError, ValueError):
+            return
+        prev = self._prev_close.get(symbol)
+        change = ((last / prev - 1) * 100.0) if prev else None
+        sess = _SESSION_MAP.get(getattr(event.trade_session, "name", ""), None)
+        if sess is None:
+            sess = schedule_session(item.market, now_ms())
+        ts = getattr(event, "timestamp", None)
+        ts_ms = int(ts.timestamp() * 1000) if isinstance(ts, datetime) else now_ms()
+        try:
+            volume = float(event.volume)
+        except (TypeError, ValueError):
+            volume = None
+        self._last_msg_ts = now_ms()
+        self._emit(Tick(
+            key=item.key, source=self.name, symbol=symbol, market=item.market,
+            price=last, change_pct=change, volume=volume,
+            session=sess, quality=item.quality or QUALITY_REALTIME,
+            ts_exchange=ts_ms,
+        ))
+
+    async def _refresh_quotes(self) -> None:
+        if self._ctx is None:
+            return
+        symbols = list(self.by_symbol.keys())
+        resp = await _maybe_await(self._ctx.quote(symbols))
+        for q in resp:
+            symbol = str(getattr(q, "symbol", ""))
+            item = self.by_symbol.get(symbol)
+            if item is None:
+                continue
+            try:
+                prev = float(q.prev_close)
+                if prev:
+                    self._prev_close[symbol] = prev
+            except (TypeError, ValueError):
+                pass
+        self._last_quote_refresh = now_ms() / 1000.0

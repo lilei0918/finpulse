@@ -1,0 +1,209 @@
+"""配置加载：.env + config/*.yaml → 展示项注册表 / 分组 / 数据源参数。"""
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+import yaml
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    load_dotenv = None
+
+log = logging.getLogger(__name__)
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_DIR = ROOT / "config"
+
+# 各市场"新鲜度"阈值(ms)与配色
+MARKET_FRESHNESS_MS = {
+    "crypto": 3000,
+    "macro": 3000,
+    "us": 5000,
+    "cn": 5000,
+    "hk": 5000,
+}
+MARKET_UP_COLOR = {
+    "crypto": "green",   # 绿涨红跌
+    "us": "green",
+    "macro": "green",
+    "cn": "red",         # A股 红涨绿跌
+    "hk": "red",
+}
+SECTION_TITLES = {
+    "crypto": "加密永续",
+    "macro": "宏观（代理）",
+    "cn": "A股自选",
+}
+SECTION_ORDER = ["crypto", "macro", "us", "cn"]
+
+# 附加指标的过期阈值(ms)
+METRIC_FRESHNESS_MS = {
+    "funding": 15_000,
+    "oi": 90_000,
+    "ratio": 90_000,
+    "basis": 15_000,
+    "liq": 60_000,
+}
+
+
+@dataclass
+class DisplayItem:
+    key: str
+    label: str
+    market: str
+    source: str
+    symbol: str
+    quality: str = "realtime"
+    hidden: bool = False
+    proxy_of: Optional[str] = None
+
+
+@dataclass
+class DisplayGroup:
+    id: str
+    title: str
+    market: str
+    keys: list[str] = field(default_factory=list)
+    up_color: str = "green"
+
+
+@dataclass
+class AppConfig:
+    items: dict[str, DisplayItem] = field(default_factory=dict)
+    groups: list[DisplayGroup] = field(default_factory=list)
+    raw_watchlist: dict[str, Any] = field(default_factory=dict)
+    raw_sources: dict[str, Any] = field(default_factory=dict)
+    binance_api_key: str = ""
+    binance_api_secret: str = ""
+    longbridge_app_key: str = ""
+    longbridge_app_secret: str = ""
+    longbridge_access_token: str = ""
+
+
+def _load_yaml(path: Path) -> dict:
+    if not path.exists():
+        log.warning("配置文件不存在: %s", path)
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def _flatten_sources(raw: dict) -> dict[str, dict]:
+    """把 sources.yaml 的分节结构拍平成 key -> spec。"""
+    mapping: dict[str, dict] = {}
+    for section, entries in raw.items():
+        if not isinstance(entries, dict):
+            continue
+        for key, spec in entries.items():
+            if not isinstance(spec, dict):
+                continue
+            spec = dict(spec)
+            spec.setdefault("source", section)
+            mapping[key] = spec
+    return mapping
+
+
+def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayItem], list[DisplayGroup]]:
+    items: dict[str, DisplayItem] = {}
+    groups: list[DisplayGroup] = []
+
+    def register(key: str, label: str, market: str) -> None:
+        if key in items:
+            return
+        spec = sources.get(key, {})
+        if not spec:
+            log.warning("展示项 %s 未在 sources.yaml 中找到数据源映射", key)
+        src = spec.get("source", "")
+        items[key] = DisplayItem(
+            key=key,
+            label=label,
+            market=market,
+            source=src,
+            symbol=spec.get("symbol", key),
+            quality=spec.get("quality", "realtime"),
+            hidden=bool(spec.get("hidden", False)),
+            proxy_of=spec.get("proxy_of"),
+        )
+
+    # crypto / macro 是扁平列表；us 是分组列表；cn 是 {items: [...]}
+    for section in ("crypto", "macro"):
+        for entry in watchlist.get(section, []) or []:
+            if not isinstance(entry, dict):
+                continue
+            key = entry["key"]
+            register(key, entry.get("label", key), entry.get("market", section))
+            groups.append(DisplayGroup(
+                id=f"{section}:{key}",
+                title=entry.get("label", key),
+                market=entry.get("market", section),
+                keys=[key],
+                up_color=MARKET_UP_COLOR.get(entry.get("market", section), "green"),
+            ))
+
+    for entry in watchlist.get("us", []) or []:
+        if not isinstance(entry, dict):
+            continue
+        group_items = entry.get("items", []) or []
+        keys = []
+        for it in group_items:
+            key = it["key"]
+            register(key, it.get("label", key), it.get("market", "us"))
+            keys.append(key)
+        groups.append(DisplayGroup(
+            id=f"us:{entry.get('group', 'group')}",
+            title=entry.get("group", "美股"),
+            market="us",
+            keys=keys,
+            up_color=MARKET_UP_COLOR["us"],
+        ))
+
+    cn = watchlist.get("cn", {}) or {}
+    cn_keys = []
+    for it in cn.get("items", []) or []:
+        if not isinstance(it, dict):
+            continue
+        key = it["key"]
+        register(key, it.get("label", key), it.get("market", "cn"))
+        cn_keys.append(key)
+    if cn_keys:
+        groups.append(DisplayGroup(
+            id="cn:watchlist",
+            title=SECTION_TITLES["cn"],
+            market="cn",
+            keys=cn_keys,
+            up_color=MARKET_UP_COLOR["cn"],
+        ))
+
+    # 隐藏项（如现货，仅供计算基差）：只注册，不显示
+    for key, spec in sources.items():
+        if spec.get("hidden"):
+            register(key, key, "crypto")
+
+    return items, groups
+
+
+def load_config() -> AppConfig:
+    if load_dotenv is not None:
+        load_dotenv(ROOT / ".env")
+
+    watchlist = _load_yaml(CONFIG_DIR / "watchlist.yaml")
+    raw_sources = _load_yaml(CONFIG_DIR / "sources.yaml")
+    sources = _flatten_sources(raw_sources)
+    items, groups = _build_registry(watchlist, sources)
+
+    return AppConfig(
+        items=items,
+        groups=groups,
+        raw_watchlist=watchlist,
+        raw_sources=raw_sources,
+        binance_api_key=os.environ.get("BINANCE_API_KEY", ""),
+        binance_api_secret=os.environ.get("BINANCE_API_SECRET", ""),
+        longbridge_app_key=os.environ.get("LONGBRIDGE_APP_KEY", ""),
+        longbridge_app_secret=os.environ.get("LONGBRIDGE_APP_SECRET", ""),
+        longbridge_access_token=os.environ.get("LONGBRIDGE_ACCESS_TOKEN", ""),
+    )
