@@ -68,7 +68,7 @@
         <div class="modal-head">
           <div class="modal-title">
             <span id="kl-sym" class="kl-sym"></span>
-            <span class="mk-perp">永续</span>
+            <span id="kl-tag" class="mk-perp">永续</span>
             <span id="kl-name" class="kl-name"></span>
           </div>
           <div class="modal-quote">
@@ -91,6 +91,7 @@
               <button data-ma="10">MA10</button>
               <button data-ma="20">MA20</button>
               <button data-ma="60">MA60</button>
+              <button data-ma="200">MA200</button>
             </div>
             <a id="kl-tv" class="kl-tv" target="_blank" rel="noopener">TradingView ↗</a>
             <button id="kl-close" class="kl-close" title="关闭 (Esc)">×</button>
@@ -98,8 +99,10 @@
         </div>
         <div class="kl-chart-wrap">
           <div id="kl-chart" class="kl-chart"></div>
-          <div id="kl-legend" class="kl-legend"></div>
-          <div id="kl-range" class="kl-range"></div>
+          <div id="kl-legend" class="kl-legend">
+            <div id="kl-ohlc"></div>
+            <div id="kl-extremes" class="kl-extremes"></div>
+          </div>
         </div>
         <div id="kl-status" class="kl-status">—</div>
       </div>

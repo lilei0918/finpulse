@@ -5,7 +5,9 @@ import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -13,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import load_config
-from .futu_auth import FutuCredentials
+from .futu_auth import API_HOST, FutuCredentials
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
 from .sources.futu_quotes import FutuSource
@@ -32,6 +34,8 @@ log = logging.getLogger("tboard")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 BINANCE_FAPI = "https://fapi.binance.com"
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
+# 富途 ktype：1=1m, 6=5m, 7=15m, 9=60m, 15=240m, 2=日, 3=周, 4=月
+FUTU_KTYPE = {"1m": 1, "5m": 6, "15m": 7, "1h": 9, "4h": 15, "1d": 2, "1w": 3, "1M": 4}
 
 
 class ConnectionManager:
@@ -87,6 +91,9 @@ async def lifespan(app: FastAPI):
     store = SnapshotStore(cfg)
     app.state.store = store
     app.state.sources = build_sources(cfg, store)
+    app.state.futu_creds = next(
+        (s.creds for s in app.state.sources if getattr(s, "name", "") == "futu"), None
+    )
 
     for src in app.state.sources:
         try:
@@ -162,6 +169,75 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
                 break
             end = int(data[0][0]) - 1
             if end <= 0:
+                break
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)
+    return JSONResponse(bars)
+
+
+@app.get("/api/futu-klines")
+async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
+    """富途历史 K 线（只读），转为 Binance 风格数组，支持分页拉取。
+
+    仅允许已配置的富途标的。分钟级 extended_time=1（含盘前盘后）。
+    """
+    store: SnapshotStore = app.state.store
+    allowed = {it.symbol for it in store.config.items.values() if it.source == "futu"}
+    if symbol not in allowed:
+        return JSONResponse({"error": "symbol not allowed"}, status_code=400)
+    ktype = FUTU_KTYPE.get(interval)
+    if ktype is None:
+        return JSONResponse({"error": "invalid interval"}, status_code=400)
+    limit = max(10, min(int(limit), 5000))
+    creds = app.state.futu_creds
+    if creds is None:
+        return JSONResponse({"error": "futu credentials unavailable"}, status_code=503)
+
+    client = app.state.http
+    path = f"/api/v1.0/quote/{symbol}/history-kline"
+    end = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%d")
+    extended = 1 if interval in ("1m", "5m", "15m", "1h", "4h") else 0
+
+    bars: list = []
+    remaining = limit
+    next_time = None
+    try:
+        while remaining > 0:
+            params = {
+                "ktype": ktype, "autype": 1,
+                "num": min(370, remaining), "extended_time": extended,
+            }
+            if next_time:
+                params["next_time"] = next_time
+            else:
+                params["end"] = end
+            query = urlencode(params)
+            headers = await creds.headers("GET", path, query=query)
+            r = await client.get(API_HOST + path + "?" + query, headers=headers)
+            r.raise_for_status()
+            d = r.json()
+            if d.get("ret_code") not in (0, None):
+                return JSONResponse(
+                    {"error": f"futu ret_code={d.get('ret_code')} {d.get('ret_msg')}"},
+                    status_code=502,
+                )
+            data = d.get("data") or {}
+            page = data.get("kline_list") or []
+            if not page:
+                break
+            prec = int(data.get("volume_precision") or 0)
+            mapped = []
+            for k in page:
+                vol = float(k.get("volume") or 0)
+                if prec:
+                    vol /= 10 ** prec
+                mapped.append([k.get("time_key"), k.get("open"), k.get("high"),
+                               k.get("low"), k.get("close"), vol])
+            bars = mapped + bars
+            remaining -= len(page)
+            has_more = bool((d.get("pagination") or {}).get("has_more"))
+            next_time = data.get("next_time")
+            if not has_more or not next_time:
                 break
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)

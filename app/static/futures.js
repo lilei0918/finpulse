@@ -10,6 +10,10 @@ const KL_LIMIT = {
   "1m": 3000, "5m": 3000, "15m": 3000, "1h": 5000, "4h": 5000,
   "1d": 20000, "1w": 20000, "1M": 20000,
 };
+const FUTU_LIMIT = {
+  "1m": 740, "5m": 740, "15m": 740, "1h": 1480, "4h": 1480,
+  "1d": 5000, "1w": 5000, "1M": 5000,
+};
 const KL_INTERVALS = new Set(Object.keys(KL_LIMIT));
 let pendingInterval = null;
 const SESSION_LABEL = { pre: "盘前", post: "盘后", overnight: "夜盘", regular: "盘中", closed: "休市", "24x7": "24h" };
@@ -35,8 +39,8 @@ const state = {
 
 const kl = {
   chart: null, series: null, ro: null, timer: null,
-  key: null, symbol: null, interval: "1m", needFit: true, bars: [],
-  volumeSeries: null, maSeries: {}, showMA: { 5: true, 10: false, 20: false, 60: false },
+  key: null, symbol: null, source: null, interval: "1m", needFit: true, bars: [],
+  volumeSeries: null, maSeries: {}, showMA: { 5: true, 10: false, 20: false, 60: false, 200: false },
   highLine: null, lowLine: null, hovering: false,
 };
 
@@ -157,7 +161,7 @@ function buildRows(meta) {
   const open = params.get("open");
   const qi = params.get("interval");
   if (qi && KL_INTERVALS.has(qi)) pendingInterval = qi;
-  if (open && state.refs[open]) openKline(open);
+  if (open && (state.refs[open] || state.futuRefs[open])) openKline(open);
 }
 
 function buildFutu(meta) {
@@ -177,7 +181,7 @@ function buildFutu(meta) {
   for (const key of keys) {
     const item = meta.items[key];
     if (!item) continue;
-    const card = el("div", "mk-card static");
+    const card = el("div", "mk-card");
     card.dataset.key = key;
 
     const head = el("div", "mk-card-head");
@@ -197,6 +201,7 @@ function buildFutu(meta) {
     card.appendChild(head);
     card.appendChild(name);
     card.appendChild(foot);
+    card.addEventListener("click", () => openKline(key));
     grid.appendChild(card);
 
     state.futuRefs[key] = {
@@ -399,10 +404,14 @@ function updateHighLow(data) {
     { time: hiBar.time, position: "aboveBar", color: "#f6465d", shape: "arrowDown", text: "最高 " + fmtPrice(hi) },
     { time: loBar.time, position: "belowBar", color: "#0ecb81", shape: "arrowUp", text: "最低 " + fmtPrice(lo) },
   ]);
+  const ext = document.getElementById("kl-extremes");
+  if (ext) {
+    ext.innerHTML = `载入区间 最高 <span class="hi">${fmtPrice(hi)}</span> · 最低 <span class="lo">${fmtPrice(lo)}</span>`;
+  }
 }
 
 function updateLegend(bar, vol) {
-  const el = document.getElementById("kl-legend");
+  const el = document.getElementById("kl-ohlc");
   if (!bar) { el.innerHTML = ""; return; }
   const up = bar.close >= bar.open;
   const chg = bar.open ? ((bar.close - bar.open) / bar.open) * 100 : 0;
@@ -417,23 +426,11 @@ function updateLegend(bar, vol) {
 
 function showLastLegend() {
   if (!kl.bars.length) {
-    document.getElementById("kl-legend").innerHTML = "";
+    document.getElementById("kl-ohlc").innerHTML = "";
     return;
   }
   const b = kl.bars[kl.bars.length - 1];
   updateLegend(b, b.volume);
-}
-
-function updateRangeStats() {
-  const el = document.getElementById("kl-range");
-  if (!kl.bars.length) { el.textContent = ""; return; }
-  let hi = -Infinity;
-  let lo = Infinity;
-  for (const b of kl.bars) {
-    if (b.high > hi) hi = b.high;
-    if (b.low < lo) lo = b.low;
-  }
-  el.textContent = hi !== -Infinity ? `数据区间 高 ${fmtPrice(hi)} / 低 ${fmtPrice(lo)}` : "";
 }
 
 function openKline(key) {
@@ -441,9 +438,11 @@ function openKline(key) {
   if (!item || !window.LightweightCharts) return;
   kl.key = key;
   kl.symbol = item.symbol;
+  kl.source = item.source || "";
   kl.bars = [];
   document.getElementById("kl-sym").textContent = item.symbol;
   document.getElementById("kl-name").textContent = item.label || "";
+  document.getElementById("kl-tag").textContent = item.source === "futu" ? "美股" : "永续";
   document.getElementById("kline-modal").classList.remove("hidden");
   document.getElementById("kline-modal").setAttribute("aria-hidden", "false");
   updateModalQuote();
@@ -489,8 +488,15 @@ function openKline(key) {
 
   // 均线
   kl.maSeries = {};
-  const maColors = { 5: "#fcd535", 10: "#2dbdb6", 20: "#b18cff", 60: "#929aa5" };
-  for (const p of [5, 10, 20, 60]) {
+  const maColors = { 5: "#fcd535", 10: "#2dbdb6", 20: "#b18cff", 60: "#929aa5", 200: "#ff9f43" };
+  const maParam = new URLSearchParams(location.search).get("ma");
+  if (maParam) {
+    for (const p of maParam.split(",")) {
+      const n = Number(p);
+      if (n in kl.showMA) kl.showMA[n] = true;
+    }
+  }
+  for (const p of [5, 10, 20, 60, 200]) {
     const s = chart.addLineSeries({
       color: maColors[p],
       lineWidth: 1,
@@ -525,8 +531,10 @@ function openKline(key) {
     updateLegend(bar, v ? v.value : null);
   });
   const tvEl = document.getElementById("kl-tv");
-  tvEl.href = "https://www.tradingview.com/chart/?symbol=" +
-    encodeURIComponent("BINANCE:" + item.symbol + ".P");
+  const tvSymbol = item.source === "futu"
+    ? "NASDAQ:" + String(item.symbol).replace(/^US\./i, "")
+    : "BINANCE:" + item.symbol + ".P";
+  tvEl.href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(tvSymbol);
 
   if (kl.ro) kl.ro.disconnect();
   kl.ro = new ResizeObserver(() => {
@@ -537,8 +545,6 @@ function openKline(key) {
 
   kl.needFit = true;
   loadKlines();
-  if (kl.timer) clearInterval(kl.timer);
-  kl.timer = setInterval(loadKlines, 10000);
 }
 
 async function loadKlines() {
@@ -546,8 +552,13 @@ async function loadKlines() {
   const status = document.getElementById("kl-status");
   status.textContent = `加载 ${kl.symbol} ${kl.interval} K线…`;
   try {
-    const limit = KL_LIMIT[kl.interval] || 3000;
-    const url = `/api/klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`;
+    const isFutu = kl.source === "futu";
+    const limit = isFutu
+      ? (FUTU_LIMIT[kl.interval] || 1500)
+      : (KL_LIMIT[kl.interval] || 3000);
+    const url = isFutu
+      ? `/api/futu-klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`
+      : `/api/klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`;
     const r = await fetch(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const raw = await r.json();
@@ -563,7 +574,7 @@ async function loadKlines() {
       value: b.volume,
       color: b.close >= b.open ? "rgba(246, 70, 93, .45)" : "rgba(14, 203, 129, .45)",
     })));
-    for (const p of [5, 10, 20, 60]) {
+    for (const p of [5, 10, 20, 60, 200]) {
       if (kl.maSeries[p]) kl.maSeries[p].setData(calcMA(data, p));
     }
     updateHighLow(data);
@@ -572,7 +583,6 @@ async function loadKlines() {
       kl.chart.timeScale().fitContent();
       kl.needFit = false;
     }
-    setTimeout(updateRangeStats, 0);
     const first = data.length ? new Date(data[0].time * 1000) : null;
     const lastBar = data.length ? new Date(data[data.length - 1].time * 1000) : null;
     const range = first && lastBar
@@ -608,7 +618,7 @@ function updateKlineFromTick(t) {
   }
 
   // 实时更新 MA 末值
-  for (const p of [5, 10, 20, 60]) {
+  for (const p of [5, 10, 20, 60, 200]) {
     const s = kl.maSeries[p];
     if (!s || kl.bars.length < p) continue;
     let sum = 0;
@@ -626,14 +636,15 @@ function closeKline() {
   if (kl.chart) { kl.chart.remove(); kl.chart = null; kl.series = null; }
   kl.key = null;
   kl.symbol = null;
+  kl.source = null;
   kl.bars = [];
   kl.volumeSeries = null;
   kl.maSeries = {};
   kl.highLine = null;
   kl.lowLine = null;
   kl.hovering = false;
-  document.getElementById("kl-legend").innerHTML = "";
-  document.getElementById("kl-range").textContent = "";
+  document.getElementById("kl-ohlc").innerHTML = "";
+  document.getElementById("kl-extremes").innerHTML = "";
 }
 
 function updateModalQuote() {

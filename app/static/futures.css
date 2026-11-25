@@ -336,6 +336,9 @@
 .kl-legend .lg-l { color: var(--down-green); }
 .kl-legend .up { color: var(--up-red); }
 .kl-legend .down { color: var(--down-green); }
+.kl-extremes { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--border); font-size: 10.5px; color: var(--muted); }
+.kl-extremes .hi { color: var(--up-red); }
+.kl-extremes .lo { color: var(--down-green); }
 .kl-range {
   position: absolute;
   bottom: 8px;
