@@ -154,39 +154,72 @@ class LongbridgeSource(DataSource):
                 self._error_count += 1
                 self._reconnects += 1
                 self._connected = False
-                self._detail = f"连接失败：{type(e).__name__}: {str(e)[:80]}（5分钟后重试）"
+                msg = str(e)
+                if any(k in msg for k in ("401003", "token expired", "401102", "revoked")):
+                    friendly = "凭证已过期/失效，需续期（open.longbridge.com 或 longbridge auth login）"
+                else:
+                    friendly = f"{type(e).__name__}: {msg[:60]}"
+                self._detail = f"{friendly}，5 分钟后重试"
                 self._push_status()
-                log.warning("[%s] %s", self.name, self._detail)
+                log.warning("[%s] 连接失败: %s", self.name, friendly)
                 self._ctx = None
                 try:
                     await asyncio.sleep(300)
                 except asyncio.CancelledError:
                     raise
 
+    def _oauth_client_id(self) -> str:
+        import glob
+        import os
+
+        env = os.environ.get("LONGBRIDGE_CLIENT_ID", "")
+        if env:
+            return env
+        files = glob.glob(os.path.expanduser("~/.longbridge/openapi/tokens/*"))
+        return os.path.basename(files[0]) if files else ""
+
     async def _connect_and_subscribe(self) -> None:
-        from longbridge.openapi import AsyncQuoteContext, Config, Language, SubType
+        from longbridge.openapi import AsyncQuoteContext, Config, Language, OAuthBuilder, SubType
 
         lang = Language.ZH_CN if "zh" in self.language.lower() else Language.EN
-        cfg = Config.from_apikey(
-            app_key=self.app_key,
-            app_secret=self.app_secret,
-            access_token=self.access_token,
-            language=lang,
-            enable_overnight=True,
-            enable_print_quote_packages=False,
-        )
         loop = asyncio.get_running_loop()
-        ctx = await _maybe_await(AsyncQuoteContext.create(cfg, loop_=loop))
-        ctx.set_on_quote(self._on_push)
         symbols = list(self.by_symbol.keys())
-        await _maybe_await(ctx.subscribe(symbols, [SubType.Quote]))
-        self._ctx = ctx
-        self._connected = True
-        self._detail = f"已订阅 {len(symbols)} 个符号"
-        self._push_status()
-        log.info("[%s] 已连接并订阅 %d 个符号", self.name, len(symbols))
-        # 首次 REST 拉取，补齐 prev_close 与盘前/盘后/夜盘
-        await self._refresh_quotes()
+
+        candidates = []
+        client_id = self._oauth_client_id()
+        if client_id:
+            def _oauth_cfg():
+                oauth = OAuthBuilder(client_id).build(lambda url: log.info("OAuth URL: %s", url))
+                return Config.from_oauth(oauth)
+            candidates.append(("OAuth", _oauth_cfg))
+        if self.app_key and self.app_secret and self.access_token:
+            candidates.append(("API Key", lambda: Config.from_apikey(
+                app_key=self.app_key, app_secret=self.app_secret,
+                access_token=self.access_token, language=lang,
+                enable_overnight=True, enable_print_quote_packages=False,
+            )))
+        if not candidates:
+            raise RuntimeError("未配置 Longbridge 凭证")
+
+        last_err: Optional[Exception] = None
+        for label, make_cfg in candidates:
+            try:
+                cfg = make_cfg()
+                ctx = await _maybe_await(AsyncQuoteContext.create(cfg, loop_=loop))
+                ctx.set_on_quote(self._on_push)
+                await _maybe_await(ctx.subscribe(symbols, [SubType.Quote]))
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                log.warning("[%s] %s 认证/订阅失败: %s", self.name, label, str(e)[:120])
+                continue
+            self._ctx = ctx
+            self._connected = True
+            self._detail = f"已订阅 {len(symbols)} 个符号（{label}）"
+            self._push_status()
+            log.info("[%s] 已连接并订阅 %d 个符号（%s）", self.name, len(symbols), label)
+            await self._refresh_quotes()
+            return
+        raise last_err or RuntimeError("Longbridge 连接失败")
 
     async def _serve(self) -> None:
         """连接正常期间：每 5s 广播 session，每 60s 刷新 prev_close/扩展行情。"""

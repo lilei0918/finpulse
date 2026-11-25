@@ -74,30 +74,77 @@ def report_section(name, results):
             print(f"    overnight={ov}")
 
 
-def main():
+def _detect_oauth_client_id() -> str:
+    """从 ~/.longbridge/openapi/tokens/<client_id> 自动识别 OAuth client_id。"""
+    env = os.environ.get("LONGBRIDGE_CLIENT_ID", "")
+    if env:
+        return env
+    import glob
+
+    files = glob.glob(os.path.expanduser("~/.longbridge/openapi/tokens/*"))
+    if files:
+        return os.path.basename(files[0])
+    return ""
+
+
+def _build_quote_context():
+    """依次尝试 OAuth（CLI 登录）与 API Key（控制台 token），返回第一个可用的 ctx。"""
+    from longbridge.openapi import Config, Language, QuoteContext
+
     app_key = os.environ.get("LONGBRIDGE_APP_KEY", "")
     app_secret = os.environ.get("LONGBRIDGE_APP_SECRET", "")
     access_token = os.environ.get("LONGBRIDGE_ACCESS_TOKEN", "")
-    if not (app_key and app_secret and access_token):
-        print("✗ LONGBRIDGE_APP_KEY / APP_SECRET / ACCESS_TOKEN 未在 .env 中设置",
-              file=sys.stderr)
-        sys.exit(1)
 
+    attempts = []
+    client_id = _detect_oauth_client_id()
+    if client_id:
+        def _oauth():
+            from longbridge.openapi import OAuthBuilder
+
+            oauth = OAuthBuilder(client_id).build(lambda url: print("OAuth 授权 URL:", url))
+            return Config.from_oauth(oauth)
+
+        attempts.append(("OAuth", _oauth))
+    if app_key and app_secret and access_token:
+        attempts.append((
+            "API Key",
+            lambda: Config.from_apikey(
+                app_key=app_key, app_secret=app_secret, access_token=access_token,
+                language=Language.ZH_CN, enable_overnight=True,
+                enable_print_quote_packages=False,
+            ),
+        ))
+
+    if not attempts:
+        print("✗ 未配置 Longbridge 凭证（.env 的 LONGBRIDGE_* 或 CLI OAuth）", file=sys.stderr)
+        return None, None
+
+    for label, make in attempts:
+        try:
+            cfg = make()
+            ctx = QuoteContext(cfg)
+            # 用一次廉价查询确认凭证可用
+            ctx.quote(["AAPL.US"])
+            print(f"✓ 使用 {label} 认证成功 (SDK longbridge 5.x)")
+            return ctx, label
+        except Exception as e:  # noqa: BLE001
+            print(f"✗ {label} 认证失败: {str(e)[:160]}")
+    return None, None
+
+
+def main():
     try:
-        from longbridge.openapi import Config, Language, QuoteContext
+        import longbridge  # noqa: F401
     except ImportError as e:
-        print(f"✗ longbridge SDK 未安装: {e}", file=sys.stderr)
+        print(f"✗ longbridge SDK 未安装: {e}（uv sync 后重试）", file=sys.stderr)
         sys.exit(1)
 
-    cfg = Config.from_apikey(
-        app_key=app_key,
-        app_secret=app_secret,
-        access_token=access_token,
-        language=Language.ZH_CN,
-        enable_print_quote_packages=False,
-    )
-    ctx = QuoteContext(cfg)
-    print(f"✓ QuoteContext 已连接 (SDK longbridge 5.x)")
+    ctx, label = _build_quote_context()
+    if ctx is None:
+        print("\n提示：凭证已过期或未配置。请：", file=sys.stderr)
+        print("  1) 到 open.longbridge.com → 密钥管理 重新生成 Access Token 填入 .env；或", file=sys.stderr)
+        print("  2) 运行 `longbridge auth login` 走 OAuth 授权。", file=sys.stderr)
+        sys.exit(2)
     print(f"  当前时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S %Z')}")
 
     def probe(symbols):

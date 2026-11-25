@@ -288,6 +288,7 @@ function buildTable(keys, market) {
   thead.appendChild(htr);
   table.appendChild(thead);
   const tbody = el("tbody");
+  const rows = [];
   for (const key of keys) {
     const item = state.meta.items[key];
     if (!item) continue;
@@ -304,9 +305,33 @@ function buildTable(keys, market) {
     tr.appendChild(tdChg);
     tr.appendChild(tdSess);
     tbody.appendChild(tr);
-    state.rowRefs[key] = { tr, price: tdPrice, chg: tdChg, session: tdSess };
+    rows.push(tr);
+    if (!state.rowRefs[key]) state.rowRefs[key] = [];
+    state.rowRefs[key].push({ tr, price: tdPrice, chg: tdChg, session: tdSess });
   }
   table.appendChild(tbody);
+
+  // 点击"价格"/"涨跌幅"表头排序
+  let sortDir = {};
+  const headers = htr.querySelectorAll("th");
+  const applySort = (field, dir) => {
+    const sorted = rows.slice().sort((a, b) => {
+      const ta = state.ticks[a.dataset.key];
+      const tb = state.ticks[b.dataset.key];
+      const va = ta && ta[field] !== null && ta[field] !== undefined ? ta[field] : -Infinity;
+      const vb = tb && tb[field] !== null && tb[field] !== undefined ? tb[field] : -Infinity;
+      return dir === "asc" ? va - vb : vb - va;
+    });
+    for (const r of sorted) tbody.appendChild(r);
+  };
+  [["价格", "price", 1], ["涨跌幅", "change_pct", 2]].forEach(([label, field, idx]) => {
+    headers[idx].style.cursor = "pointer";
+    headers[idx].title = "点击排序";
+    headers[idx].addEventListener("click", () => {
+      sortDir[field] = sortDir[field] === "desc" ? "asc" : "desc";
+      applySort(field, sortDir[field]);
+    });
+  });
   return table;
 }
 
@@ -425,27 +450,29 @@ function updateMacro(ticks) {
 }
 
 function updateRows(ticks) {
-  for (const [key, ref] of Object.entries(state.rowRefs)) {
+  for (const [key, refs] of Object.entries(state.rowRefs)) {
     const t = ticks[key];
     if (!t) continue;
     const prev = state.ticks[key];
-    flash(ref.price, prev ? prev.price : undefined, t.price);
-    ref.price.textContent = fmtNum(t.price);
-    ref.price.className = upDownClass(t.change_pct);
-    ref.chg.textContent = fmtPct(t.change_pct);
-    ref.chg.className = upDownClass(t.change_pct);
-    ref.session.innerHTML = "";
-    const sess = t.session || "";
-    if (sess === "closed") {
-      ref.tr.classList.remove("stale");
-      ref.session.appendChild(el("span", "badge closed", "休市"));
-    } else if (t.stale) {
-      ref.tr.classList.add("stale");
-      ref.session.appendChild(el("span", "badge stale", "延迟 " + Math.round((t.age_ms || 0) / 1000) + "s"));
-    } else {
-      ref.tr.classList.remove("stale");
-      const map = { pre: "盘前", regular: "盘中", post: "盘后", overnight: "夜盘" };
-      ref.session.appendChild(el("span", "badge " + sess, map[sess] || "实时"));
+    for (const ref of refs) {
+      flash(ref.price, prev ? prev.price : undefined, t.price);
+      ref.price.textContent = fmtNum(t.price);
+      ref.price.className = upDownClass(t.change_pct);
+      ref.chg.textContent = fmtPct(t.change_pct);
+      ref.chg.className = upDownClass(t.change_pct);
+      ref.session.innerHTML = "";
+      const sess = t.session || "";
+      if (sess === "closed") {
+        ref.tr.classList.remove("stale");
+        ref.session.appendChild(el("span", "badge closed", "休市"));
+      } else if (t.stale) {
+        ref.tr.classList.add("stale");
+        ref.session.appendChild(el("span", "badge stale", "延迟 " + Math.round((t.age_ms || 0) / 1000) + "s"));
+      } else {
+        ref.tr.classList.remove("stale");
+        const map = { pre: "盘前", regular: "盘中", post: "盘后", overnight: "夜盘" };
+        ref.session.appendChild(el("span", "badge " + sess, map[sess] || "实时"));
+      }
     }
   }
 }
