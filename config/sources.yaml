@@ -62,3 +62,17 @@ futu:
   # A股指数（需权限）：
   # SH000001.CN: { symbol: SH.000001 }
   # SZ399001.CN: { symbol: SZ.399001 }
+
+  # ==== 指数 / 收益率 / 个股（2026-11-25 实测有报价）====
+  VIX.US:   { symbol: US..VIX }
+  DXY.US:   { symbol: FX.USDindex }
+  US30Y.US: { symbol: US..TYX, scale: 0.1, suffix: "%" }   # Cboe 30Y 收益率 ×10
+  US10Y.US: { symbol: US..TNX, scale: 0.1, suffix: "%" }   # Cboe 10Y 收益率 ×10
+  ANT.US:   { symbol: US.ANT }
+
+  # ==== 期货主连（需 CME 期货行情权限；当前账户无权限则不显示）====
+  VX.US: { symbol: US.VXmain }
+  ES.US: { symbol: US.ESmain }
+  NQ.US: { symbol: US.NQmain }
+  YM.US: { symbol: US.YMmain }
+  GC.US: { symbol: US.GCmain }

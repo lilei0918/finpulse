@@ -239,6 +239,8 @@ class FutuSource(DataSource):
             extra["future_position"] = s.get("future_position")
             extra["future_last_settle"] = s.get("future_last_settle_price")
 
+        scale = getattr(item, "scale", 1.0) or 1.0
+
         def _f(v):
             try:
                 return float(v) if v not in (None, "") else None
@@ -247,7 +249,7 @@ class FutuSource(DataSource):
 
         self._emit(Tick(
             key=item.key, source=self.name, symbol=code, market=item.market,
-            price=float(price),
+            price=float(price) * scale,
             change_pct=_f(change),
             bid=_f(s.get("bid_price")), ask=_f(s.get("ask_price")),
             volume=_f(s.get("volume")),

@@ -64,6 +64,8 @@ class DisplayItem:
     hidden: bool = False
     proxy_of: Optional[str] = None
     prominent: bool = False
+    scale: float = 1.0
+    suffix: str = ""
 
 
 @dataclass
@@ -130,6 +132,8 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
             hidden=bool(spec.get("hidden", False)),
             proxy_of=spec.get("proxy_of"),
             prominent=prominent,
+            scale=float(spec.get("scale", 1.0) or 1.0),
+            suffix=str(spec.get("suffix", "") or ""),
         )
 
     # crypto / macro 是扁平列表；us 是分组列表；cn 是 {items: [...]}

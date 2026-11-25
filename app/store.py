@@ -196,6 +196,7 @@ class SnapshotStore:
                     "quality": v.quality,
                     "proxy_of": v.proxy_of,
                     "hidden": v.hidden,
+                    "suffix": v.suffix,
                 }
                 for k, v in self.config.items.items()
             },

@@ -88,17 +88,22 @@ Binance USDⓈ-M Futures 将 WS 拆成三个路由端点，**未带路由路径�
 | 美股 ETF | ✅ SPY / QQQ / DIA / IWM / VIXY / UUP / SMH / GDX / TLT / IBIT / USO 全部可用 |
 | 港股 | ✅ HK.00700、恒指 HK.800000 |
 | A股（SH/SZ） | ❌ 0/4，无行情权限 |
-| 美股指数（US.DJI / SPX / IXIC） | ❌ 官方不支持美国指数行情 |
-| 美股期货（US.ESmain 等） | ⚠️ `future-info` 7/7 有效，但快照 0/7 → **无期货行情权限** |
+| 美股指数 | ✅ `US..DJI` / `US..SPX` / `US..IXIC` / `US..VIX`（注意双点前缀） |
+| 美元指数 | ✅ `FX.USDindex` |
+| 美债收益率 | ✅ `US..TYX`（30Y）/ `US..TNX`（10Y），值为收益率×10；`BD.US30Y`/`BD.US10Y` 无权限 |
+| Anthropic | ✅ `US.ANT` |
+| 美股期货（US.ESmain 等） | ⚠️ `future-info` 有效，但快照 0/7 → **无期货行情权限** |
 
 ### 2.4 因此的映射（当前账户）
 
 | 需求 | 当前实现 |
 |---|---|
-| VIX 恐慌指数 | `US.VIXY` ETF 代理（quality=proxy） |
-| 美元指数 | `US.UUP` ETF 代理（proxy） |
-| 标普500 / 纳指100 / 道指 / 罗素2000 | `US.SPY` / `US.QQQ` / `US.DIA` / `US.IWM`（proxy） |
-| 真·股指期货 | 顶部 TradingView Ticker Tape：ES / NQ / YM / RTY |
+| VIX 恐慌指数 | ✅ `US..VIX`（真实指数） |
+| 美元指数 | ✅ `FX.USDindex`（真实） |
+| 标普500 / 纳指综合 / 道指 | ✅ `US..SPX` / `US..IXIC` / `US..DJI`（真实指数） |
+| 30Y / 10Y 美债收益率 | ✅ `US..TYX` / `US..TNX`（×10，界面显示为 %） |
+| Anthropic | ✅ `US.ANT` |
+| 真·股指期货 | ⚠️ `US.ESmain/NQmain/YMmain/VXmain/GCmain` 代码有效，但无 CME 行情权限；页面用 ETF 代理 + TradingView 对照 |
 | A股 | 面板保留，明确提示"无权限" |
 
 > 开通权限后即可切真值：

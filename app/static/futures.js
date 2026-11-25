@@ -6,7 +6,13 @@
 
 const TURNOVER_MIN = 10_000_000;
 const INTERVAL_SEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
-const SESSION_LABEL = { pre: "盘前", post: "盘后", overnight: "夜盘", regular: "盘中", closed: "休市" };
+const SESSION_LABEL = { pre: "盘前", post: "盘后", overnight: "夜盘", regular: "盘中", closed: "休市", "24x7": "24h" };
+const TICKER_ALIAS = {
+  "US..VIX": "VIX",
+  "US..TYX": "US30Y",
+  "US..TNX": "US10Y",
+  "FX.USDindex": "DXY",
+};
 
 const state = {
   meta: null,
@@ -147,7 +153,8 @@ function buildFutu(meta) {
     card.dataset.key = key;
 
     const head = el("div", "mk-card-head");
-    const sym = (item.symbol || "").replace(/^US\./i, "");
+    let sym = item.symbol || "";
+    sym = TICKER_ALIAS[sym] || sym.replace(/^US\.+/i, "").replace(/^FX\./i, "");
     head.appendChild(el("span", "mk-sym", sym));
     const session = el("span", "mk-session", "");
     head.appendChild(session);
@@ -168,6 +175,7 @@ function buildFutu(meta) {
       card, price, change, session,
       sym: sym.toLowerCase(),
       name: (item.label || "").toLowerCase(),
+      suffix: item.suffix || "",
     };
   }
 }
@@ -260,7 +268,7 @@ function updateSnapshot(snap) {
     const t = ticks[key];
     if (!t || t.price === null || t.price === undefined) continue;
     flash(ref.price, state.prevPrices[key], t.price);
-    ref.price.textContent = fmtPrice(t.price);
+    ref.price.textContent = fmtPrice(t.price) + (ref.suffix || "");
     ref.price.className = "mk-price " + upDown(t.change_pct);
     ref.change.textContent = fmtPct(t.change_pct);
     ref.change.className = "chg-pill " + upDown(t.change_pct);

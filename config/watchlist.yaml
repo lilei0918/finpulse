@@ -74,6 +74,20 @@ us:
       - { key: AMD.US,  label: AMD,    market: us }
       - { key: MU.US,   label: 美光,   market: us }
       - { key: SMCI.US, label: 超微,   market: us }
+  - group: 指数与收益率
+    items:
+      - { key: VIX.US,   label: VIX 指数,   market: us }
+      - { key: DXY.US,   label: 美元指数,    market: us }
+      - { key: US30Y.US, label: 30Y 国债收益率, market: us }
+      - { key: US10Y.US, label: 10Y 国债收益率, market: us }
+      - { key: ANT.US,   label: Anthropic,  market: us }
+  - group: 期货主连
+    items:
+      - { key: VX.US, label: VIX 期货,  market: us }
+      - { key: ES.US, label: 标普期货,  market: us }
+      - { key: NQ.US, label: 纳指期货,  market: us }
+      - { key: YM.US, label: 道指期货,  market: us }
+      - { key: GC.US, label: 黄金期货,  market: us }
 
 # ---- A 股（自选；经富途，需 AppKey/账户开通 A股 行情）----
 cn:

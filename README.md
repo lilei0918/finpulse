@@ -82,8 +82,11 @@ chmod 600 ~/.config/tboard/futu_key.json
 |---|---|
 | 美股个股 / ETF | ✅ 可用 |
 | 港股 | ✅ 可用 |
+| 美股指数 | ✅ `US..DJI` / `US..SPX` / `US..IXIC` / `US..VIX` |
+| 美元指数 | ✅ `FX.USDindex` |
+| 美债收益率 | ✅ `US..TYX` / `US..TNX`（×10，显示为 %） |
 | A股 | ❌ 无权限（面板会提示；开通后自动出数） |
-| 美股期货（ES/NQ/YM/RTY） | ⚠️ 合约有效，但无期货行情权限 |
+| 美股期货（ES/NQ/YM/VX/GC） | ⚠️ 合约有效，但无 CME 行情权限（当前隐藏） |
 
 - **VIX / 美元 / 股指** 当前用 ETF 代理：`VIXY` / `UUP` / `SPY` / `QQQ` / `DIA` / `IWM`。
 - **真·股指期货**用顶部 TradingView Ticker Tape 对照。
