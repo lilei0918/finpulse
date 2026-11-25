@@ -24,16 +24,16 @@ MARKET_FRESHNESS_MS = {
     "crypto": 3000,
     "macro": 5000,
     "us": 5000,
-    "us_perp": 5000,
+    "us_perp": 30_000,
     "cn": 5000,
     "hk": 5000,
 }
 MARKET_UP_COLOR = {
-    "crypto": "green",   # 绿涨红跌
-    "us": "green",
-    "us_perp": "green",
-    "macro": "green",
-    "cn": "red",         # A股 红涨绿跌
+    "crypto": "red",     # 红涨绿跌（用户偏好）
+    "us": "red",
+    "us_perp": "red",
+    "macro": "red",
+    "cn": "red",
     "hk": "red",
 }
 SECTION_TITLES = {

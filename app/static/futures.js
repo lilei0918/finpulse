@@ -102,19 +102,32 @@ function updateSnapshot(snap) {
   state.ticks = ticks;
   let hasData = 0;
   let newest = 0;
+  let up = 0;
+  let down = 0;
+  let flat = 0;
 
   for (const [key, ref] of Object.entries(state.refs)) {
     const t = ticks[key];
     if (!t || t.price === null || t.price === undefined) continue;
     hasData++;
+    const c = t.change_pct;
+    if (c > 0) up++;
+    else if (c < 0) down++;
+    else flat++;
     flash(ref.price, state.prevPrices[key], t.price);
     ref.price.textContent = fmtPrice(t.price);
-    const c = t.change_pct;
     ref.change.textContent = fmtPct(c);
     ref.change.className = "chg-pill " + upDown(c) + (t.stale ? " stale" : "");
     ref.tr.classList.toggle("stale", !!t.stale);
     if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
   }
+
+  document.getElementById("mk-up").textContent = up;
+  document.getElementById("mk-down").textContent = down;
+  document.getElementById("mk-flat").textContent = flat;
+  const tot = Math.max(1, up + down + flat);
+  document.getElementById("mk-breadth-up").style.width = ((up / tot) * 100).toFixed(1) + "%";
+  document.getElementById("mk-breadth-down").style.width = ((down / tot) * 100).toFixed(1) + "%";
 
   state.prevPrices = {};
   for (const [k, t] of Object.entries(ticks)) {

@@ -1,47 +1,123 @@
-/* 美股永续 · 币安风格行情列表 */
+/* 美股永续 · Binance-inspired market list（红涨绿跌） */
 .mk-page {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 16px;
+  padding: 14px 18px;
+  gap: 12px;
+}
+
+/* 顶部信息卡（平面色块，无渐变/阴影） */
+.mk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+}
+.mk-title h1 {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
-.mk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.mk-title h1 { margin: 0; font-size: 18px; font-weight: 700; }
-.mk-sub { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
-.mk-meta { color: var(--muted); font-size: 12px; margin-top: 4px; font-family: var(--mono); }
+.mk-sub { font-size: 12px; font-weight: 400; color: var(--muted); }
+.mk-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid rgba(252, 213, 53, .35);
+  background: rgba(252, 213, 53, .08);
+  border-radius: 999px;
+  padding: 2px 8px;
+  letter-spacing: 1px;
+}
+.mk-live i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  animation: mkPulse 1.6s ease-in-out infinite;
+}
+@keyframes mkPulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.mk-meta { color: var(--muted); font-size: 12px; margin-top: 7px; font-family: var(--mono); }
+.mk-meta b { color: var(--text); font-weight: 600; }
+
+/* 涨跌家数 + 多空条 */
+.mk-breadth { display: flex; align-items: center; gap: 14px; margin-top: 9px; flex-wrap: wrap; }
+.mk-breadth .stat { font-size: 12px; color: var(--muted); }
+.mk-breadth .stat b { font-family: var(--mono); font-size: 13px; margin-left: 4px; }
+.mk-breadth .stat.up b { color: var(--up-red); }
+.mk-breadth .stat.down b { color: var(--down-green); }
+.mk-breadth .stat.flat b { color: var(--text); }
+.mk-breadth-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--panel-2);
+  flex: 0 1 360px;
+  min-width: 150px;
+}
+.mk-breadth-bar i { display: block; height: 100%; transition: width .35s ease; }
+#mk-breadth-up { background: var(--up-red); }
+#mk-breadth-down { background: var(--down-green); }
+
+/* 工具条 */
 .mk-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 #mk-search {
-  background: var(--panel-2);
+  background: var(--panel-2) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23707a8a' stroke-width='2'><circle cx='6' cy='6' r='4'/><path d='M9.5 9.5L13 13'/></svg>") no-repeat 11px center;
   border: 1px solid var(--border);
   color: var(--text);
-  border-radius: 6px;
-  padding: 7px 12px;
+  border-radius: var(--r-lg);
+  padding: 9px 12px 9px 32px;
   font-size: 13px;
-  width: 240px;
+  width: 260px;
   outline: none;
+  transition: border-color .12s ease, box-shadow .12s ease;
 }
-#mk-search:focus { border-color: var(--accent); }
-.mk-tabs { display: flex; gap: 4px; }
+#mk-search::placeholder { color: var(--muted); }
+#mk-search:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(252, 213, 53, .16); }
+.mk-tabs {
+  display: flex;
+  gap: 2px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 3px;
+}
 .mk-tabs button {
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   color: var(--muted);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   padding: 6px 10px;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  transition: color .12s ease, background .12s ease;
 }
-.mk-tabs button:hover { color: var(--text); background: var(--panel-2); }
-.mk-tabs button.active { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+.mk-tabs button:hover { color: var(--text); }
+.mk-tabs button.active { color: var(--accent); background: rgba(252, 213, 53, .10); }
 
+/* 表格 */
 .mk-table-wrap {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--r-xl);
   background: var(--panel);
 }
 .mk-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -49,56 +125,59 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--panel-2);
+  background: var(--panel);
   color: var(--muted);
   font-weight: 500;
   font-size: 12px;
   text-align: right;
-  padding: 9px 14px;
+  padding: 11px 16px;
   border-bottom: 1px solid var(--border);
 }
 .mk-table thead th.col-name { text-align: left; }
-.mk-table tbody td {
-  padding: 7px 14px;
-  border-bottom: 1px solid rgba(35, 42, 49, .55);
-}
+.mk-table tbody td { padding: 8px 16px; border-bottom: 1px solid rgba(43, 49, 57, .8); }
 .mk-table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, .012); }
 .mk-table tbody tr:hover td { background: var(--panel-2); }
-.mk-table tbody tr.stale td { opacity: .45; filter: grayscale(.5); }
+.mk-table tbody tr { transition: background .1s ease; cursor: default; }
+.mk-table tbody tr.stale td { opacity: .55; }
 
 .mk-table td.col-name { text-align: left; white-space: nowrap; }
-.mk-sym { font-family: var(--mono); font-weight: 600; font-size: 13px; color: var(--text); }
+.mk-sym { font-family: var(--mono); font-weight: 600; font-size: 13.5px; color: var(--text); letter-spacing: .2px; }
 .mk-perp {
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--muted);
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   padding: 0 4px;
   margin-left: 6px;
+  vertical-align: 1px;
 }
 .mk-name { color: var(--muted); font-size: 12px; margin-left: 8px; }
-.mk-table td.col-price { text-align: right; font-family: var(--mono); font-size: 14px; }
-.mk-table td.col-change { text-align: right; width: 150px; }
+.mk-table td.col-price { text-align: right; font-family: var(--mono); font-size: 15px; font-weight: 600; }
+.mk-table td.col-change { text-align: right; width: 156px; }
 
+/* 涨跌幅：色彩文字 + 小三角（Binance 风格，不用大色块） */
 .chg-pill {
-  display: inline-block;
-  min-width: 82px;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 86px;
   font-family: var(--mono);
   font-size: 13px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(125, 138, 150, .12);
+  font-weight: 600;
   color: var(--muted);
+  background: transparent;
+  padding: 0;
 }
-.chg-pill.up { color: var(--up-green); background: rgba(38, 166, 154, .14); }
-.chg-pill.down { color: var(--down-red); background: rgba(239, 83, 80, .14); }
-.chg-pill.stale { color: var(--warn); background: rgba(224, 169, 74, .12); }
+.chg-pill.up { color: var(--up-red); }
+.chg-pill.down { color: var(--down-green); }
+.chg-pill.up::before { content: "▲"; font-size: 9px; }
+.chg-pill.down::before { content: "▼"; font-size: 9px; }
 
-.mk-empty { color: var(--muted); font-size: 13px; padding: 24px; text-align: center; }
+.mk-empty { color: var(--muted); font-size: 13px; padding: 28px; text-align: center; }
 .mk-empty.hidden { display: none; }
 
-@media (max-width: 760px) {
-  #mk-search { width: 150px; }
+@media (max-width: 860px) {
   .mk-name { display: none; }
+  #mk-search { width: 170px; }
 }
