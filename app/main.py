@@ -197,7 +197,7 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
     ktype = FUTU_KTYPE.get(interval)
     if ktype is None:
         return JSONResponse({"error": "invalid interval"}, status_code=400)
-    limit = max(10, min(int(limit), 5000))
+    limit = max(10, min(int(limit), 20000))
     creds = app.state.futu_creds
     if creds is None:
         return JSONResponse({"error": "futu credentials unavailable"}, status_code=503)
@@ -211,17 +211,20 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
 
     bars: list = []
     remaining = limit
+    token = None
     next_time = None
+    first = True
     try:
         while remaining > 0:
-            params = {
-                "ktype": ktype, "autype": 1,
-                "num": min(370, remaining), "extended_time": extended,
-            }
-            if next_time:
+            params = {"ktype": ktype, "autype": 1, "num": 370, "extended_time": extended}
+            if first:
+                params["end"] = end
+            elif token:
+                params["page_token"] = token
+            elif next_time:
                 params["next_time"] = next_time
             else:
-                params["end"] = end
+                break
             d = None
             for attempt in range(3):
                 try:
@@ -235,6 +238,7 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
                     if attempt == 2:
                         raise
                     await asyncio.sleep(0.6)
+            first = False
             if not d:
                 break
             if d.get("ret_code") not in (0, None):
@@ -261,9 +265,11 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
                 mapped.append([k.get("time_key"), o, h, l, c, vol])
             bars = mapped + bars
             remaining -= len(page)
-            has_more = bool((d.get("pagination") or {}).get("has_more"))
+            pg = d.get("pagination") or {}
+            has_more = bool(pg.get("has_more"))
+            token = pg.get("next_page_token")
             next_time = data.get("next_time")
-            if not has_more or not next_time:
+            if not has_more or (not token and not next_time):
                 break
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)

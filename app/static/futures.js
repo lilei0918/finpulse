@@ -12,7 +12,7 @@ const KL_LIMIT = {
 };
 const FUTU_LIMIT = {
   "1m": 740, "5m": 740, "15m": 740, "1h": 1480, "4h": 1480,
-  "1d": 5000, "1w": 5000, "1M": 5000,
+  "1d": 740, "1w": 740, "1M": 740,
 };
 const KL_INTERVALS = new Set(Object.keys(KL_LIMIT));
 let pendingInterval = null;
@@ -41,7 +41,7 @@ const kl = {
   chart: null, series: null, ro: null, timer: null,
   key: null, symbol: null, source: null, interval: "1m", needFit: true, bars: [],
   volumeSeries: null, maSeries: {}, showMA: { 5: true, 10: false, 20: false, 60: false, 200: false },
-  highLine: null, lowLine: null, hovering: false,
+  highLine: null, lowLine: null, hovering: false, loadedLimit: 0,
 };
 
 function el(tag, cls, text) {
@@ -556,18 +556,23 @@ function openKline(key) {
   kl.ro.observe(host);
 
   kl.needFit = true;
-  loadKlines();
+  kl.loadedLimit = 0;
+  const fitAll = new URLSearchParams(location.search).get("fit") === "all";
+  if (fitAll) loadKlines(20000, true);
+  else loadKlines();
 }
 
-async function loadKlines() {
+async function loadKlines(limitOverride = null, fitAll = false) {
   if (!kl.symbol || !kl.series) return;
   const status = document.getElementById("kl-status");
-  status.textContent = `加载 ${kl.symbol} ${kl.interval} K线…`;
+  status.textContent = fitAll
+    ? `加载 ${kl.symbol} ${kl.interval} 全部历史…`
+    : `加载 ${kl.symbol} ${kl.interval} K线…`;
   try {
     const isFutu = kl.source === "futu";
-    const limit = isFutu
-      ? (FUTU_LIMIT[kl.interval] || 1500)
-      : (KL_LIMIT[kl.interval] || 3000);
+    const limit = limitOverride || (isFutu
+      ? (FUTU_LIMIT[kl.interval] || 740)
+      : (KL_LIMIT[kl.interval] || 3000));
     const url = isFutu
       ? `/api/futu-klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`
       : `/api/klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`;
@@ -591,8 +596,13 @@ async function loadKlines() {
     }
     updateHighLow(data);
     showLastLegend();
-    if (kl.needFit) {
-      fitReadable();
+    kl.loadedLimit = limit;
+    if (kl.needFit || fitAll) {
+      if (fitAll) {
+        kl.chart.timeScale().fitContent();
+      } else {
+        fitReadable();
+      }
       kl.needFit = false;
     }
     const first = data.length ? new Date(data[0].time * 1000) : null;
@@ -655,6 +665,7 @@ function closeKline() {
   kl.highLine = null;
   kl.lowLine = null;
   kl.hovering = false;
+  kl.loadedLimit = 0;
   document.getElementById("kl-ohlc").innerHTML = "";
   document.getElementById("kl-extremes").innerHTML = "";
 }
@@ -700,7 +711,10 @@ function setupControls() {
     kl.needFit = false;
   });
   document.getElementById("kl-all").addEventListener("click", () => {
-    if (kl.chart) {
+    if (!kl.chart) return;
+    if (kl.source === "futu" && (kl.loadedLimit || 0) < 20000) {
+      loadKlines(20000, true);
+    } else {
       kl.chart.timeScale().fitContent();
       kl.needFit = false;
     }

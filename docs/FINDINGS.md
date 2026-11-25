@@ -75,7 +75,7 @@ Binance USDⓈ-M Futures 将 WS 拆成三个路由端点，**未带路由路径�
 ### 2.2 行情接口
 
 - 批量快照：`POST /api/v1.0/quote/snapshot`，body `{"code_list":["US.NVDA",...]}`，单次 ≤400 个。
-- 历史 K 线：`GET /api/v1.0/quote/{symbol}/history-kline`（`ktype` 1=1m/6=5m/7=15m/9=60m/15=240m/2=日/3=周/4=月，`num`≤370/页，用 `next_time` 翻页）。**必须用 `extended_time=0`**：`extended_time=1` 配合未来截止会返回大量 OHLC=None 的空分钟，前端会变成 0 值竖线；后端已过滤无效 K 线。
+- 历史 K 线：`GET /api/v1.0/quote/{symbol}/history-kline`（`ktype` 1=1m/6=5m/7=15m/9=60m/15=240m/2=日/3=周/4=月，`num`≤370/页）。分页优先用 `pagination.next_page_token`，否则用 `data.next_time`；NVDA 日线全历史实测 **7005 根（1999→2026）**。**必须用 `extended_time=0`**：`extended_time=1` 配合未来截止会返回大量 OHLC=None 的空分钟，前端会变成 0 值竖线；后端已过滤无效 K 线。
 - 本项目 2.5s 轮询一次（≈24 次/分钟）；入口限频为 **100 次/分钟/类**，安全。
 - 返回字段：`last_price`、`prev_close_price`、`pre_price`、`after_price`、`overnight_price`、
   `pre/after/overnight_change_rate`、`future_valid`、`future_position` 等。
