@@ -82,9 +82,6 @@ class AppConfig:
     raw_sources: dict[str, Any] = field(default_factory=dict)
     binance_api_key: str = ""
     binance_api_secret: str = ""
-    longbridge_app_key: str = ""
-    longbridge_app_secret: str = ""
-    longbridge_access_token: str = ""
 
 
 def _load_yaml(path: Path) -> dict:
@@ -208,7 +205,4 @@ def load_config() -> AppConfig:
         raw_sources=raw_sources,
         binance_api_key=os.environ.get("BINANCE_API_KEY", ""),
         binance_api_secret=os.environ.get("BINANCE_API_SECRET", ""),
-        longbridge_app_key=os.environ.get("LONGBRIDGE_APP_KEY", ""),
-        longbridge_app_secret=os.environ.get("LONGBRIDGE_APP_SECRET", ""),
-        longbridge_access_token=os.environ.get("LONGBRIDGE_ACCESS_TOKEN", ""),
     )

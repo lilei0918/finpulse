@@ -23,6 +23,8 @@ const state = {
 const EXCHANGE_MAP = {
   TSM: "NYSE", NVO: "NYSE", BABA: "NYSE", V: "NYSE", JPM: "NYSE",
   UNH: "NYSE", XOM: "NYSE", JNJ: "NYSE", WMT: "NYSE", KO: "NYSE",
+  SPY: "AMEX", DIA: "AMEX", IWM: "AMEX", VIXY: "AMEX", UUP: "AMEX",
+  SMH: "AMEX", GDX: "AMEX", USO: "AMEX", QQQ: "NASDAQ", TLT: "NASDAQ", IBIT: "NASDAQ",
 };
 
 // ------------------------------------------------------------
@@ -106,27 +108,17 @@ function tvSymbolFor(item) {
   if (item.market === "crypto") {
     return "BINANCE:" + sym.toUpperCase() + ".P";
   }
-  if (item.market === "macro") {
-    if (sym.toUpperCase().endsWith("USDT")) return "BINANCE:" + sym.toUpperCase() + ".P";
-    const map = {
-      ".DJI.US": "DJ:DJI", ".SPX.US": "SP:SPX", ".VIX.US": "CBOE:VIX",
-      ".IXIC.US": "NASDAQ:IXIC", ".NDX.US": "NASDAQ:NDX",
-      "UUP.US": "AMEX:UUP", "SPY.US": "AMEX:SPY", "QQQ.US": "NASDAQ:QQQ",
-    };
-    return map[sym] || null;
+  if (sym.toUpperCase().startsWith("US.")) {
+    const ticker = sym.slice(3).toUpperCase();
+    return (EXCHANGE_MAP[ticker] || "NASDAQ") + ":" + ticker;
   }
-  if (item.market === "us") {
-    const ticker = sym.replace(/\.US$/i, "").toUpperCase();
-    const exch = EXCHANGE_MAP[ticker] || "NASDAQ";
-    return exch + ":" + ticker;
+  const cn = sym.match(/^(SH|SZ|BJ)\.(\d{6})$/i);
+  if (cn) {
+    const ex = cn[1].toUpperCase() === "SH" ? "SSE" : cn[1].toUpperCase() === "SZ" ? "SZSE" : "BSE";
+    return ex + ":" + cn[2];
   }
-  if (item.market === "cn") {
-    const m = sym.match(/^(\d{6})\.(SH|SZ|BJ)$/i);
-    if (m) {
-      const ex = m[2].toUpperCase() === "SH" ? "SSE" : m[2].toUpperCase() === "SZ" ? "SZSE" : "BSE";
-      return ex + ":" + m[1];
-    }
-  }
+  const hk = sym.match(/^HK\.(\d+)$/i);
+  if (hk) return "HKEX:" + hk[1].replace(/^0+/, "");
   return null;
 }
 
@@ -393,12 +385,11 @@ function updateSources(sources) {
   state.sources = sources;
   const host = document.getElementById("sources");
   host.innerHTML = "";
-  const order = ["binance_futures", "binance_spot", "proxy", "longbridge"];
+  const order = ["binance_futures", "binance_spot", "futu"];
   const labels = {
     binance_futures: "Binance",
     binance_spot: "Binance现货",
-    proxy: "代理",
-    longbridge: "长桥",
+    futu: "富途",
   };
   const names = order.filter((n) => sources[n] || n !== "binance_spot" || sources[n]);
   for (const name of order) {
@@ -541,29 +532,38 @@ function updateSnapshot(snap) {
   updateRows(snap.ticks || {});
   state.ticks = snap.ticks || {};
 
-  // 美股/A股 长桥未授权提示
-  const lb = state.sources["longbridge"];
+  // 美股 / A股 富途状态提示
+  const futu = state.sources["futu"];
   const usPanel = document.getElementById("us-panel");
   const cnPanel = document.getElementById("cn-panel");
-  let note = document.getElementById("lb-note");
-  if (!lb || !lb.connected) {
-    if (!note) {
-      note = el("div", "empty-note");
-      note.id = "lb-note";
-      note.style.color = "var(--warn)";
-      usPanel.insertBefore(note, document.getElementById("us-tables"));
-      const cnNote = note.cloneNode(true);
-      cnNote.id = "lb-note-cn";
+
+  let usNote = document.getElementById("futu-note");
+  if (!futu || !futu.connected) {
+    if (!usNote) {
+      usNote = el("div", "empty-note");
+      usNote.id = "futu-note";
+      usNote.style.color = "var(--warn)";
+      usPanel.insertBefore(usNote, document.getElementById("us-tables"));
+    }
+    usNote.textContent = "富途行情不可用：" + ((futu && futu.detail) || "等待凭证") + "（美股暂不可用）";
+  } else if (usNote) {
+    usNote.remove();
+  }
+
+  let cnNote = document.getElementById("futu-note-cn");
+  const cnKeys = (state.meta && state.meta.groups || [])
+    .filter((g) => g.market === "cn").flatMap((g) => g.keys);
+  const hasCn = cnKeys.some((k) => snap.ticks[k] && snap.ticks[k].price !== null);
+  if (futu && futu.connected && !hasCn) {
+    if (!cnNote) {
+      cnNote = el("div", "empty-note");
+      cnNote.id = "futu-note-cn";
+      cnNote.style.color = "var(--warn)";
       cnPanel.insertBefore(cnNote, document.getElementById("cn-table"));
     }
-    const msg = "长桥未授权：" + ((lb && lb.detail) || "等待凭证") + "（美股/A股暂不可用）";
-    note.textContent = msg;
-    const cnNote = document.getElementById("lb-note-cn");
-    if (cnNote) cnNote.textContent = msg;
-  } else {
-    if (note) note.remove();
-    const cnNote = document.getElementById("lb-note-cn");
-    if (cnNote) cnNote.remove();
+    cnNote.textContent = "富途 A股行情无权限：请在富途 AppKey 授权 A股，或使用支持 A股 行情的账户。";
+  } else if (cnNote) {
+    cnNote.remove();
   }
 }
 

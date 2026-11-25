@@ -26,3 +26,8 @@ data/
 # ===== Editor / OS =====
 .DS_Store
 *.swp
+
+# Futu secrets (if placed in repo, never commit)
+.futu_key.json
+futu_key.json
+futu.json

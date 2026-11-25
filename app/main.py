@@ -12,10 +12,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import load_config
+from .futu_auth import FutuCredentials
 from .sources.binance_futures import BinanceFuturesSource
 from .sources.binance_spot import BinanceSpotSource
-from .sources.longbridge_quotes import LongbridgeSource
-from .sources.proxy_sources import ProxySource
+from .sources.futu_quotes import FutuSource
 from .store import SnapshotStore
 
 logging.basicConfig(
@@ -59,15 +59,9 @@ manager = ConnectionManager()
 def build_sources(cfg, store: SnapshotStore):
     items = list(cfg.items.values())
     futures = BinanceFuturesSource(items, store.update_status)
-    proxy = ProxySource(items, store.update_status)
     spot = BinanceSpotSource(items, store.update_status)
-    longbridge = LongbridgeSource(
-        items, store.update_status,
-        app_key=cfg.longbridge_app_key,
-        app_secret=cfg.longbridge_app_secret,
-        access_token=cfg.longbridge_access_token,
-    )
-    return [futures, proxy, spot, longbridge]
+    futu = FutuSource(items, store.update_status, FutuCredentials())
+    return [futures, spot, futu]
 
 
 async def _broadcaster(store: SnapshotStore) -> None:
