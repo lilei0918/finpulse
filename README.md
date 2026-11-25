@@ -1,0 +1,146 @@
+# Tboard · 只读行情看板
+
+在 NixOS（Wayland，flakes）上运行的桌面行情看板。**只读**：不实现、不调用、不暴露任何下单 / 撤单 / 划转函数。
+
+- 加密（主战场）：BTC / ETH 永续价格、涨跌、资金费率 + 结算倒计时、持仓量、基差、多空比、爆仓流。
+- 宏观（代理）：标普500 / 纳指 / 半导体 / 黄金矿业 / 美债 / BTC ETF（Binance TradFi 永续代理，`quality=proxy`）。
+- 美股（Mag7 + AI 硬件）与 A 股自选：Longbridge（**需先续期凭证**，详见下文）。
+- 主图：TradingView Advanced Chart，点击任意品种切换。
+
+---
+
+## 安全
+
+- 密钥只放 `.env`（已加入 `.gitignore`），绝不进代码 / 日志 / 前端。
+- 后端只监听 `127.0.0.1:8765`。
+- Binance 公共行情无需 Key；`.env` 中的 Key 仅备用（读取权限 + IP 白名单）。
+- Longbridge 只用行情接口，代码中不存在任何交易调用。
+
+---
+
+## 快速开始
+
+```bash
+cd ~/Documents/Tboard
+
+# 1. 进入开发环境（提供 python312 / uv / chromium / curl / jq）
+nix develop
+
+# 2. 安装依赖
+uv sync
+
+# 3. 配置密钥
+cp .env.example .env
+#   填入 Longbridge 三项；Binance 可留空
+chmod 600 .env
+
+# 4. 启动（后端 + Chromium app 窗口）
+bash scripts/run.sh
+```
+
+只启动后端（用于调试）：
+
+```bash
+nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
+```
+
+浏览器直连：<http://127.0.0.1:8765> ；健康检查：<http://127.0.0.1:8765/healthz> 。
+
+---
+
+## 配置
+
+| 文件 | 作用 |
+|---|---|
+| `.env` | 密钥（`LONGBRIDGE_*`、可选的 `BINANCE_*`） |
+| `config/watchlist.yaml` | 展示分组、自选股、标签 |
+| `config/sources.yaml` | 每个展示项 → 数据源 + 源内符号 + 质量/代理元数据 |
+
+改完配置后重启后端即可生效。
+
+### 质量标签
+
+| 标签 | 含义 |
+|---|---|
+| `realtime` | 实时（交易时段内） |
+| `proxy` | 代理品种（例如用 SPYUSDT 永续代理标普500），界面注明代理名称 |
+| `delayed` | 延迟 |
+| `stale` | 过期（超阈值未更新），格子变灰并显示延迟秒数 |
+| `closed` | 休市（不计为过期） |
+
+配色：加密 / 美股默认**绿涨红跌**，A 股默认**红涨绿跌**，每个板块标题旁有标注。
+
+---
+
+## 数据源与实现要点（详见 `docs/FINDINGS.md`）
+
+- **Binance 2026-03 起 WS 拆分为 `/public` 与 `/market` 两个路由端点**，未带路由的旧连接只收 `/public` 流。本项目按流类型分别连接：
+  - `/public`：`bookTicker`
+  - `/market`：`markPrice@1s`、`aggTrade`、`!forceOrder@arr`
+- REST 轮询（免签名）：`premiumIndex`、`openInterest`、`/futures/data/*`（多空比）、`ticker/24hr`。
+- 基差 = 永续标记价 − 现货价，在 `store` 中派生。
+- NixOS 上 `websockets` 必须用 `certifi` 的 CA bundle（见 FINDINGS §1.5）。
+
+---
+
+## Longbridge 凭证续期（重要）
+
+当前账户的 Longbridge access_token 已过期（探测报 `401003 token expired`）。二选一：
+
+1. 打开 <https://open.longbridge.com> → OpenAPI → 密钥管理 → **重新生成 Access Token**，把新的值填入 `.env` 的 `LONGBRIDGE_ACCESS_TOKEN`；
+2. 或终端运行 `longbridge auth login` 走 OAuth 授权（CLI 工具已安装在 `~/.local/bin/longbridge`）。
+
+续期后重启后端，`/healthz` 中 `longbridge` 变为 `connected`，美股 / A 股面板自动出数，并可运行：
+
+```bash
+uv run python scripts/probe_longbridge.py   # 重跑探测，补全 FINDINGS
+```
+
+> 账户区域为 CN，SDK 默认走全球端点。若续期后仍报区域相关错误，请在 `app/sources/longbridge_quotes.py`
+> 的 `Config.from_apikey(...)` 中指定 `http_url="https://openapi.longbridge.cn"` 等 CN 端点。
+
+---
+
+## 目录
+
+```
+app/
+  main.py            FastAPI + WebSocket + /healthz
+  config.py          .env + YAML 配置加载
+  models.py          Tick / SourceStatus / Liquidation
+  store.py           快照合并 + 新鲜度 + 基差派生
+  sources/
+    base.py          DataSource 抽象 + certifi SSL
+    binance_ws.py    WS 连接（重连/重订阅/状态）
+    binance_futures.py  加密永续（WS+REST）
+    binance_spot.py     现货（算基差）
+    proxy_sources.py    TradFi 永续代理
+    longbridge_quotes.py 美股/A股（推送订阅）
+  static/            index.html / app.js / style.css
+config/              watchlist.yaml / sources.yaml
+scripts/             probe_binance.py / probe_longbridge.py / run.sh
+docs/FINDINGS.md     探测与实测结论
+tests/               单元测试
+```
+
+---
+
+## 常见故障
+
+| 现象 | 处理 |
+|---|---|
+| 页面全灰、显示"数据延迟" | 检查网络 / Binance 可达性；查看 `logs/server.log` |
+| 长桥红色、美股/A股空白 | 凭证过期，按上文续期 |
+| 图表区空白 | 无外网或 TradingView 被墙；8 秒后显示失败提示，其他面板不受影响 |
+| `nix develop` 首次很慢 | 首次需下载 nixpkgs 与 chromium，之后走缓存 |
+| Wayland 下窗口异常 | `run.sh` 已加 `--ozone-platform=wayland`；置顶/固定工作区由合成器规则实现 |
+
+---
+
+## 验收状态
+
+- 阶段 0：Binance 全部实测通过；Longbridge 标记"待授权"（见 FINDINGS）。
+- 阶段 1：BTC/ETH 永续 + 资金费率/倒计时/持仓量/基差/多空比/爆仓流 + 源状态条；单元测试通过。
+- 阶段 2：三栏布局 + TradingView 主图 + 加载失败提示。
+- 阶段 3–4：长桥接入代码就绪，待凭证续期后启用；宏观代理已上线。
+- 阶段 5：`run.sh` 一键启动（后端就绪检测 + 窗口拉起 + 退出清理）。

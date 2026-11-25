@@ -1,0 +1,25 @@
+# 可选的 systemd 用户服务（崩溃自动重启）
+# 安装：
+#   mkdir -p ~/.config/systemd/user
+#   cp desktop/tboard.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now tboard.service
+#
+# 注意：本服务只跑后端；窗口请用 scripts/run.sh 或 .desktop 启动。
+[Unit]
+Description=Tboard 只读行情看板后端
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/lilei/Documents/Tboard
+ExecStart=/home/lilei/Documents/Tboard/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=3
+# 日志由 journald 管理
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

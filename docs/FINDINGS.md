@@ -123,3 +123,20 @@ CLI 提供 `quote --format json` 可作机器可读探测工具。
 - 长桥指数完整符号与盘前/盘后/夜盘字段（`enable_overnight=True` 下 `overnight_quote`）。
 - 长桥 A 股实时权限（账户是否开通）。
 - TradingView 小部件在 Wayland chromium 下的行为。
+
+---
+
+## 5. 环境验证（2026-11-25）
+
+- `nix develop` 可用：Python 3.12.16 · uv 0.13.9 · jq 1.8.2 · Chromium 158.0.8127.36。
+- `pip install longbridge` (5.5.0) 为纯 Python，**NixOS 上无需 nix-ld / LD_LIBRARY_PATH 即可 import 并构造 Config**（只有在 401003 时才暴露 token 问题，非原生库问题）。
+- WS 重连 / 重订阅：本地模拟服务端断开的集成测试通过（`tests/test_ws_reconnect.py`）。
+- store 合并 / 新鲜度 / 基差 / 代理质量：单元测试通过（`tests/test_store.py`）。
+- 安全扫描：`app/`、`scripts/` 无任何下单/撤单/划转调用；`.env` 未入库；后端仅绑 127.0.0.1。
+
+## 6. 已知限制
+
+- Longbridge 未授权期间，美股/A股面板显示"长桥未授权"，不参与新鲜度告警。
+- 交易时段表未处理节假日（节假日会显示"延迟"而非"休市"，属诚实的降级）。
+- `binance_spot` 现货 bookTicker 无 `E` 字段（现货流格式），故用 `aggTrade`/REST 取现货价。
+

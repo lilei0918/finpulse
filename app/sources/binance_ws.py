@@ -84,14 +84,15 @@ class BinanceWSConnection:
         while not self._stop:
             connected_at = 0.0
             try:
-                async with websockets.connect(
-                    self.url,
-                    ssl=make_ssl_context(),
+                kwargs = dict(
                     open_timeout=15,
                     ping_interval=20,
                     ping_timeout=20,
                     max_queue=4096,
-                ) as ws:
+                )
+                if self.url.startswith("wss"):
+                    kwargs["ssl"] = make_ssl_context()
+                async with websockets.connect(self.url, **kwargs) as ws:
                     await ws.send(json.dumps(
                         {"method": "SUBSCRIBE", "params": self.streams, "id": 1}
                     ))
@@ -121,10 +122,12 @@ class BinanceWSConnection:
                         except Exception as e:  # noqa: BLE001
                             self.state.error_count += 1
                             log.debug("[%s] 处理消息失败: %s", self.label, e)
-                # 正常退出循环（定期重建）
+                # 正常退出循环（定期重建 或 服务端关闭）
                 self.state.connected = False
                 self.state.reconnects += 1
                 self._notify()
+                log.info("[%s] 连接关闭，准备重连", self.label)
+                await asyncio.sleep(1.0)
             except asyncio.CancelledError:
                 break
             except Exception as e:  # noqa: BLE001

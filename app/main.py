@@ -22,6 +22,10 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)-5s [%(name)s] %(message)s",
 )
+# 降低第三方库噪音
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("websockets").setLevel(logging.WARNING)
 log = logging.getLogger("tboard")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
