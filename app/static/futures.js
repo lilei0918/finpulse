@@ -1,7 +1,6 @@
 "use strict";
 
-// 美股永续 · 币安风格行情列表
-// 只显示：合约 / 最新价 / 24h 涨跌幅
+// 美股永续 · 紧凑卡片网格：代码 / 名称 / 价格 / 24h 涨跌幅同块显示
 
 const state = {
   meta: null,
@@ -37,16 +36,16 @@ function upDown(x) {
   return x > 0 ? "up" : "down";
 }
 
-function flash(el, prev, next) {
+function flash(elem, prev, next) {
   if (prev === undefined || next === undefined || prev === next) return;
   if (next > prev) {
-    el.classList.remove("flash-up", "flash-down");
-    void el.offsetWidth;
-    el.classList.add("flash-up");
+    elem.classList.remove("flash-up", "flash-down");
+    void elem.offsetWidth;
+    elem.classList.add("flash-up");
   } else if (next < prev) {
-    el.classList.remove("flash-up", "flash-down");
-    void el.offsetWidth;
-    el.classList.add("flash-down");
+    elem.classList.remove("flash-up", "flash-down");
+    void elem.offsetWidth;
+    elem.classList.add("flash-down");
   }
 }
 
@@ -57,32 +56,35 @@ function buildRows(meta) {
   const keys = group.keys || [];
   state.order = keys;
 
-  const tbody = document.getElementById("mk-body");
-  tbody.innerHTML = "";
+  const grid = document.getElementById("mk-grid");
+  grid.innerHTML = "";
   state.refs = {};
 
   for (const key of keys) {
     const item = meta.items[key];
     if (!item) continue;
-    const tr = el("tr");
-    tr.dataset.key = key;
 
-    const tdName = el("td", "col-name");
-    tdName.appendChild(el("span", "mk-sym", item.symbol || key.replace(".PERP", "")));
-    tdName.appendChild(el("span", "mk-perp", "永续"));
-    tdName.appendChild(el("span", "mk-name", item.label || ""));
-    const tdPrice = el("td", "col-price", "—");
-    const tdChange = el("td", "col-change");
-    const pill = el("span", "chg-pill", "—");
-    tdChange.appendChild(pill);
+    const card = el("div", "mk-card");
+    card.dataset.key = key;
 
-    tr.appendChild(tdName);
-    tr.appendChild(tdPrice);
-    tr.appendChild(tdChange);
-    tbody.appendChild(tr);
+    const head = el("div", "mk-card-head");
+    head.appendChild(el("span", "mk-sym", item.symbol || key.replace(".PERP", "")));
+    head.appendChild(el("span", "mk-perp", "永续"));
+    const name = el("div", "mk-name", item.label || "");
+
+    const foot = el("div", "mk-card-foot");
+    const price = el("span", "mk-price", "—");
+    const change = el("span", "chg-pill", "—");
+    foot.appendChild(price);
+    foot.appendChild(change);
+
+    card.appendChild(head);
+    card.appendChild(name);
+    card.appendChild(foot);
+    grid.appendChild(card);
 
     state.refs[key] = {
-      tr, price: tdPrice, change: pill,
+      card, price, change,
       sym: (item.symbol || "").toLowerCase(),
       name: (item.label || "").toLowerCase(),
     };
@@ -93,7 +95,7 @@ function buildRows(meta) {
 
 function updateCount() {
   const total = state.order.length;
-  const visible = Object.values(state.refs).filter((r) => r.tr.style.display !== "none").length;
+  const visible = Object.values(state.refs).filter((r) => r.card.style.display !== "none").length;
   document.getElementById("mk-count").textContent = `${visible} / ${total}`;
 }
 
@@ -114,11 +116,13 @@ function updateSnapshot(snap) {
     if (c > 0) up++;
     else if (c < 0) down++;
     else flat++;
+
     flash(ref.price, state.prevPrices[key], t.price);
     ref.price.textContent = fmtPrice(t.price);
+    ref.price.className = "mk-price " + upDown(c);
     ref.change.textContent = fmtPct(c);
-    ref.change.className = "chg-pill " + upDown(c) + (t.stale ? " stale" : "");
-    ref.tr.classList.toggle("stale", !!t.stale);
+    ref.change.className = "chg-pill " + upDown(c);
+    ref.card.classList.toggle("stale", !!t.stale);
     if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
   }
 
@@ -158,27 +162,25 @@ function updateSource(sources) {
 }
 
 function applySort() {
-  const tbody = document.getElementById("mk-body");
+  const grid = document.getElementById("mk-grid");
   if (!state.sortField) {
     for (const key of state.order) {
       const r = state.refs[key];
-      if (r) tbody.appendChild(r.tr);
+      if (r) grid.appendChild(r.card);
     }
     return;
   }
   const field = state.sortField;
   const dir = state.sortDir;
   const arr = Object.entries(state.refs).slice().sort((a, b) => {
-    if (field === "name") {
-      return dir * a[1].name.localeCompare(b[1].name);
-    }
+    if (field === "name") return dir * a[1].name.localeCompare(b[1].name);
     const ta = state.ticks[a[0]];
     const tb = state.ticks[b[0]];
     const va = ta && ta[field] !== null && ta[field] !== undefined ? ta[field] : -Infinity;
     const vb = tb && tb[field] !== null && tb[field] !== undefined ? tb[field] : -Infinity;
     return dir * (va - vb);
   });
-  for (const [, r] of arr) tbody.appendChild(r.tr);
+  for (const [, r] of arr) grid.appendChild(r.card);
 }
 
 function setupControls() {
@@ -192,9 +194,8 @@ function setupControls() {
         applySort();
         return;
       }
-      if (state.sortField === f) {
-        state.sortDir = -state.sortDir;
-      } else {
+      if (state.sortField === f) state.sortDir = -state.sortDir;
+      else {
         state.sortField = f;
         state.sortDir = f === "name" ? 1 : -1;
       }
@@ -206,7 +207,7 @@ function setupControls() {
     const q = e.target.value.trim().toLowerCase();
     for (const r of Object.values(state.refs)) {
       const hit = !q || r.sym.includes(q) || r.name.includes(q);
-      r.tr.style.display = hit ? "" : "none";
+      r.card.style.display = hit ? "" : "none";
     }
     updateCount();
   });

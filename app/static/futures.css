@@ -1,4 +1,4 @@
-/* 美股永续 · Binance-inspired market list（红涨绿跌） */
+/* 美股永续 · Binance-inspired 卡片网格（红涨绿跌） */
 .mk-page {
   flex: 1 1 auto;
   min-height: 0;
@@ -8,7 +8,7 @@
   gap: 12px;
 }
 
-/* 顶部信息卡（平面色块，无渐变/阴影） */
+/* 顶部信息卡 */
 .mk-head {
   display: flex;
   align-items: center;
@@ -111,73 +111,78 @@
 .mk-tabs button:hover { color: var(--text); }
 .mk-tabs button.active { color: var(--accent); background: rgba(252, 213, 53, .10); }
 
-/* 表格 */
-.mk-table-wrap {
+/* 卡片网格 */
+.mk-grid-wrap {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  padding: 2px;
+}
+.mk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+  gap: 10px;
+}
+.mk-card {
+  background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: var(--r-xl);
-  background: var(--panel);
+  border-radius: var(--r-lg);
+  padding: 10px 12px;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color .12s ease, background .12s ease;
 }
-.mk-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.mk-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--panel);
-  color: var(--muted);
-  font-weight: 500;
-  font-size: 12px;
-  text-align: right;
-  padding: 11px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.mk-table thead th.col-name { text-align: left; }
-.mk-table tbody td { padding: 8px 16px; border-bottom: 1px solid rgba(43, 49, 57, .8); }
-.mk-table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, .012); }
-.mk-table tbody tr:hover td { background: var(--panel-2); }
-.mk-table tbody tr { transition: background .1s ease; cursor: default; }
-.mk-table tbody tr.stale td { opacity: .55; }
+.mk-card:hover { border-color: rgba(252, 213, 53, .55); background: #222830; }
+.mk-card.stale { opacity: .55; }
 
-.mk-table td.col-name { text-align: left; white-space: nowrap; }
-.mk-sym { font-family: var(--mono); font-weight: 600; font-size: 13.5px; color: var(--text); letter-spacing: .2px; }
+.mk-card-head { display: flex; align-items: center; gap: 6px; }
+.mk-sym { font-family: var(--mono); font-weight: 700; font-size: 13.5px; color: var(--text); letter-spacing: .2px; }
 .mk-perp {
   font-size: 9.5px;
   color: var(--muted);
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   padding: 0 4px;
-  margin-left: 6px;
-  vertical-align: 1px;
 }
-.mk-name { color: var(--muted); font-size: 12px; margin-left: 8px; }
-.mk-table td.col-price { text-align: right; font-family: var(--mono); font-size: 15px; font-weight: 600; }
-.mk-table td.col-change { text-align: right; width: 156px; }
+.mk-name { color: var(--muted); font-size: 11.5px; }
+.mk-card-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+.mk-price {
+  font-family: var(--mono);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -.3px;
+  color: var(--text);
+}
+.mk-price.up { color: var(--up-red); }
+.mk-price.down { color: var(--down-green); }
 
-/* 涨跌幅：色彩文字 + 小三角（Binance 风格，不用大色块） */
 .chg-pill {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 86px;
+  gap: 3px;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
-  background: transparent;
-  padding: 0;
+  white-space: nowrap;
 }
 .chg-pill.up { color: var(--up-red); }
 .chg-pill.down { color: var(--down-green); }
-.chg-pill.up::before { content: "▲"; font-size: 9px; }
-.chg-pill.down::before { content: "▼"; font-size: 9px; }
+.chg-pill.up::before { content: "▲"; font-size: 8px; }
+.chg-pill.down::before { content: "▼"; font-size: 8px; }
 
 .mk-empty { color: var(--muted); font-size: 13px; padding: 28px; text-align: center; }
 .mk-empty.hidden { display: none; }
 
-@media (max-width: 860px) {
-  .mk-name { display: none; }
+@media (max-width: 760px) {
   #mk-search { width: 170px; }
+  .mk-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
