@@ -518,7 +518,7 @@ systemctl --user start tboard-window.service
   - WS 帧字段 `source_name/news_title/coins_included/url/timestamp` 转为统一结构。
 - 1ms REST/WS 的 `ts` 字段可能缺省，实际 REST 只有 ISO `time`；`_compact` 增加 ISO 时间解析，否则所有 1ms 消息会因 `ts=0` 被排到列表底部（表现为“只看到 EQN”）。
 - 前端 store 新增 `news1ms`、`newsEqn` 和各自连接状态；`LiveNews.tsx` 合并按 `ts` 倒序。
-- 右侧布局：`.watch-body` 内自选网格 + `.live-news`（`clamp(170px, 12.5vw, 210px)`，约两个卡片宽）。
+- 右侧布局：`.watch-body` 内自选网格 + `.live-news`（`clamp(225px, 17.8vw, 280px)`，约三个卡片宽）。
 - 来源标签 `1MS` / `EQN`，连接状态 `1ms` / `EQN` 独立显示；支持全部/利多/利空筛选。
 - 调试接口 `/api/live-news` 返回两个来源状态与合并列表。
 

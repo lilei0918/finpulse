@@ -149,7 +149,7 @@ a { color: var(--blue); text-decoration: none; }
 .slot-empty { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 11px; }
 .watch-side { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .watch-body { flex: 1; min-height: 0; min-width: 0; display: flex; gap: 6px; padding: 6px; }
-.live-news { flex: 0 0 clamp(170px, 12.5vw, 210px); min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 7px; background: var(--bg-2); overflow: hidden; }
+.live-news { flex: 0 0 clamp(225px, 17.8vw, 280px); min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 7px; background: var(--bg-2); overflow: hidden; }
 .live-news-head { flex: none; height: 29px; display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 0 7px; border-bottom: 1px solid var(--line); }
 .live-news-title { display: flex; align-items: center; gap: 4px; color: var(--text); font-size: 10px; font-weight: 700; white-space: nowrap; }
 .live-news-title span { color: var(--muted); font-family: var(--mono); font-size: 8.5px; font-weight: 400; }
