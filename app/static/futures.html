@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>美股永续 · Tboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261126h" />
-  <link rel="stylesheet" href="/static/futures.css?v=20261126h" />
+  <title>自选行情 · Tboard</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261126i" />
+  <link rel="stylesheet" href="/static/futures.css?v=20261126i" />
 </head>
 <body>
   <div id="app">
     <header id="source-bar">
       <span class="brand">Tboard</span>
-      <nav class="nav"><a href="/" class="active">美股永续</a></nav>
+      <nav class="nav"><a href="/" class="active">自选行情</a></nav>
       <div id="sources"><span class="source"><span class="dot"></span><span class="name">连接中…</span></span></div>
       <span id="clock">--:--:--</span>
     </header>
@@ -19,8 +19,8 @@
     <main class="mk-page">
       <div class="mk-head">
         <div class="mk-title">
-          <h1>美股永续 <span class="mk-sub">Binance USDⓈ-M · 美股 + BTC</span> <span class="mk-live"><i></i>LIVE</span></h1>
-          <div class="mk-meta">约 2.5s 刷新 · 点击卡片看 K 线 · <span id="mk-updated">--</span></div>
+          <h1>自选行情 <span class="mk-sub">Binance + 富途 · 按成交额倒序</span> <span class="mk-live"><i></i>LIVE</span></h1>
+          <div class="mk-meta">约 2.5s 刷新 · 点击卡片看 K 线 · 搜索添加/移除自选 · <span id="mk-updated">--</span></div>
           <div class="mk-breadth">
             <span class="stat up">上涨 <b id="mk-up">0</b></span>
             <span class="stat down">下跌 <b id="mk-down">0</b></span>
@@ -33,32 +33,17 @@
             <input id="mk-search" type="search" placeholder="搜索代码 / 名称（币安 + 富途）" autocomplete="off" />
             <div id="mk-search-results" class="mk-search-results hidden"></div>
           </div>
-          <div class="mk-tabs">
-            <button data-sort="turnover" class="active">成交额</button>
-            <button data-sort="change_pct">24h 涨跌幅</button>
-            <button data-sort="price">价格</button>
-            <button data-sort="name">名称</button>
-          </div>
         </div>
       </div>
 
       <div class="mk-scroll">
         <section class="mk-section mk-watchlist-section" id="user-section">
           <div class="mk-section-head">
-            <h2>自选 <span class="mk-section-sub">搜索添加 · 点 × 移除</span></h2>
+            <h2>自选 <span class="mk-section-sub">按成交额倒序 · 点 × 移除</span></h2>
             <span class="mk-section-count" id="user-count">0</span>
           </div>
           <div id="user-grid" class="mk-grid"></div>
           <div id="user-empty" class="mk-empty">搜索代码 / 名称，点「＋ 自选」添加；保存在 ~/.config/tboard/watchlist.json</div>
-        </section>
-
-        <section class="mk-section">
-          <div class="mk-section-head">
-            <h2>币安美股永续 <span class="mk-section-sub">成交额 &gt; $10M · 按成交额倒序</span></h2>
-            <span class="mk-section-count" id="mk-count">--</span>
-          </div>
-          <div id="mk-grid" class="mk-grid"></div>
-          <div id="mk-empty" class="mk-empty">等待行情…</div>
         </section>
 
         <section class="mk-section">
@@ -140,7 +125,7 @@
       </div>
     </div>
   </div>
-  <script src="/static/vendor/lightweight-charts.js?v=20261126h"></script>
-  <script src="/static/futures.js?v=20261126h"></script>
+  <script src="/static/vendor/lightweight-charts.js?v=20261126i"></script>
+  <script src="/static/futures.js?v=20261126i"></script>
 </body>
 </html>

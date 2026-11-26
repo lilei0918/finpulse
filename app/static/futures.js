@@ -4,7 +4,6 @@
 //  - 币安永续：成交额 > $10M，按成交额倒序，点击看 K 线（实时更新当前蜡烛）
 //  - 富途美股：盘前/盘后，同款卡片
 
-const TURNOVER_MIN = 10_000_000;
 const INTERVAL_SEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 const KL_LIMIT = {
   "1m": 3000, "5m": 3000, "15m": 3000, "1h": 5000, "4h": 5000,
@@ -28,10 +27,6 @@ const state = {
   meta: null,
   ticks: {},
   prevPrices: {},
-  refs: {},
-  order: [],
-  sortField: "turnover",
-  sortDir: -1,
   search: "",
   futuRefs: {},
   futuOrder: [],
@@ -41,6 +36,7 @@ const state = {
   searchTimer: null,
   searchSeq: 0,
   searchQuery: "",
+  lastWatchSort: 0,
 };
 
 const kl = {
@@ -140,57 +136,14 @@ function buildRows(meta) {
   }
   state.knownStocks = known;
   buildWatchlist(meta);
-  const group = (meta.groups || []).find((g) => g.id === "us_perp:all")
-    || { keys: Object.keys(meta.items || {}).filter((k) => meta.items[k].market === "us_perp") };
-  const keys = group.keys || [];
-  state.order = keys;
-
-  const grid = document.getElementById("mk-grid");
-  grid.innerHTML = "";
-  state.refs = {};
-
-  for (const key of keys) {
-    const item = meta.items[key];
-    if (!item) continue;
-
-    const card = el("div", "mk-card");
-    card.dataset.key = key;
-
-    const head = el("div", "mk-card-head");
-    head.appendChild(el("span", "mk-sym", item.symbol || key.replace(".PERP", "")));
-    head.appendChild(el("span", "mk-perp", "永续"));
-    const name = el("div", "mk-name", item.label || "");
-
-    const foot = el("div", "mk-card-foot");
-    const price = el("span", "mk-price", "—");
-    const change = el("span", "chg-pill", "—");
-    foot.appendChild(price);
-    foot.appendChild(change);
-    const turnover = el("div", "mk-turnover", "成交额 —");
-
-    card.appendChild(head);
-    card.appendChild(name);
-    card.appendChild(foot);
-    card.appendChild(turnover);
-    card.addEventListener("click", () => openKline(key));
-    grid.appendChild(card);
-
-    state.refs[key] = {
-      card, price, change, turnover,
-      sym: (item.symbol || "").toLowerCase(),
-      name: (item.label || "").toLowerCase(),
-    };
-  }
-
   buildFutu(meta);
-  applySort();
   applyVisibility();
 
   const params = new URLSearchParams(location.search);
   const open = params.get("open");
   const qi = params.get("interval");
   if (qi && KL_INTERVALS.has(qi)) pendingInterval = qi;
-  if (open && (state.refs[open] || state.futuRefs[open])) openKline(open);
+  if (open && (state.userRefs[open] || state.futuRefs[open])) openKline(open);
 }
 
 function buildFutu(meta) {
@@ -300,30 +253,16 @@ function buildWatchlist(meta) {
 
   document.getElementById("user-count").textContent = String(keys.length);
   document.getElementById("user-empty").classList.toggle("hidden", keys.length > 0);
+  state.lastWatchSort = 0;
 }
 
 // ---------------- 可见性 / 排序 ----------------
-
-function qualifies(t) {
-  if (!t || t.price === null || t.price === undefined) return false;
-  const tv = t.extra ? t.extra.turnover : null;
-  return tv === null || tv === undefined || Number(tv) >= TURNOVER_MIN;
-}
 
 function matchesSearch(ref) {
   return !state.search || ref.sym.includes(state.search) || ref.name.includes(state.search);
 }
 
 function applyVisibility() {
-  let shown = 0;
-  for (const [key, ref] of Object.entries(state.refs)) {
-    const show = qualifies(state.ticks[key]) && matchesSearch(ref);
-    ref.card.style.display = show ? "" : "none";
-    if (show) shown++;
-  }
-  document.getElementById("mk-count").textContent = `${shown} / ${state.order.length}`;
-  document.getElementById("mk-empty").classList.toggle("hidden", shown > 0);
-
   let fshown = 0;
   for (const [key, ref] of Object.entries(state.futuRefs)) {
     const t = state.ticks[key];
@@ -346,34 +285,28 @@ function applyVisibility() {
   );
 }
 
-function sortVal(t, field) {
-  if (!t) return -Infinity;
-  if (field === "turnover") {
-    return t.extra && t.extra.turnover !== null && t.extra.turnover !== undefined
-      ? Number(t.extra.turnover) : -Infinity;
-  }
-  const v = t[field];
-  return v !== null && v !== undefined ? v : -Infinity;
+function watchTurnover(key) {
+  const t = state.ticks[key];
+  const v = t && t.extra ? t.extra.turnover : null;
+  if (v === null || v === undefined || isNaN(Number(v))) return -Infinity;
+  return Number(v);
 }
 
-function applySort() {
-  const grid = document.getElementById("mk-grid");
-  if (!state.sortField) {
-    for (const key of state.order) {
-      const r = state.refs[key];
-      if (r) grid.appendChild(r.card);
-    }
-    return;
-  }
-  const field = state.sortField;
-  const dir = state.sortDir;
-  const arr = Object.entries(state.refs).slice().sort((a, b) => {
-    if (field === "name") return dir * a[1].name.localeCompare(b[1].name);
-    const va = sortVal(state.ticks[a[0]], field);
-    const vb = sortVal(state.ticks[b[0]], field);
-    return dir * (va - vb);
+// 自选按成交额倒序；每 10 秒重排一次，避免每 2.5 秒跳动。
+function sortWatchlistByTurnover() {
+  const keys = state.userOrder.slice().sort((a, b) => {
+    const va = watchTurnover(a);
+    const vb = watchTurnover(b);
+    if (va === vb) return a.localeCompare(b);
+    return vb - va;
   });
-  for (const [, r] of arr) grid.appendChild(r.card);
+  const grid = document.getElementById("user-grid");
+  if (!grid) return;
+  for (const key of keys) {
+    const ref = state.userRefs[key];
+    if (ref) grid.appendChild(ref.card);
+  }
+  state.userOrder = keys;
 }
 
 // ---------------- 快照更新 ----------------
@@ -382,20 +315,6 @@ function updateSnapshot(snap) {
   const ticks = snap.ticks || {};
   state.ticks = ticks;
   let newest = 0;
-
-  for (const [key, ref] of Object.entries(state.refs)) {
-    const t = ticks[key];
-    if (!t || t.price === null || t.price === undefined) continue;
-    flash(ref.price, state.prevPrices[key], t.price);
-    ref.price.textContent = fmtPrice(t.price);
-    ref.price.className = "mk-price " + upDown(t.change_pct);
-    ref.change.textContent = fmtPct(t.change_pct);
-    ref.change.className = "chg-pill " + upDown(t.change_pct);
-    const tv = t.extra && t.extra.turnover;
-    ref.turnover.textContent = "成交额 " + (tv !== null && tv !== undefined ? "$" + fmtCompact(tv) : "—");
-    ref.card.classList.toggle("stale", !!t.stale);
-    if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
-  }
 
   for (const [key, ref] of Object.entries(state.futuRefs)) {
     const t = ticks[key];
@@ -409,6 +328,7 @@ function updateSnapshot(snap) {
     ref.session.textContent = SESSION_LABEL[sess] || "";
     ref.session.className = "mk-session " + sess;
     ref.card.classList.toggle("stale", !!t.stale);
+    if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
   }
 
   for (const [key, ref] of Object.entries(state.userRefs)) {
@@ -419,17 +339,15 @@ function updateSnapshot(snap) {
     ref.price.className = "mk-price " + upDown(t.change_pct);
     ref.change.textContent = fmtPct(t.change_pct);
     ref.change.className = "chg-pill " + upDown(t.change_pct);
-    if (ref.provider === "futu") {
-      ref.sub.textContent = SESSION_LABEL[t.session || ""] || "—";
+    const tv = t.extra && t.extra.turnover;
+    let sub = "成交额 " + (tv !== null && tv !== undefined ? "$" + fmtCompact(tv) : "—");
+    if (ref.provider === "futu" && t.session) {
+      sub += " · " + (SESSION_LABEL[t.session] || t.session);
     } else if (ref.provider === "binance_futures") {
       const fr = t.extra && t.extra.funding_rate;
-      ref.sub.textContent = (fr !== null && fr !== undefined)
-        ? `资金费 ${(Number(fr) * 100).toFixed(4)}%`
-        : "24h";
-    } else {
-      const tv = t.extra && t.extra.turnover;
-      ref.sub.textContent = "成交额 " + (tv !== null && tv !== undefined ? "$" + fmtCompact(tv) : "—");
+      if (fr !== null && fr !== undefined) sub += ` · 资金费 ${(Number(fr) * 100).toFixed(4)}%`;
     }
+    ref.sub.textContent = sub;
     ref.card.classList.toggle("stale", !!t.stale);
     if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
   }
@@ -437,9 +355,9 @@ function updateSnapshot(snap) {
   let up = 0;
   let down = 0;
   let flat = 0;
-  for (const [key] of Object.entries(state.refs)) {
+  for (const [key] of Object.entries(state.userRefs)) {
     const t = ticks[key];
-    if (!qualifies(t)) continue;
+    if (!t || t.price === null || t.price === undefined) continue;
     const c = t.change_pct;
     if (c > 0) up++;
     else if (c < 0) down++;
@@ -458,12 +376,16 @@ function updateSnapshot(snap) {
   }
 
   applyVisibility();
+  const nowMs = Date.now();
+  if (nowMs - state.lastWatchSort > 10_000) {
+    sortWatchlistByTurnover();
+    state.lastWatchSort = nowMs;
+  }
   updateSource(snap.sources || {});
   if (newest) {
     document.getElementById("mk-updated").textContent =
       "更新 " + new Date(newest).toLocaleTimeString("zh-CN", { hour12: false });
   }
-  if (state.sortField) applySort();
 
   updateModalQuote();
   if (kl.key) updateKlineFromTick(ticks[kl.key]);
@@ -1144,16 +1066,6 @@ async function removeWatchlist(key) {
 // ---------------- 控件 ----------------
 
 function setupControls() {
-  document.querySelectorAll(".mk-tabs button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".mk-tabs button").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.sortField = btn.dataset.sort;
-      state.sortDir = state.sortField === "name" ? 1 : -1;
-      applySort();
-    });
-  });
-
   document.getElementById("mk-search").addEventListener("input", (e) => {
     const raw = e.target.value;
     state.search = raw.trim().toLowerCase();
