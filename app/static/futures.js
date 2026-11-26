@@ -222,9 +222,7 @@ function buildWatchlist(meta) {
     card.appendChild(remove);
 
     const head = el("div", "mk-card-head");
-    let sym = String(item.symbol || key);
-    if (isFutu) sym = sym.replace(/^US\./i, "");
-    else sym = sym.replace(/USDT$/i, "");
+    const sym = String(item.symbol || key);
     head.appendChild(el("span", "mk-sym", sym));
     head.appendChild(el("span", "mk-perp", isCrypto ? "加密" : isFutu ? "美股" : "永续"));
     const name = el("div", "mk-name", item.label || "");
@@ -779,6 +777,15 @@ function openKline(key) {
     ? "NASDAQ:" + String(item.symbol).replace(/^US\./i, "")
     : "BINANCE:" + item.symbol + ".P";
   tvEl.href = "https://www.tradingview.com/chart/?symbol=" + encodeURIComponent(tvSymbol);
+
+  const bnEl = document.getElementById("kl-binance");
+  if (String(item.source || "").startsWith("binance")) {
+    bnEl.href = "https://www.binance.com/zh-CN/futures/" + encodeURIComponent(String(item.symbol));
+    bnEl.classList.remove("hidden");
+  } else {
+    bnEl.removeAttribute("href");
+    bnEl.classList.add("hidden");
+  }
 
   if (kl.ro) kl.ro.disconnect();
   kl.ro = new ResizeObserver(() => {

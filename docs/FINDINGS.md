@@ -324,3 +324,6 @@ WS_SPOT   = wss://data-stream.binance.vision/stream
   - 卡片底部统一显示 `成交额 $x`，富途追加盘前/盘后，加密追加资金费率。
 - 顶部涨跌家数改为统计自选列表。
 - 搜索框保留；移除旧的「成交额/涨跌幅/价格/名称」排序 tab（自选固定成交额倒序）。
+- 自选卡片显示完整合约代码（`BTCUSDT` / `ETHUSDT` / `NVDAUSDT`）；
+  K 线工具栏新增「币安交易 ↗」直达 `https://www.binance.com/zh-CN/futures/<SYMBOL>`，
+  富途标的隐藏该链接。
