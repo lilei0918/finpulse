@@ -3,10 +3,11 @@
 在 NixOS（Wayland，flakes）上运行的桌面行情看板。**只读**：不实现、不调用、不暴露任何下单 / 撤单 / 划转函数。
 
 **唯一页面：React v2 自选行情（`/`）**
-- 技术栈：React 19 + TypeScript + Vite + Zustand + TradingView Lightweight Charts。
-- 左侧自选卡片网格 + 右侧固定资讯栏 + 底部 3 分钟 K 线 dock。
+- 技术栈：React 19 + TypeScript + Vite + Zustand + TradingView Lightweight Charts；桌面壳 Electron 38。
+- 左侧 1/2 宽度：上下两个 K 线图（默认 3m、无 MA），点击卡片加载到当前选中的上图/下图。
+- 右侧 1/2 宽度：自选卡片网格；不显示资讯栏。
 - 支持 Binance 永续、富途美股、自选、提醒、拖拽排序、dark/light 主题、官方搜索。
-- 旧版原生页面保留在 `/classic`（兼容/回退用）。
+- 桌面启动：独立 Electron 窗口（不是 Chrome 窗口）；旧版原生页面保留 `/classic`。
 
 数据源：**Binance**（加密/美股永续）+ **富途 OpenAPI**（美股/指数/收益率）。
 
@@ -25,7 +26,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `/` | **React v2 自选行情**：左侧卡片网格 + 右侧资讯栏 + 底部 3m K 线 dock；自选/富途 tab、分类筛选、搜索添加、拖拽排序、提醒、dark/light |
+| `/` | **React v2 自选行情**：左侧上半/下半两个 3m K 线，右侧自选卡片网格；自选/富途 tab、分类筛选、搜索添加、拖拽排序、提醒、dark/light；独立 Electron 窗口 |
 | `/classic` | 旧版原生页面（兼容/回退） |
 | `/futures` | 旧版兼容链接（原生页面） |
 
@@ -33,22 +34,20 @@
 
 自选默认按类型 + 成交额排序：币安用 24h `quoteVolume`，富途用快照 `turnover`。
 拖动卡片会切换到**手动排序**并保存到后端，刷新/重启后保持。卡片底部显示成交额；中文简介 11.5px 粗体，地区/类型标签按颜色区分。
-分类以顶部紧凑标签呈现，可点击筛选；左侧卡片约 75px 高、149px 宽，右侧固定约 400px 资讯栏。
-实测 1680×1000 内 56 个自选 + 资讯栏一页放下，无页面滚动条。
+分类以顶部分类 chips 呈现，可点击筛选；左半屏上下两个 K 线，右半屏自选卡片网格。
 
 当前 Meme 组使用 Binance 官方合约代码，包含：
 `1000PEPE`、`1000BONK`、`DOGE`、`WIF`、`FARTCOIN`、`PENGU`、`1000FLOKI`、`SPX`（SPX6900）、`PUMP`、`BRETT`、`MEW`。
 其中 `1000PEPE/1000BONK/1000FLOKI` 是 Binance 的 1000 倍面值合约，显示的就是实际交易代码。
 
 顶栏显示主要交易时区时间（每秒刷新，按系统时间自动换算）：
-`本地 / 美东 / 伦敦 / 东京 / 香港`；独立胶囊背景、14.5px 等宽粗体，
-本地时间用黄色强调；窄屏自动隐藏东京和香港，避免挤压行情状态。
+`本地 / 美东 / UTC`；独立胶囊背景、等宽粗体，本地时间用黄色强调。
 
 ### K 线与主题
 
 - 默认 K 线周期 **3 分钟**，默认**不开启任何 MA**；如需均线可手动点亮。
 - 右上角 ☀️/🌙 按钮切换 **dark / light** 主题，选择保存在本机浏览器。
-- 默认显示底部 K 线 dock（3m、无 MA），与右侧资讯栏同时可见；点「展开」看全屏图表。
+- 左侧上下两个 K 线图，各自默认 3m、无 MA；右侧卡片点击后加载到当前选中的上方/下方图表。
 
 ### 搜索与自选
 
@@ -69,7 +68,7 @@
 - 自选卡片显示**完整合约代码**（`BTCUSDT` / `ETHUSDT` / `NVDAUSDT`），不是 `BTC` / `ETH` 简写。
 - 卡片名称后带地区/类型标签：`美股` / `韩国` / `美国` / `港股` / `A股` / `商品` / `盘前` / `加密`。
   例如 `SKHYNIXUSDT` = SK海力士（韩国），`SKHYUSDT` = SK海力士（美国）。
-- 点击自选卡片：底部 K 线 dock 切换该标的，右侧资讯同步；点「展开」看完整图表。
+- 点击自选卡片：加载到当前选中的上方/下方 K 线图；不再有底部 dock 或资讯栏。
 - K 线工具栏的「币安交易 ↗」直达对应合约页
   `https://www.binance.com/zh-CN/futures/<SYMBOL>`（富途标的自动隐藏该链接）。
 - 内置的 96 个币安美股永续不再单独展示；搜索到后加入自选即用 **ref 引用**，不会重复订阅行情。
@@ -118,9 +117,9 @@ curl -X DELETE "http://127.0.0.1:8765/api/watchlist?key=ACNUSDT.WATCH"
 即使某个时段暂时没有盘前/盘后成交，也会按时间显示「盘前/盘后/夜盘」，不会误显示为休市。
 Futu 有对应扩展成交价时优先用扩展价格，否则用最近成交价。
 
-### 个股资讯（右侧固定栏）
+### 个股资讯（当前 v2 已隐藏）
 
-点击左侧卡片后，右侧资讯栏显示该股近 200 天资讯；底部 K 线 dock 同步切换。标题命中该股的排在正文顺带提及的前面。未选择时自动展示 NVDA/第一只股票资讯。
+资讯 API 与本地 SQLite 库仍保留（`/api/news`、`/api/news/status`），但 React v2 页面按需求**不显示资讯栏**；旧版 `/classic` 仍可查看。
 
 - **来源**：财联社电报 + Bloomberg / CNBC / Seeking Alpha / Benzinga / CoinDesk / CoinTelegraph RSS（每 2 分钟轮询）。
 - **历史存量**：启动时自动导入共享归档 `/run/media/lilei/DATATB/TradingNews/archive/*.jsonl`，
@@ -147,7 +146,7 @@ cd ~/Documents/Tboard
 
 nix develop            # python312 / uv / chromium / curl / jq
 uv sync                # 安装依赖
-bash scripts/run.sh    # 后端 + Chromium app 窗口
+bash scripts/run.sh    # 后端 + 独立 Electron 窗口
 ```
 
 只启动后端：
@@ -156,8 +155,9 @@ bash scripts/run.sh    # 后端 + Chromium app 窗口
 nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-- 页面：<http://127.0.0.1:8765>
+- 页面：<http://127.0.0.1:8765>（Electron 窗口也会加载这个地址）
 - 健康检查：<http://127.0.0.1:8765/healthz>（`status: ok` 表示各源在线）
+- 单独打开 Electron 窗口：`cd web && pnpm desktop`（后端需已运行）
 
 ### React v2 构建 / 开发
 
@@ -190,12 +190,13 @@ pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 876
 
 ### 如何打包启动
 
-当前采用 **React 静态前端 + FastAPI + systemd + Chrome app**，不需要 Tauri/Electron 安装包：
+当前采用 **React 静态前端 + FastAPI + Electron 独立窗口 + systemd**，不需要 Tauri 安装包：
 
 1. `cd web && pnpm install && pnpm build`
 2. `systemctl --user restart tboard-backend.service`
-3. 后端托管 `web/dist`；`tboard-window.service` 登录后打开 `http://127.0.0.1:8765/`
+3. 后端托管 `web/dist`；`tboard-window.service` 登录后启动 **Electron 独立窗口**并加载 `http://127.0.0.1:8765/`
 4. 开机自启由 systemd linger 保证
+5. 手动打开窗口：`systemctl --user start tboard-window.service` 或 `cd web && pnpm desktop`
 
 如果以后需要单文件桌面安装包，再考虑：
 - **Tauri 2**：需安装 Rust，`pnpm tauri build` → AppImage/deb，Python 后端需 sidecar。
@@ -207,7 +208,7 @@ pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 876
 
 已配置并启用：
 - `tboard-backend.service`：后端（`127.0.0.1:8765`），`enabled` + linger → **开机即启动**（无需登录）。
-- `tboard-window.service`：登录图形会话（niri）后自动打开 `google-chrome --app=http://127.0.0.1:8765`。
+- `tboard-window.service`：登录图形会话（niri）后自动打开**独立 Electron 窗口**（加载 `http://127.0.0.1:8765/`）。
 
 重新安装 / 查看：
 
@@ -319,9 +320,8 @@ chmod 600 ~/.config/tboard/futu_key.json
 
 ```
 web/                 React 19 + TS + Vite 前端（root 托管 web/dist；/classic 为旧版）
-  src/App.tsx        主布局：卡片 + 资讯 + 底部 K 线 dock
+  src/App.tsx        主布局：左侧上下双 K 线 + 右侧自选卡片
   src/Chart.tsx      Lightweight Charts 3m/无 MA
-  src/NewsPanel.tsx  右侧资讯栏
   src/AlertModal.tsx 价格/涨跌幅提醒
   src/store.ts       Zustand + WebSocket/自选/主题
 app/
@@ -355,7 +355,8 @@ tests/               单元测试
 |---|---|
 | 页面全灰、显示"数据延迟" | 检查网络/代理；查看 `logs/server.log` |
 | 富途红色、美股空白 | 检查 `~/.config/tboard/futu_key.json` 与 AppKey 权限；先跑 `probe_futu.py` |
-| K 线右侧资讯为空 | 查看 `curl 127.0.0.1:8765/api/news/status`；确认数据盘已挂载、资讯源无报错 || 搜索无币安结果 | 当前代理节点被 Binance 限制（HTTP 451）或节点超时；换非美国节点（日本/新加坡/香港） |
+| 旧版 `/classic` 资讯为空 | 查看 `curl 127.0.0.1:8765/api/news/status`；确认数据盘已挂载、资讯源无报错 |
+| 搜索无币安结果 | 当前代理节点被 Binance 限制（HTTP 451）或节点超时；换非美国节点（日本/新加坡/香港） |
 | 搜索无富途结果 | 富途搜索限频 10 次/30 秒；稍等重试，或检查 Futu AppKey |
 | A股显示"无权限" | 在富途 AppKey/账户开通 A股 行情 |
 | 图表/期货 Ticker Tape 空白 | 无外网或 TradingView 不可达；8 秒后显示提示，其余面板不受影响 |
@@ -370,8 +371,8 @@ tests/               单元测试
 - 搜索：币安官方 `exchangeInfo` + 富途官方 `search-quote`，结果可直接加/减自选，重启保留。
 - 提醒：价格与 2/5/15/30/60 分钟涨跌幅，触发弹窗 + 浏览器通知；本机持久化。
 - 时段：富途美股按系统时间显示盘前/盘中/盘后/夜盘，周末休市。
-- 时钟：顶栏本地/美东/伦敦/东京/香港，按系统时间每秒换算（含夏令时）。
-- 资讯：点击卡片，K 线在左侧、右侧资讯栏同时显示近 200 天该股资讯；归档导入 + 8 源轮询 + SQLite 本地留存。
+- 时钟：顶栏本地/美东/UTC，按系统时间每秒换算（含夏令时）。
+- 资讯：API/SQLite 保留；React v2 页面已隐藏资讯栏（旧版 `/classic` 可查看）。
 - 主题：右上角 ☀️/🌙 切换 dark/light，持久化到本机浏览器。
 - K 线：默认 **3 分钟**、默认**不开启任何 MA**；可在工具栏切换周期/均线。
 - 布局：自选（成交额倒序）+ 富途美股；已移除币安 96 卡片区和旧爆仓信息。

@@ -397,7 +397,7 @@ Windows 参考项目 `/run/media/lilei/DATATB/Tboard` 是 **Electron 38 + React 
 ```text
 web/        React 19 + TypeScript + Vite + Zustand + Lightweight Charts
 FastAPI     /ws + /api/* + 托管 web/dist
-systemd     tboard-backend + tboard-window（Chrome app）
+systemd     tboard-backend + tboard-window（Electron 独立窗口）
 ```
 
 - `/`：新版 React 页面；`/classic`：旧原生页面回退。
@@ -407,11 +407,11 @@ systemd     tboard-backend + tboard-window（Chrome app）
 
 ### 9.2 已迁移功能
 
-- 顶部：连接状态、本地/美东/伦敦/东京/香港时钟、dark/light。
+- 顶部：连接状态、本地/美东/UTC 时钟、dark/light。
 - Radar 条：涨跌分布、24h 成交额、平均涨跌、领涨/领跌、行情覆盖。
 - 自选/富途美股 tab；分类 chips；官方搜索添加/移除；拖拽排序（PUT `/api/watchlist/order`）。
-- 左侧卡片网格 + 右侧固定资讯栏（约 400px）。
-- 底部 K 线 dock：默认 **3m、无 MA**；支持 1m–1d、适配、币安交易、TradingView、展开全屏。
+- 左侧 1/2 宽度：上下两个 K 线（各自 3m、无 MA）；右侧 1/2 宽度：自选卡片网格。资讯栏已从 v2 移除。
+- 顶部时钟只保留本地 / 美东 / UTC。
 - 提醒：价格/区间涨跌幅、K 线价格线、弹窗/浏览器通知、localStorage。
 - 旧版的实时行情、提醒、主题、设置入口均保留；新增 React 组件化便于后续维护。
 
@@ -426,7 +426,8 @@ systemctl --user restart tboard-backend.service
 systemctl --user start tboard-window.service
 ```
 
-- FastAPI 自动托管 `web/dist`；`tboard-window` 打开 `http://127.0.0.1:8765/`。
+- FastAPI 自动托管 `web/dist`；`tboard-window` 启动 Electron 独立窗口加载 `http://127.0.0.1:8765/`。
+- 手动打开：`cd web && pnpm desktop`（`electron --no-sandbox electron/main.cjs`）。
 - 开机自启仍由 systemd linger + 两个用户服务负责。
 - 开发：`pnpm dev`（5173，代理 `/api`、`/ws` 到 8765）。
-- 若后续要 AppImage/deb：Tauri 2 需安装 Rust 并把 Python 后端作为 sidecar；Electron 可直接复用参考项目 electron-builder 配置。当前选择 systemd/Chrome，不生成安装包。
+- 若后续要 AppImage/deb：Tauri 2 需安装 Rust 并把 Python 后端作为 sidecar；Electron 可直接复用参考项目 electron-builder 配置。当前选择 systemd + Electron，不生成安装包。

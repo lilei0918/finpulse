@@ -122,7 +122,23 @@ a { color: var(--blue); text-decoration: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #1a1200; font-weight: 700; }
 
 /* workspace */
-.workspace { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.split { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.charts { flex: 0 0 50%; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.chart-slot { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.chart-slot.active { border-color: rgba(240,185,11,.55); box-shadow: inset 0 0 0 1px rgba(240,185,11,.18); }
+.slot-head { flex: none; height: 23px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 9.5px; }
+.slot-head em { color: var(--dim); font-style: normal; font-size: 8.5px; }
+.chart-slot .chart-panel { flex: 1; min-height: 0; }
+.slot-empty { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 11px; }
+.watch-side { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.watch-head { flex: none; height: 33px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 9px; border-bottom: 1px solid var(--line); }
+.watch-title { color: var(--text); font-size: 11px; font-weight: 700; }
+.watch-title span { margin-left: 4px; color: var(--muted); font-family: var(--mono); font-size: 9px; font-weight: 400; }
+.slot-switch { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 9px; }
+.slot-switch button { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 4px; padding: 2px 6px; font-size: 9px; }
+.slot-switch button.on { color: var(--accent); border-color: rgba(240,185,11,.45); background: rgba(240,185,11,.08); }
+.watch-scroll { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.watch-scroll .grid { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); }
 .left { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding-right: 1px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; align-content: start; }
 .card { position: relative; min-height: 82px; padding: 7px 8px; border: 1px solid var(--line); border-left: 2px solid var(--line-2); border-radius: 7px; background: var(--panel); display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background .12s, border-color .12s; }

@@ -19,7 +19,7 @@ function palette() {
   };
 }
 
-export function ChartPanel({ item, alerts, height = 240, compact = false }: { item: MetaItem; alerts: Alert[]; height?: number; compact?: boolean }) {
+export function ChartPanel({ item, alerts, height, compact = false, onAlert }: { item: MetaItem; alerts: Alert[]; height?: number; compact?: boolean; onAlert?: (key: string) => void }) {
   const host = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -43,7 +43,7 @@ export function ChartPanel({ item, alerts, height = 240, compact = false }: { it
     const p = palette();
     const chart = createChart(el, {
       width: el.clientWidth || 600,
-      height,
+      height: (height ?? el.clientHeight) || 300,
       layout: { background: { color: p.bg }, textColor: p.text },
       grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
       timeScale: { borderColor: p.border, timeVisible: true, secondsVisible: false },
@@ -61,7 +61,7 @@ export function ChartPanel({ item, alerts, height = 240, compact = false }: { it
     candleRef.current = candles;
     volRef.current = vol;
     const ro = new ResizeObserver(() => {
-      if (host.current) chart.applyOptions({ width: host.current.clientWidth, height });
+      if (host.current) chart.applyOptions({ width: host.current.clientWidth, height: height ?? host.current.clientHeight });
     });
     ro.observe(el);
     return () => {
@@ -165,10 +165,11 @@ export function ChartPanel({ item, alerts, height = 240, compact = false }: { it
         }}>适配</button>
         {binanceUrl && <a className="mini" href={binanceUrl} target="_blank" rel="noopener"><ExternalLink size={10} /> 币安交易</a>}
         <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>
+        {onAlert && <button className="mini" onClick={(e) => { e.stopPropagation(); onAlert(item.key); }}>🔔 提醒</button>}
         {loading && <span className="chart-load"><RefreshCw size={11} className="spin" /> 加载中</span>}
         {error && <span className="chart-error">{error}</span>}
       </div>
-      <div className="chart-host" ref={host} style={{ height }} />
+      <div className="chart-host" ref={host} style={height ? { height } : undefined} />
     </div>
   );
 }

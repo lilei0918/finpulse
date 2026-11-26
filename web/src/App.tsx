@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChevronDown, ChevronUp, GripVertical, Maximize2, Moon, RefreshCw, Search, Settings, Sun, X, Zap } from "lucide-react";
+import { GripVertical, Moon, Search, Settings, Sun, X } from "lucide-react";
 import { addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertModal } from "./AlertModal";
 import { ChartPanel } from "./Chart";
-import { NewsPanel } from "./NewsPanel";
 import {
   WATCH_GROUP_ORDER,
   displaySymbol,
@@ -22,9 +21,7 @@ import "./styles.css";
 const CLOCKS: [string, string | null][] = [
   ["本地", null],
   ["美东", "America/New_York"],
-  ["伦敦", "Europe/London"],
-  ["东京", "Asia/Tokyo"],
-  ["香港", "Asia/Hong_Kong"],
+  ["UTC", "UTC"],
 ];
 
 function clockText(tz: string | null): string {
@@ -290,9 +287,12 @@ export default function App() {
   const updateAlert = useApp((s) => s.updateAlert);
   const setAlertOpen = useApp((s) => s.setAlertOpen);
   const setSettingsOpen = useApp((s) => s.setSettingsOpen);
+  const watchKeys = useApp((s) => s.watchKeys);
+  const futuKeys = useApp((s) => s.futuKeys);
   const [query, setQuery] = useState("");
-  const [chartExpanded, setChartExpanded] = useState(false);
-  const [dockOpen, setDockOpen] = useState(true);
+  const [chartTop, setChartTop] = useState<string | null>(null);
+  const [chartBottom, setChartBottom] = useState<string | null>(null);
+  const [activeSlot, setActiveSlot] = useState<"top" | "bottom">("top");
   const [toasts, setToasts] = useState<{ alert: Alert; value: number }[]>([]);
   const history = useRef<Record<string, { t: number; p: number }[]>>({});
   const lastValues = useRef<Record<string, number>>({});
@@ -306,6 +306,17 @@ export default function App() {
     if (!current || !keys.includes(current)) selectKey(keys[0] || null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, meta]);
+  useEffect(() => {
+    const keys = tab === "watch" ? watchKeys : futuKeys;
+    if (!keys.length) return;
+    const fallbackTop = keys.find((k) => k.startsWith("NVDAUSDT")) || keys[0];
+    const fallbackBottom = keys.find((k) => k !== fallbackTop) || fallbackTop;
+    setChartTop((old) => (old && keys.includes(old) ? old : fallbackTop));
+    setChartBottom((old) => (old && keys.includes(old) ? old : fallbackBottom));
+    const current = useApp.getState().selectedKey;
+    if (!current || !keys.includes(current)) selectKey(activeSlot === "top" ? fallbackTop : fallbackBottom);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, watchKeys, futuKeys]);
 
   useEffect(() => {
     const now = Date.now();
@@ -347,8 +358,9 @@ export default function App() {
     }
   }, [ticks, alerts, updateAlert]);
 
-  const item = selectedKey && meta ? meta.items[selectedKey] : undefined;
-  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()) : (meta ? Array.from(new Set(Object.values(meta.items).filter((x) => x.source === "futu" && x.market === "us").map((x) => x.key))) : []);
+  const topItem = chartTop && meta ? meta.items[chartTop] : undefined;
+  const bottomItem = chartBottom && meta ? meta.items[chartBottom] : undefined;
+  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()) : futuKeys;
   const filtered = useMemo(() => {
     let keys = sourceKeys;
     if (query.trim()) {
@@ -412,37 +424,55 @@ export default function App() {
           </div>
         </div>
 
-        <div className="workspace">
-          <div className="left">
-            <CardGrid keys={filtered} onOpen={(k) => selectKey(k)} onRemove={remove} onReorder={reorder} removable={tab === "watch"} dragEnabled={tab === "watch"} />
-          </div>
-          <NewsPanel item={item} />
-        </div>
-
-        <div className={`dock ${dockOpen ? "" : "collapsed"}`}>
-          <div className="dock-bar">
-            <span className="mono">{item ? displaySymbol(item) : "—"}</span>
-            <span>{item ? item.label : "选择左侧卡片查看 K 线"}</span>
-            <span className="dim">{tab === "futu" ? "富途美股" : "永续"} · 默认 3m · 无 MA</span>
-            <div className="dock-actions">
-              <button className="mini" onClick={() => setAlertOpen(true)} disabled={!item}><Bell size={11} /> 提醒</button>
-              <button className="mini" onClick={() => setChartExpanded(true)} disabled={!item}><Maximize2 size={11} /> 展开</button>
-              <button className="icon-btn tiny" onClick={() => setDockOpen((v) => !v)}>{dockOpen ? <ChevronDown size={13} /> : <ChevronUp size={13} />}</button>
+        <div className="split">
+          <div className="charts">
+            <div
+              className={`chart-slot ${activeSlot === "top" ? "active" : ""}`}
+              onClick={() => { setActiveSlot("top"); if (chartTop) selectKey(chartTop); }}
+            >
+              <div className="slot-head"><span>上方 K 线</span><em>点击卡片加载到上方</em></div>
+              {topItem ? (
+                <ChartPanel item={topItem} alerts={alerts} onAlert={(k) => { selectKey(k); setAlertOpen(true); }} />
+              ) : <div className="slot-empty">选择上方标的</div>}
+            </div>
+            <div
+              className={`chart-slot ${activeSlot === "bottom" ? "active" : ""}`}
+              onClick={() => { setActiveSlot("bottom"); if (chartBottom) selectKey(chartBottom); }}
+            >
+              <div className="slot-head"><span>下方 K 线</span><em>点击卡片加载到下方</em></div>
+              {bottomItem ? (
+                <ChartPanel item={bottomItem} alerts={alerts} onAlert={(k) => { selectKey(k); setAlertOpen(true); }} />
+              ) : <div className="slot-empty">选择下方标的</div>}
             </div>
           </div>
-          {dockOpen && item && <ChartPanel item={item} alerts={alerts} height={230} compact />}
-          {dockOpen && !item && <div className="dock-empty">点击卡片选择 K 线</div>}
+
+          <aside className="watch-side">
+            <div className="watch-head">
+              <div className="watch-title">自选 <span>{filtered.length}</span></div>
+              <div className="slot-switch">
+                <span>点击卡片加载到</span>
+                <button className={activeSlot === "top" ? "on" : ""} onClick={() => setActiveSlot("top")}>上方</button>
+                <button className={activeSlot === "bottom" ? "on" : ""} onClick={() => setActiveSlot("bottom")}>下方</button>
+              </div>
+            </div>
+            <div className="watch-scroll">
+              <CardGrid
+                keys={filtered}
+                onOpen={(k) => {
+                  selectKey(k);
+                  if (activeSlot === "top") setChartTop(k);
+                  else setChartBottom(k);
+                }}
+                onRemove={remove}
+                onReorder={reorder}
+                removable={tab === "watch"}
+                dragEnabled={tab === "watch"}
+              />
+            </div>
+          </aside>
         </div>
       </div>
 
-      {chartExpanded && item && (
-        <div className="modal" onClick={() => setChartExpanded(false)}>
-          <div className="modal-panel chart-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head"><h3>{displaySymbol(item)} · {item.label}</h3><button className="icon-btn" onClick={() => setChartExpanded(false)}><X size={14} /></button></div>
-            <ChartPanel item={item} alerts={alerts} height={620} />
-          </div>
-        </div>
-      )}
       <AlertModal />
       <SettingsModal />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
