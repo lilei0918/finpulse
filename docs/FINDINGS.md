@@ -462,3 +462,23 @@ systemctl --user start tboard-window.service
 - 顶栏新增铃铛按钮（带总数徽标）管理全部提醒：统一查看、单条暂停/启用/删除、全部暂停/全部启用。
 - 提醒仍为前端监控，只有 Tboard 窗口打开时才检测触发。
 - `tboard-window.service` 增加 `TimeoutStopSec=5`，并给 Electron 增加 SIGTERM/SIGINT 退出处理，避免重启窗口时卡在 `stop-sigterm`。
+
+### 9.7 后端提醒、联动、分组、性能与窗口记忆（2026-11-26）
+
+- 后端新增 `app/alerts.py`：`~/.config/tboard/alerts.json`（600）保存 alerts + events，每秒检查快照。
+  - 价格提醒按穿越触发；区间涨跌幅使用后端滚动价格历史。
+  - 支持 `repeat` + `cooldownSec`，默认触发一次后暂停；触发写入最近 200 条事件。
+  - `/api/alerts` 提供 GET/POST/PATCH/DELETE + `/api/alerts/bulk`；触发通过 WebSocket `type=alert` 广播。
+- 前端提醒改为后端存储：`/api/alerts` 加载，旧 `localStorage: tboard_alerts_v1` 首次自动迁移。
+  顶栏铃铛管理全部提醒；窗口打开时播 WebAudio 提示音、弹 toast 和系统通知。
+- 快照新增 `data_status`：`live` / `delayed` / `source_offline` / `no_data` / `closed`。
+  卡片仅在数据源断开/无数据/WS 断开时灰化；延迟为黄色状态点；休市轻微变淡。
+- 双 K 线联动：`chartSync.ts` 按 syncGroup 注册 peer，同步十字光标（`setCrosshairPosition`）和可见逻辑范围；带 lastRange/lastTime 去重和 suppress 防回环。
+- K 线右键快速提醒：`ChartPanel` 监听 host `contextmenu`，用 `series.coordinateToPrice()` 取价格，打开 AlertModal 并预填方向和价格。
+- 自选分组：`localStorage: tboard_groups_v1` 保存 groups/assignments/collapsed/pinned/groupView。
+  分组视图按组渲染 header + 方阵；支持折叠、置顶、批量选择、移动、取消置顶、批量删除。
+  分组 manager 支持新建/重命名/删除（删除后回默认组）。
+- 卡片尺寸偏好：自动/小/中/大，对应最大 150/100/130/170；仍按可用宽高自适应，不出现下拉条。
+- 性能：快照 UI 更新节流 500ms；价格闪烁改为 DOM class + `offsetWidth` 重启动画，不再产生 React state 更新；Card 使用 memo，按价格/状态/尺寸等字段比较；每卡不再单独订阅 sources。
+- Electron 窗口状态：`userData/tboard-window.json` 保存 x/y/width/height/maximized；启动时校验窗口仍在可见显示器范围。
+- `backgroundThrottling` 恢复默认，窗口隐藏时降低渲染开销。

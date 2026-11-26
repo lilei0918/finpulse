@@ -42,6 +42,7 @@ def test_stale_when_old():
     snap = store.snapshot()
     t = snap["ticks"]["BTCUSDT.PERP"]
     assert t["stale"] is True
+    assert t["data_status"] == "delayed"
     assert t["quality"] == "stale"
     assert t["stale_secs"] >= 4.5
 
@@ -54,6 +55,7 @@ def test_closed_is_not_stale():
     snap = store.snapshot()
     t = snap["ticks"]["BTCUSDT.PERP"]
     assert t["stale"] is False
+    assert t["data_status"] == "closed"
     assert t["session"] == "closed"
 
 

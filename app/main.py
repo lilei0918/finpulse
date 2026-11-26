@@ -16,7 +16,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import alerts as alert_store
 from . import watchlist
+from .alerts import AlertEngine
 from .config import DisplayItem, load_config
 from .futu_auth import API_HOST, FutuCredentials
 from .news import NewsCollector, NewsStore
@@ -48,6 +50,7 @@ FUTU_KTYPE = {"1m": 1, "5m": 6, "15m": 7, "1h": 9, "4h": 15, "1d": 2, "1w": 3, "
 class ConnectionManager:
     def __init__(self) -> None:
         self.active: set[WebSocket] = set()
+        self._send_lock = asyncio.Lock()
 
     async def connect(self, ws: WebSocket) -> None:
         await ws.accept()
@@ -58,11 +61,12 @@ class ConnectionManager:
 
     async def broadcast(self, payload: dict) -> None:
         dead = []
-        for ws in list(self.active):
-            try:
-                await ws.send_json(payload)
-            except Exception:  # noqa: BLE001
-                dead.append(ws)
+        async with self._send_lock:
+            for ws in list(self.active):
+                try:
+                    await ws.send_json(payload)
+                except Exception:  # noqa: BLE001
+                    dead.append(ws)
         for ws in dead:
             self.disconnect(ws)
 
@@ -116,6 +120,10 @@ async def lifespan(app: FastAPI):
     log.info("已启动 %d 个数据源", len(app.state.sources))
     app.state.http = httpx.AsyncClient(timeout=15)
 
+    app.state.alert_engine = AlertEngine(store, manager.broadcast)
+    await app.state.alert_engine.start()
+    log.info("提醒引擎已启动: %s", alert_store.path())
+
     # 个股资讯：本地归档（TradingNews/archive）+ 实时 RSS/财联社
     app.state.news_store = None
     app.state.news_collector = None
@@ -138,6 +146,8 @@ async def lifespan(app: FastAPI):
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+        if getattr(app.state, "alert_engine", None) is not None:
+            await app.state.alert_engine.stop()
         if app.state.news_collector is not None:
             await app.state.news_collector.stop()
         if app.state.news_store is not None:
@@ -521,6 +531,51 @@ async def api_watchlist_remove(key: str):
 
     await _broadcast_watchlist(store)
     return JSONResponse({"ok": True, "key": key})
+
+
+@app.get("/api/alerts")
+async def api_alerts(limit: int = 100):
+    """全部提醒与最近触发事件。"""
+    return JSONResponse(alert_store.events_payload(max(1, min(int(limit), 200))))
+
+
+@app.post("/api/alerts")
+async def api_alert_create(payload: dict):
+    try:
+        alert = alert_store.create(payload)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "alert": alert})
+
+
+@app.patch("/api/alerts/{alert_id}")
+async def api_alert_update(alert_id: str, payload: dict):
+    alert = alert_store.update(alert_id, payload)
+    if alert is None:
+        return JSONResponse({"error": "alert not found or invalid"}, status_code=404)
+    return JSONResponse({"ok": True, "alert": alert})
+
+
+@app.delete("/api/alerts/{alert_id}")
+async def api_alert_delete(alert_id: str):
+    if not alert_store.remove(alert_id):
+        return JSONResponse({"error": "alert not found"}, status_code=404)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/alerts/bulk")
+async def api_alert_bulk(payload: dict):
+    action = str(payload.get("action") or "")
+    ids = payload.get("ids")
+    if ids is not None and not isinstance(ids, list):
+        return JSONResponse({"error": "ids must be a list"}, status_code=400)
+    if action not in ("enable", "disable", "delete"):
+        return JSONResponse({"error": "invalid action"}, status_code=400)
+    try:
+        count = alert_store.bulk(action, [str(x) for x in ids] if ids else None)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "count": count, **alert_store.events_payload(100)})
 
 
 @app.get("/api/news")

@@ -1,6 +1,7 @@
 import { create } from "zustand";
+import { bulkAlerts as bulkAlertsApi, createAlert, deleteAlert, fetchAlerts, patchAlert } from "./api";
 import { readUiPrefs } from "./prefs";
-import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert } from "./types";
+import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent } from "./types";
 
 const THEME_KEY = "tboard_theme_v2";
 const MANUAL_KEY = "tboard_watch_order";
@@ -51,6 +52,9 @@ interface AppState {
   selectedKey: string | null;
   theme: "dark" | "light";
   alerts: Alert[];
+  alertEvents: AlertEvent[];
+  alertEvent: { alert: Alert; event: AlertEvent } | null;
+  alertDraft: AlertDraft | null;
   settingsOpen: boolean;
   alertOpen: boolean;
   alertsOpen: boolean;
@@ -65,9 +69,12 @@ interface AppState {
   setSettingsOpen: (open: boolean) => void;
   setAlertOpen: (open: boolean) => void;
   setAlertsOpen: (open: boolean) => void;
-  addAlert: (a: Alert) => void;
-  updateAlert: (id: string, patch: Partial<Alert>) => void;
-  removeAlert: (id: string) => void;
+  setAlertDraft: (draft: AlertDraft | null) => void;
+  loadAlerts: () => Promise<void>;
+  addAlert: (a: Partial<Alert>) => Promise<Alert | null>;
+  updateAlert: (id: string, patch: Partial<Alert>) => Promise<void>;
+  removeAlert: (id: string) => Promise<void>;
+  bulkAlerts: (action: "enable" | "disable" | "delete", ids?: string[]) => Promise<void>;
   reloadWatchlist: () => Promise<void>;
 }
 
@@ -95,6 +102,9 @@ function readTheme(): "dark" | "light" {
 
 const initialUi = readUiPrefs();
 
+let pendingSnapshot: Snapshot | null = null;
+let snapshotTimer: number | undefined;
+
 export const useApp = create<AppState>((set, get) => ({
   meta: null,
   ticks: {},
@@ -108,7 +118,10 @@ export const useApp = create<AppState>((set, get) => ({
   category: initialUi.category,
   selectedKey: null,
   theme: readTheme(),
-  alerts: readAlerts(),
+  alerts: [],
+  alertEvents: [],
+  alertEvent: null,
+  alertDraft: null,
   settingsOpen: false,
   alertOpen: false,
   alertsOpen: false,
@@ -120,7 +133,10 @@ export const useApp = create<AppState>((set, get) => ({
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${proto}://${location.host}/ws`);
-      ws.onopen = () => set({ connected: true });
+      ws.onopen = () => {
+        set({ connected: true });
+        get().loadAlerts();
+      };
       ws.onclose = () => {
         set({ connected: false });
         if (!closed) retry = window.setTimeout(connect, 2000);
@@ -131,6 +147,15 @@ export const useApp = create<AppState>((set, get) => ({
         try { msg = JSON.parse(ev.data); } catch { return; }
         if (msg.type === "meta") get().hydrateMeta(msg as Meta);
         else if (msg.type === "snapshot") get().applySnapshot(msg as Snapshot);
+        else if (msg.type === "alert" && msg.alert && msg.event) {
+          const alert = msg.alert as Alert;
+          const event = msg.event as AlertEvent;
+          set({
+            alerts: [alert, ...get().alerts.filter((a) => a.id !== alert.id)],
+            alertEvents: [event, ...get().alertEvents].slice(0, 200),
+            alertEvent: { alert, event },
+          });
+        }
       };
     };
     connect();
@@ -138,6 +163,9 @@ export const useApp = create<AppState>((set, get) => ({
     return () => {
       closed = true;
       if (retry) window.clearTimeout(retry);
+      if (snapshotTimer) window.clearTimeout(snapshotTimer);
+      snapshotTimer = undefined;
+      pendingSnapshot = null;
       ws?.close();
     };
   },
@@ -168,7 +196,16 @@ export const useApp = create<AppState>((set, get) => ({
     }
     set({ meta: normalized, watchKeys, futuKeys: [...futuSet], order, manual, selectedKey });  },
 
-  applySnapshot: (snap) => set({ ticks: snap.ticks || {}, sources: snap.sources || {} }),
+  applySnapshot: (snap) => {
+    pendingSnapshot = snap;
+    if (snapshotTimer) return;
+    snapshotTimer = window.setTimeout(() => {
+      const next = pendingSnapshot;
+      pendingSnapshot = null;
+      snapshotTimer = undefined;
+      if (next) useApp.setState({ ticks: next.ticks || {}, sources: next.sources || {} });
+    }, 500);
+  },
 
   setTab: (tab) => set({ tab }),
   setCategory: (category) => set({ category }),
@@ -185,21 +222,57 @@ export const useApp = create<AppState>((set, get) => ({
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setAlertOpen: (alertOpen) => set({ alertOpen }),
   setAlertsOpen: (alertsOpen) => set({ alertsOpen }),
+  setAlertDraft: (alertDraft) => set({ alertDraft }),
 
-  addAlert: (a) => {
-    const alerts = [a, ...get().alerts];
-    localStorage.setItem(ALERT_KEY, JSON.stringify(alerts));
-    set({ alerts });
+  loadAlerts: async () => {
+    try {
+      let data = await fetchAlerts();
+      // 兼容旧版：后端还没有提醒时，把浏览器里的旧提醒迁到后端。
+      if (!data.alerts?.length) {
+        const legacy = readAlerts();
+        if (legacy.length) {
+          for (const alert of legacy) await createAlert(alert);
+          localStorage.removeItem(ALERT_KEY);
+          data = await fetchAlerts();
+        }
+      }
+      set({ alerts: data.alerts || [], alertEvents: [...(data.events || [])].reverse() });
+    } catch {
+      /* backend unavailable */
+    }
   },
-  updateAlert: (id, patch) => {
-    const alerts = get().alerts.map((a) => (a.id === id ? { ...a, ...patch } : a));
-    localStorage.setItem(ALERT_KEY, JSON.stringify(alerts));
-    set({ alerts });
+  addAlert: async (a) => {
+    try {
+      const data = await createAlert(a);
+      set({ alerts: [data.alert, ...get().alerts.filter((x) => x.id !== data.alert.id)] });
+      return data.alert;
+    } catch {
+      return null;
+    }
   },
-  removeAlert: (id) => {
-    const alerts = get().alerts.filter((a) => a.id !== id);
-    localStorage.setItem(ALERT_KEY, JSON.stringify(alerts));
-    set({ alerts });
+  updateAlert: async (id, patch) => {
+    try {
+      const data = await patchAlert(id, patch);
+      set({ alerts: get().alerts.map((a) => (a.id === id ? data.alert : a)) });
+    } catch {
+      /* keep current list */
+    }
+  },
+  removeAlert: async (id) => {
+    try {
+      await deleteAlert(id);
+      set({ alerts: get().alerts.filter((a) => a.id !== id) });
+    } catch {
+      /* keep current list */
+    }
+  },
+  bulkAlerts: async (action, ids) => {
+    try {
+      const data = await bulkAlertsApi(action, ids);
+      set({ alerts: data.alerts || [], alertEvents: [...(data.events || [])].reverse() });
+    } catch {
+      /* keep current list */
+    }
   },
 
   reloadWatchlist: async () => {

@@ -23,6 +23,8 @@ export interface Meta {
   items: Record<string, MetaItem>;
 }
 
+export type DataStatus = "live" | "delayed" | "source_offline" | "no_data" | "closed";
+
 export interface Tick {
   key: string;
   source?: string;
@@ -33,6 +35,9 @@ export interface Tick {
   session: string | null;
   quality: string | null;
   stale: boolean;
+  data_status?: DataStatus;
+  stale_secs?: number;
+  age_ms?: number | null;
   ts_recv: number | null;
   extra: Record<string, any>;
 }
@@ -61,6 +66,11 @@ export interface NewsItem {
   in_title?: number;
 }
 
+export interface AlertHistoryItem {
+  ts: number;
+  value: number;
+}
+
 export interface Alert {
   id: string;
   key: string;
@@ -71,8 +81,32 @@ export interface Alert {
   threshold: number;
   windowMin: number;
   enabled: boolean;
+  repeat?: boolean;
+  cooldownSec?: number;
   createdAt: number;
   triggeredAt: number | null;
+  lastTriggeredAt?: number | null;
+  triggerCount?: number;
+  history?: AlertHistoryItem[];
+}
+
+export interface AlertEvent {
+  id: string;
+  alertId: string;
+  key: string;
+  symbol: string;
+  label: string;
+  kind: "price" | "change";
+  dir: "above" | "below";
+  threshold: number;
+  value: number;
+  ts: number;
+}
+
+export interface AlertDraft {
+  key: string;
+  threshold: number;
+  dir: "above" | "below";
 }
 
 export interface SearchItem {

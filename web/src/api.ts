@@ -1,4 +1,4 @@
-import type { NewsItem, SearchItem, Tick } from "./types";
+import type { Alert, AlertEvent, NewsItem, SearchItem, Tick } from "./types";
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
@@ -9,6 +9,40 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function fetchWatchlist() {
   return json<{ keys: string[]; entries: any }>("/api/watchlist");
+}
+
+export function fetchAlerts() {
+  return json<{ alerts: Alert[]; events: AlertEvent[] }>("/api/alerts?limit=200");
+}
+
+export function createAlert(alert: Partial<Alert>) {
+  return json<{ ok: boolean; alert: Alert }>("/api/alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(alert),
+  });
+}
+
+export function patchAlert(id: string, patch: Partial<Alert>) {
+  return json<{ ok: boolean; alert: Alert }>(`/api/alerts/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteAlert(id: string) {
+  return json<{ ok: boolean }>(`/api/alerts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function bulkAlerts(action: "enable" | "disable" | "delete", ids?: string[]) {
+  return json<{ ok: boolean; count: number; alerts: Alert[]; events: AlertEvent[] }>("/api/alerts/bulk", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ids }),
+  });
 }
 
 export function addWatchlist(payload: Record<string, unknown>) {

@@ -212,16 +212,28 @@ class SnapshotStore:
 
             threshold = self._threshold_ms(t.market, t.session)
             age = (now - t.ts_recv) if t.ts_recv else None
+            source_status = sources.get(t.source) or {}
+            source_online = bool(source_status.get("connected", True))
             d["age_ms"] = age
             closed = t.session == SESSION_CLOSED
             if closed:
                 d["stale"] = False
-            elif age is not None and age > threshold:
+                data_status = "closed" if t.price is not None else "no_data"
+            elif not source_online:
+                d["stale"] = False
+                data_status = "source_offline"
+            elif t.price is None or age is None:
+                d["stale"] = False
+                data_status = "no_data"
+            elif age > threshold:
                 d["stale"] = True
                 d["quality"] = "stale"
                 d["stale_secs"] = round(age / 1000.0, 1)
+                data_status = "delayed"
             else:
                 d["stale"] = False
+                data_status = "live"
+            d["data_status"] = data_status
 
             self._annotate_metric_ages(d["extra"], now)
             out_ticks[key] = d

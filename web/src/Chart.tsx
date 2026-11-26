@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createChart, LineStyle, type IChartApi, type ISeriesApi } from "lightweight-charts";
 import { ExternalLink, Maximize2, RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
+import { emitCrosshair, emitRange, registerChartSync } from "./chartSync";
 import { displaySymbol, useApp } from "./store";
 import type { Alert, MetaItem } from "./types";
 
@@ -14,9 +15,10 @@ function palette(theme: "dark" | "light") {
     : { bg: "#111923", text: "#718096", border: "#223044", up: "#f04b5a", down: "#12c98b" };
 }
 
-export function ChartPanel({ item, alerts, interval, onIntervalChange, height, compact = false, onAlert }: {
+export function ChartPanel({ item, alerts, interval, onIntervalChange, height, compact = false, onAlert, syncGroup, syncEnabled = false, onQuickAlert }: {
   item: MetaItem; alerts: Alert[]; interval: string; onIntervalChange: (interval: string) => void;
   height?: number; compact?: boolean; onAlert?: (key: string) => void;
+  syncGroup?: string; syncEnabled?: boolean; onQuickAlert?: (price: number) => void;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -27,6 +29,7 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
   const [error, setError] = useState<string | null>(null);
   const theme = useApp((s) => s.theme);
   const tick = useApp((s) => s.ticks[item.key]);
+  const syncId = useRef(`chart-${Math.random().toString(36).slice(2)}`);
 
   const priceAlerts = useMemo(() => alerts.filter((a) => a.key === item.key && a.kind === "price"), [alerts, item.key]);
 
@@ -78,6 +81,89 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     });
     candleRef.current?.applyOptions({ upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down });
   }, [theme]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const candles = candleRef.current;
+    if (!chart || !candles || !syncEnabled || !syncGroup) return;
+    let suppress = false;
+    let lastRange: { from: number; to: number } | null = null;
+    let lastTime: any = null;
+    let lastPrice: number | null = null;
+    const release = (ms = 0) => {
+      suppress = true;
+      window.setTimeout(() => { suppress = false; }, ms);
+    };
+    const unregister = registerChartSync(syncGroup, {
+      id: syncId.current,
+      crosshair: (time, price) => {
+        if (suppress) return;
+        lastTime = time;
+        lastPrice = price;
+        try {
+          if (time != null && price != null) chart.setCrosshairPosition(price, time, candles);
+          else chart.clearCrosshairPosition();
+        } catch { /* time not in current series */ }
+        finally {
+          release(50);
+        }
+      },
+      range: (range) => {
+        if (suppress) return;
+        const current = chart.timeScale().getVisibleLogicalRange();
+        if (current
+          && Math.abs(current.from - range.from) < 0.01
+          && Math.abs(current.to - range.to) < 0.01) return;
+        lastRange = { from: range.from, to: range.to };
+        try {
+          chart.timeScale().setVisibleLogicalRange(range);
+        } catch { /* invalid range */ }
+        finally {
+          release(50);
+        }
+      },
+    });
+    const onCrosshair = (param: any) => {
+      if (suppress) return;
+      const data = param.seriesData?.get(candles) as any;
+      const price = data?.close != null ? Number(data.close) : null;
+      const time = param.time ?? null;
+      if (time === lastTime && price === lastPrice) return;
+      lastTime = time;
+      lastPrice = price;
+      emitCrosshair(syncGroup, syncId.current, time, Number.isFinite(price as number) ? price : null);
+    };
+    const onRange = (range: any) => {
+      if (suppress || !range) return;
+      if (lastRange
+        && Math.abs(lastRange.from - range.from) < 0.01
+        && Math.abs(lastRange.to - range.to) < 0.01) return;
+      lastRange = { from: range.from, to: range.to };
+      emitRange(syncGroup, syncId.current, range);
+    };
+    chart.subscribeCrosshairMove(onCrosshair);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+    return () => {
+      unregister();
+      chart.unsubscribeCrosshairMove(onCrosshair);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
+    };
+  }, [syncEnabled, syncGroup, item.key, interval, height]);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !onQuickAlert) return;
+    const handler = (event: MouseEvent) => {
+      event.preventDefault();
+      const candles = candleRef.current;
+      if (!candles) return;
+      const rect = el.getBoundingClientRect();
+      const price = candles.coordinateToPrice(event.clientY - rect.top);
+      if (price != null && Number.isFinite(Number(price))) onQuickAlert(Number(price));
+    };
+    el.addEventListener("contextmenu", handler);
+    return () => el.removeEventListener("contextmenu", handler);
+  }, [item.key, onQuickAlert]);
 
   useEffect(() => {
     let cancelled = false;
