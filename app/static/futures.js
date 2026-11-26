@@ -44,6 +44,7 @@ const kl = {
   key: null, symbol: null, source: null, interval: "1m", needFit: true, bars: [],
   volumeSeries: null, maSeries: {}, showMA: { 5: true, 10: false, 20: false, 60: false, 200: false },
   highLine: null, lowLine: null, hovering: false, loadedLimit: 0,
+  alertLines: {},
 };
 
 const newsState = {
@@ -720,6 +721,7 @@ function openKline(key) {
 
   const host = document.getElementById("kl-chart");
   if (kl.chart) { kl.chart.remove(); kl.chart = null; kl.series = null; }
+  kl.alertLines = {};
   host.innerHTML = "";
 
   const chart = LightweightCharts.createChart(host, {
@@ -776,6 +778,7 @@ function openKline(key) {
   document.querySelectorAll("#kl-ma button").forEach((b) => {
     b.classList.toggle("active", !!kl.showMA[Number(b.dataset.ma)]);
   });
+  refreshAlertLines();
 
   chart.subscribeCrosshairMove((param) => {
     if (!param || !param.time || !param.seriesData) {
@@ -915,6 +918,7 @@ function closeKline() {
   document.getElementById("kline-modal").setAttribute("aria-hidden", "true");
   if (kl.timer) { clearInterval(kl.timer); kl.timer = null; }
   if (kl.ro) { kl.ro.disconnect(); kl.ro = null; }
+  clearAlertLines();
   if (kl.chart) { kl.chart.remove(); kl.chart = null; kl.series = null; }
   kl.key = null;
   kl.symbol = null;
@@ -1259,6 +1263,7 @@ function triggerAlert(a, current) {
   notifyAlert(a, current);
   if (alertState.key === a.key) renderAlertPanel();
   updateAlertBadge();
+  refreshAlertLines();
 }
 
 function evaluateAlerts(ticks) {
@@ -1324,6 +1329,7 @@ function renderAlertPanel() {
   const rows = alerts.filter((a) => a.key === alertState.key);
   document.getElementById("alert-count").textContent = String(rows.length);
   list.innerHTML = "";
+  refreshAlertLines();
   if (!rows.length) {
     list.appendChild(el("div", "alert-empty", "暂无提醒，创建一个价格或区间涨跌幅提醒。"));
     return;
@@ -1370,6 +1376,36 @@ function updateAlertBadge() {
   const n = alerts.filter((a) => a.key === alertState.key && a.enabled).length;
   badge.textContent = String(n);
   badge.classList.toggle("hidden", n <= 0);
+}
+
+function clearAlertLines() {
+  if (kl.series) {
+    for (const line of Object.values(kl.alertLines || {})) {
+      try { kl.series.removePriceLine(line); } catch { /* ignore */ }
+    }
+  }
+  kl.alertLines = {};
+}
+
+// 把当前标的的价格提醒画成水平线；涨跌幅提醒不是价格位，不画线。
+function refreshAlertLines() {
+  clearAlertLines();
+  if (!kl.series || !alertState.key || !window.LightweightCharts) return;
+  for (const a of alerts) {
+    if (a.key !== alertState.key || a.type !== "price") continue;
+    const enabled = !!a.enabled;
+    const line = kl.series.createPriceLine({
+      price: Number(a.threshold),
+      color: enabled ? "#fcd535" : "#707a8a",
+      lineWidth: 1,
+      lineStyle: enabled
+        ? LightweightCharts.LineStyle.Dashed
+        : LightweightCharts.LineStyle.Dotted,
+      axisLabelVisible: true,
+      title: `${enabled ? "提醒" : "已触发"} ${a.dir === "above" ? "≥" : "≤"}`,
+    });
+    kl.alertLines[a.id] = line;
+  }
 }
 
 function openAlertPanel() {

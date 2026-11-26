@@ -337,6 +337,10 @@ WS_SPOT   = wss://data-stream.binance.vision/stream
   - N 分钟（2/5/15/30/60）涨跌幅 ≥ / ≤ 阈值。
 - 前端实现，保存在 `localStorage: tboard_alerts_v1`；页面需运行。
 - 触发：右上角 toast +（授权后）浏览器 Notification；一次性，可重新启用。
+- **K 线叠加**：`series.createPriceLine()` 为当前标的的价格提醒画水平线：
+  - 启用中：黄色虚线，价格轴标签「提醒 ≥/≤」；
+  - 已触发：灰色点线，标签「已触发 ≥/≤」；
+  - 创建/删除/重新启用/触发后即时刷新；涨跌幅提醒不画价格线。
 - 区间涨跌幅：
   - 页面每次 snapshot 记录价格，保留 65 分钟；
   - 创建提醒时额外拉 `/api/klines` 或 `/api/futu-klines` 的 1m K 线 75 根补基准；
