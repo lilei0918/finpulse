@@ -502,3 +502,4 @@ systemctl --user start tboard-window.service
 - 错误信息改为中文并带预计恢复时间，不再直接暴露 `HTTPStatusError`。
 - 移除双 K 线十字光标/时间范围联动与 `chartSync.ts`；保留周期联动。
 - 实测 Binance 被限频时 BTC 3m 使用现货备用，SQQQ 3m 使用富途 `US.SQQQ`，图表正常显示。
+- Binance 合约源与 `exchangeInfo` 搜索增加 418 退避：解析 `banned until`，在封禁期内每 30 秒检查一次而不是继续高频请求，避免封禁时间被不断延长。

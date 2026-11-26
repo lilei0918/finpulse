@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlencode
@@ -20,6 +21,7 @@ BINANCE_FAPI = "https://fapi.binance.com"
 
 _binance_lock = asyncio.Lock()
 _binance_cache: tuple[float, list[dict]] = (0.0, [])
+_binance_ban_until = 0.0
 
 _futu_lock = asyncio.Lock()
 _futu_cache: dict[str, tuple[float, list[dict]]] = {}
@@ -60,13 +62,19 @@ def _binance_name_map() -> dict[str, str]:
 
 async def binance_universe(client: httpx.AsyncClient, ttl: float = 3600) -> list[dict]:
     """Binance 官方 exchangeInfo 的美股/商品/港股/A股/盘前 + 加密永续（缓存 1 小时）。"""
-    global _binance_cache
+    global _binance_cache, _binance_ban_until
     now = time.time()
     async with _binance_lock:
         ts, cached = _binance_cache
         if cached and now - ts < ttl:
             return cached
+        if _binance_ban_until > now:
+            raise RuntimeError("binance rate limited")
         r = await client.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo")
+        if r.status_code in (418, 429, 451):
+            match = re.search(r"banned until (\d{10,})", r.text or "", re.IGNORECASE)
+            if match:
+                _binance_ban_until = int(match.group(1)) / 1000.0
         r.raise_for_status()
         rows = []
         for s in r.json().get("symbols") or []:

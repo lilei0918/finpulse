@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Optional
 
 import httpx
@@ -50,6 +51,7 @@ class BinanceFapiSource(DataSource):
         self._tasks: list[asyncio.Task] = []
         self._conns: list[BinanceWSConnection] = []
         self._client: Optional[httpx.AsyncClient] = None
+        self._ban_until_ms = 0
 
     # ---------------- 生命周期 ----------------
 
@@ -137,7 +139,7 @@ class BinanceFapiSource(DataSource):
     async def refresh_symbol(self, symbol: str) -> None:
         """新增自选后立即拉一次 24h，避免等下一轮批量 ticker。"""
         item = self.by_symbol.get(symbol)
-        if item is None:
+        if item is None or self._ban_until_ms > now_ms():
             return
         try:
             d = await self._get(f"/fapi/v1/ticker/24hr?symbol={symbol}")
@@ -232,12 +234,26 @@ class BinanceFapiSource(DataSource):
     async def _get(self, path: str):
         assert self._client is not None
         r = await self._client.get(REST_BASE + path)
+        if r.status_code in (418, 429, 451):
+            match = re.search(r"banned until (\d{10,})", r.text or "", re.IGNORECASE)
+            if match:
+                self._ban_until_ms = int(match.group(1))
         r.raise_for_status()
         return r.json()
+
+    async def _wait_for_ban(self) -> bool:
+        remaining = self._ban_until_ms - now_ms()
+        if remaining <= 0:
+            return False
+        self.agg.set_poll(False, "banned")
+        await asyncio.sleep(min(30.0, remaining / 1000.0))
+        return True
 
     async def _poll_premium_and_ticker(self) -> None:
         symbols = list(self.by_symbol.keys())
         while True:
+            if await self._wait_for_ban():
+                continue
             try:
                 if self.batch_ticker:
                     # 一次拉全市场 24hr，过滤本源的符号（适合几十个美股永续）
@@ -288,6 +304,8 @@ class BinanceFapiSource(DataSource):
 
     async def _poll_oi_and_ratios(self) -> None:
         while True:
+            if await self._wait_for_ban():
+                continue
             try:
                 for sym in self.perp_symbols:
                     item = self.by_symbol.get(sym)
