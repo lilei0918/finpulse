@@ -21,6 +21,7 @@ from . import watchlist
 from .alerts import AlertEngine
 from .config import DisplayItem, load_config
 from .futu_auth import API_HOST, FutuCredentials
+from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .search import UNDERLYING_TAG, binance_universe, search_binance, search_futu
@@ -348,6 +349,11 @@ async def lifespan(app: FastAPI):
     app.state.futu_search_cache = {}
     app.state.binance_ban_until = 0
 
+    app.state.live_news = OneMsNews(app.state.http, manager.broadcast)
+    await app.state.live_news.start()
+    app.state.eqn_news = EqnNews(app.state.http, manager.broadcast)
+    await app.state.eqn_news.start()
+
     app.state.alert_engine = AlertEngine(store, manager.broadcast)
     await app.state.alert_engine.start()
     log.info("提醒引擎已启动: %s", alert_store.path())
@@ -376,6 +382,10 @@ async def lifespan(app: FastAPI):
         await asyncio.gather(task, return_exceptions=True)
         if getattr(app.state, "alert_engine", None) is not None:
             await app.state.alert_engine.stop()
+        if getattr(app.state, "live_news", None) is not None:
+            await app.state.live_news.stop()
+        if getattr(app.state, "eqn_news", None) is not None:
+            await app.state.eqn_news.stop()
         if app.state.news_collector is not None:
             await app.state.news_collector.stop()
         if app.state.news_store is not None:
@@ -757,6 +767,31 @@ async def api_watchlist_remove(key: str):
     return JSONResponse({"ok": True, "key": key})
 
 
+@app.get("/api/live-news")
+async def api_live_news(limit: int = 80):
+    one = getattr(app.state, "live_news", None)
+    eqn = getattr(app.state, "eqn_news", None)
+    data = []
+    if one is not None:
+        data += one.snapshot(200)["data"]
+    if eqn is not None:
+        data += eqn.snapshot(200)["data"]
+    data.sort(key=lambda x: int(x.get("ts") or 0), reverse=True)
+    return JSONResponse({
+        "sources": {
+            "1ms": {
+                "connected": bool(one and one.connected),
+                "error": one.last_error if one else "not started",
+            },
+            "eqn": {
+                "connected": bool(eqn and eqn.connected),
+                "error": eqn.last_error if eqn else "not started",
+            },
+        },
+        "data": data[:max(1, min(int(limit), 200))],
+    })
+
+
 @app.get("/api/alerts")
 async def api_alerts(limit: int = 100):
     """全部提醒与最近触发事件。"""
@@ -852,6 +887,12 @@ async def ws_endpoint(websocket: WebSocket):
     try:
         await websocket.send_json(store.meta())
         await websocket.send_json(store.snapshot())
+        live_news = getattr(app.state, "live_news", None)
+        if live_news is not None:
+            await websocket.send_json(live_news.snapshot())
+        eqn_news = getattr(app.state, "eqn_news", None)
+        if eqn_news is not None:
+            await websocket.send_json(eqn_news.snapshot())
         while True:
             # 客户端目前不发送业务消息；保持连接直到断开
             await websocket.receive_text()

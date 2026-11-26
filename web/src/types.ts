@@ -55,6 +55,21 @@ export interface Snapshot {
   ticks: Record<string, Tick>;
 }
 
+export interface LiveNewsItem {
+  provider?: "1ms" | "eqn" | string;
+  id: number | string;
+  ts: number;
+  time: string;
+  title: string;
+  summary: string;
+  sentiment: "up" | "down" | "neutral";
+  importance: number | null;
+  symbols: string[];
+  source: { id?: string; name?: string; type?: string };
+  url: string;
+  event?: { id?: number | string | null; sources?: number | null; messages?: number | null };
+}
+
 export interface NewsItem {
   id: string;
   title: string;

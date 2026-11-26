@@ -4,6 +4,7 @@ import { addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel } from "./Chart";
 import { DEFAULT_GROUP, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
+import { LiveNews } from "./LiveNews";
 import { readUiPrefs, writeUiPrefs, type CardSize, type ChartSlot } from "./prefs";
 import {
   WATCH_GROUP_ORDER,
@@ -929,32 +930,35 @@ export default function App() {
                 <button className="mini" disabled={!selectedCards.size} onClick={() => setSelectedCards(new Set())}>清空</button>
               </div>
             )}
-            <div className="watch-scroll">
-              {tab === "watch" ? (
-                <GroupedGrid
-                  sections={groups.groupView ? sections : [{ id: "all", name: "全部", keys: flatKeys, collapsed: false }]}
-                  showHeaders={groups.groupView}
-                  maxSize={CARD_MAX[cardSize]}
-                  pinned={pinned}
-                  selected={selectedCards}
-                  selectMode={bulkMode}
-                  onToggleSelect={toggleSelect}
-                  onToggleCollapse={toggleCollapse}
-                  onOpen={openCard}
-                  onRemove={remove}
-                  onReorder={reorder}
-                />
-              ) : (
-                <CardGrid
-                  keys={filtered}
-                  maxSize={CARD_MAX[cardSize]}
-                  onOpen={openCard}
-                  onRemove={remove}
-                  onReorder={reorder}
-                  removable={false}
-                  dragEnabled={false}
-                />
-              )}
+            <div className="watch-body">
+              <div className="watch-scroll">
+                {tab === "watch" ? (
+                  <GroupedGrid
+                    sections={groups.groupView ? sections : [{ id: "all", name: "全部", keys: flatKeys, collapsed: false }]}
+                    showHeaders={groups.groupView}
+                    maxSize={CARD_MAX[cardSize]}
+                    pinned={pinned}
+                    selected={selectedCards}
+                    selectMode={bulkMode}
+                    onToggleSelect={toggleSelect}
+                    onToggleCollapse={toggleCollapse}
+                    onOpen={openCard}
+                    onRemove={remove}
+                    onReorder={reorder}
+                  />
+                ) : (
+                  <CardGrid
+                    keys={filtered}
+                    maxSize={CARD_MAX[cardSize]}
+                    onOpen={openCard}
+                    onRemove={remove}
+                    onReorder={reorder}
+                    removable={false}
+                    dragEnabled={false}
+                  />
+                )}
+              </div>
+              <LiveNews />
             </div>
           </aside>
         </div>

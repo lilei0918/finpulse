@@ -12,6 +12,7 @@
 - 自选卡片方形自适应，尺寸可选自动/小/中/大；数量多时自动缩小，无下拉条。
 - 自选支持自定义分组、分组折叠、置顶、批量移动/删除；界面设置与两张 K 线合约重启恢复。
 - 提醒由后端常驻监控，支持重复触发/冷却、触发历史、统一管理；窗口打开时声音 + 系统通知。
+- 右侧预留约两个卡片的宽度显示**实时资讯**：同时接入 1ms.news 与 EquationNews WebSocket 推送。
 - 桌面启动：独立 Electron 窗口（不是 Chrome 窗口），记住窗口位置/尺寸/最大化；旧版原生页面保留 `/classic`。
 
 数据源：**Binance**（加密/美股永续）+ **富途 OpenAPI**（美股/指数/收益率）。
@@ -137,6 +138,22 @@ curl -X PATCH http://127.0.0.1:8765/api/alerts/<id> \
   -H 'Content-Type: application/json' -d '{"enabled":false}'
 curl -X DELETE http://127.0.0.1:8765/api/alerts/<id>
 ```
+
+### 实时资讯（1ms.news + EquationNews）
+
+右侧自选区域预留约两个卡片宽度的实时资讯栏，两个来源合并按时间倒序：
+
+| 来源 | 接入方式 | 鉴权 | 标记 |
+|---|---|---|---|
+| 1ms.news | `wss://api.1ms.news/v1/ws` | 自己的 Key | `1MS` |
+| EquationNews | `wss://api.eqn.news/public/ws` | 免 Key | `EQN` |
+
+- 1ms Key 只保存在后端 `~/.config/tboard/1ms_key`（600），**不会下发到前端**，也不会进入仓库。
+- 1ms 启动时 REST 预加载 80 条，之后 WebSocket 推送；断线重连带 `since_id` 补漏。
+- EquationNews 启动时 REST 预加载 50 条，之后 WebSocket 推送；每 30 秒发送 `ping`，断线指数退避。
+- 两个来源各自维护连接状态；顶部 `1ms` / `EQN` 小标签绿色表示已连接。
+- 资讯按时间合并排序，显示来源、时间、利好/利空（1ms 提供）、重要度、币种和标题；点击打开原文。
+- 调试接口：`curl http://127.0.0.1:8765/api/live-news`。
 
 ### 富途美股时段（按系统时间）
 

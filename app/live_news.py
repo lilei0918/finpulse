@@ -1,0 +1,401 @@
+"""1ms.news WebSocket 实时新闻。
+
+Key 只保存在后端（~/.config/tboard/1ms_key 或环境变量），不会下发给浏览器。
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import random
+import ssl
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Optional
+
+import certifi
+import httpx
+import websockets
+
+log = logging.getLogger(__name__)
+
+API_BASE = "https://api.1ms.news"
+WS_URL = "wss://api.1ms.news/v1/ws"
+KEY_FILE = Path.home() / ".config" / "tboard" / "1ms_key"
+STATE_FILE = Path.home() / ".config" / "tboard" / "1ms_last_id"
+EQN_API = "https://api.eqn.news/public/v1"
+EQN_WS = "wss://api.eqn.news/public/ws"
+
+
+def load_key() -> str:
+    return (
+        os.environ.get("TBOARD_1MS_KEY", "").strip()
+        or os.environ.get("ONE_MS_API_KEY", "").strip()
+        or (KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.exists() else "")
+    )
+
+
+def _last_id() -> Optional[int]:
+    try:
+        value = int(STATE_FILE.read_text(encoding="utf-8").strip())
+        return value if value > 0 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _save_last_id(value: Optional[int]) -> None:
+    if value is None:
+        return
+    try:
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        STATE_FILE.write_text(str(value) + "\n", encoding="utf-8")
+        os.chmod(STATE_FILE, 0o600)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _compact(item: dict[str, Any]) -> dict[str, Any]:
+    source = item.get("source") or {}
+    event = item.get("event") or {}
+    try:
+        ts = int(item.get("ts") or 0)
+    except (TypeError, ValueError):
+        ts = 0
+    return {
+        "provider": "1ms",
+        "id": item.get("id"),
+        "ts": ts,
+        "time": item.get("time") or "",
+        "title": str(item.get("title") or ""),
+        "summary": str(item.get("summary") or ""),
+        "sentiment": str(item.get("sentiment") or "neutral"),
+        "importance": item.get("importance"),
+        "symbols": item.get("symbols") or [],
+        "source": {
+            "id": source.get("id") if isinstance(source, dict) else "",
+            "name": source.get("name") if isinstance(source, dict) else str(source or ""),
+            "type": source.get("type") if isinstance(source, dict) else "",
+        },
+        "url": item.get("url") or "",
+        "event": {
+            "id": event.get("id") if isinstance(event, dict) else None,
+            "sources": event.get("sources") if isinstance(event, dict) else None,
+            "messages": event.get("messages") if isinstance(event, dict) else None,
+        },
+    }
+
+
+class OneMsNews:
+    def __init__(self, http: httpx.AsyncClient, broadcast: Callable[[dict], Awaitable[None]]):
+        self.http = http
+        self.broadcast = broadcast
+        self.key = load_key()
+        self.items: deque[dict[str, Any]] = deque(maxlen=200)
+        self.ids: set[str] = set()
+        self.last_id: Optional[int] = _last_id()
+        self.connected = False
+        self.last_error = ""
+        self._task: Optional[asyncio.Task] = None
+        self._stopping = False
+
+    def snapshot(self, limit: int = 80) -> dict[str, Any]:
+        return {
+            "type": "news_1ms_snapshot",
+            "connected": self.connected,
+            "last_error": self.last_error,
+            "data": list(self.items)[:max(1, limit)],
+        }
+
+    async def start(self) -> None:
+        if not self.key:
+            log.warning("1ms.news 未配置 Key，实时消息停用")
+            return
+        await self._fetch_recent()
+        self._task = asyncio.create_task(self._run(), name="1ms-news")
+        log.info("1ms.news 实时消息已启动")
+
+    async def stop(self) -> None:
+        self._stopping = True
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+
+    async def _fetch_recent(self) -> None:
+        try:
+            r = await self.http.get(
+                f"{API_BASE}/v1/news",
+                params={"limit": 80, "fields": "compact"},
+                headers={"Authorization": f"Bearer {self.key}"},
+            )
+            r.raise_for_status()
+            payload = r.json()
+            rows = payload.get("data") if isinstance(payload, dict) else None
+            if isinstance(rows, list):
+                for raw in reversed(rows):
+                    self._add(raw, broadcast=False)
+                log.info("1ms.news 预加载 %d 条", len(rows))
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = f"预加载失败: {type(exc).__name__}"
+            log.warning("1ms.news 预加载失败: %s", exc)
+
+    def _add(self, raw: dict[str, Any], broadcast: bool = True) -> None:
+        if not isinstance(raw, dict):
+            return
+        item = _compact(raw)
+        item_id = str(item.get("id") or "")
+        if not item_id or item_id in self.ids:
+            return
+        self.ids.add(item_id)
+        self.items.appendleft(item)
+        if len(self.ids) > 500:
+            self.ids = {str(x.get("id")) for x in self.items}
+        try:
+            n = int(item.get("id"))
+            if self.last_id is None or n > self.last_id:
+                self.last_id = n
+                _save_last_id(n)
+        except (TypeError, ValueError):
+            pass
+        if broadcast:
+            asyncio.create_task(self.broadcast({"type": "news_1ms", "data": item}))
+
+    async def _run(self) -> None:
+        backoff = 3
+        while not self._stopping:
+            try:
+                ssl_context = ssl.create_default_context(cafile=certifi.where())
+                async with websockets.connect(
+                    WS_URL,
+                    additional_headers={"Authorization": f"Bearer {self.key}"},
+                    ssl=ssl_context,
+                    ping_interval=20,
+                    ping_timeout=20,
+                    max_size=2**24,
+                ) as ws:
+                    self.connected = True
+                    self.last_error = ""
+                    backoff = 3
+                    await self.broadcast({"type": "news_1ms_status", "connected": True, "last_error": ""})
+                    subscribe: dict[str, Any] = {"op": "subscribe"}
+                    if self.last_id:
+                        subscribe["since_id"] = self.last_id
+                    await ws.send(json.dumps(subscribe))
+                    log.info("1ms.news 已连接")
+                    async for raw in ws:
+                        try:
+                            msg = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        mtype = msg.get("type")
+                        if mtype == "news":
+                            self._add(msg.get("data") or {})
+                        elif mtype in ("error", "auth_error"):
+                            self.last_error = str(msg.get("error") or msg.get("message") or "auth error")
+                            log.warning("1ms.news 服务端错误: %s", self.last_error)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                log.warning("1ms.news 连接异常: %s", exc)
+            finally:
+                if self.connected:
+                    self.connected = False
+                    await self.broadcast({
+                        "type": "news_1ms_status",
+                        "connected": False,
+                        "last_error": self.last_error,
+                    })
+            if self._stopping:
+                break
+            await asyncio.sleep(backoff)
+            backoff = min(30, backoff + 3)
+
+
+def _eqn_time(value: Any) -> tuple[int, str]:
+    raw = str(value or "")
+    if not raw:
+        return 0, ""
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000), raw
+    except Exception:  # noqa: BLE001
+        return 0, raw
+
+
+def _eqn_summary(item: dict[str, Any]) -> str:
+    ai = item.get("ai") or {}
+    summary = ai.get("summary") or {}
+    points = summary.get("points") or []
+    lines = []
+    for point in points[:3]:
+        if isinstance(point, dict):
+            text = point.get("zh") or point.get("en")
+            if text:
+                lines.append(str(text))
+    if lines:
+        return "；".join(lines)
+    overview = ai.get("overview") or {}
+    zh = overview.get("zh") or {}
+    paragraphs = zh.get("paragraphs") or []
+    if paragraphs and isinstance(paragraphs[0], dict):
+        return str(paragraphs[0].get("text") or "")
+    return ""
+
+
+def _eqn_compact(item: dict[str, Any], ws: bool = False) -> dict[str, Any]:
+    if ws:
+        ts = int(item.get("timestamp") or 0) * 1000
+        raw_time = ""
+        title = str(item.get("news_title") or "")
+        url = str(item.get("url") or "")
+        digest = hashlib.sha1(f"{title}|{url}|{ts}".encode("utf-8")).hexdigest()[:10]
+        no = None
+        source_name = str(item.get("source_name") or "EquationNews")
+        coins = item.get("coins_included") or []
+        summary = ""
+    else:
+        ts, raw_time = _eqn_time(item.get("time"))
+        no = item.get("no")
+        title = str(item.get("zh") or item.get("en") or "")
+        url = str(item.get("url") or "")
+        digest = hashlib.sha1(f"{title}|{url}|{ts}".encode("utf-8")).hexdigest()[:10]
+        source_name = str(item.get("source") or "EquationNews")
+        coins = item.get("coins") or []
+        summary = _eqn_summary(item)
+    return {
+        "provider": "eqn",
+        "id": f"eqn:{no}" if no is not None else f"eqn:ws:{digest}",
+        "ts": ts,
+        "time": raw_time if not ws else "",
+        "title": title,
+        "summary": summary,
+        "sentiment": "neutral",
+        "importance": None,
+        "symbols": [str(x) for x in coins if x],
+        "source": {"id": "eqn", "name": source_name, "type": "eqn"},
+        "url": url,
+        "event": None,
+        "_dedupe": f"{title.strip().lower()}|{ts // 300000}",
+    }
+
+
+class EqnNews:
+    """EquationNews 公开 WebSocket（无 Key）+ REST 预加载。"""
+
+    def __init__(self, http: httpx.AsyncClient, broadcast: Callable[[dict], Awaitable[None]]):
+        self.http = http
+        self.broadcast = broadcast
+        self.items: deque[dict[str, Any]] = deque(maxlen=200)
+        self.ids: set[str] = set()
+        self.dedupe: set[str] = set()
+        self.connected = False
+        self.last_error = ""
+        self._task: Optional[asyncio.Task] = None
+        self._stopping = False
+
+    def snapshot(self, limit: int = 60) -> dict[str, Any]:
+        return {
+            "type": "news_eqn_snapshot",
+            "connected": self.connected,
+            "last_error": self.last_error,
+            "data": list(self.items)[:max(1, limit)],
+        }
+
+    async def start(self) -> None:
+        await self._fetch_recent()
+        self._task = asyncio.create_task(self._run(), name="eqn-news")
+        log.info("EquationNews 实时消息已启动")
+
+    async def stop(self) -> None:
+        self._stopping = True
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+
+    async def _fetch_recent(self) -> None:
+        try:
+            r = await self.http.get(f"{EQN_API}/news", params={"limit": 50})
+            r.raise_for_status()
+            rows = (r.json() or {}).get("items")
+            if isinstance(rows, list):
+                for raw in reversed(rows):
+                    self._add(_eqn_compact(raw), broadcast=False)
+                log.info("EquationNews 预加载 %d 条", len(rows))
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = f"预加载失败: {type(exc).__name__}"
+            log.warning("EquationNews 预加载失败: %s", exc)
+
+    def _add(self, item: dict[str, Any], broadcast: bool = True) -> None:
+        item_id = str(item.get("id") or "")
+        dedupe = str(item.get("_dedupe") or "")
+        if not item_id or item_id in self.ids or (dedupe and dedupe in self.dedupe):
+            return
+        item.pop("_dedupe", None)
+        if dedupe:
+            self.dedupe.add(dedupe)
+            if len(self.dedupe) > 600:
+                self.dedupe.clear()
+        self.ids.add(item_id)
+        self.items.appendleft(item)
+        if broadcast:
+            asyncio.create_task(self.broadcast({"type": "news_eqn", "data": item}))
+
+    async def _ping(self, ws) -> None:
+        while True:
+            await asyncio.sleep(30)
+            await ws.send("ping")
+
+    async def _run(self) -> None:
+        backoff = 1.0
+        ssl_context = ssl.create_default_context(cafile=certifi.where())
+        while not self._stopping:
+            ping_task: Optional[asyncio.Task] = None
+            try:
+                async with websockets.connect(
+                    EQN_WS,
+                    ssl=ssl_context,
+                    ping_interval=None,
+                    ping_timeout=None,
+                    max_size=2**24,
+                ) as ws:
+                    self.connected = True
+                    self.last_error = ""
+                    await self.broadcast({"type": "news_eqn_status", "connected": True, "last_error": ""})
+                    log.info("EquationNews 已连接")
+                    ping_task = asyncio.create_task(self._ping(ws))
+                    async for raw in ws:
+                        if raw == "pong":
+                            continue
+                        try:
+                            msg = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(msg, dict) and msg.get("news_title"):
+                            self._add(_eqn_compact(msg, ws=True))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                log.warning("EquationNews 连接异常: %s", exc)
+            finally:
+                if ping_task is not None:
+                    ping_task.cancel()
+                    await asyncio.gather(ping_task, return_exceptions=True)
+                if self.connected:
+                    self.connected = False
+                    await self.broadcast({
+                        "type": "news_eqn_status",
+                        "connected": False,
+                        "last_error": self.last_error,
+                    })
+            if self._stopping:
+                break
+            await asyncio.sleep(backoff + random.random())
+            backoff = min(30.0, backoff * 2)

@@ -503,3 +503,20 @@ systemctl --user start tboard-window.service
 - 移除双 K 线十字光标/时间范围联动与 `chartSync.ts`；保留周期联动。
 - 实测 Binance 被限频时 BTC 3m 使用现货备用，SQQQ 3m 使用富途 `US.SQQQ`，图表正常显示。
 - Binance 合约源与 `exchangeInfo` 搜索增加 418 退避：解析 `banned until`，在封禁期内每 30 秒检查一次而不是继续高频请求，避免封禁时间被不断延长。
+
+### 9.10 右侧实时资讯：1ms.news + EquationNews（2026-11-27）
+
+- 新增 `app/live_news.py`，后端统一接入两个 WebSocket 来源，浏览器只连本机 `/ws`。
+- 1ms.news：
+  - Key 从 `~/.config/tboard/1ms_key`（600）读取，也支持 `TBOARD_1MS_KEY` / `ONE_MS_API_KEY`；不会下发前端。
+  - REST 预加载 80 条；WS `wss://api.1ms.news/v1/ws`，服务器推 `type=news`。
+  - 断线重连带 `since_id` 补漏；`~/.config/tboard/1ms_last_id` 保存最后 id。
+  - SSL 使用 certifi CA，解决 NixOS 下 `CERTIFICATE_VERIFY_FAILED`。
+- EquationNews：
+  - `https://api.eqn.news/public/v1/news?limit=50` 预加载，`wss://api.eqn.news/public/ws` 推送主频道。
+  - 无 Key；每 30 秒发纯文本 `ping`，断线 1/2/4…30 秒指数退避。
+  - WS 帧字段 `source_name/news_title/coins_included/url/timestamp` 转为统一结构。
+- 前端 store 新增 `news1ms`、`newsEqn` 和各自连接状态；`LiveNews.tsx` 合并按 `ts` 倒序。
+- 右侧布局：`.watch-body` 内自选网格 + `.live-news`（`clamp(170px, 12.5vw, 210px)`，约两个卡片宽）。
+- 来源标签 `1MS` / `EQN`，连接状态 `1ms` / `EQN` 独立显示；支持全部/利多/利空筛选。
+- 调试接口 `/api/live-news` 返回两个来源状态与合并列表。

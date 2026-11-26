@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { bulkAlerts as bulkAlertsApi, createAlert, deleteAlert, fetchAlerts, patchAlert } from "./api";
 import { readUiPrefs } from "./prefs";
-import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent } from "./types";
+import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem } from "./types";
 
 const THEME_KEY = "tboard_theme_v2";
 const MANUAL_KEY = "tboard_watch_order";
@@ -55,6 +55,12 @@ interface AppState {
   alertEvents: AlertEvent[];
   alertEvent: { alert: Alert; event: AlertEvent } | null;
   alertDraft: AlertDraft | null;
+  news1ms: LiveNewsItem[];
+  news1msConnected: boolean;
+  news1msError: string | null;
+  newsEqn: LiveNewsItem[];
+  newsEqnConnected: boolean;
+  newsEqnError: string | null;
   settingsOpen: boolean;
   alertOpen: boolean;
   alertsOpen: boolean;
@@ -122,6 +128,12 @@ export const useApp = create<AppState>((set, get) => ({
   alertEvents: [],
   alertEvent: null,
   alertDraft: null,
+  news1ms: [],
+  news1msConnected: false,
+  news1msError: null,
+  newsEqn: [],
+  newsEqnConnected: false,
+  newsEqnError: null,
   settingsOpen: false,
   alertOpen: false,
   alertsOpen: false,
@@ -155,6 +167,32 @@ export const useApp = create<AppState>((set, get) => ({
             alertEvents: [event, ...get().alertEvents].slice(0, 200),
             alertEvent: { alert, event },
           });
+        } else if (msg.type === "news_1ms_snapshot") {
+          set({
+            news1ms: Array.isArray(msg.data) ? msg.data.slice(0, 200) : [],
+            news1msConnected: !!msg.connected,
+            news1msError: msg.last_error || null,
+          });
+        } else if (msg.type === "news_1ms") {
+          const item = msg.data as LiveNewsItem;
+          if (!item?.id) return;
+          const list = get().news1ms.filter((x) => String(x.id) !== String(item.id));
+          set({ news1ms: [item, ...list].slice(0, 200) });
+        } else if (msg.type === "news_1ms_status") {
+          set({ news1msConnected: !!msg.connected, news1msError: msg.last_error || null });
+        } else if (msg.type === "news_eqn_snapshot") {
+          set({
+            newsEqn: Array.isArray(msg.data) ? msg.data.slice(0, 200) : [],
+            newsEqnConnected: !!msg.connected,
+            newsEqnError: msg.last_error || null,
+          });
+        } else if (msg.type === "news_eqn") {
+          const item = msg.data as LiveNewsItem;
+          if (!item?.id) return;
+          const list = get().newsEqn.filter((x) => String(x.id) !== String(item.id));
+          set({ newsEqn: [item, ...list].slice(0, 200) });
+        } else if (msg.type === "news_eqn_status") {
+          set({ newsEqnConnected: !!msg.connected, newsEqnError: msg.last_error || null });
         }
       };
     };

@@ -36,3 +36,7 @@ web/dist/
 .futu_key.json
 futu_key.json
 futu.json
+
+# 1ms.news key (actual file lives in ~/.config/tboard/1ms_key)
+1ms_key
+1ms_last_id
