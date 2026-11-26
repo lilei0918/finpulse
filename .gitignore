@@ -22,6 +22,8 @@ logs/
 *.log
 data/
 .cache/
+tboard_news.db
+tboard_news.db-*
 
 # ===== Editor / OS =====
 .DS_Store

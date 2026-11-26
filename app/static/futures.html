@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>美股永续 · Tboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261126d" />
-  <link rel="stylesheet" href="/static/futures.css?v=20261126d" />
+  <link rel="stylesheet" href="/static/style.css?v=20261126e" />
+  <link rel="stylesheet" href="/static/futures.css?v=20261126e" />
 </head>
 <body>
   <div id="app">
@@ -99,18 +99,36 @@
             <button id="kl-close" class="kl-close" title="关闭 (Esc)">×</button>
           </div>
         </div>
-        <div class="kl-chart-wrap">
-          <div id="kl-chart" class="kl-chart"></div>
-          <div id="kl-legend" class="kl-legend">
-            <div id="kl-ohlc"></div>
-            <div id="kl-extremes" class="kl-extremes"></div>
+        <div class="kl-body">
+          <div class="kl-main">
+            <div class="kl-chart-wrap">
+              <div id="kl-chart" class="kl-chart"></div>
+              <div id="kl-legend" class="kl-legend">
+                <div id="kl-ohlc"></div>
+                <div id="kl-extremes" class="kl-extremes"></div>
+              </div>
+            </div>
+            <div id="kl-status" class="kl-status">—</div>
           </div>
+          <aside id="news-pane" class="news-pane hidden">
+            <div class="news-head">
+              <div>
+                <h3 class="news-title">近 200 天资讯</h3>
+                <div id="news-meta" class="news-meta">—</div>
+              </div>
+              <button id="news-refresh" class="news-refresh" title="重新加载资讯">↻ 刷新</button>
+            </div>
+            <div id="news-list" class="news-list"></div>
+            <div id="news-status" class="news-status">
+              <span id="news-count-text">—</span>
+              <button id="news-more" class="news-more hidden">加载更多</button>
+            </div>
+          </aside>
         </div>
-        <div id="kl-status" class="kl-status">—</div>
       </div>
     </div>
   </div>
-  <script src="/static/vendor/lightweight-charts.js?v=20261126d"></script>
-  <script src="/static/futures.js?v=20261126d"></script>
+  <script src="/static/vendor/lightweight-charts.js?v=20261126e"></script>
+  <script src="/static/futures.js?v=20261126e"></script>
 </body>
 </html>

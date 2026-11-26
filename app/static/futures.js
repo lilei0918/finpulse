@@ -35,6 +35,7 @@ const state = {
   search: "",
   futuRefs: {},
   futuOrder: [],
+  knownStocks: new Set(),
 };
 
 const kl = {
@@ -42,6 +43,16 @@ const kl = {
   key: null, symbol: null, source: null, interval: "1m", needFit: true, bars: [],
   volumeSeries: null, maSeries: {}, showMA: { 5: true, 10: false, 20: false, 60: false, 200: false },
   highLine: null, lowLine: null, hovering: false, loadedLimit: 0,
+};
+
+const newsState = {
+  seq: 0,
+  symbol: null,
+  items: [],
+  total: 0,
+  first: null,
+  last: null,
+  limit: 80,
 };
 
 function el(tag, cls, text) {
@@ -111,6 +122,12 @@ function bucketStart(interval) {
 
 function buildRows(meta) {
   state.meta = meta;
+  state.knownStocks = new Set(
+    Object.values(meta.items || {})
+      .filter((it) => it.market === "us_perp")
+      .map((it) => String(it.symbol || "").replace(/USDT$/i, ""))
+      .filter(Boolean)
+  );
   const group = (meta.groups || []).find((g) => g.id === "us_perp:all")
     || { keys: Object.keys(meta.items || {}).filter((k) => meta.items[k].market === "us_perp") };
   const keys = group.keys || [];
@@ -445,6 +462,192 @@ function fitReadable() {
   kl.chart.timeScale().setVisibleLogicalRange({ from, to });
 }
 
+// ---------------- 个股资讯 ----------------
+
+// 只对真正的美股个股显示资讯；指数/收益率/加密/宏观代理不请求新闻。
+function stockTicker(item) {
+  if (!item) return null;
+  let ticker = null;
+  if (item.source === "binance_tradifi") {
+    const m = /^([A-Z0-9]+)USDT$/.exec(String(item.symbol || ""));
+    if (m) ticker = m[1];
+  } else if (item.source === "futu" && item.market !== "macro") {
+    const m = /^US\.([A-Z0-9]+)$/.exec(String(item.symbol || ""));
+    if (m) ticker = m[1];
+  }
+  if (!ticker) return null;
+  return state.knownStocks.has(ticker) ? ticker : null;
+}
+
+function fmtNewsTime(ts) {
+  if (!ts) return "—";
+  const diff = Date.now() / 1000 - Number(ts);
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+  if (diff < 7 * 86400) return `${Math.floor(diff / 86400)} 天前`;
+  return new Date(Number(ts) * 1000).toLocaleDateString("zh-CN");
+}
+
+function showNewsEmpty(message) {
+  const list = document.getElementById("news-list");
+  list.innerHTML = "";
+  const div = el("div", "news-empty");
+  div.textContent = message;
+  list.appendChild(div);
+}
+
+function updateNewsFooter() {
+  const countEl = document.getElementById("news-count-text");
+  const moreEl = document.getElementById("news-more");
+  if (newsState.total <= 0) {
+    countEl.textContent = "暂无资讯";
+    moreEl.classList.add("hidden");
+    return;
+  }
+  countEl.textContent = `近 200 天 · 已显示 ${newsState.items.length}/${newsState.total} 条`;
+  moreEl.classList.toggle("hidden", newsState.items.length >= newsState.total);
+}
+
+function safeNewsUrl(value) {
+  if (!value) return null;
+  try {
+    const u = new URL(value, location.origin);
+    return (u.protocol === "http:" || u.protocol === "https:") ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderNewsItems(items) {
+  const list = document.getElementById("news-list");
+  list.innerHTML = "";
+  if (!items.length) return;
+  for (const item of items) {
+    const card = document.createElement("a");
+    card.className = "news-item";
+    card.dataset.tier = item.tier || "normal";
+    const href = safeNewsUrl(item.url);
+    if (href) {
+      card.href = href;
+      card.target = "_blank";
+      card.rel = "noopener noreferrer";
+    } else {
+      card.href = "#";
+      card.addEventListener("click", (e) => e.preventDefault());
+    }
+
+    const meta = el("div", "news-item-meta");
+    meta.appendChild(el("span", "news-source", item.source || item.source_id || "资讯"));
+    if (item.tier === "breaking") {
+      meta.appendChild(el("span", "news-tier breaking", "突发"));
+    } else if (item.tier === "important") {
+      meta.appendChild(el("span", "news-tier important", "重要"));
+    }
+    meta.appendChild(el("span", "news-time", fmtNewsTime(item.published_at)));
+    card.appendChild(meta);
+
+    const title = el("div", "news-headline", item.title || "");
+    card.appendChild(title);
+
+    const summary = String(item.summary || "").trim();
+    if (summary && summary !== item.title) {
+      card.appendChild(el("div", "news-summary", summary));
+    }
+    list.appendChild(card);
+  }
+}
+
+async function loadNews(ticker, reset) {
+  if (!ticker) return;
+  const seq = ++newsState.seq;
+  if (reset) {
+    newsState.items = [];
+    newsState.total = 0;
+    newsState.first = null;
+    newsState.last = null;
+    newsState.symbol = ticker;
+    document.getElementById("news-meta").textContent = `${ticker} · 加载中…`;
+    showNewsEmpty(`正在加载 ${ticker} 近 200 天资讯…`);
+    document.getElementById("news-count-text").textContent = "加载中…";
+    document.getElementById("news-more").classList.add("hidden");
+  }
+  const offset = reset ? 0 : newsState.items.length;
+  const params = new URLSearchParams({
+    symbol: ticker, days: "200", limit: String(newsState.limit), offset: String(offset),
+  });
+  try {
+    const r = await fetch(`/api/news?${params.toString()}`);
+    if (seq !== newsState.seq) return;
+    const data = await r.json().catch(() => ({}));
+    if (seq !== newsState.seq) return;
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    const incoming = Array.isArray(data.items) ? data.items : [];
+    const merged = reset ? incoming : newsState.items.concat(incoming);
+    const seen = new Set();
+    newsState.items = merged.filter((it) => {
+      if (!it.id || seen.has(it.id)) return false;
+      seen.add(it.id);
+      return true;
+    });
+    newsState.total = Number(data.total || 0);
+    newsState.first = data.first_published_at || null;
+    newsState.last = data.last_published_at || null;
+    const activeDays = Number(data.active_days || 0);
+    const spanDays = Number(data.span_days || 0);
+    let metaText = `${ticker} · ${newsState.total} 条 · 有记录 ${activeDays} 天`;
+    if (spanDays > activeDays) metaText += `（跨度 ${spanDays} 天）`;
+    document.getElementById("news-meta").textContent = metaText;
+    if (!newsState.items.length) {
+      showNewsEmpty(
+        "暂无该股资讯。\n资讯库会持续累积，稍后刷新即可；采集源包括财联社与主流财经 RSS。"
+      );
+    } else {
+      renderNewsItems(newsState.items);
+    }
+    updateNewsFooter();
+  } catch (e) {
+    if (seq !== newsState.seq) return;
+    if (!reset) {
+      document.getElementById("news-count-text").textContent =
+        "加载更多失败：" + (e && e.message ? e.message : e);
+      return;
+    }
+    document.getElementById("news-meta").textContent = `${ticker} · 加载失败`;
+    showNewsEmpty("资讯加载失败：" + (e && e.message ? e.message : e));
+    newsState.total = 0;
+    updateNewsFooter();
+  }
+}
+
+function resetNews() {
+  newsState.seq++;
+  newsState.symbol = null;
+  newsState.items = [];
+  newsState.total = 0;
+  newsState.first = null;
+  newsState.last = null;
+  const pane = document.getElementById("news-pane");
+  if (pane) pane.classList.add("hidden");
+  const list = document.getElementById("news-list");
+  if (list) list.innerHTML = "";
+  const meta = document.getElementById("news-meta");
+  if (meta) meta.textContent = "—";
+  const status = document.getElementById("news-count-text");
+  if (status) status.textContent = "—";
+}
+
+function prepareNews(item) {
+  const ticker = stockTicker(item);
+  const pane = document.getElementById("news-pane");
+  if (!ticker) {
+    resetNews();
+    return;
+  }
+  pane.classList.remove("hidden");
+  loadNews(ticker, true);
+}
+
 function openKline(key) {
   const item = state.meta && state.meta.items[key];
   if (!item || !window.LightweightCharts) return;
@@ -458,6 +661,7 @@ function openKline(key) {
   document.getElementById("kline-modal").classList.remove("hidden");
   document.getElementById("kline-modal").setAttribute("aria-hidden", "false");
   updateModalQuote();
+  prepareNews(item);
 
   if (pendingInterval && KL_INTERVALS.has(pendingInterval)) {
     kl.interval = pendingInterval;
@@ -668,6 +872,7 @@ function closeKline() {
   kl.loadedLimit = 0;
   document.getElementById("kl-ohlc").innerHTML = "";
   document.getElementById("kl-extremes").innerHTML = "";
+  resetNews();
 }
 
 function updateModalQuote() {
@@ -706,6 +911,14 @@ function setupControls() {
 
   document.getElementById("kl-close").addEventListener("click", closeKline);
   document.getElementById("kl-backdrop").addEventListener("click", closeKline);
+  document.getElementById("news-refresh").addEventListener("click", () => {
+    if (newsState.symbol) loadNews(newsState.symbol, true);
+  });
+  document.getElementById("news-more").addEventListener("click", () => {
+    if (newsState.symbol && newsState.items.length < newsState.total) {
+      loadNews(newsState.symbol, false);
+    }
+  });
   document.getElementById("kl-fit").addEventListener("click", () => {
     fitReadable();
     kl.needFit = false;

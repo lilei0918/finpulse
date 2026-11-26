@@ -24,13 +24,33 @@
 
 | 路径 | 内容 |
 |---|---|
-| `/` | **美股永续（唯一页面）**：币安 USDⓈ-M 永续（仅成交额 > $10M，按成交额倒序）+ 富途美股盘前/盘后；点击任意卡片看 K 线（「适配」显示最近可读 K 线，「全部」富途按需拉取全历史，如 NVDA 1999 至今） |
+| `/` | **美股永续（唯一页面）**：币安 USDⓈ-M 永续（仅成交额 > $10M，按成交额倒序）+ 富途美股盘前/盘后；点击任意美股卡片看 K 线 + 该股**近 200 天资讯**（「适配」显示最近可读 K 线，「全部」富途按需拉取全历史，如 NVDA 1999 至今） |
 | `/futures` | 同上（兼容旧链接） |
 
 > 原「看板」页面已移除。
 
 美股永续清单在 `config/us_perps.yaml`（代码 + 中文名，可自由增删）。默认覆盖约 96 个知名美股，
 价格来自 `markPrice@1s` + `aggTrade`，24h 涨跌幅来自一次批量 `/fapi/v1/ticker/24hr`。
+
+### 个股资讯（K 线右侧）
+
+点击美股卡片后，弹窗右侧显示该股近 200 天资讯；标题命中该股的排在正文顺带提及的前面。
+
+- **来源**：财联社电报 + Bloomberg / CNBC / Seeking Alpha / Benzinga / CoinDesk / CoinTelegraph RSS（每 2 分钟轮询）。
+- **历史存量**：启动时自动导入共享归档 `/run/media/lilei/DATATB/TradingNews/archive/*.jsonl`，
+  以及参考项目 newsboard 的历史缓存（`~/.local/share/newsboard/news_cache.json` 等，存在才导入）。
+- **本地库**：`/run/media/lilei/DATATB/TradingNews/tboard_news.db`（SQLite，保留 400 天；查询窗口默认 200 天）。
+  可在数据盘直接备份/查询，也可用项目内 CLI：
+  ```bash
+  uv run python scripts/news_query.py NVDA --days 30 --limit 20
+  uv run python scripts/news_query.py NVDA --keyword 英伟达
+  uv run python scripts/news_query.py --stats
+  ```
+- **接口**：`GET /api/news?symbol=NVDA&days=200&limit=100&offset=0&q=财报`
+  支持 `NVDA` / `US.NVDA` / `NVDA.US` / `NVDAUSDT.PERP`；`GET /api/news/status` 查看采集健康与库覆盖。
+- **覆盖说明**：归档 + 历史缓存目前覆盖若干不连续时间段（2026-09、10、11），
+  弹窗显示「有记录 N 天（跨度 M 天）」，不会把没有记录的日期当成有数据；资讯库会持续累积到完整 200 天。
+- 自定义目录/轮询：`TBOARD_NEWS_DIR=/path/to/TradingNews`、`TBOARD_NEWS_POLL_SEC=120`。
 
 ---
 
@@ -175,6 +195,7 @@ app/
   models.py          Tick / SourceStatus
   store.py           快照合并 + 新鲜度 + 基差派生
   futu_auth.py       富途 AppKey 签名 / OAuth token
+  news/              个股资讯：symbols.py（代码识别）/ feeds.py（RSS+财联社）/ store.py（SQLite）/ collector.py（轮询）
   sources/
     base.py          DataSource 抽象 + certifi SSL
     binance_ws.py    WS 连接（重连/重订阅/状态）
@@ -183,7 +204,7 @@ app/
     futu_quotes.py      美股/ETF/港股（快照轮询）
   static/            futures.html / futures.js / futures.css / style.css / vendor/lightweight-charts.js
 config/              watchlist.yaml / sources.yaml / us_perps.yaml
-scripts/             probe_binance.py / probe_futu.py / futu_auth.py / run.sh / open-window.sh
+scripts/             probe_binance.py / probe_futu.py / futu_auth.py / news_query.py / run.sh / open-window.sh
 desktop/             tboard-backend.service / tboard-window.service / tboard.desktop
 docs/FINDINGS.md     探测与实测结论
 tests/               单元测试
@@ -197,6 +218,7 @@ tests/               单元测试
 |---|---|
 | 页面全灰、显示"数据延迟" | 检查网络/代理；查看 `logs/server.log` |
 | 富途红色、美股空白 | 检查 `~/.config/tboard/futu_key.json` 与 AppKey 权限；先跑 `probe_futu.py` |
+| K 线右侧资讯为空 | 查看 `curl 127.0.0.1:8765/api/news/status`；确认数据盘已挂载、资讯源无报错 |
 | A股显示"无权限" | 在富途 AppKey/账户开通 A股 行情 |
 | 图表/期货 Ticker Tape 空白 | 无外网或 TradingView 不可达；8 秒后显示提示，其余面板不受影响 |
 | Wayland 窗口异常 | `run.sh` 已加 `--ozone-platform=wayland` |
@@ -207,6 +229,7 @@ tests/               单元测试
 
 - 加密：BTC/ETH 永续 + 资金费率/倒计时/持仓量/基差/多空比；单元测试通过。
 - 美股：Mag7 + AI 硬件（盘前/盘后标记）；富途 Ed25519 实测通过。
+- 资讯：点击美股卡片，K 线右侧显示近 200 天该股资讯；归档导入 + 8 源轮询 + SQLite 本地留存。
 - 宏观：顶部 VIX / 美元 / 四大指数（ETF 代理）+ TradingView 期货对照。
 - 布局：全宽宏观定盘条；已移除爆仓信息。
 - 桌面：`run.sh` 一键启动；`desktop/` 提供 .desktop 与 systemd 模板。

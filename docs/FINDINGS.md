@@ -162,3 +162,84 @@ US.DJI         美股指数（本账户不支持）
 - 美股指数官方不支持（VIX/标普/道指用 ETF 代理）。
 - 交易时段表未处理节假日（节假日显示"延迟"而非"休市"）。
 - `binance_spot` 现货 bookTicker 无 `E` 字段，故用 `aggTrade`/REST 取现货价。
+
+---
+
+## 7. 个股资讯整合（2026-11-26）
+
+### 7.1 参考项目与共享归档
+
+`trading-news-hub` 的 newsboard 数据层（`src/tnh/board/`）已在
+`/run/media/lilei/DATATB/TradingNews/archive/` 写入 JSONL：
+
+```
+archive/YYYY-MM-DD.jsonl     每行 {v,kind,origin,seen_at,os,data}
+kind = news | detail | board
+```
+
+- 只有 `kind=board` 是 RSS / 财联社资讯，字段：
+  `data.{id,title,summary,url,source,source_id,category,lang,ts,tier,tickers,stocks,raw}`。
+- 同一条 RSS 每次 5 分钟轮询都会重复追加，**必须按 `data.id` 去重**。
+- 2026-11-16 ~ 11-25 的 10 个文件里，`board` 只出现在 11-24/25；
+  去重后约 **593 条唯一资讯**，时间跨度约 11-19 ~ 11-25。
+- 另外导入 newsboard 的两份历史缓存（只读、存在才导入）：
+  - `~/.local/share/newsboard/news_cache.json`：**1105 条，2026-09-03 ~ 09-17**
+  - `~/Documents/newsboard/data/news_cache.json`：**626 条，2026-10-20 ~ 11-01**
+  - 合并去重后新增 **1731 条**，使本地库从约 740 条增至约 **2462 条**。
+- 因此「近 200 天」是查询窗口；现有历史是**不连续**的 9 月 / 10 月 / 11 月几段，
+  界面显示「有记录 N 天（跨度 M 天）」，不把空档算成覆盖。
+- 归档原样保留 `raw`，单日文件可达 7 MB；Tboard 只提取索引字段，不复制 `raw` 进数据库。
+
+### 7.2 实测可用的资讯源（2026-11-26）
+
+| 源 | 类型 | 实测 |
+|---|---|---|
+| 财联社电报 | 签名接口 `www.cls.cn/v1/roll/get_roll_list` | HTTP 200，30 条/次 |
+| Bloomberg Markets | RSS | HTTP 200，XML |
+| CNBC Finance | RSS | HTTP 200，XML |
+| Seeking Alpha | RSS | HTTP 200，XML |
+| Benzinga | RSS | HTTP 200，XML |
+| CoinDesk | RSS | HTTP 200，XML |
+| CoinTelegraph | RSS | HTTP 200，XML |
+
+- 与 newsboard 默认启用的 7 个源一致（Guardian/FXStreet/Investing/decrypt 等已禁用）。
+- 轮询间隔默认 **120 秒**；仅 GET，无任何写交易接口。
+
+### 7.3 本地库
+
+- 路径：`/run/media/lilei/DATATB/TradingNews/tboard_news.db`（SQLite）。
+- 数据盘为 `ntfs3`；实测可创建/写入 SQLite。为避免 NTFS 上 WAL 的兼容风险，
+  使用 `journal_mode=DELETE` + `busy_timeout=10000`。
+- 表：
+  - `news(id PK, title, summary, url, source, source_id, category, lang, tier, published_at, fetched_at)`
+  - `news_symbols(news_id, symbol, in_title, PK(news_id,symbol))`
+  - `meta(k,v)` 保存归档文件 mtime/size 与匹配器版本，实现增量导入。
+- 保留 400 天；查询默认近 200 天；单次最多 500 条。
+- 查询同时返回 `active_days`（有记录的自然日数）与 `span_days`（首尾跨度），
+  避免把中间空档误报为“已覆盖”。
+- 启动时导入归档（`asyncio.to_thread`，不阻塞事件循环），随后启动后台轮询。
+
+### 7.4 代码识别（precision first）
+
+- ticker：区分大小写的完整大写单词（`NVDA` / `$NVDA`），避免 `V` / `ARM` / `COIN`
+  这类短代码在普通英文里误报。
+- 中文名：子串匹配（英伟达、台积电……来自 `config/us_perps.yaml`）。
+- 英文公司名：单词边界、忽略大小写（`nvidia` 不命中 `nvidiax`）。
+- 已移除 `visa` 这种普通词别名，只保留 `visa inc/stock/shares/earnings/payments`。
+- 查询排序：`in_title DESC, published_at DESC` —— 标题直接命中该股的排在
+  「正文顺带提到」的前面。
+
+### 7.5 修复的 RSS 时间 bug
+
+RSS 常见：`Wed, 25 Nov 2026 18:23:07 -0500`。
+之前只用 `strptime("%Z")`，数字时区解析失败，导致所有实时条目回退为抓取时间
+（列表里全部显示「刚刚」）。改用 `email.utils.parsedate_to_datetime` 后，
+`+0000` / `-0500` / `GMT` 都能正确解析；重复抓取会更新已有行的 `published_at`。
+
+### 7.6 验证
+
+- 单元测试：符号匹配（含 Visa 误报）、ticker 归一化、去重、200/400 天窗口、
+  归档增量导入、标题命中优先、RFC822 时间解析。
+- 接口：`/api/news?symbol=US.NVDA&days=200` 返回 `total=131`（NVDA，含 9/10/11 月缓存），
+  `active_days=10`、`span_days=73`；`NVDAUSDT.PERP` 可归一化；`BTCUSDT` 返回 400（非个股）。
+- 页面：无头 Chromium 实测 K 线 + 右侧资讯分栏；BTC 卡片自动隐藏资讯栏并让图表全宽。

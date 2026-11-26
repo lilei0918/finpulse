@@ -17,6 +17,8 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import load_config
 from .futu_auth import API_HOST, FutuCredentials
+from .news import NewsCollector, NewsStore
+from .news.symbols import normalize_symbol
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
 from .sources.futu_quotes import FutuSource
@@ -104,12 +106,33 @@ async def lifespan(app: FastAPI):
 
     log.info("已启动 %d 个数据源", len(app.state.sources))
     app.state.http = httpx.AsyncClient(timeout=15)
+
+    # 个股资讯：本地归档（TradingNews/archive）+ 实时 RSS/财联社
+    app.state.news_store = None
+    app.state.news_collector = None
+    news_store = None
+    try:
+        news_store = NewsStore()
+        collector = NewsCollector(news_store)
+        await collector.start()          # 内含归档导入 + 后台轮询任务
+        app.state.news_store = news_store
+        app.state.news_collector = collector
+        log.info("资讯服务已启动: %s", news_store.db_path)
+    except Exception as e:  # noqa: BLE001 - 资讯失败不影响行情
+        log.exception("资讯服务启动失败（行情不受影响）: %s", e)
+        if news_store is not None:
+            news_store.close()
+
     task = asyncio.create_task(_broadcaster(store), name="broadcaster")
     try:
         yield
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+        if app.state.news_collector is not None:
+            await app.state.news_collector.stop()
+        if app.state.news_store is not None:
+            app.state.news_store.close()
         await app.state.http.aclose()
         for src in reversed(app.state.sources):
             try:
@@ -274,6 +297,35 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)
     return JSONResponse(bars)
+
+
+@app.get("/api/news")
+async def api_news(symbol: str, days: int = 200, limit: int = 200,
+                   offset: int = 0, q: str | None = None):
+    """某只美股近 N 天资讯（来自本地 SQLite，只读）。"""
+    store = getattr(app.state, "news_store", None)
+    if store is None:
+        return JSONResponse({"error": "news service unavailable", "items": []}, status_code=503)
+    ticker = normalize_symbol(symbol)
+    if not ticker:
+        return JSONResponse(
+            {"error": f"symbol not supported: {symbol}", "items": []}, status_code=400
+        )
+    try:
+        result = await asyncio.to_thread(store.query, ticker, days, limit, offset, q)
+    except Exception as e:  # noqa: BLE001
+        log.warning("资讯查询失败 %s: %s", symbol, e)
+        return JSONResponse({"error": "query failed", "items": []}, status_code=500)
+    return JSONResponse(result)
+
+
+@app.get("/api/news/status")
+async def api_news_status():
+    collector = getattr(app.state, "news_collector", None)
+    store = getattr(app.state, "news_store", None)
+    if collector is None or store is None:
+        return JSONResponse({"error": "news service unavailable"}, status_code=503)
+    return JSONResponse(collector.status())
 
 
 @app.get("/healthz")
