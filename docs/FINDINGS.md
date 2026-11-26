@@ -336,6 +336,8 @@ WS_SPOT   = wss://data-stream.binance.vision/stream
 - 统一用 `Intl.DateTimeFormat` + IANA 时区（`America/New_York`、`Europe/London`、
   `Asia/Tokyo`、`Asia/Hong_Kong`）换算，自动处理夏令时。
 - 每秒刷新；本地时钟用浏览器系统时区。
+- 视觉：独立胶囊背景 + `14.5px/600` 等宽数字，本地时间黄色强调。
+- 删除自选后右上角 toast「已移除自选：…」，避免误以为没生效。
 - 响应式：<1280px 缩小字号，<980px 隐藏东京/香港，避免挤压源状态。
 - 实测 12:35 CST 对应：美东 23:35（前一日）、伦敦 04:35、东京 13:35、香港 12:35。
 

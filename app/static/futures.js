@@ -1063,6 +1063,16 @@ function scheduleOfficialSearch(query) {
   state.searchTimer = setTimeout(() => runOfficialSearch(state.searchQuery), 280);
 }
 
+function showNotice(text, isError = false) {
+  const box = document.getElementById("alert-toasts");
+  if (!box) return;
+  const toast = el("div", "alert-toast");
+  if (isError) toast.style.borderLeftColor = "var(--up-red)";
+  toast.appendChild(el("div", "at-body", text));
+  box.appendChild(toast);
+  setTimeout(() => toast.remove(), 6000);
+}
+
 async function addWatchlist(item, query) {
   const body = {
     source: item.source,
@@ -1081,6 +1091,7 @@ async function addWatchlist(item, query) {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    showNotice(`已加入自选：${item.label || item.symbol || ""} ${item.symbol || ""}`.trim());
     state.searchQuery = query || state.searchQuery;
     await runOfficialSearch(state.searchQuery);
   } catch (e) {
@@ -1094,9 +1105,12 @@ async function removeWatchlist(key) {
     const r = await fetch(`/api/watchlist?key=${encodeURIComponent(key)}`, { method: "DELETE" });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    const label = (state.meta && state.meta.items[key] && state.meta.items[key].label) || "";
+    showNotice(`已移除自选：${label ? label + " " : ""}${key}`);
     if (state.searchQuery) await runOfficialSearch(state.searchQuery);
   } catch (e) {
     showSearchNote("移除自选失败：" + (e && e.message ? e.message : e));
+    showNotice("移除自选失败：" + (e && e.message ? e.message : e), true);
   }
 }
 
