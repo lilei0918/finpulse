@@ -516,6 +516,7 @@ systemctl --user start tboard-window.service
   - `https://api.eqn.news/public/v1/news?limit=50` 预加载，`wss://api.eqn.news/public/ws` 推送主频道。
   - 无 Key；每 30 秒发纯文本 `ping`，断线 1/2/4…30 秒指数退避。
   - WS 帧字段 `source_name/news_title/coins_included/url/timestamp` 转为统一结构。
+- 1ms REST/WS 的 `ts` 字段可能缺省，实际 REST 只有 ISO `time`；`_compact` 增加 ISO 时间解析，否则所有 1ms 消息会因 `ts=0` 被排到列表底部（表现为“只看到 EQN”）。
 - 前端 store 新增 `news1ms`、`newsEqn` 和各自连接状态；`LiveNews.tsx` 合并按 `ts` 倒序。
 - 右侧布局：`.watch-body` 内自选网格 + `.live-news`（`clamp(170px, 12.5vw, 210px)`，约两个卡片宽）。
 - 来源标签 `1MS` / `EQN`，连接状态 `1ms` / `EQN` 独立显示；支持全部/利多/利空筛选。

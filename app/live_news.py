@@ -57,6 +57,19 @@ def _save_last_id(value: Optional[int]) -> None:
         pass
 
 
+def _parse_time_ms(value: Any) -> int:
+    raw = str(value or "")
+    if not raw:
+        return 0
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _compact(item: dict[str, Any]) -> dict[str, Any]:
     source = item.get("source") or {}
     event = item.get("event") or {}
@@ -64,6 +77,8 @@ def _compact(item: dict[str, Any]) -> dict[str, Any]:
         ts = int(item.get("ts") or 0)
     except (TypeError, ValueError):
         ts = 0
+    if ts <= 0:
+        ts = _parse_time_ms(item.get("time"))
     return {
         "provider": "1ms",
         "id": item.get("id"),
