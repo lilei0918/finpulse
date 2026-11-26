@@ -600,7 +600,7 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
         <div className="settings-body">
           <div className="setting-row"><span>主题</span><div className="seg"><button className={theme === "dark" ? "on" : ""} onClick={() => setTheme("dark")}>深色</button><button className={theme === "light" ? "on" : ""} onClick={() => setTheme("light")}>浅色</button></div></div>
           <div className="setting-row"><span>界面字体</span><div className="seg">
-            {([["wenkai", "霞鹜文楷"], ["system", "系统"], ["sans", "黑体"]] as [FontFamily, string][]).map(([v, label]) => (
+            {([["pro", "专业"], ["wenkai", "文楷"], ["system", "系统"], ["sans", "黑体"]] as [FontFamily, string][]).map(([v, label]) => (
               <button key={v} className={fontFamily === v ? "on" : ""} onClick={() => setFontFamily(v)}>{label}</button>
             ))}
           </div></div>
@@ -615,7 +615,7 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
             ))}
           </div></div>
           <div className="setting-row"><span>默认 K 线</span><b className="mono">3m · 无 MA</b></div>
-          <div className="setting-note">霞鹜文楷（LXGW WenKai Screen）需系统已安装；未安装时自动回退到系统字体。字号会同步放大界面文字。</div>
+          <div className="setting-note">默认「专业」使用 Inter + Noto Sans CJK，接近 TradingView 的界面风格；文楷需系统安装 LXGW WenKai Screen。主自选「全部」视图会自动占满，卡片尺寸上限用于分类/分组/富途等细分视图。</div>
         </div>
       </div>
     </div>
@@ -774,6 +774,8 @@ export default function App() {
     return keys;
   }, [sourceKeys, query, category, tab, manual, meta, ticks]);
 
+  const fillWatch = tab === "watch" && category === "全部" && !query.trim() && !groups.groupView;
+  const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
   const pinned = useMemo(() => new Set(groups.pinned), [groups.pinned]);
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
   const sections = useMemo<WatchSection[]>(() => {
@@ -955,7 +957,7 @@ export default function App() {
                   <GroupedGrid
                     sections={groups.groupView ? sections : [{ id: "all", name: "全部", keys: flatKeys, collapsed: false }]}
                     showHeaders={groups.groupView}
-                    maxSize={CARD_MAX[cardSize]}
+                    maxSize={cardMax}
                     pinned={pinned}
                     selected={selectedCards}
                     selectMode={bulkMode}
@@ -968,7 +970,7 @@ export default function App() {
                 ) : (
                   <CardGrid
                     keys={filtered}
-                    maxSize={CARD_MAX[cardSize]}
+                    maxSize={cardMax}
                     onOpen={openCard}
                     onRemove={remove}
                     onReorder={reorder}

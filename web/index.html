@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light" data-font="wenkai">
+<html lang="zh-CN" data-theme="light" data-font="pro">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,9 +10,15 @@
           document.documentElement.dataset.theme = "dark";
         }
         const ui = JSON.parse(localStorage.getItem("tboard_ui_v1") || "{}");
-        if (["wenkai", "system", "sans"].includes(ui.fontFamily)) {
-          document.documentElement.dataset.font = ui.fontFamily;
+        const migrateFont = !localStorage.getItem("tboard_font_default_v2");
+        if (migrateFont) localStorage.setItem("tboard_font_default_v2", "1");
+        let font = ["pro", "wenkai", "system", "sans"].includes(ui.fontFamily) ? ui.fontFamily : "pro";
+        if (migrateFont && font === "wenkai") {
+          font = "pro";
+          ui.fontFamily = "pro";
+          localStorage.setItem("tboard_ui_v1", JSON.stringify(ui));
         }
+        document.documentElement.dataset.font = font;
         if ([0.9, 1, 1.12, 1.25].includes(ui.fontScale)) {
           document.documentElement.style.setProperty("--font-scale", String(ui.fontScale));
         }

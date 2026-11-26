@@ -571,4 +571,12 @@ systemctl --user start tboard-window.service
 - 新增「对数」坐标按钮，通过 `priceScale("right").mode = PriceScaleMode.Logarithmic` 切换。
 - `.chart-ohlc` 使用半透明背景、等宽字体、`pointer-events:none`，不阻挡图表鼠标操作。
 - 实测 1421 窗口光标信息显示正常，MA5/对数开关可同时启用。
+
+### 9.16 TradingView 风格字体与主自选占满（2026-11-27）
+
+- 默认字体从霞鹜文楷改为专业组合：`Inter` + `Noto Sans CJK SC`，接近 TradingView；霞鹜文楷保留为可选。
+- 字重层级统一：正文 400、控件 500、标题/代码 600、品牌/强强调 700；移除 650/800 等非标准层级。
+- 数字区域使用 `font-variant-numeric: tabular-nums`，价格、涨跌幅、OHLC、时钟对齐更稳定。
+- `fillWatch = tab=watch && category=全部 && query为空 && groupView=false` 时 `maxSize=Infinity`，主自选网格按剩余宽高尽量放大方块并铺满。
+- 分类筛选、搜索、富途 tab、自定义分组视图仍用 `CARD_MAX[cardSize]`，保持不强制占满。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。
