@@ -251,7 +251,7 @@ def _eqn_summary(item: dict[str, Any]) -> str:
     summary = ai.get("summary") or {}
     points = summary.get("points") or []
     lines = []
-    for point in points[:6]:
+    for point in points:
         if isinstance(point, dict):
             text = point.get("zh") or point.get("en")
             if text:
@@ -259,7 +259,7 @@ def _eqn_summary(item: dict[str, Any]) -> str:
     overview = ai.get("overview") or {}
     zh = overview.get("zh") or {}
     paragraphs = zh.get("paragraphs") or []
-    for paragraph in paragraphs[:2]:
+    for paragraph in paragraphs:
         if isinstance(paragraph, dict) and paragraph.get("text"):
             lines.append(str(paragraph["text"]))
     return "\n".join(lines)

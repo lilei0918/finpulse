@@ -5,7 +5,6 @@ Token / Chat ID 只保存在本机（600），不会下发前端。
 from __future__ import annotations
 
 import asyncio
-import html
 import logging
 import os
 from pathlib import Path
@@ -22,7 +21,7 @@ CHAT_FILE = Path.home() / ".config" / "tboard" / "telegram_chat_id"
 API_BASE = "https://api.telegram.org"
 NEWS_1MS_API = "https://api.1ms.news"
 SEND_INTERVAL = 1.1
-MAX_TEXT = 3800
+CHUNK_SIZE = 3800
 
 
 def load_token() -> str:
@@ -58,36 +57,62 @@ def format_message(item: dict[str, Any]) -> str:
     sentiment = _sentiment(str(item.get("sentiment") or "neutral"))
     importance = item.get("importance")
     importance_text = " · 重要" if importance is not None and int(importance) >= 2 else ""
-    head = f"<b>[{provider}] {time_text} {sentiment}{importance_text}</b>"
+    head = f"[{provider}] {time_text} {sentiment}{importance_text}"
     if source:
-        head += f" · {html.escape(source)}"
-    lines = [head, html.escape(title)]
+        head += f" · {source}"
+    lines = [head, title]
     summary = str(item.get("summary") or "").strip()
     if summary:
         lines.append("")
-        lines.append(html.escape(summary[:800]))
+        lines.append(summary)
     original = str(item.get("original") or "").strip()
     if original and original not in summary:
         lines.append("")
-        lines.append("原文摘录：")
-        lines.append(html.escape(original[:1200]))
+        lines.append("原文：")
+        lines.append(original)
     symbols = [str(x) for x in (item.get("symbols") or []) if x]
     if symbols:
         lines.append("")
-        lines.append(" ".join(html.escape(x) for x in symbols[:8]))
+        lines.append(" ".join(symbols))
     url = str(item.get("url") or "").strip()
     event = item.get("event") or {}
     event_id = event.get("id") if isinstance(event, dict) else None
+    event_title = str(event.get("title") or "").strip() if isinstance(event, dict) else ""
+    event_sources = event.get("sources") if isinstance(event, dict) else None
+    event_messages = event.get("messages") if isinstance(event, dict) else None
+    if event_id and (event_title and event_title != title or event_sources or event_messages):
+        lines.append("")
+        detail = f"事件：{event_title or title}"
+        if event_sources or event_messages:
+            detail += f"（{event_sources or 0} 个渠道 / {event_messages or 0} 条报道）"
+        lines.append(detail)
     links = []
     if url:
-        links.append(f'<a href="{html.escape(url, quote=True)}">打开原文</a>')
+        links.append(f"原文：{url}")
     if event_id:
-        links.append(f'<a href="https://1ms.news/events/{event_id}">1ms 聚合页</a>')
+        links.append(f"1ms：https://1ms.news/events/{event_id}")
     if links:
         lines.append("")
-        lines.append(" · ".join(links))
-    text = "\n".join(lines)
-    return text[:MAX_TEXT]
+        lines.extend(links)
+    return "\n".join(lines)
+
+
+def split_text(text: str, limit: int = CHUNK_SIZE) -> list[str]:
+    parts: list[str] = []
+    remaining = text.strip()
+    while len(remaining) > limit:
+        cut = remaining.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = remaining.rfind(" ", 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        part = remaining[:cut].rstrip()
+        if part:
+            parts.append(part)
+        remaining = remaining[cut:].lstrip("\n")
+    if remaining:
+        parts.append(remaining)
+    return parts
 
 
 class TelegramNotifier:
@@ -131,13 +156,12 @@ class TelegramNotifier:
             self.seen.clear()
         self.queue.put_nowait(dict(item, provider=provider))
 
-    async def _send(self, text: str) -> None:
+    async def _send_one(self, text: str) -> None:
         url = f"{API_BASE}/bot{self.token}/sendMessage"
         try:
             r = await self.http.post(url, data={
                 "chat_id": self.chat_id,
                 "text": text,
-                "parse_mode": "HTML",
                 "disable_web_page_preview": "true",
             })
             if r.status_code == 429:
@@ -147,7 +171,7 @@ class TelegramNotifier:
                     retry = 3
                 log.warning("Telegram 限频，等待 %ss", retry)
                 await asyncio.sleep(max(1, retry))
-                await self._send(text)
+                await self._send_one(text)
                 return
             r.raise_for_status()
         except asyncio.CancelledError:
@@ -183,7 +207,11 @@ class TelegramNotifier:
                 item = await self._enrich(item)
                 text = format_message(item)
                 if text:
-                    await self._send(text)
+                    parts = split_text(text)
+                    for idx, part in enumerate(parts):
+                        await self._send_one(part)
+                        if idx < len(parts) - 1:
+                            await asyncio.sleep(SEND_INTERVAL)
                 else:
                     log.debug("Telegram 跳过空消息: %s", item.get("id"))
             finally:

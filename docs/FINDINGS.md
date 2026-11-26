@@ -534,10 +534,11 @@ systemctl --user start tboard-window.service
 - Bot Token 与 Chat ID 保存在 `~/.config/tboard/telegram_bot_token`、`~/.config/tboard/telegram_chat_id`（600）。
 - `app/telegram.py` 监听 `news_1ms` / `news_eqn` 广播，两个来源全部新消息入队发送。
 - 预加载历史使用 `broadcast=False`，不会重复推送。
-- 发送队列串行，间隔 1.1s/条；按 `provider:id` 去重；HTML 格式，截断 3800 字符。
+- 发送队列串行，间隔 1.1s/条；按 `provider:id` 去重；纯文本发送，不主动缩短字段。
 - 429 时按 Telegram `retry_after` 等待后重试。
-- 消息内容补齐：1ms 增加 `original` 原文摘录；若 WS 精简消息没有 `original`，发送前调用 `/v1/news/{id}` 补全。
-- EQN AI 摘要最多合并 6 条 summary points + 2 段 overview。
-- 1ms 消息额外附 `https://1ms.news/events/{event.id}` 聚合页链接；原消息链接保留。
+- 消息内容补齐：1ms 增加完整 `original`；若 WS 精简消息没有 `original`，发送前调用 `/v1/news/{id}` 补全。
+- EQN AI 摘要合并全部 summary points + 全部 overview 段落。
+- 1ms 消息附事件渠道/报道数、`https://1ms.news/events/{event.id}` 聚合页链接和原消息链接。
+- Telegram 单条上限 4096；`split_text()` 在 3800 字符处按换行/空格切分，连续发送，内容不截断。
 - 测试接口：`POST /api/telegram/test`。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。
