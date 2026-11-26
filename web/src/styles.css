@@ -137,8 +137,27 @@ a { color: var(--blue); text-decoration: none; }
 .slot-switch { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 9px; }
 .slot-switch button { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 4px; padding: 2px 6px; font-size: 9px; }
 .slot-switch button.on { color: var(--accent); border-color: rgba(240,185,11,.45); background: rgba(240,185,11,.08); }
-.watch-scroll { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
-.watch-scroll .grid { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); }
+.watch-scroll { flex: 1; min-height: 0; overflow: hidden; padding: 6px; }
+.watch-scroll .grid {
+  height: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 6px;
+  align-content: stretch;
+}
+.watch-scroll .card {
+  min-height: 0;
+  justify-content: center;
+  border-left-width: 3px;
+}
+.card[data-group="加密货币·主流"] { border-left-color: #f0b90b; }
+.card[data-group="加密货币·Meme"] { border-left-color: #ff7a45; }
+.card[data-group="美股·杠杆ETF"] { border-left-color: #12c98b; }
+.card[data-group="美股·个股/ETF"] { border-left-color: #5b8cff; }
+.card[data-group="港股"] { border-left-color: #a78bfa; }
+.card[data-group="A股"] { border-left-color: #ff9f43; }
+.card[data-group="商品"] { border-left-color: #eab308; }
+.card[data-group="其他市场"] { border-left-color: #94a3b8; }
 .left { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding-right: 1px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; align-content: start; }
 .card { position: relative; min-height: 82px; padding: 7px 8px; border: 1px solid var(--line); border-left: 2px solid var(--line-2); border-radius: 7px; background: var(--panel); display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background .12s, border-color .12s; }

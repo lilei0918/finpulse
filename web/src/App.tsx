@@ -180,13 +180,14 @@ function Card({ item, tick, onOpen, onRemove, onDragStart, onDrop, onDragEnd, re
   removable?: boolean; dragEnabled?: boolean;
 }) {
   const tag = item.tag || "永续";
+  const group = groupFor(item);
   const price = tick?.price;
   const pct = tick?.change_pct;
   const volume = tick?.extra?.turnover;
   const funding = tick?.extra?.funding_rate;
   const sess = tick?.session ? SESSION_LABEL[tick.session] || tick.session : "";
   return (
-    <div className={`card ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""}`} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={onOpen} data-key={item.key}>
+    <div className={`card ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""}`} data-group={group} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={onOpen} data-key={item.key}>
       <div className="card-head">
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>

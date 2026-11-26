@@ -431,3 +431,12 @@ systemctl --user start tboard-window.service
 - 开机自启仍由 systemd linger + 两个用户服务负责。
 - 开发：`pnpm dev`（5173，代理 `/api`、`/ws` 到 8765）。
 - 若后续要 AppImage/deb：Tauri 2 需安装 Rust 并把 Python 后端作为 sidecar；Electron 可直接复用参考项目 electron-builder 配置。当前选择 systemd + Electron，不生成安装包。
+
+### 9.4 默认浅色、右栏填满与分类色（2026-11-26）
+
+- 默认主题为 **light**：`web/index.html` 初始 `data-theme="light"`，存储键 `tboard_theme_v2` 仅在值为 `dark` 时切深色。
+- 图表配色不再读运行时 CSS 变量，改为 `Chart.tsx` 内 `palette(theme)` 固定浅/深色值，避免图表创建早于主题变量应用时仍显示深色背景。
+- 右栏 `.watch-scroll` 使用 `overflow: hidden`；`.grid` 高度 100%、`grid-auto-rows: minmax(0, 1fr)`，卡片随可用高度拉伸，不出现下拉条。
+- 分类色通过卡片 `data-group` 的左侧 3px 色条区分：
+  `加密货币·主流` 金黄、`加密货币·Meme` 橙、`美股·杠杆ETF` 绿、`美股·个股/ETF` 蓝、`港股` 紫、`A股` 橙黄、`商品` 黄、`其他市场` 灰。
+- 实测（1680×1050，55 个自选）：`watchClientHeight == watchScrollHeight == 717`，`scrollable=false`；卡片约 129.7×65.1px，6 列 × 10 行铺满。

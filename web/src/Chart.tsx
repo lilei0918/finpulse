@@ -8,15 +8,10 @@ import type { Alert, MetaItem } from "./types";
 const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "1d"] as const;
 const SECONDS: Record<string, number> = { "1m": 60, "3m": 180, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 
-function palette() {
-  const s = getComputedStyle(document.documentElement);
-  return {
-    bg: s.getPropertyValue("--panel").trim() || "#ffffff",
-    text: s.getPropertyValue("--muted").trim() || "#64748b",
-    border: s.getPropertyValue("--border").trim() || "#dce3ed",
-    up: s.getPropertyValue("--up-red").trim() || "#f04b5a",
-    down: s.getPropertyValue("--down-green").trim() || "#12c98b",
-  };
+function palette(theme: "dark" | "light") {
+  return theme === "light"
+    ? { bg: "#ffffff", text: "#667085", border: "#d9e1ec", up: "#dc2626", down: "#059669" }
+    : { bg: "#111923", text: "#718096", border: "#223044", up: "#f04b5a", down: "#12c98b" };
 }
 
 export function ChartPanel({ item, alerts, height, compact = false, onAlert }: { item: MetaItem; alerts: Alert[]; height?: number; compact?: boolean; onAlert?: (key: string) => void }) {
@@ -40,7 +35,7 @@ export function ChartPanel({ item, alerts, height, compact = false, onAlert }: {
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const p = palette();
+    const p = palette(theme);
     const chart = createChart(el, {
       width: el.clientWidth || 600,
       height: (height ?? el.clientHeight) || 300,
@@ -76,7 +71,7 @@ export function ChartPanel({ item, alerts, height, compact = false, onAlert }: {
 
   useEffect(() => {
     if (!chartRef.current) return;
-    const p = palette();
+    const p = palette(theme);
     chartRef.current.applyOptions({
       layout: { background: { color: p.bg }, textColor: p.text },
       grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
@@ -95,7 +90,8 @@ export function ChartPanel({ item, alerts, height, compact = false, onAlert }: {
         if (cancelled || !candleRef.current || !volRef.current) return;
         const data = rows.map((r) => ({ time: Math.floor(Number(r[0]) / 1000) as any, open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] }));
         candleRef.current.setData(data);
-        volRef.current.setData(data.map((d) => ({ time: d.time, value: d.volume, color: d.close >= d.open ? "rgba(240,75,90,.4)" : "rgba(18,201,139,.4)" })));
+        const p = palette(useApp.getState().theme);
+        volRef.current.setData(data.map((d) => ({ time: d.time, value: d.volume, color: d.close >= d.open ? `${p.up}66` : `${p.down}66` })));
         if (data.length) {
           const n = Math.min(120, data.length);
           chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - n), to: data.length + 1 });

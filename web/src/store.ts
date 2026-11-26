@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert } from "./types";
 
-const THEME_KEY = "tboard_theme";
+const THEME_KEY = "tboard_theme_v2";
 const MANUAL_KEY = "tboard_watch_order";
 const ALERT_KEY = "tboard_alerts_v1";
 
@@ -87,7 +87,7 @@ function readAlerts(): Alert[] {
 }
 
 function readTheme(): "dark" | "light" {
-  return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
 }
 
 export const useApp = create<AppState>((set, get) => ({
