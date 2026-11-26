@@ -520,3 +520,10 @@ systemctl --user start tboard-window.service
 - 右侧布局：`.watch-body` 内自选网格 + `.live-news`（`clamp(170px, 12.5vw, 210px)`，约两个卡片宽）。
 - 来源标签 `1MS` / `EQN`，连接状态 `1ms` / `EQN` 独立显示；支持全部/利多/利空筛选。
 - 调试接口 `/api/live-news` 返回两个来源状态与合并列表。
+
+### 9.11 右侧资讯栏不可见：Electron 旧 index 缓存（2026-11-27）
+
+- 实际 Electron 页面仍是旧布局且没有 `.live-news`，原因不是接口，而是 `index.html` 被 Chromium 缓存，未请求新 JS。
+- `/` 改为返回 `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache`。
+- Electron 每次启动用 `?v=<timestamp>` 加载页面，强制重新取 index；哈希资源仍可正常缓存。
+- 实测实际 Electron（1421×1036）：实时资讯栏宽 177.6px，130 条消息，`1ms`/`EQN` 均在线，自选 7 列 75×75 方形无滚动条。

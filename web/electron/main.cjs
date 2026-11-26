@@ -57,6 +57,8 @@ process.on("SIGINT", shutdown);
 app.on("before-quit", () => { stopping = true; });
 
 function createWindow() {
+  const renderUrl = new URL(APP_URL);
+  renderUrl.searchParams.set("v", Date.now().toString());
   const saved = loadWindowState();
   const displays = screen.getAllDisplays();
   const visible = Number.isFinite(saved.x) && Number.isFinite(saved.y)
@@ -81,14 +83,14 @@ function createWindow() {
   });
   if (saved.maximized) win.maximize();
   win.setMenuBarVisibility(false);
-  win.loadURL(APP_URL).catch(() => {});
+  win.loadURL(renderUrl.toString()).catch(() => {});
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("did-fail-load", () => {
     setTimeout(() => {
-      if (win && !win.isDestroyed()) win.loadURL(APP_URL).catch(() => {});
+      if (win && !win.isDestroyed()) win.loadURL(renderUrl.toString()).catch(() => {});
     }, 1500);
   });
   win.on("resize", scheduleSaveWindowState);

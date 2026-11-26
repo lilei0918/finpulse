@@ -411,8 +411,14 @@ if _WEB_ASSETS.exists():
 @app.get("/")
 async def index():
     if (WEB_DIST / "index.html").exists():
-        return FileResponse(str(WEB_DIST / "index.html"))
-    return FileResponse(str(STATIC_DIR / "futures.html"))
+        return FileResponse(str(WEB_DIST / "index.html"), headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        })
+    return FileResponse(str(STATIC_DIR / "futures.html"), headers={
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "Pragma": "no-cache",
+    })
 
 
 @app.get("/classic")
