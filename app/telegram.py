@@ -13,11 +13,14 @@ from typing import Any, Optional
 
 import httpx
 
+from .live_news import load_key
+
 log = logging.getLogger(__name__)
 
 TOKEN_FILE = Path.home() / ".config" / "tboard" / "telegram_bot_token"
 CHAT_FILE = Path.home() / ".config" / "tboard" / "telegram_chat_id"
 API_BASE = "https://api.telegram.org"
+NEWS_1MS_API = "https://api.1ms.news"
 SEND_INTERVAL = 1.1
 MAX_TEXT = 3800
 
@@ -62,15 +65,27 @@ def format_message(item: dict[str, Any]) -> str:
     summary = str(item.get("summary") or "").strip()
     if summary:
         lines.append("")
-        lines.append(html.escape(summary[:600]))
+        lines.append(html.escape(summary[:800]))
+    original = str(item.get("original") or "").strip()
+    if original and original not in summary:
+        lines.append("")
+        lines.append("原文摘录：")
+        lines.append(html.escape(original[:1200]))
     symbols = [str(x) for x in (item.get("symbols") or []) if x]
     if symbols:
         lines.append("")
         lines.append(" ".join(html.escape(x) for x in symbols[:8]))
     url = str(item.get("url") or "").strip()
+    event = item.get("event") or {}
+    event_id = event.get("id") if isinstance(event, dict) else None
+    links = []
     if url:
+        links.append(f'<a href="{html.escape(url, quote=True)}">打开原文</a>')
+    if event_id:
+        links.append(f'<a href="https://1ms.news/events/{event_id}">1ms 聚合页</a>')
+    if links:
         lines.append("")
-        lines.append(f'<a href="{html.escape(url, quote=True)}">打开原文</a>')
+        lines.append(" · ".join(links))
     text = "\n".join(lines)
     return text[:MAX_TEXT]
 
@@ -80,6 +95,7 @@ class TelegramNotifier:
         self.http = http
         self.token = load_token()
         self.chat_id = load_chat_id()
+        self.news_key = load_key()
         self.enabled = bool(self.token and self.chat_id)
         self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.seen: set[str] = set()
@@ -139,10 +155,32 @@ class TelegramNotifier:
         except Exception as exc:  # noqa: BLE001
             log.warning("Telegram 发送失败: %s", exc)
 
+    async def _enrich(self, item: dict[str, Any]) -> dict[str, Any]:
+        # 1ms WS 有时只给精简字段；用单条详情补全原文/摘要后再发 Telegram。
+        if item.get("provider") != "1ms" or item.get("original") or not self.news_key:
+            return item
+        item_id = item.get("id")
+        if item_id is None:
+            return item
+        try:
+            r = await self.http.get(
+                f"{NEWS_1MS_API}/v1/news/{item_id}",
+                headers={"Authorization": f"Bearer {self.news_key}"},
+            )
+            r.raise_for_status()
+            data = (r.json() or {}).get("data") or {}
+            for field in ("title", "summary", "original", "url", "sentiment", "importance", "symbols", "source"):
+                if data.get(field) not in (None, "", []):
+                    item[field] = data[field]
+        except Exception as exc:  # noqa: BLE001
+            log.debug("1ms 单条补全失败 %s: %s", item_id, exc)
+        return item
+
     async def _run(self) -> None:
         while not self._stopping:
             item = await self.queue.get()
             try:
+                item = await self._enrich(item)
                 text = format_message(item)
                 if text:
                     await self._send(text)

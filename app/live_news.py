@@ -86,6 +86,9 @@ def _compact(item: dict[str, Any]) -> dict[str, Any]:
         "time": item.get("time") or "",
         "title": str(item.get("title") or ""),
         "summary": str(item.get("summary") or ""),
+        "original": str(item.get("original") or ""),
+        "category": item.get("category"),
+        "tags": item.get("tags") or [],
         "sentiment": str(item.get("sentiment") or "neutral"),
         "importance": item.get("importance"),
         "symbols": item.get("symbols") or [],
@@ -248,19 +251,18 @@ def _eqn_summary(item: dict[str, Any]) -> str:
     summary = ai.get("summary") or {}
     points = summary.get("points") or []
     lines = []
-    for point in points[:3]:
+    for point in points[:6]:
         if isinstance(point, dict):
             text = point.get("zh") or point.get("en")
             if text:
                 lines.append(str(text))
-    if lines:
-        return "；".join(lines)
     overview = ai.get("overview") or {}
     zh = overview.get("zh") or {}
     paragraphs = zh.get("paragraphs") or []
-    if paragraphs and isinstance(paragraphs[0], dict):
-        return str(paragraphs[0].get("text") or "")
-    return ""
+    for paragraph in paragraphs[:2]:
+        if isinstance(paragraph, dict) and paragraph.get("text"):
+            lines.append(str(paragraph["text"]))
+    return "\n".join(lines)
 
 
 def _eqn_compact(item: dict[str, Any], ws: bool = False) -> dict[str, Any]:
@@ -290,6 +292,9 @@ def _eqn_compact(item: dict[str, Any], ws: bool = False) -> dict[str, Any]:
         "time": raw_time if not ws else "",
         "title": title,
         "summary": summary,
+        "original": "" if ws else str(item.get("body") or ""),
+        "category": (item.get("channels") or [None])[0] if isinstance(item.get("channels"), list) else None,
+        "tags": [],
         "sentiment": "neutral",
         "importance": None,
         "symbols": [str(x) for x in coins if x],
