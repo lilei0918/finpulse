@@ -16,8 +16,8 @@ from .binance_ws import BinanceWSConnection, StatusAggregator
 
 log = logging.getLogger(__name__)
 
-SPOT_REST = "https://api.binance.com"
-WS_SPOT = "wss://stream.binance.com:9443/stream"
+SPOT_REST = "https://data-api.binance.vision"
+WS_SPOT = "wss://data-stream.binance.vision/stream"
 
 
 class BinanceSpotSource(DataSource):

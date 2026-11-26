@@ -96,6 +96,55 @@ class BinanceFapiSource(DataSource):
         if self._client:
             await self._client.aclose()
 
+    # ---------------- 动态自选 ----------------
+
+    async def add_item(self, item) -> bool:
+        if item.key in {it.key for it in self.items} or item.symbol in self.by_symbol:
+            return False
+        self.items.append(item)
+        self.by_symbol[item.symbol] = item
+        self.trade_symbols.add(item.symbol)
+        if item.market != "crypto":
+            self.book_symbols.discard(item.symbol)
+        await self._resubscribe()
+        await self.refresh_symbol(item.symbol)
+        return True
+
+    async def remove_item(self, key: str) -> bool:
+        item = next((it for it in self.items if it.key == key), None)
+        if item is None:
+            return False
+        self.items.remove(item)
+        self.by_symbol.pop(item.symbol, None)
+        self.trade_symbols.discard(item.symbol)
+        self.book_symbols.discard(item.symbol)
+        await self._resubscribe()
+        return True
+
+    async def _resubscribe(self) -> None:
+        if not self._conns:
+            return
+        symbols = list(self.by_symbol)
+        market_streams = [f"{s.lower()}@markPrice@1s" for s in symbols]
+        market_streams += [f"{s.lower()}@aggTrade" for s in symbols if s in self.trade_symbols]
+        public_streams = [f"{s.lower()}@bookTicker" for s in symbols if s in self.book_symbols]
+        for conn in self._conns:
+            if conn.label == "market":
+                await conn.update_streams(market_streams)
+            elif conn.label == "public":
+                await conn.update_streams(public_streams)
+
+    async def refresh_symbol(self, symbol: str) -> None:
+        """新增自选后立即拉一次 24h，避免等下一轮批量 ticker。"""
+        item = self.by_symbol.get(symbol)
+        if item is None:
+            return
+        try:
+            d = await self._get(f"/fapi/v1/ticker/24hr?symbol={symbol}")
+            self._emit_price_meta(item, d)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("[%s] 新增自选即时报价失败 %s: %s", self.name, symbol, exc)
+
     def status(self) -> SourceStatus:
         conns = self.agg.conns
         connected = bool(conns) and all(c.connected for c in conns.values())

@@ -136,6 +136,27 @@ class FutuSource(DataSource):
         except Exception:  # noqa: BLE001
             pass
 
+    # ---------------- 动态自选 ----------------
+
+    async def add_item(self, item) -> bool:
+        if item.key in {it.key for it in self.items} or item.symbol in self.by_symbol:
+            return False
+        self.items.append(item)
+        self.by_symbol[item.symbol] = item
+        self._detail = f"{len(self.by_symbol)} 个标的（{self.creds.mode}）"
+        self._push_status()
+        return True
+
+    async def remove_item(self, key: str) -> bool:
+        item = next((it for it in self.items if it.key == key), None)
+        if item is None:
+            return False
+        self.items.remove(item)
+        self.by_symbol.pop(item.symbol, None)
+        self._detail = f"{len(self.by_symbol)} 个标的（{self.creds.mode}）"
+        self._push_status()
+        return True
+
     # ---------------- 主循环 ----------------
 
     async def _run(self) -> None:

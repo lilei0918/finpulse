@@ -243,3 +243,64 @@ RSS 常见：`Wed, 25 Nov 2026 18:23:07 -0500`。
 - 接口：`/api/news?symbol=US.NVDA&days=200` 返回 `total=131`（NVDA，含 9/10/11 月缓存），
   `active_days=10`、`span_days=73`；`NVDAUSDT.PERP` 可归一化；`BTCUSDT` 返回 400（非个股）。
 - 页面：无头 Chromium 实测 K 线 + 右侧资讯分栏；BTC 卡片自动隐藏资讯栏并让图表全宽。
+
+---
+
+## 8. 搜索与自选（2026-11-26）
+
+### 8.1 币安官方搜索
+
+`GET https://fapi.binance.com/fapi/v1/exchangeInfo`（免签名）实测：
+
+| 类型 | 数量 |
+|---|---:|
+| 全部合约 | 956 |
+| `TRADIFI_PERPETUAL` + `EQUITY` + `TRADING` + `USDT` | **208** |
+| 美股之外 TradFi（HK/KR/CN/商品/盘前） | 约 39 |
+
+- 搜索只列美股 `EQUITY` 永续；按 `baseAsset`（ticker）、中文名、合约代码匹配。
+- 中文名来自 `config/us_perps.yaml` + 用户自选文件；其余合约显示 ticker。
+- `exchangeInfo` 在进程内缓存 1 小时。
+
+### 8.2 富途官方搜索
+
+OpenD 文档里的 `get_search_quote` 对应网页 REST：
+
+```text
+GET /api/v1.0/quote/search-quote?keyword=AAPL&num=30&max_count=30
+```
+
+- 用现有 Ed25519 AppKey 的 `headers("GET", path, query=...)` 签名即可。
+- 实测返回 `data.items[]`：`code/market/name/sc_name/sec_type/stock_id/...`。
+- 过滤 `market=US` + `sec_type in (STOCK, ETF)`；中文名用 `sc_name`。
+- 官方限制 **10 次 / 30 秒**；后端缓存 60 秒，并限制最小间隔 3 秒。
+- 路径不是 `/api/v1.0/quote/search`（404），也不是 `/quote/get-search-quote`（404）。
+
+### 8.3 自选持久化与动态订阅
+
+- 文件：`~/.config/tboard/watchlist.json`（600），结构见 `app/watchlist.py`。
+- 添加/移除立即生效，**不重启**：
+  - 币安：`BinanceFapiSource.add_item()` 更新 `by_symbol` + `trade_symbols`，
+    调用 `BinanceWSConnection.update_streams()` 重连并重订阅，再补拉一次 24h。
+  - 富途：`FutuSource.add_item()` 把代码加进 `by_symbol`，下一轮 `/quote/snapshot` 自动带上。
+- 自选项 key 为 `ACNUSDT.WATCH` / `US.ABNB.WATCH`；删除接口只接受 `.WATCH`，内置项不可误删。
+- meta 变更后 WebSocket 主动广播 `meta` + `snapshot`，前端无需刷新。
+- 添加时 `news.symbols.register_alias()` 注册中英文名，并 `NewsStore.reindex_symbols()` 重建本地资讯索引。
+
+### 8.4 币安现货域名切换
+
+当前代理节点对 `api.binance.com` 会 TLS EOF，但公共行情域名正常：
+
+```text
+SPOT_REST = https://data-api.binance.vision
+WS_SPOT   = wss://data-stream.binance.vision/stream
+```
+
+- 现货源只用于 BTC/ETH 基差（隐藏项），切换后状态条不再显示半红。
+- `fapi.binance.com`、`data-api.binance.vision` 在当前节点均实测 200。
+
+### 8.5 代理节点注意
+
+- 美国节点访问 Binance 会返回 **HTTP 451 restricted location**；
+  搜索无币安结果时优先换日本/新加坡/香港节点。
+- 富途/Cloudflare 对部分出口偶发 **522**，重试或换节点即可；后端会继续轮询恢复。

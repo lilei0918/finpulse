@@ -24,13 +24,44 @@
 
 | 路径 | 内容 |
 |---|---|
-| `/` | **美股永续（唯一页面）**：币安 USDⓈ-M 永续（仅成交额 > $10M，按成交额倒序）+ 富途美股盘前/盘后；点击任意美股卡片看 K 线 + 该股**近 200 天资讯**（「适配」显示最近可读 K 线，「全部」富途按需拉取全历史，如 NVDA 1999 至今） |
+| `/` | **美股永续（唯一页面）**：币安 USDⓈ-M 永续（仅成交额 > $10M，按成交额倒序）+ 富途美股盘前/盘后；顶部搜索币安/富途官方库并可加/减自选；点击任意美股卡片看 K 线 + 该股**近 200 天资讯**（「适配」显示最近可读 K 线，「全部」富途按需拉取全历史，如 NVDA 1999 至今） |
 | `/futures` | 同上（兼容旧链接） |
 
 > 原「看板」页面已移除。
 
 美股永续清单在 `config/us_perps.yaml`（代码 + 中文名，可自由增删）。默认覆盖约 96 个知名美股，
 价格来自 `markPrice@1s` + `aggTrade`，24h 涨跌幅来自一次批量 `/fapi/v1/ticker/24hr`。
+
+### 搜索与自选
+
+顶部搜索框同时做两件事：
+
+1. **本地过滤**：已加载的卡片按代码/名称即时过滤。
+2. **官方库搜索**（约 300ms 防抖）：
+   - **币安官方** `GET /fapi/v1/exchangeInfo`：只列出美股永续（`TRADIFI_PERPETUAL` + `EQUITY` + `TRADING`），当前约 208 个。
+   - **富途官方** `GET /api/v1.0/quote/search-quote?keyword=...`：返回美股股票/ETF，显示中文名与代码。
+
+搜索结果分「币安官方 / 富途官方」两组：
+
+- 已在看板的显示「已在看板」，点击行直接打开 K 线。
+- 未添加的显示「＋ 自选」，点击后立即加入自选区，**无需重启**。
+- 自选卡片右上角「×」移除；也可以再次搜索后点「− 移除」。
+- 自选持久化在 `~/.config/tboard/watchlist.json`（600），重启后自动恢复。
+- 添加时自动注册新闻代码别名，并重建一次本地资讯索引，所以新股票也能查历史资讯。
+
+接口：
+
+```bash
+curl "http://127.0.0.1:8765/api/search?q=AAPL&limit=12"
+curl "http://127.0.0.1:8765/api/watchlist"
+curl -X POST http://127.0.0.1:8765/api/watchlist \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"binance","ticker":"ACN","label":"埃森哲"}'
+curl -X DELETE "http://127.0.0.1:8765/api/watchlist?key=ACNUSDT.WATCH"
+```
+
+> 富途搜索接口有频率限制（10 次/30 秒），后端做了 60 秒查询缓存 + 3 秒最小间隔。
+> 自选项 key 形如 `ACNUSDT.WATCH` / `US.ABNB.WATCH`，只有 `.WATCH` 项允许删除，内置看板不会被误删。
 
 ### 个股资讯（K 线右侧）
 
@@ -154,6 +185,7 @@ chmod 600 ~/.config/tboard/futu_key.json
 | 文件 | 作用 |
 |---|---|
 | `~/.config/tboard/futu_key.json` | 富途 AppKey + 私钥（600，勿提交） |
+| `~/.config/tboard/watchlist.json` | 用户自选（600，自动写入；格式见 `app/watchlist.py`） |
 | `config/watchlist.yaml` | 展示分组、自选股、`prominent`（顶部定盘重点项） |
 | `config/sources.yaml` | 展示项 → 数据源 + 富途代码 + 质量/代理元数据 |
 | `config/us_perps.yaml` | 币安美股永续清单（ticker + 中文名），用于 `/futures` 页面 |
@@ -195,6 +227,8 @@ app/
   models.py          Tick / SourceStatus
   store.py           快照合并 + 新鲜度 + 基差派生
   futu_auth.py       富途 AppKey 签名 / OAuth token
+  search.py          币安 exchangeInfo + 富途 search-quote 官方搜索
+  watchlist.py       用户自选持久化（~/.config/tboard/watchlist.json）
   news/              个股资讯：symbols.py（代码识别）/ feeds.py（RSS+财联社）/ store.py（SQLite）/ collector.py（轮询）
   sources/
     base.py          DataSource 抽象 + certifi SSL
@@ -204,8 +238,7 @@ app/
     futu_quotes.py      美股/ETF/港股（快照轮询）
   static/            futures.html / futures.js / futures.css / style.css / vendor/lightweight-charts.js
 config/              watchlist.yaml / sources.yaml / us_perps.yaml
-scripts/             probe_binance.py / probe_futu.py / futu_auth.py / news_query.py / run.sh / open-window.sh
-desktop/             tboard-backend.service / tboard-window.service / tboard.desktop
+scripts/             probe_binance.py / probe_futu.py / futu_auth.py / news_query.py / run.sh / open-window.shdesktop/             tboard-backend.service / tboard-window.service / tboard.desktop
 docs/FINDINGS.md     探测与实测结论
 tests/               单元测试
 ```
@@ -219,6 +252,8 @@ tests/               单元测试
 | 页面全灰、显示"数据延迟" | 检查网络/代理；查看 `logs/server.log` |
 | 富途红色、美股空白 | 检查 `~/.config/tboard/futu_key.json` 与 AppKey 权限；先跑 `probe_futu.py` |
 | K 线右侧资讯为空 | 查看 `curl 127.0.0.1:8765/api/news/status`；确认数据盘已挂载、资讯源无报错 |
+| 搜索无币安结果 | 当前代理节点被 Binance 限制（HTTP 451）或节点超时；换非美国节点（日本/新加坡/香港） |
+| 搜索无富途结果 | 富途搜索限频 10 次/30 秒；稍等重试，或检查 Futu AppKey |
 | A股显示"无权限" | 在富途 AppKey/账户开通 A股 行情 |
 | 图表/期货 Ticker Tape 空白 | 无外网或 TradingView 不可达；8 秒后显示提示，其余面板不受影响 |
 | Wayland 窗口异常 | `run.sh` 已加 `--ozone-platform=wayland` |
@@ -229,6 +264,7 @@ tests/               单元测试
 
 - 加密：BTC/ETH 永续 + 资金费率/倒计时/持仓量/基差/多空比；单元测试通过。
 - 美股：Mag7 + AI 硬件（盘前/盘后标记）；富途 Ed25519 实测通过。
+- 搜索：币安官方 `exchangeInfo` + 富途官方 `search-quote`，结果可直接加/减自选，重启保留。
 - 资讯：点击美股卡片，K 线右侧显示近 200 天该股资讯；归档导入 + 8 源轮询 + SQLite 本地留存。
 - 宏观：顶部 VIX / 美元 / 四大指数（ETF 代理）+ TradingView 期货对照。
 - 布局：全宽宏观定盘条；已移除爆仓信息。

@@ -183,6 +183,7 @@ class NewsStore:
         stats = {"files": 0, "items": 0, "skipped": 0,
                  "cache_files": 0, "cache_items": 0}
         self._ensure_symbol_index()
+        self._ensure_watchlist_index()
         if self.archive_dir.exists():
             for path in sorted(self.archive_dir.glob("*.jsonl")):
                 try:
@@ -313,6 +314,17 @@ class NewsStore:
         """别名表变化后，基于已有标题/摘要重建 symbol 索引。"""
         if self._get_meta("matcher_version") == MATCHER_VERSION:
             return
+        self.reindex_symbols()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO meta (key, value) VALUES ('matcher_version', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (MATCHER_VERSION,),
+            )
+            self.conn.commit()
+
+    def reindex_symbols(self) -> None:
+        """用当前别名表重建所有 news→symbol 关联（新增自选后调用）。"""
         with self._lock:
             rows = self.conn.execute("SELECT id, title, summary FROM news").fetchall()
             self.conn.execute("DELETE FROM news_symbols")
@@ -324,13 +336,27 @@ class NewsStore:
                         "VALUES (?, ?, ?)",
                         (row["id"], sym, 1 if sym in title_hits else 0),
                     )
-            self.conn.execute(
-                "INSERT INTO meta (key, value) VALUES ('matcher_version', ?) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (MATCHER_VERSION,),
-            )
             self.conn.commit()
         log.info("资讯 symbol 索引已重建: %d 条", len(rows))
+
+    def _ensure_watchlist_index(self) -> None:
+        """自选文件变化（手动编辑/新增）后，重建一次资讯索引。"""
+        try:
+            from ..watchlist import path as watchlist_path
+            p = watchlist_path()
+            sig = f"{p.stat().st_mtime_ns}:{p.stat().st_size}" if p.exists() else "none"
+        except Exception:  # noqa: BLE001
+            sig = "none"
+        if self._get_meta("watchlist_sig") == sig:
+            return
+        self.reindex_symbols()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO meta (key, value) VALUES ('watchlist_sig', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (sig,),
+            )
+            self.conn.commit()
 
     # ---------------------------------------------------------------- read
     def query(self, symbol: str, days: int = 200, limit: int = 200,

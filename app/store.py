@@ -81,6 +81,32 @@ class SnapshotStore:
     def version(self) -> int:
         return self._version
 
+    # ---------------- 动态自选 ----------------
+
+    def register_item(self, item, group_id: str = "user:watchlist") -> None:
+        with self._lock:
+            self.config.items[item.key] = item
+            for g in self.config.groups:
+                if g.id == group_id and item.key not in g.keys:
+                    g.keys.append(item.key)
+                    break
+            self._version += 1
+
+    def remove_item(self, key: str) -> None:
+        with self._lock:
+            self.config.items.pop(key, None)
+            for g in self.config.groups:
+                if key in g.keys:
+                    g.keys.remove(key)
+            self._ticks.pop(key, None)
+            self._version += 1
+
+    def has_symbol(self, source: str, symbol: str) -> bool:
+        return any(
+            it.source == source and it.symbol == symbol
+            for it in self.config.items.values()
+        )
+
     # ---------------- 读取（生成快照）----------------
 
     def _annotate_metric_ages(self, extra: dict, now: int) -> None:
@@ -174,20 +200,19 @@ class SnapshotStore:
         """静态元数据：分组、配色、展示项来源标签。"""
         from .config import MARKET_FRESHNESS_MS, MARKET_UP_COLOR, METRIC_FRESHNESS_MS
 
-        return {
-            "type": "meta",
-            "groups": [
+        with self._lock:
+            groups = [
                 {
                     "id": g.id,
                     "title": g.title,
                     "market": g.market,
-                    "keys": g.keys,
+                    "keys": list(g.keys),
                     "up_color": g.up_color,
                     "prominent": g.prominent,
                 }
                 for g in self.config.groups
-            ],
-            "items": {
+            ]
+            items = {
                 k: {
                     "label": v.label,
                     "market": v.market,
@@ -199,7 +224,11 @@ class SnapshotStore:
                     "suffix": v.suffix,
                 }
                 for k, v in self.config.items.items()
-            },
+            }
+        return {
+            "type": "meta",
+            "groups": groups,
+            "items": items,
             "freshness_ms": MARKET_FRESHNESS_MS,
             "metric_freshness_ms": METRIC_FRESHNESS_MS,
             "up_color": MARKET_UP_COLOR,

@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 import yaml
 
+from .watchlist import load as load_user_watchlist
 try:
     from dotenv import load_dotenv
 except ImportError:  # pragma: no cover
@@ -195,6 +196,52 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
     return items, groups
 
 
+def _load_user_watchlist() -> tuple[dict[str, DisplayItem], DisplayGroup]:
+    """把用户自选文件合并成展示项 + 单独的「自选」分组。"""
+    data = load_user_watchlist()
+    items: dict[str, DisplayItem] = {}
+    keys: list[str] = []
+
+    for row in data.get("binance", []):
+        ticker = str(row.get("ticker") or "").upper().strip()
+        if not ticker:
+            continue
+        key = f"{ticker}USDT.WATCH"
+        items[key] = DisplayItem(
+            key=key,
+            label=str(row.get("name") or ticker),
+            market="us_perp",
+            source="binance_tradifi",
+            symbol=f"{ticker}USDT",
+        )
+        keys.append(key)
+
+    for row in data.get("futu", []):
+        code = str(row.get("code") or "").upper().strip()
+        if not code:
+            continue
+        market = "us"
+        if code.startswith("HK."):
+            market = "hk"
+        elif code.startswith(("SH.", "SZ.", "BJ.")):
+            market = "cn"
+        key = f"{code}.WATCH"
+        items[key] = DisplayItem(
+            key=key,
+            label=str(row.get("name") or code),
+            market=market,
+            source="futu",
+            symbol=code,
+        )
+        keys.append(key)
+
+    group = DisplayGroup(
+        id="user:watchlist", title="自选", market="watchlist",
+        keys=keys, up_color="red",
+    )
+    return items, group
+
+
 def _load_us_perps() -> tuple[dict[str, DisplayItem], Optional[DisplayGroup]]:
     """从 config/us_perps.yaml 生成 Binance 美股永续展示项。"""
     path = CONFIG_DIR / "us_perps.yaml"
@@ -242,6 +289,10 @@ def load_config() -> AppConfig:
         if "BTCUSDT.PERP" in items:
             us_perp_group.keys.insert(0, "BTCUSDT.PERP")
         groups.append(us_perp_group)
+
+    user_items, user_group = _load_user_watchlist()
+    items.update(user_items)
+    groups.append(user_group)
 
     return AppConfig(
         items=items,

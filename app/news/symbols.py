@@ -21,8 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 US_PERPS_PATH = ROOT / "config" / "us_perps.yaml"
 
 # 英文公司名 / 常用简称 -> ticker。只收录确定属于该公司的名字。
-ENGLISH_NAMES: dict[str, tuple[str, ...]] = {
-    "NVDA": ("nvidia",),
+ENGLISH_NAMES: dict[str, tuple[str, ...]] = {    "NVDA": ("nvidia",),
     "AAPL": ("apple",),
     "MSFT": ("microsoft",),
     "GOOGL": ("alphabet", "google"),
@@ -121,6 +120,8 @@ ENGLISH_NAMES: dict[str, tuple[str, ...]] = {
     "BX": ("blackstone",),
 }
 
+_EXTRA_ALIASES: dict[str, tuple[str, ...]] = {}
+
 TICKER_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,6})(?![A-Za-z0-9])")
 _ASCII_RE = re.compile(r"[a-z0-9]")
 
@@ -169,21 +170,39 @@ def _ascii_word_hit(lower: str, kw: str) -> bool:
 
 @lru_cache(maxsize=1)
 def symbol_aliases() -> dict[str, tuple[str, ...]]:
-    """返回 {ticker: (中文别名..., 英文别名...)}，只含 us_perps 中的标的。"""
+    """返回 {ticker: (中文别名..., 英文别名...)}；含内置美股 + 用户自选。"""
     tickers: list[str] = []
     names: dict[str, str] = {}
+
+    def add(ticker: str, name: str = "") -> None:
+        ticker = str(ticker or "").upper().strip()
+        if not ticker:
+            return
+        if ticker not in tickers:
+            tickers.append(ticker)
+        name = str(name or "").strip()
+        if name and ticker not in names:
+            names[ticker] = name
+
     try:
         raw = yaml.safe_load(US_PERPS_PATH.read_text(encoding="utf-8")) or []
         for entry in raw:
-            if not isinstance(entry, dict) or not entry.get("ticker"):
-                continue
-            ticker = str(entry["ticker"]).upper()
-            tickers.append(ticker)
-            name = str(entry.get("name") or "").strip()
-            if name:
-                names[ticker] = name
+            if isinstance(entry, dict) and entry.get("ticker"):
+                add(str(entry["ticker"]), str(entry.get("name") or ""))
     except Exception:  # noqa: BLE001 - 配置缺失时退化为空，不影响主服务
-        return {}
+        pass
+
+    try:
+        from ..watchlist import load as load_watchlist
+        data = load_watchlist()
+        for row in data.get("binance", []):
+            add(str(row.get("ticker") or ""), str(row.get("name") or ""))
+        for row in data.get("futu", []):
+            code = str(row.get("code") or "").upper()
+            if code.startswith("US."):
+                add(code[3:], str(row.get("name") or ""))
+    except Exception:  # noqa: BLE001
+        pass
 
     out: dict[str, tuple[str, ...]] = {}
     for ticker in tickers:
@@ -200,7 +219,9 @@ def symbol_aliases() -> dict[str, tuple[str, ...]]:
         for alias in ENGLISH_NAMES.get(ticker, ()):
             if alias and len(alias) >= 3:
                 aliases.append(alias.lower())
-        # 去重、保持顺序
+        for alias in _EXTRA_ALIASES.get(ticker, ()):
+            if alias:
+                aliases.append(alias.lower() if alias.isascii() else alias)
         seen = set()
         uniq = []
         for a in aliases:
@@ -209,6 +230,25 @@ def symbol_aliases() -> dict[str, tuple[str, ...]]:
                 uniq.append(a)
         out[ticker] = tuple(uniq)
     return out
+
+
+def register_alias(ticker: str, *aliases: str) -> None:
+    """运行时新增自选后，把名称加入新闻代码识别表。"""
+    ticker = str(ticker or "").upper().strip()
+    if not ticker:
+        return
+    cleaned = []
+    for alias in aliases:
+        a = str(alias or "").strip()
+        if len(a) >= 2 and a.lower() != ticker.lower():
+            cleaned.append(a.lower() if a.isascii() else a)
+    old = list(_EXTRA_ALIASES.get(ticker, ()))
+    for a in cleaned:
+        if a not in old:
+            old.append(a)
+    _EXTRA_ALIASES[ticker] = tuple(old)
+    symbol_aliases.cache_clear()
+    _matchers.cache_clear()
 
 
 def known_tickers() -> set[str]:

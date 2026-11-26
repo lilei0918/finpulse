@@ -79,6 +79,21 @@ class BinanceWSConnection:
         self.state.connected = False
         self._notify()
 
+    async def update_streams(self, streams: list[str]) -> None:
+        """动态更换订阅：取消当前连接并用新 stream 列表重连。"""
+        self.streams = list(streams)
+        if self._task and not self._task.done():
+            self._stop = True
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        self.state.connected = False
+        self._notify()
+        self._stop = False
+        await self.start()
+
     async def _run(self) -> None:
         backoff = 1.0
         while not self._stop:

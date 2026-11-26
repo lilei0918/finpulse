@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>美股永续 · Tboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261126e" />
-  <link rel="stylesheet" href="/static/futures.css?v=20261126e" />
+  <link rel="stylesheet" href="/static/style.css?v=20261126g" />
+  <link rel="stylesheet" href="/static/futures.css?v=20261126g" />
 </head>
 <body>
   <div id="app">
@@ -29,7 +29,10 @@
           </div>
         </div>
         <div class="mk-tools">
-          <input id="mk-search" type="search" placeholder="搜索代码 / 名称，如 NVDA" autocomplete="off" />
+          <div class="mk-search-wrap" id="mk-search-wrap">
+            <input id="mk-search" type="search" placeholder="搜索代码 / 名称（币安 + 富途）" autocomplete="off" />
+            <div id="mk-search-results" class="mk-search-results hidden"></div>
+          </div>
           <div class="mk-tabs">
             <button data-sort="turnover" class="active">成交额</button>
             <button data-sort="change_pct">24h 涨跌幅</button>
@@ -40,6 +43,15 @@
       </div>
 
       <div class="mk-scroll">
+        <section class="mk-section mk-watchlist-section" id="user-section">
+          <div class="mk-section-head">
+            <h2>自选 <span class="mk-section-sub">搜索添加 · 点 × 移除</span></h2>
+            <span class="mk-section-count" id="user-count">0</span>
+          </div>
+          <div id="user-grid" class="mk-grid"></div>
+          <div id="user-empty" class="mk-empty">搜索代码 / 名称，点「＋ 自选」添加；保存在 ~/.config/tboard/watchlist.json</div>
+        </section>
+
         <section class="mk-section">
           <div class="mk-section-head">
             <h2>币安美股永续 <span class="mk-section-sub">成交额 &gt; $10M · 按成交额倒序</span></h2>
@@ -128,7 +140,7 @@
       </div>
     </div>
   </div>
-  <script src="/static/vendor/lightweight-charts.js?v=20261126e"></script>
-  <script src="/static/futures.js?v=20261126e"></script>
+  <script src="/static/vendor/lightweight-charts.js?v=20261126g"></script>
+  <script src="/static/futures.js?v=20261126g"></script>
 </body>
 </html>

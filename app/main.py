@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -15,10 +16,12 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import load_config
+from . import watchlist
+from .config import DisplayItem, load_config
 from .futu_auth import API_HOST, FutuCredentials
 from .news import NewsCollector, NewsStore
-from .news.symbols import normalize_symbol
+from .news.symbols import normalize_symbol, register_alias
+from .search import binance_universe, search_binance, search_futu
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
 from .sources.futu_quotes import FutuSource
@@ -297,6 +300,170 @@ async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)
     return JSONResponse(bars)
+
+
+@app.get("/api/search")
+async def api_search(q: str, limit: int = 12):
+    """搜索币安官方 exchangeInfo + 富途官方 search-quote。"""
+    query = (q or "").strip()
+    limit = max(1, min(int(limit), 20))
+    if not query:
+        return JSONResponse({"q": query, "items": [], "errors": []})
+
+    store: SnapshotStore = app.state.store
+    tasks = [search_binance(app.state.http, query, limit)]
+    labels = ["binance"]
+    if app.state.futu_creds is not None:
+        tasks.append(search_futu(app.state.http, app.state.futu_creds, query, limit))
+        labels.append("futu")
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    items: list[dict] = []
+    errors: list[str] = []
+    for label, result in zip(labels, results):
+        if isinstance(result, Exception):
+            log.warning("搜索 %s 失败: %s", label, result)
+            errors.append(f"{label}: {type(result).__name__}")
+            continue
+        for item in result:
+            provider = item["provider"]
+            symbol = item["symbol"]
+            found = next(
+                (it for it in store.config.items.values()
+                 if it.source == provider and it.symbol == symbol),
+                None,
+            )
+            item["in_dashboard"] = found is not None
+            item["in_watchlist"] = bool(found and found.key.endswith(".WATCH"))
+            item["key"] = found.key if found else None
+            items.append(item)
+    return JSONResponse({"q": query, "items": items, "errors": errors})
+
+
+@app.get("/api/watchlist")
+async def api_watchlist():
+    store: SnapshotStore = app.state.store
+    keys = [k for k in store.config.items if k.endswith(".WATCH")]
+    return JSONResponse({"entries": watchlist.load(), "keys": keys})
+
+
+@app.post("/api/watchlist")
+async def api_watchlist_add(payload: dict):
+    """添加自选并动态挂到对应数据源（无需重启）。"""
+    store: SnapshotStore = app.state.store
+    source = str(payload.get("source") or "").lower()
+    label = str(payload.get("label") or payload.get("name") or "").strip()[:80]
+
+    if source == "binance":
+        ticker = str(payload.get("ticker") or "").upper().strip()
+        if not re.fullmatch(r"[A-Z0-9]{1,12}", ticker):
+            return JSONResponse({"error": "invalid binance ticker"}, status_code=400)
+        try:
+            universe = await binance_universe(app.state.http)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": f"binance: {type(exc).__name__}"}, status_code=502)
+        row = next((r for r in universe if r["ticker"] == ticker), None)
+        if row is None:
+            return JSONResponse({"error": "not in binance equity perps"}, status_code=404)
+        symbol = row["symbol"]
+        key = f"{ticker}USDT.WATCH"
+        item = DisplayItem(
+            key=key, label=label or ticker, market="us_perp",
+            source="binance_tradifi", symbol=symbol,
+        )
+        kind, value = "binance", ticker
+        entry = {"ticker": ticker, "name": item.label}
+    elif source == "futu":
+        code = str(payload.get("code") or "").upper().strip()
+        if not re.fullmatch(r"US\.[A-Z0-9.]{1,20}", code):
+            return JSONResponse({"error": "only US futu codes are supported"}, status_code=400)
+        key = f"{code}.WATCH"
+        item = DisplayItem(
+            key=key, label=label or code, market="us",
+            source="futu", symbol=code,
+        )
+        kind, value = "futu", code
+        entry = {"code": code, "name": item.label,
+                 "sec_type": str(payload.get("sec_type") or "")}
+    else:
+        return JSONResponse({"error": "source must be binance or futu"}, status_code=400)
+
+    existing = next(
+        (it for it in store.config.items.values()
+         if it.source == item.source and it.symbol == item.symbol),
+        None,
+    )
+    if existing is not None:
+        return JSONResponse({
+            "ok": True, "already": True, "key": existing.key,
+            "in_watchlist": existing.key.endswith(".WATCH"),
+        })
+
+    watchlist.add(kind, entry)
+    store.register_item(item)
+    try:
+        src = next((s for s in app.state.sources
+                    if getattr(s, "name", "") ==
+                    ("binance_us_perps" if kind == "binance" else "futu")), None)
+        added = await src.add_item(item) if src is not None else False
+        if not added:
+            raise RuntimeError("source 未接受该标的")
+    except Exception as exc:  # noqa: BLE001
+        store.remove_item(key)
+        watchlist.remove(kind, value)
+        try:
+            if 'src' in locals() and src is not None:
+                await src.remove_item(key)
+        except Exception:  # noqa: BLE001
+            pass
+        log.warning("添加自选失败 %s: %s", key, exc)
+        return JSONResponse({"error": f"source: {type(exc).__name__}"}, status_code=502)
+
+    ticker = item.symbol[:-4] if kind == "binance" else item.symbol.replace("US.", "", 1)
+    register_alias(ticker, item.label, str(payload.get("name") or ""))
+    news_store = getattr(app.state, "news_store", None)
+    if news_store is not None:
+        try:
+            await asyncio.to_thread(news_store.reindex_symbols)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("重建资讯索引失败: %s", exc)
+
+    await manager.broadcast(store.meta())
+    await manager.broadcast(store.snapshot())
+    return JSONResponse({"ok": True, "key": key, "in_watchlist": True,
+                         "item": {"key": key, "label": item.label,
+                                  "symbol": item.symbol, "source": item.source}})
+
+
+@app.delete("/api/watchlist")
+async def api_watchlist_remove(key: str):
+    """仅允许移除自选项（*.WATCH），不会删除内置看板。"""
+    store: SnapshotStore = app.state.store
+    if not key.endswith(".WATCH"):
+        return JSONResponse({"error": "只能移除自选项"}, status_code=400)
+    item = store.config.items.get(key)
+    if item is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+
+    kind = "binance" if item.source == "binance_tradifi" else "futu"
+    if kind == "binance":
+        value = item.symbol[:-4] if item.symbol.endswith("USDT") else item.symbol
+    else:
+        value = item.symbol
+
+    watchlist.remove(kind, value)
+    store.remove_item(key)
+    src_name = "binance_us_perps" if kind == "binance" else "futu"
+    src = next((s for s in app.state.sources if getattr(s, "name", "") == src_name), None)
+    if src is not None:
+        try:
+            await src.remove_item(key)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("停止自选行情失败 %s: %s", key, exc)
+
+    await manager.broadcast(store.meta())
+    await manager.broadcast(store.snapshot())
+    return JSONResponse({"ok": True, "key": key})
 
 
 @app.get("/api/news")

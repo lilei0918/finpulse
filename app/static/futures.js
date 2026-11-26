@@ -35,7 +35,12 @@ const state = {
   search: "",
   futuRefs: {},
   futuOrder: [],
+  userRefs: {},
+  userOrder: [],
   knownStocks: new Set(),
+  searchTimer: null,
+  searchSeq: 0,
+  searchQuery: "",
 };
 
 const kl = {
@@ -122,12 +127,19 @@ function bucketStart(interval) {
 
 function buildRows(meta) {
   state.meta = meta;
-  state.knownStocks = new Set(
+  const known = new Set(
     Object.values(meta.items || {})
       .filter((it) => it.market === "us_perp")
       .map((it) => String(it.symbol || "").replace(/USDT$/i, ""))
       .filter(Boolean)
   );
+  for (const it of Object.values(meta.items || {})) {
+    if (it.source === "futu" && /^US\./i.test(String(it.symbol || ""))) {
+      known.add(String(it.symbol).replace(/^US\./i, "").toUpperCase());
+    }
+  }
+  state.knownStocks = known;
+  buildWatchlist(meta);
   const group = (meta.groups || []).find((g) => g.id === "us_perp:all")
     || { keys: Object.keys(meta.items || {}).filter((k) => meta.items[k].market === "us_perp") };
   const keys = group.keys || [];
@@ -230,6 +242,65 @@ function buildFutu(meta) {
   }
 }
 
+// ---------------- 自选 ----------------
+
+function buildWatchlist(meta) {
+  const group = (meta.groups || []).find((g) => g.id === "user:watchlist");
+  const keys = group ? group.keys : [];
+  state.userOrder = keys;
+  const grid = document.getElementById("user-grid");
+  grid.innerHTML = "";
+  state.userRefs = {};
+
+  for (const key of keys) {
+    const item = meta.items[key];
+    if (!item) continue;
+    const isFutu = item.source === "futu";
+    const card = el("div", "mk-card mk-watch-card");
+    card.dataset.key = key;
+
+    const remove = el("button", "mk-remove", "×");
+    remove.title = "移除自选";
+    remove.addEventListener("click", (e) => {
+      e.stopPropagation();
+      removeWatchlist(key);
+    });
+    card.appendChild(remove);
+
+    const head = el("div", "mk-card-head");
+    let sym = String(item.symbol || key);
+    if (isFutu) sym = sym.replace(/^US\./i, "");
+    else sym = sym.replace(/USDT$/i, "");
+    head.appendChild(el("span", "mk-sym", sym));
+    head.appendChild(el("span", "mk-perp", isFutu ? "美股" : "永续"));
+    const name = el("div", "mk-name", item.label || "");
+
+    const foot = el("div", "mk-card-foot");
+    const price = el("span", "mk-price", "—");
+    const change = el("span", "chg-pill", "—");
+    foot.appendChild(price);
+    foot.appendChild(change);
+    const sub = el("div", "mk-watch-sub", isFutu ? "—" : "成交额 —");
+
+    card.appendChild(head);
+    card.appendChild(name);
+    card.appendChild(foot);
+    card.appendChild(sub);
+    card.addEventListener("click", () => openKline(key));
+    grid.appendChild(card);
+
+    state.userRefs[key] = {
+      card, price, change, sub,
+      provider: item.source,
+      sym: sym.toLowerCase(),
+      name: (item.label || "").toLowerCase(),
+    };
+  }
+
+  document.getElementById("user-count").textContent = String(keys.length);
+  document.getElementById("user-empty").classList.toggle("hidden", keys.length > 0);
+}
+
 // ---------------- 可见性 / 排序 ----------------
 
 function qualifies(t) {
@@ -261,6 +332,17 @@ function applyVisibility() {
   }
   document.getElementById("futu-count").textContent = `${fshown} / ${state.futuOrder.length}`;
   document.getElementById("futu-empty").classList.toggle("hidden", fshown > 0);
+
+  let ushown = 0;
+  for (const [, ref] of Object.entries(state.userRefs)) {
+    const show = matchesSearch(ref);
+    ref.card.style.display = show ? "" : "none";
+    if (show) ushown++;
+  }
+  document.getElementById("user-count").textContent = String(ushown);
+  document.getElementById("user-empty").classList.toggle(
+    "hidden", ushown > 0 || state.userOrder.length > 0
+  );
 }
 
 function sortVal(t, field) {
@@ -326,6 +408,24 @@ function updateSnapshot(snap) {
     ref.session.textContent = SESSION_LABEL[sess] || "";
     ref.session.className = "mk-session " + sess;
     ref.card.classList.toggle("stale", !!t.stale);
+  }
+
+  for (const [key, ref] of Object.entries(state.userRefs)) {
+    const t = ticks[key];
+    if (!t || t.price === null || t.price === undefined) continue;
+    flash(ref.price, state.prevPrices[key], t.price);
+    ref.price.textContent = fmtPrice(t.price);
+    ref.price.className = "mk-price " + upDown(t.change_pct);
+    ref.change.textContent = fmtPct(t.change_pct);
+    ref.change.className = "chg-pill " + upDown(t.change_pct);
+    if (ref.provider === "futu") {
+      ref.sub.textContent = SESSION_LABEL[t.session || ""] || "—";
+    } else {
+      const tv = t.extra && t.extra.turnover;
+      ref.sub.textContent = "成交额 " + (tv !== null && tv !== undefined ? "$" + fmtCompact(tv) : "—");
+    }
+    ref.card.classList.toggle("stale", !!t.stale);
+    if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
   }
 
   let up = 0;
@@ -891,6 +991,154 @@ function updateModalQuote() {
   chgEl.className = "chg-pill " + upDown(t.change_pct);
 }
 
+// ---------------- 官方搜索 / 自选 ----------------
+
+function hideSearchResults() {
+  const el = document.getElementById("mk-search-results");
+  if (el) el.classList.add("hidden");
+}
+
+function showSearchNote(text) {
+  const box = document.getElementById("mk-search-results");
+  box.innerHTML = "";
+  const note = el("div", "sr-note", text);
+  box.appendChild(note);
+  box.classList.remove("hidden");
+}
+
+function renderSearchRow(item, query) {
+  const row = el("div", "sr-item");
+  row.tabIndex = 0;
+  const isBinance = item.source === "binance";
+  const sym = isBinance ? (item.symbol || item.ticker) : (item.code || item.symbol);
+  row.appendChild(el("span", "sr-sym", sym));
+  let label = item.label || item.name || "";
+  if (item.name && item.name !== label && /[A-Za-z]/.test(item.name)) {
+    label = `${label} · ${item.name}`;
+  }
+  row.appendChild(el("span", "sr-name", label));
+  row.appendChild(el("span", "sr-tag", isBinance ? "永续" : (item.sec_type === "ETF" ? "ETF" : "股票")));
+
+  const action = el("button", "sr-action");
+  if (item.in_dashboard) {
+    action.textContent = "已在看板";
+    action.disabled = true;
+  } else if (item.in_watchlist) {
+    action.textContent = "− 移除";
+    action.classList.add("remove");
+  } else {
+    action.textContent = "＋ 自选";
+  }
+  action.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (item.in_dashboard && !item.in_watchlist) return;
+    if (item.in_watchlist) removeWatchlist(item.key);
+    else addWatchlist(item, query);
+  });
+  row.appendChild(action);
+
+  row.addEventListener("click", () => {
+    if (item.in_dashboard && item.key) {
+      hideSearchResults();
+      openKline(item.key);
+    }
+  });
+  return row;
+}
+
+function renderOfficialSearch(data) {
+  const box = document.getElementById("mk-search-results");
+  box.innerHTML = "";
+  const items = data.items || [];
+  if (!items.length) {
+    const lines = [`没有找到「${data.q || ""}」`];
+    lines.push("币安查美股永续，富途查美股股票/ETF。");
+    if ((data.errors || []).length) lines.push("部分数据源不可用：" + data.errors.join("，"));
+    const note = el("div", "sr-note", lines.join("\n"));
+    note.style.whiteSpace = "pre-line";
+    box.appendChild(note);
+    box.classList.remove("hidden");
+    return;
+  }
+
+  for (const [src, title, sub] of [
+    ["binance", "币安官方", "USDT 永续"],
+    ["futu", "富途官方", "美股股票 / ETF"],
+  ]) {
+    const rows = items.filter((it) => it.source === src);
+    if (!rows.length) continue;
+    const head = el("div", "sr-head");
+    head.appendChild(el("b", null, title));
+    head.appendChild(el("span", null, sub));
+    box.appendChild(head);
+    for (const item of rows) box.appendChild(renderSearchRow(item, data.q || ""));
+  }
+  if ((data.errors || []).length) {
+    box.appendChild(el("div", "sr-note", "部分数据源不可用：" + data.errors.join("，")));
+  }
+  box.classList.remove("hidden");
+}
+
+async function runOfficialSearch(query) {
+  const q = String(query || "").trim();
+  if (!q) { hideSearchResults(); return; }
+  const seq = ++state.searchSeq;
+  try {
+    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=12`);
+    const data = await r.json();
+    if (seq !== state.searchSeq) return;
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    renderOfficialSearch(data);
+  } catch (e) {
+    if (seq !== state.searchSeq) return;
+    showSearchNote("搜索失败：" + (e && e.message ? e.message : e));
+  }
+}
+
+function scheduleOfficialSearch(query) {
+  state.searchQuery = String(query || "").trim();
+  if (state.searchTimer) clearTimeout(state.searchTimer);
+  if (!state.searchQuery) { hideSearchResults(); return; }
+  showSearchNote("正在查询币安 / 富途官方库…");
+  state.searchTimer = setTimeout(() => runOfficialSearch(state.searchQuery), 280);
+}
+
+async function addWatchlist(item, query) {
+  const body = {
+    source: item.source,
+    name: item.name || item.label || "",
+    label: item.label || item.name || "",
+    sec_type: item.sec_type || "",
+  };
+  if (item.source === "binance") body.ticker = item.ticker;
+  else body.code = item.code;
+  try {
+    const r = await fetch("/api/watchlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    state.searchQuery = query || state.searchQuery;
+    await runOfficialSearch(state.searchQuery);
+  } catch (e) {
+    showSearchNote("添加自选失败：" + (e && e.message ? e.message : e));
+  }
+}
+
+async function removeWatchlist(key) {
+  if (!key) return;
+  try {
+    const r = await fetch(`/api/watchlist?key=${encodeURIComponent(key)}`, { method: "DELETE" });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    if (state.searchQuery) await runOfficialSearch(state.searchQuery);
+  } catch (e) {
+    showSearchNote("移除自选失败：" + (e && e.message ? e.message : e));
+  }
+}
+
 // ---------------- 控件 ----------------
 
 function setupControls() {
@@ -905,8 +1153,19 @@ function setupControls() {
   });
 
   document.getElementById("mk-search").addEventListener("input", (e) => {
-    state.search = e.target.value.trim().toLowerCase();
+    const raw = e.target.value;
+    state.search = raw.trim().toLowerCase();
     applyVisibility();
+    scheduleOfficialSearch(raw);
+  });
+  document.getElementById("mk-search").addEventListener("focus", (e) => {
+    if (String(e.target.value || "").trim() && document.getElementById("mk-search-results").classList.contains("hidden")) {
+      scheduleOfficialSearch(e.target.value);
+    }
+  });
+  document.addEventListener("click", (e) => {
+    const wrap = document.getElementById("mk-search-wrap");
+    if (wrap && !wrap.contains(e.target)) hideSearchResults();
   });
 
   document.getElementById("kl-close").addEventListener("click", closeKline);
@@ -933,7 +1192,7 @@ function setupControls() {
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeKline();
+    if (e.key === "Escape") { hideSearchResults(); closeKline(); }
   });
   document.querySelectorAll("#kl-intervals button").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -970,6 +1229,14 @@ function connect() {
 
 document.addEventListener("DOMContentLoaded", () => {
   setupControls();
+  const params = new URLSearchParams(location.search);
+  const q = params.get("q");
+  if (q) {
+    const input = document.getElementById("mk-search");
+    input.value = q;
+    state.search = q.trim().toLowerCase();
+    scheduleOfficialSearch(q);
+  }
   setInterval(() => {
     document.getElementById("clock").textContent =
       new Date().toLocaleTimeString("zh-CN", { hour12: false }) + " CST";
