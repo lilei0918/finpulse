@@ -25,6 +25,7 @@ export interface Meta {
 
 export interface Tick {
   key: string;
+  source?: string;
   symbol: string;
   market: string;
   price: number | null;

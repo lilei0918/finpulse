@@ -3,6 +3,7 @@ import { GripVertical, Moon, Search, Settings, Sun, X } from "lucide-react";
 import { addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertModal } from "./AlertModal";
 import { ChartPanel } from "./Chart";
+import { readUiPrefs, writeUiPrefs, type ChartSlot } from "./prefs";
 import {
   WATCH_GROUP_ORDER,
   displaySymbol,
@@ -34,6 +35,36 @@ function clockText(tz: string | null): string {
   }).format(new Date());
 }
 
+const BINANCE_SOURCES: [string, string][] = [
+  ["binance_futures", "永续"],
+  ["binance_spot", "现货"],
+  ["binance_us_perps", "美股"],
+];
+
+function BinanceLink() {
+  const connected = useApp((s) => s.connected);
+  const sources = useApp((s) => s.sources);
+  const items = BINANCE_SOURCES.map(([id, label]) => ({ id, label, status: sources[id] }));
+  const online = items.filter((x) => connected && x.status?.connected).length;
+  const known = items.filter((x) => x.status).length;
+  const state = !connected || (known > 0 && online === 0) ? "off" : online === items.length ? "on" : known === 0 ? "unknown" : "warn";
+  return (
+    <div className={`binance-links ${state}`} title={connected ? "币安数据源连接状态" : "WebSocket 已断开"}>
+      <span className="bl-label">币安</span>
+      {items.map(({ id, label, status }) => {
+        const on = connected && status?.connected;
+        const cls = !connected || (status && !status.connected) ? "off" : on ? "on" : "unknown";
+        return (
+          <span className={`bl-item ${cls}`} key={id} title={`${label}：${on ? "已连接" : status?.detail || (connected ? "未连接" : "界面离线")}`}>
+            <i />{label}
+          </span>
+        );
+      })}
+      <b className="bl-count">{connected ? `${online}/${items.length}` : "离线"}</b>
+    </div>
+  );
+}
+
 function Header() {
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
@@ -44,11 +75,12 @@ function Header() {
     const timer = window.setInterval(() => tick((x) => x + 1), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const online = connected || Object.values(sources).some((x) => x.connected);
+  const online = connected && Object.values(sources).some((x) => x.connected);
   return (
     <header className="topbar">
       <div className="brand"><span>TBOARD</span><em>v2</em></div>
       <div className={`live ${online ? "on" : "off"}`}><i />{online ? "LIVE" : "离线"}</div>
+      <BinanceLink />
       <div className="clock-row">
         {CLOCKS.map(([label, tz]) => (
           <span className="clock" key={label}><b>{label}</b><span>{clockText(tz)}</span></span>
@@ -186,8 +218,32 @@ function Card({ item, tick, onOpen, onRemove, onDragStart, onDrop, onDragEnd, re
   const volume = tick?.extra?.turnover;
   const funding = tick?.extra?.funding_rate;
   const sess = tick?.session ? SESSION_LABEL[tick.session] || tick.session : "";
+  const connected = useApp((s) => s.connected);
+  const sources = useApp((s) => s.sources);
+  const sourceConnected = tick?.source ? sources[tick.source]?.connected !== false : true;
+  const offline = !connected || !tick || tick.price == null || !!tick.stale || !sourceConnected;
+  const prevPrice = useRef<number | null>(null);
+  const flashId = useRef(0);
+  const [flash, setFlash] = useState<{ id: number; dir: "up" | "down" } | null>(null);
+
+  useEffect(() => {
+    const next = price == null ? null : Number(price);
+    if (offline) {
+      prevPrice.current = next;
+      setFlash(null);
+      return;
+    }
+    const prev = prevPrice.current;
+    prevPrice.current = next;
+    if (next == null || prev == null || next === prev) return;
+    flashId.current += 1;
+    setFlash({ id: flashId.current, dir: next > prev ? "up" : "down" });
+    const timer = window.setTimeout(() => setFlash(null), 700);
+    return () => window.clearTimeout(timer);
+  }, [price, tick?.ts_recv, offline]);
+
   return (
-    <div className={`card ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""}`} data-group={group} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={onOpen} data-key={item.key}>
+    <div className={`card ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={onOpen} data-key={item.key}>
       <div className="card-head">
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>
@@ -195,8 +251,12 @@ function Card({ item, tick, onOpen, onRemove, onDragStart, onDrop, onDragEnd, re
         {removable && <button className="remove" title="移除" onClick={(e) => { e.stopPropagation(); onRemove(); }}><X size={11} /></button>}
       </div>
       <div className="name" title={item.label}>{item.label}</div>
-      <div className="quote"><span className="price">{fmtPrice(price)}</span><span className="pct">{fmtPct(pct)}</span></div>
+      <div className="quote">
+        <span key={flash ? flash.id : "idle"} className={`price ${flash ? `flash-${flash.dir}` : ""}`}>{fmtPrice(price)}</span>
+        <span className="pct">{fmtPct(pct)}</span>
+      </div>
       <div className="sub">
+        {offline && <span className="offline-tag">离线</span>}
         <span>{volume != null ? `成交额 $${fmtCompact(volume)}` : "成交额 —"}</span>
         {funding != null ? <span>资金费 {(Number(funding) * 100).toFixed(4)}%</span> : null}
         {sess ? <span>{sess}</span> : null}
@@ -290,34 +350,42 @@ export default function App() {
   const setSettingsOpen = useApp((s) => s.setSettingsOpen);
   const watchKeys = useApp((s) => s.watchKeys);
   const futuKeys = useApp((s) => s.futuKeys);
+  const [initialUi] = useState(readUiPrefs);
   const [query, setQuery] = useState("");
-  const [chartTop, setChartTop] = useState<string | null>(null);
-  const [chartBottom, setChartBottom] = useState<string | null>(null);
-  const [activeSlot, setActiveSlot] = useState<"top" | "bottom">("top");
+  const [chartTop, setChartTop] = useState<string | null>(initialUi.chartTop);
+  const [chartBottom, setChartBottom] = useState<string | null>(initialUi.chartBottom);
+  const [intervalTop, setIntervalTop] = useState(initialUi.intervalTop);
+  const [intervalBottom, setIntervalBottom] = useState(initialUi.intervalBottom);
+  const [activeSlot, setActiveSlot] = useState<ChartSlot>(initialUi.activeSlot);
   const [toasts, setToasts] = useState<{ alert: Alert; value: number }[]>([]);
   const history = useRef<Record<string, { t: number; p: number }[]>>({});
   const lastValues = useRef<Record<string, number>>({});
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => init(), [init]);
-
   useEffect(() => {
-    const keys = tab === "watch" ? useApp.getState().watchKeys : useApp.getState().futuKeys;
-    const current = useApp.getState().selectedKey;
-    if (!current || !keys.includes(current)) selectKey(keys[0] || null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, meta]);
+    writeUiPrefs({ chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category });
+  }, [chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category]);
+
   useEffect(() => {
     const keys = tab === "watch" ? watchKeys : futuKeys;
     if (!keys.length) return;
     const fallbackTop = keys.find((k) => k.startsWith("NVDAUSDT")) || keys[0];
     const fallbackBottom = keys.find((k) => k !== fallbackTop) || fallbackTop;
-    setChartTop((old) => (old && keys.includes(old) ? old : fallbackTop));
-    setChartBottom((old) => (old && keys.includes(old) ? old : fallbackBottom));
+    const nextTop = chartTop && keys.includes(chartTop) ? chartTop : fallbackTop;
+    const nextBottom = chartBottom && keys.includes(chartBottom) ? chartBottom : fallbackBottom;
+    setChartTop(nextTop);
+    setChartBottom(nextBottom);
     const current = useApp.getState().selectedKey;
-    if (!current || !keys.includes(current)) selectKey(activeSlot === "top" ? fallbackTop : fallbackBottom);
+    if (!current || !keys.includes(current)) selectKey(activeSlot === "top" ? nextTop : nextBottom);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, watchKeys, futuKeys]);
+
+  useEffect(() => {
+    if (tab !== "watch" || category === "全部" || !meta) return;
+    const exists = watchKeys.some((k) => meta.items[k] && groupFor(meta.items[k]) === category);
+    if (!exists) setCategory("全部");
+  }, [tab, category, meta, watchKeys, setCategory]);
 
   useEffect(() => {
     const now = Date.now();
@@ -433,7 +501,7 @@ export default function App() {
             >
               <div className="slot-head"><span>上方 K 线</span><em>点击卡片加载到上方</em></div>
               {topItem ? (
-                <ChartPanel item={topItem} alerts={alerts} onAlert={(k) => { selectKey(k); setAlertOpen(true); }} />
+                <ChartPanel item={topItem} alerts={alerts} interval={intervalTop} onIntervalChange={setIntervalTop} onAlert={(k) => { selectKey(k); setAlertOpen(true); }} />
               ) : <div className="slot-empty">选择上方标的</div>}
             </div>
             <div
@@ -442,7 +510,7 @@ export default function App() {
             >
               <div className="slot-head"><span>下方 K 线</span><em>点击卡片加载到下方</em></div>
               {bottomItem ? (
-                <ChartPanel item={bottomItem} alerts={alerts} onAlert={(k) => { selectKey(k); setAlertOpen(true); }} />
+                <ChartPanel item={bottomItem} alerts={alerts} interval={intervalBottom} onIntervalChange={setIntervalBottom} onAlert={(k) => { selectKey(k); setAlertOpen(true); }} />
               ) : <div className="slot-empty">选择下方标的</div>}
             </div>
           </div>

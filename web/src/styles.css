@@ -63,6 +63,19 @@ a { color: var(--blue); text-decoration: none; }
 .live i { width: 5px; height: 5px; border-radius: 50%; background: var(--dim); }
 .live.on { color: var(--down-green); border-color: rgba(18,201,139,.35); }
 .live.on i { background: var(--down-green); box-shadow: 0 0 6px var(--down-green); }
+.binance-links { display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-family: var(--mono); font-size: 9px; color: var(--muted); white-space: nowrap; }
+.bl-label { color: var(--text-2); font-weight: 700; }
+.bl-item { display: inline-flex; align-items: center; gap: 3px; }
+.bl-item i { width: 5px; height: 5px; border-radius: 50%; background: var(--dim); }
+.bl-item.on { color: var(--down-green); }
+.bl-item.on i { background: var(--down-green); box-shadow: 0 0 5px var(--down-green); }
+.bl-item.off { color: var(--up-red); }
+.bl-item.off i { background: var(--up-red); }
+.bl-item.unknown { color: var(--dim); }
+.bl-count { font-weight: 600; color: var(--muted); }
+.binance-links.on .bl-count { color: var(--down-green); }
+.binance-links.warn .bl-count { color: #d97706; }
+.binance-links.off .bl-count { color: var(--up-red); }
 .clock-row { margin-left: auto; display: flex; align-items: center; gap: 12px; font-family: var(--mono); white-space: nowrap; }
 .clock { display: flex; gap: 4px; align-items: baseline; }
 .clock b { color: var(--muted); font-size: 9px; font-weight: 500; }
@@ -181,6 +194,31 @@ a { color: var(--blue); text-decoration: none; }
 .pct { font-family: var(--mono); font-size: 10px; }
 .card.up .price, .card.up .pct { color: var(--up-red); }
 .card.down .price, .card.down .pct { color: var(--down-green); }
+.card.offline { opacity: .52; filter: grayscale(.72); background: var(--panel-2); }
+.card.offline:hover { background: var(--panel-2); border-color: var(--line); }
+.card.offline .price, .card.offline .pct { color: var(--dim) !important; }
+.offline-tag { color: var(--muted); font-weight: 700; }
+@keyframes tickFlashUp {
+  0% { background-color: rgba(240,75,90,.34); box-shadow: 0 0 0 2px rgba(240,75,90,.18); }
+  100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes tickFlashDown {
+  0% { background-color: rgba(18,201,139,.34); box-shadow: 0 0 0 2px rgba(18,201,139,.18); }
+  100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+.price { display: inline-block; padding: 0 2px; margin: 0 -2px; border-radius: 3px; }
+.price.flash-up { animation: tickFlashUp .7s ease-out; }
+.price.flash-down { animation: tickFlashDown .7s ease-out; }
+[data-theme="light"] .price.flash-up { animation-name: tickFlashUpLight; }
+[data-theme="light"] .price.flash-down { animation-name: tickFlashDownLight; }
+@keyframes tickFlashUpLight {
+  0% { background-color: #fee2e2; box-shadow: 0 0 0 2px #fecaca; }
+  100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes tickFlashDownLight {
+  0% { background-color: #d1fae5; box-shadow: 0 0 0 2px #a7f3d0; }
+  100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+}
 .sub { display: flex; gap: 5px; overflow: hidden; color: var(--muted); font-size: 8.5px; font-family: var(--mono); white-space: nowrap; }
 .sub span { overflow: hidden; text-overflow: ellipsis; }
 .empty { grid-column: 1/-1; padding: 40px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; }

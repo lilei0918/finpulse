@@ -14,23 +14,21 @@ function palette(theme: "dark" | "light") {
     : { bg: "#111923", text: "#718096", border: "#223044", up: "#f04b5a", down: "#12c98b" };
 }
 
-export function ChartPanel({ item, alerts, height, compact = false, onAlert }: { item: MetaItem; alerts: Alert[]; height?: number; compact?: boolean; onAlert?: (key: string) => void }) {
+export function ChartPanel({ item, alerts, interval, onIntervalChange, height, compact = false, onAlert }: {
+  item: MetaItem; alerts: Alert[]; interval: string; onIntervalChange: (interval: string) => void;
+  height?: number; compact?: boolean; onAlert?: (key: string) => void;
+}) {
   const host = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const linesRef = useRef<any[]>([]);
-  const [interval, setInterval] = useState("3m");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const theme = useApp((s) => s.theme);
   const tick = useApp((s) => s.ticks[item.key]);
 
   const priceAlerts = useMemo(() => alerts.filter((a) => a.key === item.key && a.kind === "price"), [alerts, item.key]);
-
-  useEffect(() => {
-    setInterval("3m");
-  }, [item.key]);
 
   useEffect(() => {
     const el = host.current;
@@ -153,7 +151,7 @@ export function ChartPanel({ item, alerts, height, compact = false, onAlert }: {
     <div className={`chart-panel ${compact ? "compact" : ""}`}>
       <div className="chart-toolbar">
         <span className="chart-sym">{displaySymbol(item)}</span>
-        <div className="intervals">{INTERVALS.map((iv) => <button key={iv} className={iv === interval ? "on" : ""} onClick={() => setInterval(iv)}>{iv}</button>)}</div>
+        <div className="intervals">{INTERVALS.map((iv) => <button key={iv} className={iv === interval ? "on" : ""} onClick={() => onIntervalChange(iv)}>{iv}</button>)}</div>
         <button className="mini" onClick={() => {
           const data = candleRef.current?.data() as any[] | undefined;
           const len = data?.length || 0;

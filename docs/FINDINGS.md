@@ -440,3 +440,13 @@ systemctl --user start tboard-window.service
 - 分类色通过卡片 `data-group` 的左侧 3px 色条区分：
   `加密货币·主流` 金黄、`加密货币·Meme` 橙、`美股·杠杆ETF` 绿、`美股·个股/ETF` 蓝、`港股` 紫、`A股` 橙黄、`商品` 黄、`其他市场` 灰。
 - 实测（1680×1050，55 个自选）：`watchClientHeight == watchScrollHeight == 717`，`scrollable=false`；卡片约 129.7×65.1px，6 列 × 10 行铺满。
+
+### 9.5 界面恢复、币安状态、价格闪烁与离线灰化（2026-11-26）
+
+- 界面设置保存在 `localStorage: tboard_ui_v1`：`chartTop`、`chartBottom`、`intervalTop`、`intervalBottom`、`activeSlot`、`tab`、`category`。
+  刷新或重启 Electron 后恢复上次两张 K 线的合约、各自周期、当前选中图表、tab 与分类筛选。
+- `ChartPanel` 的周期改为受控状态，由 App 持久化；首次默认 3m，切换合约不再强制重置 3m。
+- 顶栏新增币安三路数据源状态：`binance_futures`（永续）、`binance_spot`（现货）、`binance_us_perps`（美股），显示 `N/3`。
+- 自选卡片监听价格变化：上涨红闪、下跌绿闪（700ms）；使用递增 key 重启 CSS 动画。
+- 离线判定：WebSocket 断开、tick 缺失、`tick.stale`、对应 `tick.source` 数据源断开或价格为 null。离线卡片整体 `opacity .52 + grayscale .72`，价格转灰并显示「离线」。
+- 实测：停止后端后 55 张卡片全部灰化、币安状态显示「离线」；后端恢复后自动重连并恢复正常。价格闪烁通过 CDP 轮询捕获到 `flash-up` 与 `flash-down`。

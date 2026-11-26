@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { readUiPrefs } from "./prefs";
 import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert } from "./types";
 
 const THEME_KEY = "tboard_theme_v2";
@@ -90,6 +91,8 @@ function readTheme(): "dark" | "light" {
   return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
 }
 
+const initialUi = readUiPrefs();
+
 export const useApp = create<AppState>((set, get) => ({
   meta: null,
   ticks: {},
@@ -99,8 +102,8 @@ export const useApp = create<AppState>((set, get) => ({
   futuKeys: [],
   order: [],
   manual: readManual().length > 0,
-  tab: "watch",
-  category: "全部",
+  tab: initialUi.tab,
+  category: initialUi.category,
   selectedKey: null,
   theme: readTheme(),
   alerts: readAlerts(),
