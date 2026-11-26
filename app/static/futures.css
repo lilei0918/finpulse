@@ -1,11 +1,42 @@
 /* 美股永续 · Binance-inspired 卡片网格（红涨绿跌） */
+:root { --news-w: 400px; }
 .mk-page {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 14px 18px;
-  gap: 12px;
+  padding: 10px 12px;
+  gap: 8px;
+}
+.mk-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 0;
+}
+.news-sidebar {
+  flex: 0 0 var(--news-w);
+  width: var(--news-w);
+  min-width: 360px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+@media (max-width: 1280px) { :root { --news-w: 370px; } }
+@media (max-width: 1050px) {
+  .mk-body { flex-direction: column; }
+  .news-sidebar {
+    flex: 0 0 42%;
+    width: auto;
+    min-width: 0;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .modal { right: 0 !important; }
 }
 
 /* 顶部信息卡 */
@@ -99,7 +130,7 @@
   width: 390px;
   max-height: 430px;
   overflow-y: auto;
-  background: #171b21;
+  background: var(--elevated);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   box-shadow: 0 16px 40px rgba(0, 0, 0, .55);
@@ -257,7 +288,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #2b3139;
+  background: var(--panel-2);
   border: 1px solid var(--border);
   border-radius: 50%;
   color: var(--muted);
@@ -329,7 +360,7 @@
   gap: 2px;
   transition: border-color .12s ease, background .12s ease;
 }
-.mk-card:hover { border-color: rgba(252, 213, 53, .55); background: #222830; }
+.mk-card:hover { border-color: rgba(252, 213, 53, .55); background: var(--panel-hover); }
 .mk-card.static { cursor: default; }
 .mk-card.static:hover { border-color: var(--border); background: var(--panel); }
 .mk-card.stale { opacity: .55; }
@@ -402,17 +433,18 @@
 .modal {
   position: fixed;
   inset: 0;
+  right: calc(var(--news-w) + 12px);
   z-index: 100;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 12px;
 }
 .modal.hidden { display: none; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .68); }
 .modal-panel {
   position: relative;
-  width: min(1480px, 96vw);
+  width: min(100%, 1500px);
   height: min(860px, 92vh);
   background: var(--panel);
   border: 1px solid var(--border);
@@ -518,7 +550,7 @@
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--border);
-  background: #161a1f;
+  background: var(--panel-2);
 }
 .news-head {
   display: flex;
@@ -644,16 +676,9 @@
 .news-more:hover { color: var(--accent); border-color: rgba(252, 213, 53, .4); }
 .news-more.hidden { display: none !important; }
 
-@media (max-width: 1080px) {
-  .modal-panel { width: 96vw; height: 92vh; }
+@media (max-width: 1050px) {
+  .modal-panel { width: 100%; height: 92vh; }
   .kl-body { flex-direction: column; }
-  .news-pane {
-    flex: 0 0 43%;
-    width: auto;
-    min-width: 0;
-    border-left: none;
-    border-top: 1px solid var(--border);
-  }
 }
 .kl-chart-wrap { flex: 1 1 auto; min-height: 0; position: relative; }
 .kl-chart { width: 100%; height: 100%; }
@@ -721,47 +746,58 @@
 .watch-group-count { font-size: 9.5px; }
 .mk-watchlist-section .mk-grid {
   grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-  gap: 7px;
+  gap: 5px;
 }
 .mk-watch-card {
-  min-height: 82px;
-  padding: 7px 9px;
+  min-height: 74px;
+  padding: 5px 8px;
   gap: 0;
 }
-.mk-watch-card .mk-card-head { gap: 5px; }
-.mk-watch-card .mk-sym { font-size: 13.5px; }
-.mk-watch-card .mk-perp { font-size: 9.5px; padding: 0 4px; }
+.mk-watch-card .mk-card-head { gap: 4px; }
+.mk-watch-card .mk-sym { font-size: 12.5px; }
+.mk-watch-card .mk-perp { font-size: 8.5px; padding: 0 3px; }
 .mk-watch-card .mk-name {
-  margin-top: 2px;
-  font-size: 13px;
-  line-height: 1.25;
+  margin-top: 1px;
+  font-size: 12.5px;
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mk-watch-card .mk-card-foot { gap: 5px; margin-top: 2px; }
-.mk-watch-card .mk-price { font-size: 17px; }
-.mk-watch-card .chg-pill { font-size: 11px; }
+.mk-watch-card .mk-card-foot { gap: 4px; margin-top: 0; }
+.mk-watch-card .mk-price { font-size: 16px; }
+.mk-watch-card .chg-pill { font-size: 10px; }
 .mk-watch-card .mk-watch-sub {
-  margin-top: 2px;
-  font-size: 9.5px;
+  margin-top: 0;
+  font-size: 8.5px;
   line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .mk-watch-card .mk-remove {
-  width: 18px;
-  height: 18px;
-  top: 5px;
-  right: 5px;
-  font-size: 12px;
+  width: 17px;
+  height: 17px;
+  top: 3px;
+  right: 4px;
+  font-size: 11px;
 }
 @media (max-height: 900px) {
-  .mk-watch-card { min-height: 80px; }
-  .mk-watch-card .mk-price { font-size: 16px; }
-  .mk-watch-card .mk-watch-sub { font-size: 9px; }
+  .mk-watch-card { min-height: 70px; }
+  .mk-watch-card .mk-price { font-size: 15.5px; }
+  .mk-watch-card .mk-watch-sub { font-size: 8px; }
 }
+
+/* ---------- 浅色主题局部修正 ---------- */
+[data-theme="light"] .news-item { border-bottom-color: #e6ebf1; }
+[data-theme="light"] .news-item:hover { background: #f2f5f8; }
+[data-theme="light"] .kl-legend,
+[data-theme="light"] .kl-range { background: rgba(255, 255, 255, .93); }
+[data-theme="light"] .mk-search-results { box-shadow: 0 16px 40px rgba(30, 42, 58, .18); }
+[data-theme="light"] .alert-toast { box-shadow: 0 14px 36px rgba(30, 42, 58, .18); }
+[data-theme="light"] .news-sidebar { border-color: var(--border); }
+[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c3ccd8; background-clip: content-box; border: 2px solid transparent; }
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #aab6c4; background-clip: content-box; border: 2px solid transparent; }
 
 /* ---------- 提醒 ---------- */
 .mk-section-head-right { display: flex; align-items: center; gap: 10px; }
@@ -906,7 +942,7 @@
 }
 .alert-toast {
   pointer-events: auto;
-  background: #1e2329;
+  background: var(--panel);
   border: 1px solid rgba(252, 213, 53, .5);
   border-left: 3px solid var(--accent);
   border-radius: var(--r-lg);

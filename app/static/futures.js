@@ -4,13 +4,13 @@
 //  - 币安永续：成交额 > $10M，按成交额倒序，点击看 K 线（实时更新当前蜡烛）
 //  - 富途美股：盘前/盘后，同款卡片
 
-const INTERVAL_SEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+const INTERVAL_SEC = { "1m": 60, "3m": 180, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
 const KL_LIMIT = {
-  "1m": 3000, "5m": 3000, "15m": 3000, "1h": 5000, "4h": 5000,
+  "1m": 3000, "3m": 3000, "5m": 3000, "15m": 3000, "1h": 5000, "4h": 5000,
   "1d": 20000, "1w": 20000, "1M": 20000,
 };
 const FUTU_LIMIT = {
-  "1m": 740, "5m": 740, "15m": 740, "1h": 1480, "4h": 1480,
+  "1m": 740, "3m": 740, "5m": 740, "15m": 740, "1h": 1480, "4h": 1480,
   "1d": 740, "1w": 740, "1M": 740,
 };
 const KL_INTERVALS = new Set(Object.keys(KL_LIMIT));
@@ -37,6 +37,7 @@ const state = {
   watchGrid: null,
   allWatchChip: null,
   allWatchCount: null,
+  newsAutoSelected: false,
   knownStocks: new Set(),
   searchTimer: null,
   searchSeq: 0,
@@ -46,8 +47,8 @@ const state = {
 
 const kl = {
   chart: null, series: null, ro: null, timer: null,
-  key: null, symbol: null, source: null, interval: "1m", needFit: true, bars: [],
-  volumeSeries: null, maSeries: {}, showMA: { 5: true, 10: false, 20: false, 60: false, 200: false },
+  key: null, symbol: null, source: null, interval: "3m", needFit: true, bars: [],
+  volumeSeries: null, maSeries: {}, showMA: { 5: false, 10: false, 20: false, 60: false, 200: false },
   highLine: null, lowLine: null, hovering: false, loadedLimit: 0,
   alertLines: {},
 };
@@ -130,6 +131,58 @@ function bucketStart(interval) {
   }
   const dur = INTERVAL_SEC[interval] || 60;
   return Math.floor(now / dur) * dur;
+}
+
+// ---------------- 主题 ----------------
+const THEME_KEY = "tboard_theme";
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+
+function themePalette() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name) => cs.getPropertyValue(name).trim();
+  return {
+    bg: v("--panel"),
+    text: v("--muted-strong"),
+    border: v("--border"),
+    up: v("--up-red"),
+    down: v("--down-green"),
+  };
+}
+
+function applyChartTheme() {
+  if (!kl.chart) return;
+  const p = themePalette();
+  kl.chart.applyOptions({
+    layout: { background: { type: "solid", color: p.bg }, textColor: p.text },
+    grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
+    timeScale: { borderColor: p.border },
+    rightPriceScale: { borderColor: p.border },
+  });
+  if (kl.series) {
+    kl.series.applyOptions({
+      upColor: p.up, downColor: p.down,
+      borderUpColor: p.up, borderDownColor: p.down,
+      wickUpColor: p.up, wickDownColor: p.down,
+    });
+  }
+}
+
+function applyTheme(theme, persist = true) {
+  const t = theme === "light" ? "light" : "dark";
+  if (t === "light") document.documentElement.dataset.theme = "light";
+  else delete document.documentElement.dataset.theme;
+  if (persist) {
+    try { localStorage.setItem(THEME_KEY, t); } catch { /* ignore */ }
+  }
+  const btn = document.getElementById("theme-toggle");
+  if (btn) {
+    btn.textContent = t === "light" ? "🌙" : "☀️";
+    btn.title = t === "light" ? "切换到深色主题" : "切换到浅色主题";
+  }
+  applyChartTheme();
 }
 
 // ---------------- 构建 ----------------
@@ -442,6 +495,15 @@ function sortWatchlistByTurnover() {
     if (ref) grid.appendChild(ref.card);
   }
   state.userOrder = keys;
+
+  if (!state.newsAutoSelected && state.meta) {
+    const preferred = keys.find((k) => /NVDAUSDT|AAPLUSDT|MSFTUSDT|TSLAUSDT/.test(k));
+    const key = preferred || keys.find((k) => stockTicker(state.meta.items[k]));
+    if (key) {
+      state.newsAutoSelected = true;
+      prepareNews(state.meta.items[key]);
+    }
+  }
 }
 
 // ---------------- 快照更新 ----------------
@@ -787,31 +849,27 @@ async function loadNews(ticker, reset) {
   }
 }
 
-function resetNews() {
+function resetNews(message = "点击左侧卡片查看近 200 天资讯") {
   newsState.seq++;
   newsState.symbol = null;
   newsState.items = [];
   newsState.total = 0;
   newsState.first = null;
   newsState.last = null;
-  const pane = document.getElementById("news-pane");
-  if (pane) pane.classList.add("hidden");
-  const list = document.getElementById("news-list");
-  if (list) list.innerHTML = "";
+  showNewsEmpty(message);
   const meta = document.getElementById("news-meta");
   if (meta) meta.textContent = "—";
   const status = document.getElementById("news-count-text");
   if (status) status.textContent = "—";
+  document.getElementById("news-more").classList.add("hidden");
 }
 
 function prepareNews(item) {
   const ticker = stockTicker(item);
-  const pane = document.getElementById("news-pane");
   if (!ticker) {
-    resetNews();
+    resetNews("该标的暂无个股资讯；右侧资讯栏保留给股票/ETF。");
     return;
   }
-  pane.classList.remove("hidden");
   loadNews(ticker, true);
 }
 
@@ -848,19 +906,20 @@ function openKline(key) {
   kl.alertLines = {};
   host.innerHTML = "";
 
+  const palette = themePalette();
   const chart = LightweightCharts.createChart(host, {
-    layout: { background: { type: "solid", color: "#1e2329" }, textColor: "#929aa5" },
-    grid: { vertLines: { color: "#2b3139" }, horzLines: { color: "#2b3139" } },
-    timeScale: { borderColor: "#2b3139", timeVisible: true, secondsVisible: false },
-    rightPriceScale: { borderColor: "#2b3139" },
+    layout: { background: { type: "solid", color: palette.bg }, textColor: palette.text },
+    grid: { vertLines: { color: palette.border }, horzLines: { color: palette.border } },
+    timeScale: { borderColor: palette.border, timeVisible: true, secondsVisible: false },
+    rightPriceScale: { borderColor: palette.border },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     width: host.clientWidth || 900,
     height: host.clientHeight || 500,
   });
   const series = chart.addCandlestickSeries({
-    upColor: "#f6465d", downColor: "#0ecb81",
-    borderUpColor: "#f6465d", borderDownColor: "#0ecb81",
-    wickUpColor: "#f6465d", wickDownColor: "#0ecb81",
+    upColor: palette.up, downColor: palette.down,
+    borderUpColor: palette.up, borderDownColor: palette.down,
+    wickUpColor: palette.up, wickDownColor: palette.down,
   });
   kl.chart = chart;
   kl.series = series;
@@ -957,11 +1016,12 @@ async function loadKlines(limitOverride = null, fitAll = false) {
     : `加载 ${kl.symbol} ${kl.interval} K线…`;
   try {
     const isFutu = kl.source === "futu";
+    const reqInterval = isFutu && kl.interval === "3m" ? "5m" : kl.interval;
     const limit = limitOverride || (isFutu
-      ? (FUTU_LIMIT[kl.interval] || 740)
+      ? (FUTU_LIMIT[reqInterval] || 740)
       : (KL_LIMIT[kl.interval] || 3000));
     const url = isFutu
-      ? `/api/futu-klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`
+      ? `/api/futu-klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(reqInterval)}&limit=${limit}`
       : `/api/klines?symbol=${encodeURIComponent(kl.symbol)}&interval=${encodeURIComponent(kl.interval)}&limit=${limit}`;
     const r = await fetch(url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -1060,7 +1120,6 @@ function closeKline() {
   alertState.key = null;
   alertState.item = null;
   updateAlertBadge();
-  resetNews();
 }
 
 function updateModalQuote() {
@@ -1616,6 +1675,9 @@ function updateFutuSession(ticks) {
 // ---------------- 控件 ----------------
 
 function setupControls() {
+  document.getElementById("theme-toggle").addEventListener("click", () => {
+    applyTheme(currentTheme() === "light" ? "dark" : "light");
+  });
   document.getElementById("mk-search").addEventListener("input", (e) => {
     const raw = e.target.value;
     state.search = raw.trim().toLowerCase();
@@ -1733,6 +1795,7 @@ function updateWorldClocks() {
 
 document.addEventListener("DOMContentLoaded", () => {
   setupControls();
+  applyTheme(currentTheme(), false);
   alerts = loadAlerts();
   updateAlertBadge();
   const params = new URLSearchParams(location.search);

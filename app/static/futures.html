@@ -4,8 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>自选行情 · Tboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261126w" />
-  <link rel="stylesheet" href="/static/futures.css?v=20261126w" />
+  <script>
+    try {
+      if (localStorage.getItem("tboard_theme") === "light") {
+        document.documentElement.dataset.theme = "light";
+      }
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/static/style.css?v=20261126aa" />
+  <link rel="stylesheet" href="/static/futures.css?v=20261126aa" />
 </head>
 <body>
   <div id="app">
@@ -20,6 +27,7 @@
         <span class="clock-item" title="日本东京时间"><span class="clock-label">东京</span><span id="clock-tokyo" class="clock-time">--:--:--</span></span>
         <span class="clock-item" title="香港时间"><span class="clock-label">香港</span><span id="clock-hk" class="clock-time">--:--:--</span></span>
       </div>
+      <button id="theme-toggle" class="theme-toggle" title="切换深色/浅色主题">☀️</button>
     </header>
 
     <main class="mk-page">
@@ -42,7 +50,8 @@
         </div>
       </div>
 
-      <div class="mk-scroll">
+      <div class="mk-body">
+        <div class="mk-scroll">
         <section class="mk-section mk-watchlist-section" id="user-section">
           <div class="mk-section-head">
             <h2>自选 <span class="mk-section-sub">按类型分组 · 组内成交额倒序 · 点 × 移除</span></h2>
@@ -64,6 +73,22 @@
           <div class="mk-section-note">期货主连（VX / ES / NQ / YM / GC）需 CME 行情权限；当前无权限时不显示。</div>
           <div id="futu-empty" class="mk-empty">等待行情…</div>
         </section>
+        </div>
+
+        <aside id="news-pane" class="news-sidebar">
+          <div class="news-head">
+            <div>
+              <h3 class="news-title">近 200 天资讯</h3>
+              <div id="news-meta" class="news-meta">点击左侧卡片查看资讯</div>
+            </div>
+            <button id="news-refresh" class="news-refresh" title="重新加载资讯">↻ 刷新</button>
+          </div>
+          <div id="news-list" class="news-list"><div class="news-empty">点击左侧卡片查看近 200 天资讯</div></div>
+          <div id="news-status" class="news-status">
+            <span id="news-count-text">—</span>
+            <button id="news-more" class="news-more hidden">加载更多</button>
+          </div>
+        </aside>
       </div>
     </main>
 
@@ -83,7 +108,8 @@
           </div>
           <div class="modal-tools">
             <div class="kl-intervals" id="kl-intervals">
-              <button data-interval="1m" class="active">1m</button>
+              <button data-interval="1m">1m</button>
+              <button data-interval="3m" class="active">3m</button>
               <button data-interval="5m">5m</button>
               <button data-interval="15m">15m</button>
               <button data-interval="1h">1h</button>
@@ -93,7 +119,7 @@
               <button data-interval="1M">1月</button>
             </div>
             <div class="kl-ma" id="kl-ma">
-              <button data-ma="5" class="active">MA5</button>
+              <button data-ma="5">MA5</button>
               <button data-ma="10">MA10</button>
               <button data-ma="20">MA20</button>
               <button data-ma="60">MA60</button>
@@ -118,20 +144,6 @@
             </div>
             <div id="kl-status" class="kl-status">—</div>
           </div>
-          <aside id="news-pane" class="news-pane hidden">
-            <div class="news-head">
-              <div>
-                <h3 class="news-title">近 200 天资讯</h3>
-                <div id="news-meta" class="news-meta">—</div>
-              </div>
-              <button id="news-refresh" class="news-refresh" title="重新加载资讯">↻ 刷新</button>
-            </div>
-            <div id="news-list" class="news-list"></div>
-            <div id="news-status" class="news-status">
-              <span id="news-count-text">—</span>
-              <button id="news-more" class="news-more hidden">加载更多</button>
-            </div>
-          </aside>
         </div>
       </div>
     </div>
@@ -186,7 +198,7 @@
     </div>
     <div id="alert-toasts" class="alert-toasts"></div>
 
-  <script src="/static/vendor/lightweight-charts.js?v=20261126w"></script>
-  <script src="/static/futures.js?v=20261126w"></script>
+  <script src="/static/vendor/lightweight-charts.js?v=20261126aa"></script>
+  <script src="/static/futures.js?v=20261126aa"></script>
 </body>
 </html>
