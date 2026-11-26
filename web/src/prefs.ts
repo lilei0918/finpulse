@@ -10,7 +10,6 @@ export interface UiPrefs {
   activeSlot: ChartSlot;
   tab: Tab;
   category: string;
-  syncCharts: boolean;
   cardSize: CardSize;
 }
 
@@ -24,7 +23,6 @@ const DEFAULTS: UiPrefs = {
   activeSlot: "top",
   tab: "watch",
   category: "全部",
-  syncCharts: true,
   cardSize: "auto",
 };
 
@@ -43,7 +41,6 @@ export function readUiPrefs(): UiPrefs {
       activeSlot: raw.activeSlot === "bottom" ? "bottom" : "top",
       tab: raw.tab === "futu" ? "futu" : "watch",
       category: asString(raw.category) || DEFAULTS.category,
-      syncCharts: raw.syncCharts !== false,
       cardSize: ["small", "medium", "large"].includes(raw.cardSize) ? raw.cardSize : "auto",
     };
   } catch {

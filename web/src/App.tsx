@@ -582,9 +582,8 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   );
 }
 
-function SettingsModal({ cardSize, setCardSize, syncCharts, setSyncCharts }: {
+function SettingsModal({ cardSize, setCardSize }: {
   cardSize: CardSize; setCardSize: (size: CardSize) => void;
-  syncCharts: boolean; setSyncCharts: (on: boolean) => void;
 }) {
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
@@ -602,7 +601,6 @@ function SettingsModal({ cardSize, setCardSize, syncCharts, setSyncCharts }: {
               <button key={v} className={cardSize === v ? "on" : ""} onClick={() => setCardSize(v)}>{label}</button>
             ))}
           </div></div>
-          <div className="setting-row"><span>双 K 线联动</span><div className="seg"><button className={syncCharts ? "on" : ""} onClick={() => setSyncCharts(true)}>开</button><button className={!syncCharts ? "on" : ""} onClick={() => setSyncCharts(false)}>关</button></div></div>
           <div className="setting-row"><span>默认 K 线</span><b className="mono">3m · 无 MA</b></div>
           <div className="setting-note">提醒由后端常驻监控并保存到本地；窗口打开时额外提供声音、弹窗和系统通知。</div>
         </div>
@@ -673,7 +671,6 @@ export default function App() {
   const [intervalTop, setIntervalTop] = useState(initialUi.intervalTop);
   const [intervalBottom, setIntervalBottom] = useState(initialUi.intervalTop);
   const [activeSlot, setActiveSlot] = useState<ChartSlot>(initialUi.activeSlot);
-  const [syncCharts, setSyncCharts] = useState(initialUi.syncCharts);
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
   const [groups, setGroups] = useState<GroupConfig>(readGroups);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -687,8 +684,8 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => init(), [init]);
   useEffect(() => {
-    writeUiPrefs({ chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, syncCharts, cardSize });
-  }, [chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, syncCharts, cardSize]);
+    writeUiPrefs({ chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, cardSize });
+  }, [chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, cardSize]);
   useEffect(() => { writeGroups(groups); }, [groups]);
   useEffect(() => {
     if (!bulkMode) setSelectedCards(new Set());
@@ -888,7 +885,7 @@ export default function App() {
             >
               <div className="slot-head"><span>上方 K 线</span><em>右键 K 线设提醒 · 点击卡片加载到上方</em></div>
               {topItem ? (
-                <ChartPanel item={topItem} alerts={alerts} interval={intervalTop} onIntervalChange={changeInterval} syncGroup="main" syncEnabled={syncCharts} onQuickAlert={(p) => quickAlert(topItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
+                <ChartPanel item={topItem} alerts={alerts} interval={intervalTop} onIntervalChange={changeInterval} onQuickAlert={(p) => quickAlert(topItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
               ) : <div className="slot-empty">选择上方标的</div>}
             </div>
             <div
@@ -897,7 +894,7 @@ export default function App() {
             >
               <div className="slot-head"><span>下方 K 线</span><em>右键 K 线设提醒 · 点击卡片加载到下方</em></div>
               {bottomItem ? (
-                <ChartPanel item={bottomItem} alerts={alerts} interval={intervalBottom} onIntervalChange={changeInterval} syncGroup="main" syncEnabled={syncCharts} onQuickAlert={(p) => quickAlert(bottomItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
+                <ChartPanel item={bottomItem} alerts={alerts} interval={intervalBottom} onIntervalChange={changeInterval} onQuickAlert={(p) => quickAlert(bottomItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
               ) : <div className="slot-empty">选择下方标的</div>}
             </div>
           </div>
@@ -906,7 +903,6 @@ export default function App() {
             <div className="watch-head">
               <div className="watch-title">{tab === "watch" ? "自选" : "富途美股"} <span>{filtered.length}</span></div>
               <div className="slot-switch">
-                <button className={syncCharts ? "on" : ""} onClick={() => setSyncCharts((v) => !v)} title="双 K 线十字光标/时间轴联动">{syncCharts ? "联动开" : "联动关"}</button>
                 <span>卡片加载到</span>
                 <button className={activeSlot === "top" ? "on" : ""} onClick={() => setActiveSlot("top")}>上方</button>
                 <button className={activeSlot === "bottom" ? "on" : ""} onClick={() => setActiveSlot("bottom")}>下方</button>
@@ -967,7 +963,7 @@ export default function App() {
       <AlertModal />
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
-      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} syncCharts={syncCharts} setSyncCharts={setSyncCharts} />
+      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
     </div>
   );

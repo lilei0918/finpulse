@@ -318,6 +318,7 @@ a { color: var(--blue); text-decoration: none; }
 .intervals button { border: 0; background: transparent; color: var(--muted); padding: 2px 5px; font-size: 9px; }
 .intervals button.on { background: rgba(240,185,11,.12); color: var(--accent); }
 .chart-host { flex: 1; min-height: 0; }
+.chart-source { border: 1px solid rgba(217,119,6,.42); color: #d97706; border-radius: 4px; padding: 1px 5px; font-size: 8.5px; white-space: nowrap; }
 .chart-load, .chart-error { margin-left: auto; font-size: 9px; color: var(--muted); display: flex; gap: 3px; align-items: center; }
 .chart-error { color: var(--up-red); }
 

@@ -42,6 +42,9 @@ log = logging.getLogger("tboard")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 BINANCE_FAPI = "https://fapi.binance.com"
+BINANCE_VISION = "https://data-api.binance.vision"
+KLINE_CACHE_TTL = 30
+KLINE_STALE_TTL = 900
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
 # 富途 ktype：1=1m, 6=5m, 7=15m, 9=60m, 15=240m, 2=日, 3=周, 4=月
 FUTU_KTYPE = {"1m": 1, "5m": 6, "15m": 7, "1h": 9, "4h": 15, "1d": 2, "1w": 3, "1M": 4}
@@ -77,6 +80,228 @@ manager = ConnectionManager()
 async def _broadcast_watchlist(store: SnapshotStore) -> None:
     await manager.broadcast(store.meta())
     await manager.broadcast(store.snapshot())
+
+
+async def _fetch_futu_history(symbol: str, interval: str, limit: int) -> list:
+    """富途历史 K 线，失败抛异常。3m 自动用 5m。"""
+    creds = app.state.futu_creds
+    if creds is None:
+        raise RuntimeError("futu credentials unavailable")
+    ktype = FUTU_KTYPE.get("5m" if interval == "3m" else interval)
+    if ktype is None:
+        raise ValueError("invalid futu interval")
+    limit = max(10, min(int(limit), 20000))
+    client = app.state.http
+    path = f"/api/v1.0/quote/{symbol}/history-kline"
+    end = (datetime.now(ZoneInfo("America/New_York")) + timedelta(days=1)).strftime("%Y-%m-%d")
+    bars: list = []
+    remaining = limit
+    token = None
+    next_time = None
+    first = True
+    while remaining > 0:
+        params = {"ktype": ktype, "autype": 1, "num": 370, "extended_time": 0}
+        if first:
+            params["end"] = end
+        elif token:
+            params["page_token"] = token
+        elif next_time:
+            params["next_time"] = next_time
+        else:
+            break
+        d = None
+        for attempt in range(3):
+            try:
+                query = urlencode(params)
+                headers = await creds.headers("GET", path, query=query)
+                r = await client.get(API_HOST + path + "?" + query, headers=headers)
+                r.raise_for_status()
+                d = r.json()
+                break
+            except Exception:  # noqa: BLE001
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.6)
+        first = False
+        if not d:
+            break
+        if d.get("ret_code") not in (0, None):
+            raise RuntimeError(f"futu ret_code={d.get('ret_code')} {d.get('ret_msg')}")
+        data = d.get("data") or {}
+        page = data.get("kline_list") or []
+        if not page:
+            break
+        prec = int(data.get("volume_precision") or 0)
+        mapped = []
+        for k in page:
+            o, h, l, c = k.get("open"), k.get("high"), k.get("low"), k.get("close")
+            if o in (None, 0) or c in (None, 0):
+                continue
+            vol = float(k.get("volume") or 0)
+            if prec:
+                vol /= 10 ** prec
+            mapped.append([k.get("time_key"), o, h, l, c, vol])
+        bars = mapped + bars
+        remaining -= len(page)
+        pg = d.get("pagination") or {}
+        has_more = bool(pg.get("has_more"))
+        token = pg.get("next_page_token")
+        next_time = data.get("next_time")
+        if not has_more or (not token and not next_time):
+            break
+    return bars
+
+
+async def _futu_search_rows(query: str) -> list[dict]:
+    query = (query or "").strip()
+    if not query:
+        return []
+    cache = getattr(app.state, "futu_search_cache", None)
+    if cache is None:
+        cache = app.state.futu_search_cache = {}
+    hit = cache.get(query.lower())
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    creds = app.state.futu_creds
+    if creds is None:
+        return []
+    path = "/api/v1.0/quote/search-quote"
+    params = {"keyword": query, "num": "30", "max_count": "30"}
+    qs = urlencode(params)
+    headers = await creds.headers("GET", path, query=qs)
+    r = await app.state.http.get(API_HOST + path + "?" + qs, headers=headers)
+    r.raise_for_status()
+    d = r.json()
+    if d.get("ret_code") not in (0, None):
+        return []
+    rows = []
+    for it in (d.get("data") or {}).get("items") or []:
+        if str(it.get("sec_type") or "") not in ("STOCK", "ETF"):
+            continue
+        code = str(it.get("code") or "").upper()
+        if not code or "." not in code:
+            continue
+        rows.append({
+            "code": code,
+            "market": str(it.get("market") or "").upper(),
+            "name": str(it.get("name") or code),
+            "sec_type": str(it.get("sec_type") or ""),
+        })
+    cache[query.lower()] = (time.time(), rows)
+    return rows
+
+
+def _futu_pref_markets(tag: str) -> set[str]:
+    if tag == "港股":
+        return {"HK"}
+    if tag == "A股":
+        return {"SH", "SZ", "CN"}
+    if tag == "韩国":
+        return {"KR"}
+    if tag in ("美股", "美国", "盘前"):
+        return {"US"}
+    return set()
+
+
+async def _fallback_stock_klines(item, symbol: str, interval: str, limit: int) -> tuple[list, str] | None:
+    base = symbol[:-4] if symbol.upper().endswith("USDT") else symbol
+    tag = str(getattr(item, "tag", "") or "")
+    pref = _futu_pref_markets(tag)
+    tried: set[str] = set()
+
+    # 美股/ETF 先走最常见的 US.<TICKER>，避免一次搜索请求
+    if pref == {"US"} and re.fullmatch(r"[A-Z0-9.]{1,20}", base):
+        code = f"US.{base}"
+        tried.add(code)
+        try:
+            bars = await _fetch_futu_history(code, interval, limit)
+            if bars:
+                return bars, f"futu:{code}"
+        except Exception:
+            pass
+
+    queries = [base]
+    label = str(getattr(item, "label", "") or "")
+    if label and label.lower() != base.lower():
+        queries.append(label)
+
+    candidates: list[tuple[int, str]] = []
+    for q in queries:
+        try:
+            rows = await _futu_search_rows(q)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("富途搜索失败 %s: %s", q, exc)
+            continue
+        for row in rows:
+            code = row["code"]
+            if code in tried:
+                continue
+            market = row["market"]
+            score = 0
+            if pref and market not in pref:
+                score += 100
+            suffix = code.split(".")[-1].upper()
+            if suffix == base.upper():
+                score -= 20
+            name = row["name"].lower()
+            if base.lower() == name:
+                score -= 15
+            elif base.lower() in name:
+                score -= 5
+            if label and label.lower() in name:
+                score -= 5
+            candidates.append((score, code))
+    candidates.sort(key=lambda x: x[0])
+    for _, code in candidates[:4]:
+        if code in tried:
+            continue
+        tried.add(code)
+        try:
+            bars = await _fetch_futu_history(code, interval, limit)
+            if bars:
+                log.info("富途备用 K 线 %s -> %s", symbol, code)
+                return bars, f"futu:{code}"
+        except Exception:
+            continue
+    return None
+
+
+async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
+    client = app.state.http
+    params = {"symbol": symbol, "interval": interval, "limit": max(10, min(limit, 1000))}
+    r = await client.get(f"{BINANCE_VISION}/api/v3/klines", params=params)
+    r.raise_for_status()
+    data = r.json()
+    return data if isinstance(data, list) else []
+
+
+async def _fallback_klines(item, symbol: str, interval: str, limit: int) -> tuple[list, str] | None:
+    if item is not None and item.market == "crypto":
+        try:
+            bars = await _fetch_spot_klines(symbol, interval, limit)
+            if bars:
+                log.info("币安合约 K 线不可用，使用现货备用 %s %s", symbol, interval)
+                return bars, "binance-spot"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("现货备用 K 线失败 %s %s: %r", symbol, interval, exc)
+        return None
+    try:
+        return await _fallback_stock_klines(item, symbol, interval, limit)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("富途备用 K 线失败 %s: %s", symbol, exc)
+        return None
+
+
+def _binance_ban_until(text: str) -> int:
+    match = re.search(r"banned until (\d{10,})", text or "", re.IGNORECASE)
+    return int(match.group(1)) if match else 0
+
+
+def _kline_response(bars: list, source: str, cache_state: str | None = None):
+    headers = {"X-Tboard-Kline-Source": source}
+    if cache_state:
+        headers["X-Tboard-Kline-Cache"] = cache_state
+    return JSONResponse(bars, headers=headers)
 
 
 def build_sources(cfg, store: SnapshotStore):
@@ -119,6 +344,9 @@ async def lifespan(app: FastAPI):
 
     log.info("已启动 %d 个数据源", len(app.state.sources))
     app.state.http = httpx.AsyncClient(timeout=15)
+    app.state.kline_cache = {}
+    app.state.futu_search_cache = {}
+    app.state.binance_ban_until = 0
 
     app.state.alert_engine = AlertEngine(store, manager.broadcast)
     await app.state.alert_engine.start()
@@ -189,10 +417,11 @@ async def futures_page():
 
 @app.get("/api/klines")
 async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
-    """代理 Binance USDⓈ-M K 线（只读），分页拉取以支持全历史。
+    """Binance USDⓈ-M K 线，带缓存、限频友好提示和备用源。
 
-    limit 为返回总根数上限（≤20000）；从最新往前按 1500/页回溯，
-    直到取满或没有更早数据。仅允许已配置的标的。
+    - 币安合约接口被 418/429/451 限频时，加密品种回退现货 K 线；
+    - 美股/港股等 TradFi 永续回退富途对应正股/ETF；
+    - 短时缓存 + 限频期使用不超过 15 分钟的旧缓存。
     """
     store: SnapshotStore = app.state.store
     allowed = {it.symbol for it in store.config.items.values()}
@@ -201,11 +430,35 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
     if interval not in KL_INTERVALS:
         return JSONResponse({"error": "invalid interval"}, status_code=400)
     limit = max(10, min(int(limit), 20000))
+    item = next((it for it in store.config.items.values() if it.symbol == symbol), None)
+
+    now = time.time()
+    cache = app.state.kline_cache
+    key = (symbol, interval, limit)
+    hit = cache.get(key)
+    if hit and now - hit[0] < KLINE_CACHE_TTL:
+        return _kline_response(hit[1], hit[2], "hit")
+
+    ban_until = int(getattr(app.state, "binance_ban_until", 0) or 0)
+    if ban_until > now * 1000:
+        fallback = await _fallback_klines(item, symbol, interval, limit)
+        if fallback:
+            bars, source = fallback
+            cache[key] = (now, bars, source)
+            return _kline_response(bars, source, "fallback")
+        if hit and now - hit[0] < KLINE_STALE_TTL:
+            return _kline_response(hit[1], hit[2], "stale")
+        until = datetime.fromtimestamp(ban_until / 1000).astimezone().strftime("%H:%M")
+        return JSONResponse({
+            "error": f"币安 K 线接口被限频，预计 {until} 恢复；备用源也不可用，请稍后重试",
+            "ban_until": ban_until,
+        }, status_code=503)
 
     client = app.state.http
     bars: list = []
     end: int | None = None
     remaining = limit
+    upstream_error: Exception | None = None
     try:
         while remaining > 0:
             chunk = min(1500, remaining)
@@ -219,6 +472,16 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
                     r.raise_for_status()
                     data = r.json()
                     break
+                except httpx.HTTPStatusError as exc:
+                    code = exc.response.status_code
+                    if code in (418, 429, 451):
+                        ban = _binance_ban_until(exc.response.text)
+                        if ban:
+                            app.state.binance_ban_until = ban
+                        raise
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(0.5)
                 except Exception:  # noqa: BLE001
                     if attempt == 2:
                         raise
@@ -232,101 +495,62 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
             end = int(data[0][0]) - 1
             if end <= 0:
                 break
-    except Exception as e:  # noqa: BLE001
-        return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)
-    return JSONResponse(bars)
+    except Exception as exc:  # noqa: BLE001
+        upstream_error = exc
+
+    if not upstream_error and bars:
+        cache[key] = (now, bars, "binance")
+        return _kline_response(bars, "binance")
+
+    # 上游失败或被限频：优先备用源
+    fallback = await _fallback_klines(item, symbol, interval, limit)
+    if fallback:
+        fallback_bars, source = fallback
+        cache[key] = (now, fallback_bars, source)
+        return _kline_response(fallback_bars, source, "fallback")
+
+    if hit and now - hit[0] < KLINE_STALE_TTL:
+        return _kline_response(hit[1], hit[2], "stale")
+
+    ban_until = int(getattr(app.state, "binance_ban_until", 0) or 0)
+    if ban_until > now * 1000:
+        until = datetime.fromtimestamp(ban_until / 1000).astimezone().strftime("%H:%M")
+        msg = f"币安 K 线接口被限频，预计 {until} 恢复；备用源也不可用，请稍后重试"
+    else:
+        name = type(upstream_error).__name__ if upstream_error else "empty response"
+        if isinstance(upstream_error, httpx.HTTPStatusError):
+            name = f"HTTP {upstream_error.response.status_code}"
+        msg = f"K 线数据源暂时不可用（{name}），已尝试备用源，请稍后重试"
+    log.warning("K 线失败 %s %s: %s", symbol, interval, upstream_error)
+    return JSONResponse({"error": msg, "ban_until": ban_until}, status_code=503)
 
 
 @app.get("/api/futu-klines")
 async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
-    """富途历史 K 线（只读），转为 Binance 风格数组，支持分页拉取。
-
-    仅允许已配置的富途标的。分钟级 extended_time=1（含盘前盘后）。
-    """
+    """富途历史 K 线（只读），转为 Binance 风格数组，支持分页拉取。"""
     store: SnapshotStore = app.state.store
     allowed = {it.symbol for it in store.config.items.values() if it.source == "futu"}
     if symbol not in allowed:
         return JSONResponse({"error": "symbol not allowed"}, status_code=400)
-    ktype = FUTU_KTYPE.get(interval)
-    if ktype is None:
+    if interval not in FUTU_KTYPE and interval != "3m":
         return JSONResponse({"error": "invalid interval"}, status_code=400)
     limit = max(10, min(int(limit), 20000))
-    creds = app.state.futu_creds
-    if creds is None:
-        return JSONResponse({"error": "futu credentials unavailable"}, status_code=503)
-
-    client = app.state.http
-    path = f"/api/v1.0/quote/{symbol}/history-kline"
-    # 用标的市场时区的"明天"作为截止，避免未来空分钟
-    end = (datetime.now(ZoneInfo("America/New_York")) + timedelta(days=1)).strftime("%Y-%m-%d")
-    # 常规交易时段（extended_time=0）：避免盘前/盘后/未来空分钟产生 0 值
-    extended = 0
-
-    bars: list = []
-    remaining = limit
-    token = None
-    next_time = None
-    first = True
+    now = time.time()
+    key = ("futu", symbol, interval, limit)
+    hit = app.state.kline_cache.get(key)
+    if hit and now - hit[0] < KLINE_CACHE_TTL:
+        return _kline_response(hit[1], hit[2], "hit")
     try:
-        while remaining > 0:
-            params = {"ktype": ktype, "autype": 1, "num": 370, "extended_time": extended}
-            if first:
-                params["end"] = end
-            elif token:
-                params["page_token"] = token
-            elif next_time:
-                params["next_time"] = next_time
-            else:
-                break
-            d = None
-            for attempt in range(3):
-                try:
-                    query = urlencode(params)
-                    headers = await creds.headers("GET", path, query=query)
-                    r = await client.get(API_HOST + path + "?" + query, headers=headers)
-                    r.raise_for_status()
-                    d = r.json()
-                    break
-                except Exception:  # noqa: BLE001
-                    if attempt == 2:
-                        raise
-                    await asyncio.sleep(0.6)
-            first = False
-            if not d:
-                break
-            if d.get("ret_code") not in (0, None):
-                return JSONResponse(
-                    {"error": f"futu ret_code={d.get('ret_code')} {d.get('ret_msg')}"},
-                    status_code=502,
-                )
-            data = d.get("data") or {}
-            page = data.get("kline_list") or []
-            if not page:
-                break
-            prec = int(data.get("volume_precision") or 0)
-            mapped = []
-            for k in page:
-                o = k.get("open")
-                h = k.get("high")
-                l = k.get("low")
-                c = k.get("close")
-                if o in (None, 0) or c in (None, 0):
-                    continue  # 盘前/盘后/无成交的空分钟
-                vol = float(k.get("volume") or 0)
-                if prec:
-                    vol /= 10 ** prec
-                mapped.append([k.get("time_key"), o, h, l, c, vol])
-            bars = mapped + bars
-            remaining -= len(page)
-            pg = d.get("pagination") or {}
-            has_more = bool(pg.get("has_more"))
-            token = pg.get("next_page_token")
-            next_time = data.get("next_time")
-            if not has_more or (not token and not next_time):
-                break
-    except Exception as e:  # noqa: BLE001
-        return JSONResponse({"error": f"upstream: {type(e).__name__}"}, status_code=502)
-    return JSONResponse(bars)
+        bars = await _fetch_futu_history(symbol, interval, limit)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except RuntimeError as exc:
+        status = 503 if "credentials" in str(exc) else 502
+        return JSONResponse({"error": f"futu: {exc}"}, status_code=status)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"futu upstream: {type(exc).__name__}"}, status_code=502)
+    app.state.kline_cache[key] = (now, bars, "futu")
+    return _kline_response(bars, "futu")
 
 
 @app.get("/api/search")

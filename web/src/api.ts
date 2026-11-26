@@ -85,11 +85,17 @@ export function fetchNews(symbol: string, days = 200, limit = 80, offset = 0) {
   );
 }
 
+export interface KlineResult {
+  bars: number[][];
+  source: string;
+  cache: string | null;
+}
+
 export async function fetchKlines(
   item: { source: string; symbol: string },
   interval: string,
   limit = 500,
-): Promise<number[][]> {
+): Promise<KlineResult> {
   const futu = item.source === "futu";
   const iv = futu && interval === "3m" ? "5m" : interval;
   const path = futu ? "/api/futu-klines" : "/api/klines";
@@ -98,7 +104,11 @@ export async function fetchKlines(
   );
   const data = await r.json();
   if (!r.ok || !Array.isArray(data)) throw new Error(data?.error || `HTTP ${r.status}`);
-  return data as number[][];
+  return {
+    bars: data as number[][],
+    source: r.headers.get("X-Tboard-Kline-Source") || (futu ? "futu" : "binance"),
+    cache: r.headers.get("X-Tboard-Kline-Cache"),
+  };
 }
 
 export function toCandles(rows: number[][]): Tick[] {

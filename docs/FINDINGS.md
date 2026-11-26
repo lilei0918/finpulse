@@ -473,7 +473,7 @@ systemctl --user start tboard-window.service
   顶栏铃铛管理全部提醒；窗口打开时播 WebAudio 提示音、弹 toast 和系统通知。
 - 快照新增 `data_status`：`live` / `delayed` / `source_offline` / `no_data` / `closed`。
   卡片仅在数据源断开/无数据/WS 断开时灰化；延迟为黄色状态点；休市轻微变淡。
-- 双 K 线联动：`chartSync.ts` 按 syncGroup 注册 peer，同步十字光标（`setCrosshairPosition`）和可见逻辑范围；带 lastRange/lastTime 去重和 suppress 防回环。
+- 双 K 线联动曾用 `chartSync.ts` 同步十字光标和可见范围，后续按用户要求移除；现在只同步周期，十字光标/缩放独立。
 - K 线右键快速提醒：`ChartPanel` 监听 host `contextmenu`，用 `series.coordinateToPrice()` 取价格，打开 AlertModal 并预填方向和价格。
 - 自选分组：`localStorage: tboard_groups_v1` 保存 groups/assignments/collapsed/pinned/groupView。
   分组视图按组渲染 header + 方阵；支持折叠、置顶、批量选择、移动、取消置顶、批量删除。
@@ -489,3 +489,16 @@ systemctl --user start tboard-window.service
 - 启动时下方图也使用保存的上方图周期，避免旧配置出现上下不一致。
 - 紧凑卡片不再隐藏中文简介：`.card.compact .name` 显示 10.5px 单行省略；tiny 模式 9.5px。
 - 实测 91×91 卡片仍能容纳「代码 / 中文名 / 价格 / 涨跌幅」，无溢出。
+
+### 9.9 K 线限频备用源与取消双图联动（2026-11-26）
+
+- 确认 `upstream: HTTPStatusError` 根因是 Binance `fapi` 返回 418：`Way too many requests; IP banned until ...`。
+- `/api/klines` 现在：
+  - 解析 418 的 `banned until`，限频期内跳过 `fapi`；
+  - 30 秒缓存，限频期最多使用 15 分钟旧缓存；
+  - 加密永续回退 `data-api.binance.vision` 现货 K 线；
+  - 美股/港股/A股/韩国等 TradFi 永续回退富途对应正股/ETF（`US.SQQQ`、`HK.00700`、`KR.000660` 等）；
+  - 响应头 `X-Tboard-Kline-Source` 标记 `binance` / `binance-spot` / `futu:...`，前端工具栏显示「现货备用」/「富途 US.SQQQ」。
+- 错误信息改为中文并带预计恢复时间，不再直接暴露 `HTTPStatusError`。
+- 移除双 K 线十字光标/时间范围联动与 `chartSync.ts`；保留周期联动。
+- 实测 Binance 被限频时 BTC 3m 使用现货备用，SQQQ 3m 使用富途 `US.SQQQ`，图表正常显示。
