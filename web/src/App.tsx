@@ -671,7 +671,7 @@ export default function App() {
   const [chartTop, setChartTop] = useState<string | null>(initialUi.chartTop);
   const [chartBottom, setChartBottom] = useState<string | null>(initialUi.chartBottom);
   const [intervalTop, setIntervalTop] = useState(initialUi.intervalTop);
-  const [intervalBottom, setIntervalBottom] = useState(initialUi.intervalBottom);
+  const [intervalBottom, setIntervalBottom] = useState(initialUi.intervalTop);
   const [activeSlot, setActiveSlot] = useState<ChartSlot>(initialUi.activeSlot);
   const [syncCharts, setSyncCharts] = useState(initialUi.syncCharts);
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
@@ -853,6 +853,11 @@ export default function App() {
     else setChartBottom(key);
   }, [selectKey]);
 
+  const changeInterval = useCallback((value: string) => {
+    setIntervalTop(value);
+    setIntervalBottom(value);
+  }, []);
+
   const categories = tab === "watch" ? ["全部", ...WATCH_GROUP_ORDER.filter((g) => sourceKeys.some((k) => meta && groupFor(meta.items[k]) === g))] : ["全部"];
 
   return (
@@ -883,7 +888,7 @@ export default function App() {
             >
               <div className="slot-head"><span>上方 K 线</span><em>右键 K 线设提醒 · 点击卡片加载到上方</em></div>
               {topItem ? (
-                <ChartPanel item={topItem} alerts={alerts} interval={intervalTop} onIntervalChange={setIntervalTop} syncGroup="main" syncEnabled={syncCharts} onQuickAlert={(p) => quickAlert(topItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
+                <ChartPanel item={topItem} alerts={alerts} interval={intervalTop} onIntervalChange={changeInterval} syncGroup="main" syncEnabled={syncCharts} onQuickAlert={(p) => quickAlert(topItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
               ) : <div className="slot-empty">选择上方标的</div>}
             </div>
             <div
@@ -892,7 +897,7 @@ export default function App() {
             >
               <div className="slot-head"><span>下方 K 线</span><em>右键 K 线设提醒 · 点击卡片加载到下方</em></div>
               {bottomItem ? (
-                <ChartPanel item={bottomItem} alerts={alerts} interval={intervalBottom} onIntervalChange={setIntervalBottom} syncGroup="main" syncEnabled={syncCharts} onQuickAlert={(p) => quickAlert(bottomItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
+                <ChartPanel item={bottomItem} alerts={alerts} interval={intervalBottom} onIntervalChange={changeInterval} syncGroup="main" syncEnabled={syncCharts} onQuickAlert={(p) => quickAlert(bottomItem.key, p)} onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }} />
               ) : <div className="slot-empty">选择下方标的</div>}
             </div>
           </div>

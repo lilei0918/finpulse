@@ -444,7 +444,7 @@ systemctl --user start tboard-window.service
 ### 9.5 界面恢复、币安状态、价格闪烁与离线灰化（2026-11-26）
 
 - 界面设置保存在 `localStorage: tboard_ui_v1`：`chartTop`、`chartBottom`、`intervalTop`、`intervalBottom`、`activeSlot`、`tab`、`category`。
-  刷新或重启 Electron 后恢复上次两张 K 线的合约、各自周期、当前选中图表、tab 与分类筛选。
+  刷新或重启 Electron 后恢复上次两张 K 线的合约、同步后的周期、当前选中图表、tab 与分类筛选。
 - `ChartPanel` 的周期改为受控状态，由 App 持久化；首次默认 3m，切换合约不再强制重置 3m。
 - 顶栏新增币安三路数据源状态：`binance_futures`（永续）、`binance_spot`（现货）、`binance_us_perps`（美股），显示 `N/3`。
 - 自选卡片监听价格变化：上涨红闪、下跌绿闪（700ms）；使用递增 key 重启 CSS 动画。
@@ -482,3 +482,10 @@ systemctl --user start tboard-window.service
 - 性能：快照 UI 更新节流 500ms；价格闪烁改为 DOM class + `offsetWidth` 重启动画，不再产生 React state 更新；Card 使用 memo，按价格/状态/尺寸等字段比较；每卡不再单独订阅 sources。
 - Electron 窗口状态：`userData/tboard-window.json` 保存 x/y/width/height/maximized；启动时校验窗口仍在可见显示器范围。
 - `backgroundThrottling` 恢复默认，窗口隐藏时降低渲染开销。
+
+### 9.8 双图周期联动与紧凑卡片中文名（2026-11-26）
+
+- `App` 的 `changeInterval()` 同时写入 `intervalTop` / `intervalBottom`，两张 K 线任一张切换周期，另一张同步到同一周期。
+- 启动时下方图也使用保存的上方图周期，避免旧配置出现上下不一致。
+- 紧凑卡片不再隐藏中文简介：`.card.compact .name` 显示 10.5px 单行省略；tiny 模式 9.5px。
+- 实测 91×91 卡片仍能容纳「代码 / 中文名 / 价格 / 涨跌幅」，无溢出。

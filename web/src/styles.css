@@ -186,10 +186,19 @@ a { color: var(--blue); text-decoration: none; }
   gap: 1px;
   justify-content: flex-start;
 }
-.card.compact .name,
 .card.compact .sub,
 .card.compact .tag,
 .card.compact .drag { display: none; }
+.card.compact .name {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  line-height: 1.15;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .card.compact .card-head { gap: 2px; }
 .card.compact .sym { font-size: 10px; }
 .card.compact .quote {
@@ -201,6 +210,7 @@ a { color: var(--blue); text-decoration: none; }
 .card.compact .price { font-size: 13px; line-height: 1.15; }
 .card.compact .pct { font-size: 9px; }
 .card.tiny .sym { font-size: 9px; }
+.card.tiny .name { font-size: 9.5px; }
 .card.tiny .price { font-size: 11px; }
 .card.tiny .pct { font-size: 8px; }
 .card[data-group="加密货币·主流"] { border-left-color: #f0b90b; }
