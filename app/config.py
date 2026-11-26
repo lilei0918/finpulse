@@ -196,25 +196,33 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
     return items, groups
 
 
-def _load_user_watchlist() -> tuple[dict[str, DisplayItem], DisplayGroup]:
-    """把用户自选文件合并成展示项 + 单独的「自选」分组。"""
+def _load_user_watchlist(
+    existing_items: dict[str, DisplayItem] | None = None,
+) -> tuple[dict[str, DisplayItem], DisplayGroup]:
+    """把用户自选文件合并成展示项 + 单独的「自选」分组。
+
+    - binance/futu：新建 *.WATCH 展示项；
+    - refs：只把内置 key 放进自选分组，不重复创建展示项/订阅。
+    """
+    existing_items = existing_items or {}
     data = load_user_watchlist()
     items: dict[str, DisplayItem] = {}
-    keys: list[str] = []
+    custom_keys: list[str] = []
 
     for row in data.get("binance", []):
         ticker = str(row.get("ticker") or "").upper().strip()
         if not ticker:
             continue
+        is_crypto = str(row.get("source") or "") == "crypto"
         key = f"{ticker}USDT.WATCH"
         items[key] = DisplayItem(
             key=key,
             label=str(row.get("name") or ticker),
-            market="us_perp",
-            source="binance_tradifi",
+            market="crypto" if is_crypto else "us_perp",
+            source="binance_futures" if is_crypto else "binance_tradifi",
             symbol=f"{ticker}USDT",
         )
-        keys.append(key)
+        custom_keys.append(key)
 
     for row in data.get("futu", []):
         code = str(row.get("code") or "").upper().strip()
@@ -233,7 +241,23 @@ def _load_user_watchlist() -> tuple[dict[str, DisplayItem], DisplayGroup]:
             source="futu",
             symbol=code,
         )
-        keys.append(key)
+        custom_keys.append(key)
+
+    valid_refs = [
+        str(k) for k in data.get("refs", [])
+        if str(k) in existing_items
+    ]
+    keys: list[str] = []
+    for key in data.get("order", []):
+        if key in items or key in valid_refs:
+            if key not in keys:
+                keys.append(key)
+    for key in custom_keys:
+        if key not in keys:
+            keys.append(key)
+    for key in valid_refs:
+        if key not in keys:
+            keys.append(key)
 
     group = DisplayGroup(
         id="user:watchlist", title="自选", market="watchlist",
@@ -290,7 +314,7 @@ def load_config() -> AppConfig:
             us_perp_group.keys.insert(0, "BTCUSDT.PERP")
         groups.append(us_perp_group)
 
-    user_items, user_group = _load_user_watchlist()
+    user_items, user_group = _load_user_watchlist(items)
     items.update(user_items)
     groups.append(user_group)
 

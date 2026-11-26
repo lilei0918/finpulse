@@ -69,6 +69,11 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+async def _broadcast_watchlist(store: SnapshotStore) -> None:
+    await manager.broadcast(store.meta())
+    await manager.broadcast(store.snapshot())
+
+
 def build_sources(cfg, store: SnapshotStore):
     items = list(cfg.items.values())
     futures = BinanceFuturesSource(items, store.update_status)
@@ -334,7 +339,7 @@ async def api_search(q: str, limit: int = 12):
                 None,
             )
             item["in_dashboard"] = found is not None
-            item["in_watchlist"] = bool(found and found.key.endswith(".WATCH"))
+            item["in_watchlist"] = bool(found and store.is_watchlisted(found.key))
             item["key"] = found.key if found else None
             items.append(item)
     return JSONResponse({"q": query, "items": items, "errors": errors})
@@ -343,7 +348,8 @@ async def api_search(q: str, limit: int = 12):
 @app.get("/api/watchlist")
 async def api_watchlist():
     store: SnapshotStore = app.state.store
-    keys = [k for k in store.config.items if k.endswith(".WATCH")]
+    group = next((g for g in store.config.groups if g.id == "user:watchlist"), None)
+    keys = list(group.keys) if group else []
     return JSONResponse({"entries": watchlist.load(), "keys": keys})
 
 
@@ -366,13 +372,17 @@ async def api_watchlist_add(payload: dict):
         if row is None:
             return JSONResponse({"error": "not in binance equity perps"}, status_code=404)
         symbol = row["symbol"]
+        is_crypto = bool(row.get("is_crypto"))
         key = f"{ticker}USDT.WATCH"
         item = DisplayItem(
-            key=key, label=label or ticker, market="us_perp",
-            source="binance_tradifi", symbol=symbol,
+            key=key, label=label or ticker,
+            market="crypto" if is_crypto else "us_perp",
+            source="binance_futures" if is_crypto else "binance_tradifi",
+            symbol=symbol,
         )
         kind, value = "binance", ticker
-        entry = {"ticker": ticker, "name": item.label}
+        entry = {"ticker": ticker, "name": item.label,
+                 "source": "crypto" if is_crypto else "tradifi"}
     elif source == "futu":
         code = str(payload.get("code") or "").upper().strip()
         if not re.fullmatch(r"US\.[A-Z0-9.]{1,20}", code):
@@ -394,17 +404,29 @@ async def api_watchlist_add(payload: dict):
         None,
     )
     if existing is not None:
+        if store.is_watchlisted(existing.key):
+            return JSONResponse({
+                "ok": True, "already": True, "key": existing.key,
+                "in_watchlist": True,
+            })
+        watchlist.add_ref(existing.key)
+        store.register_watch_ref(existing.key)
+        await _broadcast_watchlist(store)
         return JSONResponse({
-            "ok": True, "already": True, "key": existing.key,
-            "in_watchlist": existing.key.endswith(".WATCH"),
+            "ok": True, "already": False, "key": existing.key,
+            "in_watchlist": True,
+            "item": {"key": existing.key, "label": existing.label,
+                     "symbol": existing.symbol, "source": existing.source},
         })
 
     watchlist.add(kind, entry)
     store.register_item(item)
     try:
+        src_name = ("futu" if kind == "futu" else
+                    "binance_futures" if item.source == "binance_futures" else
+                    "binance_us_perps")
         src = next((s for s in app.state.sources
-                    if getattr(s, "name", "") ==
-                    ("binance_us_perps" if kind == "binance" else "futu")), None)
+                    if getattr(s, "name", "") == src_name), None)
         added = await src.add_item(item) if src is not None else False
         if not added:
             raise RuntimeError("source 未接受该标的")
@@ -419,17 +441,17 @@ async def api_watchlist_add(payload: dict):
         log.warning("添加自选失败 %s: %s", key, exc)
         return JSONResponse({"error": f"source: {type(exc).__name__}"}, status_code=502)
 
-    ticker = item.symbol[:-4] if kind == "binance" else item.symbol.replace("US.", "", 1)
-    register_alias(ticker, item.label, str(payload.get("name") or ""))
-    news_store = getattr(app.state, "news_store", None)
-    if news_store is not None:
-        try:
-            await asyncio.to_thread(news_store.reindex_symbols)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("重建资讯索引失败: %s", exc)
+    if item.market != "crypto":
+        ticker = item.symbol[:-4] if kind == "binance" else item.symbol.replace("US.", "", 1)
+        register_alias(ticker, item.label, str(payload.get("name") or ""))
+        news_store = getattr(app.state, "news_store", None)
+        if news_store is not None:
+            try:
+                await asyncio.to_thread(news_store.reindex_symbols)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("重建资讯索引失败: %s", exc)
 
-    await manager.broadcast(store.meta())
-    await manager.broadcast(store.snapshot())
+    await _broadcast_watchlist(store)
     return JSONResponse({"ok": True, "key": key, "in_watchlist": True,
                          "item": {"key": key, "label": item.label,
                                   "symbol": item.symbol, "source": item.source}})
@@ -437,23 +459,32 @@ async def api_watchlist_add(payload: dict):
 
 @app.delete("/api/watchlist")
 async def api_watchlist_remove(key: str):
-    """仅允许移除自选项（*.WATCH），不会删除内置看板。"""
+    """移除自选：*.WATCH 会停订阅；内置 key 只从自选分组移除。"""
     store: SnapshotStore = app.state.store
+    if not store.is_watchlisted(key) and not key.endswith(".WATCH"):
+        return JSONResponse({"error": "不在自选中"}, status_code=404)
+
     if not key.endswith(".WATCH"):
-        return JSONResponse({"error": "只能移除自选项"}, status_code=400)
+        watchlist.remove_ref(key)
+        store.unregister_watch_ref(key)
+        await _broadcast_watchlist(store)
+        return JSONResponse({"ok": True, "key": key, "ref": True})
+
     item = store.config.items.get(key)
     if item is None:
         return JSONResponse({"error": "not found"}, status_code=404)
 
-    kind = "binance" if item.source == "binance_tradifi" else "futu"
-    if kind == "binance":
+    if item.source in ("binance_tradifi", "binance_futures"):
+        kind = "binance"
         value = item.symbol[:-4] if item.symbol.endswith("USDT") else item.symbol
+        src_name = "binance_futures" if item.source == "binance_futures" else "binance_us_perps"
     else:
+        kind = "futu"
         value = item.symbol
+        src_name = "futu"
 
     watchlist.remove(kind, value)
     store.remove_item(key)
-    src_name = "binance_us_perps" if kind == "binance" else "futu"
     src = next((s for s in app.state.sources if getattr(s, "name", "") == src_name), None)
     if src is not None:
         try:
@@ -461,8 +492,7 @@ async def api_watchlist_remove(key: str):
         except Exception as exc:  # noqa: BLE001
             log.warning("停止自选行情失败 %s: %s", key, exc)
 
-    await manager.broadcast(store.meta())
-    await manager.broadcast(store.snapshot())
+    await _broadcast_watchlist(store)
     return JSONResponse({"ok": True, "key": key})
 
 

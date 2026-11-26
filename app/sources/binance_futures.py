@@ -364,6 +364,7 @@ class BinanceFuturesSource(BinanceFapiSource):
             name="binance_futures",
             source_kinds=("binance_futures",),
             perp_symbols=PERP_SYMBOLS,
+            trade_symbols={it.symbol for it in items if it.source == "binance_futures"},
         )
 
 

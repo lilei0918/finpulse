@@ -92,6 +92,33 @@ class SnapshotStore:
                     break
             self._version += 1
 
+    def register_watch_ref(self, key: str, group_id: str = "user:watchlist") -> bool:
+        """把已有的内置 key 加入自选分组（不创建/不订阅新标的）。"""
+        with self._lock:
+            if key not in self.config.items:
+                return False
+            for g in self.config.groups:
+                if g.id == group_id:
+                    if key not in g.keys:
+                        g.keys.append(key)
+                        self._version += 1
+                    return True
+        return False
+
+    def unregister_watch_ref(self, key: str, group_id: str = "user:watchlist") -> None:
+        with self._lock:
+            for g in self.config.groups:
+                if g.id == group_id and key in g.keys:
+                    g.keys.remove(key)
+                    self._version += 1
+                    break
+
+    def is_watchlisted(self, key: str, group_id: str = "user:watchlist") -> bool:
+        for g in self.config.groups:
+            if g.id == group_id:
+                return key in g.keys
+        return False
+
     def remove_item(self, key: str) -> None:
         with self._lock:
             self.config.items.pop(key, None)

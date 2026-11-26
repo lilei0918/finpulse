@@ -27,9 +27,19 @@ _futu_last_call = 0.0
 FUTU_CACHE_TTL = 60.0
 FUTU_MIN_INTERVAL = 3.0
 
+CRYPTO_NAMES: dict[str, str] = {
+    "BTC": "比特币", "ETH": "以太坊", "SOL": "Solana", "XRP": "XRP",
+    "BNB": "BNB", "TRX": "TRON", "HYPE": "Hyperliquid", "USDC": "USDC",
+}
+UNDERLYING_TAG: dict[str, str] = {
+    "EQUITY": "美股", "HK_EQUITY": "港股", "CN_EQUITY": "A股",
+    "KR_EQUITY": "韩股", "COMMODITY": "商品", "PREMARKET": "盘前",
+    "COIN": "加密",
+}
+
 
 def _binance_name_map() -> dict[str, str]:
-    names: dict[str, str] = {}
+    names: dict[str, str] = dict(CRYPTO_NAMES)
     try:
         rows = yaml.safe_load((ROOT / "config" / "us_perps.yaml").read_text(encoding="utf-8")) or []
         for row in rows:
@@ -45,7 +55,7 @@ def _binance_name_map() -> dict[str, str]:
 
 
 async def binance_universe(client: httpx.AsyncClient, ttl: float = 3600) -> list[dict]:
-    """Binance 官方 exchangeInfo 中的美股永续（缓存 1 小时）。"""
+    """Binance 官方 exchangeInfo 的美股/商品/港股/A股/盘前 + 加密永续（缓存 1 小时）。"""
     global _binance_cache
     now = time.time()
     async with _binance_lock:
@@ -56,16 +66,22 @@ async def binance_universe(client: httpx.AsyncClient, ttl: float = 3600) -> list
         r.raise_for_status()
         rows = []
         for s in r.json().get("symbols") or []:
-            if (s.get("contractType") != "TRADIFI_PERPETUAL"
-                    or s.get("underlyingType") != "EQUITY"
-                    or s.get("status") != "TRADING"
-                    or s.get("quoteAsset") != "USDT"):
+            if s.get("status") != "TRADING" or s.get("quoteAsset") != "USDT":
+                continue
+            ctype = s.get("contractType")
+            utype = s.get("underlyingType")
+            if ctype == "TRADIFI_PERPETUAL":
+                pass
+            elif ctype == "PERPETUAL" and utype == "COIN":
+                pass
+            else:
                 continue
             rows.append({
                 "ticker": str(s.get("baseAsset") or "").upper(),
                 "symbol": str(s.get("symbol") or "").upper(),
-                "contract_type": s.get("contractType"),
-                "underlying_type": s.get("underlyingType"),
+                "contract_type": ctype,
+                "underlying_type": utype,
+                "is_crypto": ctype == "PERPETUAL",
             })
         _binance_cache = (now, rows)
         return rows
@@ -99,19 +115,24 @@ async def search_binance(client: httpx.AsyncClient, query: str, limit: int = 12)
     hits = []
     for row in universe:
         ticker = row["ticker"]
+        is_crypto = bool(row.get("is_crypto"))
         name = names.get(ticker, "")
         if q.lower() not in ticker.lower() and q.lower() not in name.lower() \
                 and q.lower() not in row["symbol"].lower():
             continue
+        tag = "加密" if is_crypto else UNDERLYING_TAG.get(row.get("underlying_type") or "", "永续")
         hits.append((_score(q, ticker, name), {
             "source": "binance",
-            "provider": "binance_tradifi",
+            "provider": "binance_futures" if is_crypto else "binance_tradifi",
             "ticker": ticker,
             "symbol": row["symbol"],
             "name": name or ticker,
             "label": name or ticker,
-            "sec_type": "PERP",
-            "market": "us_perp",
+            "sec_type": "CRYPTO" if is_crypto else "PERP",
+            "market": "crypto" if is_crypto else "us_perp",
+            "tag": tag + "永续",
+            "contract_type": row.get("contract_type"),
+            "underlying_type": row.get("underlying_type"),
         }))
     hits.sort(key=lambda x: (x[0], x[1]["ticker"]))
     return [h[1] for h in hits[:limit]]

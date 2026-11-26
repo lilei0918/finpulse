@@ -255,11 +255,13 @@ RSS 常见：`Wed, 25 Nov 2026 18:23:07 -0500`。
 | 类型 | 数量 |
 |---|---:|
 | 全部合约 | 956 |
-| `TRADIFI_PERPETUAL` + `EQUITY` + `TRADING` + `USDT` | **208** |
-| 美股之外 TradFi（HK/KR/CN/商品/盘前） | 约 39 |
+| `TRADIFI_PERPETUAL` + `TRADING` + `USDT` | **245**（美股 208 / 港股 15 / 商品 8 / 韩股 8 / 盘前 3 / A股 2 / FX 1） |
+| `PERPETUAL` + `COIN` + `TRADING` + `USDT` | **519** |
+| 搜索总池 | **764** |
 
-- 搜索只列美股 `EQUITY` 永续；按 `baseAsset`（ticker）、中文名、合约代码匹配。
-- 中文名来自 `config/us_perps.yaml` + 用户自选文件；其余合约显示 ticker。
+- 搜索按 `baseAsset`（ticker）、中文名、合约代码匹配；`SEC` 类型在结果里标记
+  「美股永续 / 港股永续 / 商品永续 / 加密永续 / 盘前永续」。
+- 中文名来自 `config/us_perps.yaml` + 用户自选文件 + 常见加密名表；其余显示 ticker。
 - `exchangeInfo` 在进程内缓存 1 小时。
 
 ### 8.2 富途官方搜索
@@ -278,14 +280,20 @@ GET /api/v1.0/quote/search-quote?keyword=AAPL&num=30&max_count=30
 
 ### 8.3 自选持久化与动态订阅
 
-- 文件：`~/.config/tboard/watchlist.json`（600），结构见 `app/watchlist.py`。
+- 文件：`~/.config/tboard/watchlist.json`（600），结构见 `app/watchlist.py`：
+  - `binance` / `futu`：新建 `*.WATCH` 展示项；
+  - `refs`：引用内置看板 key（如 `NVDAUSDT.PERP`、`BTCUSDT.PERP`、`SPY.US`），不重复订阅；
+  - `order`：自选区显示顺序（跨来源）。
 - 添加/移除立即生效，**不重启**：
-  - 币安：`BinanceFapiSource.add_item()` 更新 `by_symbol` + `trade_symbols`，
+  - 币安 TradFi：`BinanceFapiSource.add_item()` 更新 `by_symbol` + `trade_symbols`，
     调用 `BinanceWSConnection.update_streams()` 重连并重订阅，再补拉一次 24h。
+  - 币安加密：加入 `binance_futures` 源；`trade_symbols` 已包含全部自选加密，
+    用 `aggTrade` 实时更新，资金费率仍由 `premiumIndex` 轮询。
   - 富途：`FutuSource.add_item()` 把代码加进 `by_symbol`，下一轮 `/quote/snapshot` 自动带上。
-- 自选项 key 为 `ACNUSDT.WATCH` / `US.ABNB.WATCH`；删除接口只接受 `.WATCH`，内置项不可误删。
+- 内置标的加入自选只写 `refs` + `order`，不创建重复展示项；删除引用只移出自选分组。
 - meta 变更后 WebSocket 主动广播 `meta` + `snapshot`，前端无需刷新。
-- 添加时 `news.symbols.register_alias()` 注册中英文名，并 `NewsStore.reindex_symbols()` 重建本地资讯索引。
+- 添加美股/港股/A股时 `news.symbols.register_alias()` 注册中英文名，并
+  `NewsStore.reindex_symbols()` 重建本地资讯索引；加密不参与个股资讯。
 
 ### 8.4 币安现货域名切换
 

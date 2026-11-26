@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app import watchlist
-from app.config import _load_user_watchlist
+from app.config import DisplayItem, _load_user_watchlist
 from app.news import symbols as news_symbols
 
 
@@ -22,19 +22,24 @@ def _isolated_watchlist(tmp_path: Path, monkeypatch):
 
 
 def test_watchlist_add_remove(_isolated_watchlist: Path):
-    assert watchlist.load() == {"binance": [], "futu": []}
+    assert watchlist.load() == {"binance": [], "futu": [], "refs": [], "order": []}
     watchlist.add("binance", {"ticker": "ACN", "name": "埃森哲"})
     watchlist.add("binance", {"ticker": "ACN", "name": "重复"})
     watchlist.add("futu", {"code": "US.ABNB", "name": "爱彼迎"})
+    watchlist.add_ref("NVDAUSDT.PERP")
     data = watchlist.load()
     assert len(data["binance"]) == 1
     assert data["binance"][0]["name"] == "埃森哲"
     assert data["futu"][0]["code"] == "US.ABNB"
+    assert data["refs"] == ["NVDAUSDT.PERP"]
+    assert data["order"] == ["ACNUSDT.WATCH", "US.ABNB.WATCH", "NVDAUSDT.PERP"]
     assert _isolated_watchlist.exists()
     assert oct(_isolated_watchlist.stat().st_mode & 0o777) == "0o600"
     assert watchlist.remove("binance", "ACN") is True
     assert watchlist.remove("binance", "ACN") is False
     assert watchlist.has("futu", "US.ABNB")
+    assert watchlist.remove_ref("NVDAUSDT.PERP") is True
+    assert watchlist.load()["order"] == ["US.ABNB.WATCH"]
 
 
 def test_config_merges_user_watchlist(_isolated_watchlist: Path):
@@ -47,6 +52,20 @@ def test_config_merges_user_watchlist(_isolated_watchlist: Path):
     assert items["ACNUSDT.WATCH"].symbol == "ACNUSDT"
     assert items["US.ABNB.WATCH"].source == "futu"
     assert items["US.ABNB.WATCH"].market == "us"
+
+
+def test_config_merges_builtin_refs(_isolated_watchlist: Path):
+    builtin = DisplayItem(
+        key="NVDAUSDT.PERP", label="英伟达", market="us_perp",
+        source="binance_tradifi", symbol="NVDAUSDT",
+    )
+    watchlist.add_ref("NVDAUSDT.PERP")
+    watchlist.add("binance", {"ticker": "SOL", "name": "Solana", "source": "crypto"})
+    items, group = _load_user_watchlist({"NVDAUSDT.PERP": builtin})
+    assert group.keys == ["NVDAUSDT.PERP", "SOLUSDT.WATCH"]
+    assert "NVDAUSDT.PERP" not in items  # 内置项不重复创建
+    assert items["SOLUSDT.WATCH"].source == "binance_futures"
+    assert items["SOLUSDT.WATCH"].market == "crypto"
 
 
 def test_news_symbols_include_user_watchlist(_isolated_watchlist: Path):

@@ -256,6 +256,7 @@ function buildWatchlist(meta) {
     const item = meta.items[key];
     if (!item) continue;
     const isFutu = item.source === "futu";
+    const isCrypto = item.market === "crypto" || item.source === "binance_futures";
     const card = el("div", "mk-card mk-watch-card");
     card.dataset.key = key;
 
@@ -272,7 +273,7 @@ function buildWatchlist(meta) {
     if (isFutu) sym = sym.replace(/^US\./i, "");
     else sym = sym.replace(/USDT$/i, "");
     head.appendChild(el("span", "mk-sym", sym));
-    head.appendChild(el("span", "mk-perp", isFutu ? "美股" : "永续"));
+    head.appendChild(el("span", "mk-perp", isCrypto ? "加密" : isFutu ? "美股" : "永续"));
     const name = el("div", "mk-name", item.label || "");
 
     const foot = el("div", "mk-card-foot");
@@ -280,7 +281,7 @@ function buildWatchlist(meta) {
     const change = el("span", "chg-pill", "—");
     foot.appendChild(price);
     foot.appendChild(change);
-    const sub = el("div", "mk-watch-sub", isFutu ? "—" : "成交额 —");
+    const sub = el("div", "mk-watch-sub", isCrypto ? "24h" : isFutu ? "—" : "成交额 —");
 
     card.appendChild(head);
     card.appendChild(name);
@@ -420,6 +421,11 @@ function updateSnapshot(snap) {
     ref.change.className = "chg-pill " + upDown(t.change_pct);
     if (ref.provider === "futu") {
       ref.sub.textContent = SESSION_LABEL[t.session || ""] || "—";
+    } else if (ref.provider === "binance_futures") {
+      const fr = t.extra && t.extra.funding_rate;
+      ref.sub.textContent = (fr !== null && fr !== undefined)
+        ? `资金费 ${(Number(fr) * 100).toFixed(4)}%`
+        : "24h";
     } else {
       const tv = t.extra && t.extra.turnover;
       ref.sub.textContent = "成交额 " + (tv !== null && tv !== undefined ? "$" + fmtCompact(tv) : "—");
@@ -1017,13 +1023,10 @@ function renderSearchRow(item, query) {
     label = `${label} · ${item.name}`;
   }
   row.appendChild(el("span", "sr-name", label));
-  row.appendChild(el("span", "sr-tag", isBinance ? "永续" : (item.sec_type === "ETF" ? "ETF" : "股票")));
+  row.appendChild(el("span", "sr-tag", item.tag || (isBinance ? "永续" : (item.sec_type === "ETF" ? "ETF" : "股票"))));
 
   const action = el("button", "sr-action");
-  if (item.in_dashboard) {
-    action.textContent = "已在看板";
-    action.disabled = true;
-  } else if (item.in_watchlist) {
+  if (item.in_watchlist) {
     action.textContent = "− 移除";
     action.classList.add("remove");
   } else {
@@ -1031,7 +1034,6 @@ function renderSearchRow(item, query) {
   }
   action.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (item.in_dashboard && !item.in_watchlist) return;
     if (item.in_watchlist) removeWatchlist(item.key);
     else addWatchlist(item, query);
   });

@@ -2,11 +2,15 @@
 
 结构：
 {
-  "binance": [{"ticker": "BABA", "name": "阿里巴巴"}],
-  "futu":    [{"code": "US.BABA", "name": "阿里巴巴", "sec_type": "STOCK"}]
+  "binance": [{"ticker": "ACN", "name": "埃森哲", "source": "tradifi"}],
+  "futu":    [{"code": "US.ABNB", "name": "爱彼迎", "sec_type": "STOCK"}],
+  "refs":    ["NVDAUSDT.PERP", "BTCUSDT.PERP"],
+  "order":   ["NVDAUSDT.PERP", "ACNUSDT.WATCH", "BTCUSDT.PERP"]
 }
 
-只保存用户主动添加的标；内置清单（config/*.yaml）不在这里。
+- binance/futu：新增标的，会创建 *.WATCH 展示项；
+- refs：引用内置看板已有的 key，不重复订阅，仅加入「自选」分组；
+- order：自选区显示顺序（跨来源）。
 """
 from __future__ import annotations
 
@@ -20,7 +24,6 @@ log = logging.getLogger(__name__)
 
 DEFAULT_PATH = Path.home() / ".config" / "tboard" / "watchlist.json"
 _LOCK = threading.Lock()
-_EMPTY: dict[str, list] = {"binance": [], "futu": []}
 
 
 def path() -> Path:
@@ -29,20 +32,26 @@ def path() -> Path:
 
 def load() -> dict:
     p = path()
+    out = {"binance": [], "futu": [], "refs": [], "order": []}
     if not p.exists():
-        return {"binance": [], "futu": []}
+        return out
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001
         log.warning("读取自选失败 %s: %s", p, exc)
-        return {"binance": [], "futu": []}
-    out = {"binance": [], "futu": []}
+        return out
     for kind in ("binance", "futu"):
         rows = data.get(kind)
         if isinstance(rows, list):
             for row in rows:
                 if isinstance(row, dict):
                     out[kind].append(row)
+    refs = data.get("refs")
+    if isinstance(refs, list):
+        out["refs"] = [str(x) for x in refs if x]
+    order = data.get("order")
+    if isinstance(order, list):
+        out["order"] = [str(x) for x in order if x]
     return out
 
 
@@ -56,8 +65,19 @@ def _save(data: dict) -> None:
     os.chmod(p, 0o600)
 
 
+def key_for(kind: str, value: str) -> str:
+    value = str(value or "").upper().strip()
+    return f"{value}USDT.WATCH" if kind == "binance" else f"{value}.WATCH"
+
+
+def _append_order(data: dict, key: str) -> None:
+    order = data.setdefault("order", [])
+    if key not in order:
+        order.append(key)
+
+
 def add(kind: str, entry: dict) -> dict:
-    """添加一条自选；重复时返回原有记录。"""
+    """添加一条自选（新建 *.WATCH 展示项）；重复时返回原有记录。"""
     if kind not in ("binance", "futu"):
         raise ValueError("invalid kind")
     with _LOCK:
@@ -72,6 +92,7 @@ def add(kind: str, entry: dict) -> dict:
         row = dict(entry)
         row[key_field] = value
         data[kind].append(row)
+        _append_order(data, key_for(kind, value))
         _save(data)
         return row
 
@@ -90,6 +111,8 @@ def remove(kind: str, value: str) -> bool:
         ]
         if len(data[kind]) == before:
             return False
+        key = key_for(kind, value)
+        data["order"] = [k for k in data.get("order", []) if k != key]
         _save(data)
         return True
 
@@ -98,3 +121,32 @@ def has(kind: str, value: str) -> bool:
     key_field = "ticker" if kind == "binance" else "code"
     value = str(value or "").upper().strip()
     return any(str(r.get(key_field) or "").upper() == value for r in load()[kind])
+
+
+def add_ref(key: str) -> None:
+    """把内置看板里的 key 加入自选分组（不重复订阅）。"""
+    key = str(key or "").strip()
+    if not key:
+        return
+    with _LOCK:
+        data = load()
+        if key not in data["refs"]:
+            data["refs"].append(key)
+        _append_order(data, key)
+        _save(data)
+
+
+def remove_ref(key: str) -> bool:
+    key = str(key or "").strip()
+    with _LOCK:
+        data = load()
+        if key not in data["refs"]:
+            return False
+        data["refs"] = [k for k in data["refs"] if k != key]
+        data["order"] = [k for k in data.get("order", []) if k != key]
+        _save(data)
+        return True
+
+
+def has_ref(key: str) -> bool:
+    return str(key or "").strip() in load()["refs"]
