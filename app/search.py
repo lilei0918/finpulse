@@ -28,8 +28,12 @@ FUTU_CACHE_TTL = 60.0
 FUTU_MIN_INTERVAL = 3.0
 
 CRYPTO_NAMES: dict[str, str] = {
-    "BTC": "比特币", "ETH": "以太坊", "SOL": "Solana", "XRP": "XRP",
-    "BNB": "BNB", "TRX": "TRON", "HYPE": "Hyperliquid", "USDC": "USDC",
+    "BTC": "比特币", "ETH": "以太坊", "SOL": "Solana", "XRP": "XRP（瑞波）",
+    "BNB": "BNB（币安币）", "TRX": "TRON（波场）", "HYPE": "Hyperliquid", "USDC": "USDC（稳定币）",
+    "1000PEPE": "PEPE青蛙", "1000BONK": "BONK狗币", "DOGE": "狗狗币",
+    "WIF": "帽子狗WIF", "FARTCOIN": "放屁币", "PENGU": "冰企鹅",
+    "1000FLOKI": "Floki", "SPX": "SPX6900", "PUMP": "Pump.fun",
+    "BRETT": "BRETT Base", "MEW": "猫币MEW", "1000SHIB": "SHIB柴犬币",
 }
 UNDERLYING_TAG: dict[str, str] = {
     "EQUITY": "美股", "HK_EQUITY": "港股", "CN_EQUITY": "A股",
