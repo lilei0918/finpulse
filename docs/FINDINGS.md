@@ -541,4 +541,12 @@ systemctl --user start tboard-window.service
 - 1ms 消息附事件渠道/报道数、`https://1ms.news/events/{event.id}` 聚合页链接和原消息链接。
 - Telegram 单条上限 4096；`split_text()` 在 3800 字符处按换行/空格切分，连续发送，内容不截断。
 - 测试接口：`POST /api/telegram/test`。
+
+### 9.13 补齐 EquationNews 非主频道消息（2026-11-27）
+
+- 用户反馈 `pricechange` 的 AKEUSDT / BULLAUSDT 消息没有出现在 Tboard/Telegram。
+- 根因：EquationNews WebSocket 只推主频道，官方文档明确不含交易所公告和行情监控。
+- `EqnNews` 增加 REST 轮询任务：`GET /public/v1/news?channel=all&limit=50`，每 2 秒一次；新消息按 `no`/标题时间桶去重后广播 `news_eqn`。
+- 预加载使用 `broadcast=False`，轮询首次不会重复发送历史；之后的新价格异动会同时进入 Tboard 和 Telegram。
+- 已手动补发用户指出的 `eqn:17623`、`eqn:17624` 两条测试消息。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。

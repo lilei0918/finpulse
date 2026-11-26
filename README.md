@@ -151,7 +151,8 @@ curl -X DELETE http://127.0.0.1:8765/api/alerts/<id>
 
 - 1ms Key 只保存在后端 `~/.config/tboard/1ms_key`（600），**不会下发到前端**，也不会进入仓库。
 - 1ms 启动时 REST 预加载 80 条，之后 WebSocket 推送；断线重连带 `since_id` 补漏。
-- EquationNews 启动时 REST 预加载 50 条，之后 WebSocket 推送；每 30 秒发送 `ping`，断线指数退避。
+- EquationNews 启动时 REST 预加载 50 条，主频道走 WebSocket；**价格异动/币安公告/韩所等非主频道每 2 秒 REST 轮询补齐**，避免漏掉 `pricechange` 消息。
+- EquationNews WebSocket 每 30 秒发送 `ping`，断线指数退避。
 - 两个来源各自维护连接状态；顶部 `1ms` / `EQN` 小标签绿色表示已连接。
 - 资讯按时间合并排序，显示来源、时间、利好/利空（1ms 提供）、重要度、币种和标题；点击打开原文。
 - 调试接口：`curl http://127.0.0.1:8765/api/live-news`。
@@ -161,6 +162,7 @@ curl -X DELETE http://127.0.0.1:8765/api/alerts/<id>
 当前配置为**两个来源的全部新消息**都推送：
 
 - 1ms.news + EquationNews 的每一条新推送
+- EquationNews 主频道由 WebSocket 推送，价格异动/公告等由 REST 每 2 秒补齐，也会转发
 - 预加载历史不会重复发 Telegram
 - 同一消息 ID 去重
 - 每条间隔 1.1 秒，避免超过 Telegram 单会话频率限制

@@ -317,6 +317,7 @@ class EqnNews:
         self.connected = False
         self.last_error = ""
         self._task: Optional[asyncio.Task] = None
+        self._poll_task: Optional[asyncio.Task] = None
         self._stopping = False
 
     def snapshot(self, limit: int = 60) -> dict[str, Any]:
@@ -329,15 +330,36 @@ class EqnNews:
 
     async def start(self) -> None:
         await self._fetch_recent()
-        self._task = asyncio.create_task(self._run(), name="eqn-news")
+        self._task = asyncio.create_task(self._run(), name="eqn-news-ws")
+        self._poll_task = asyncio.create_task(self._poll(), name="eqn-news-poll")
         log.info("EquationNews 实时消息已启动")
 
     async def stop(self) -> None:
         self._stopping = True
-        if self._task is not None:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
-            self._task = None
+        for task in (self._task, self._poll_task):
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self._task = None
+        self._poll_task = None
+
+    async def _poll(self) -> None:
+        """WS 只推主频道；价格异动/公告等频道靠 REST 每 2 秒补齐。"""
+        await asyncio.sleep(2)
+        while not self._stopping:
+            try:
+                r = await self.http.get(f"{EQN_API}/news", params={"channel": "all", "limit": 50})
+                r.raise_for_status()
+                rows = (r.json() or {}).get("items")
+                if isinstance(rows, list):
+                    # 旧的在前，保持和新消息一致的入队顺序
+                    for raw in reversed(rows):
+                        self._add(_eqn_compact(raw))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.warning("EquationNews REST 轮询失败: %s", exc)
+            await asyncio.sleep(2)
 
     async def _fetch_recent(self) -> None:
         try:
