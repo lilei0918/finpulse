@@ -351,8 +351,23 @@ a { color: var(--blue); text-decoration: none; }
 .dock-bar .dim { margin-left: auto; }
 .dock-actions { display: flex; align-items: center; gap: 5px; }
 .dock-empty { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: calc(11px * var(--font-scale)); }
-.chart-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chart-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chart-toolbar { flex: none; height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.chart-indicators { flex: none; height: 24px; display: flex; align-items: center; gap: 3px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.chart-indicators .ci-label { font-size: calc(8.5px * var(--font-scale)); color: var(--dim); margin-right: 2px; }
+.chart-indicators button { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 3px; padding: 1px 4px; font-family: var(--mono); font-size: calc(8px * var(--font-scale)); line-height: 1.2; }
+.chart-indicators button.on { border-color: var(--line-2); background: var(--panel-2); color: var(--text-2); }
+.chart-indicators button.ci-log.on { color: var(--accent); border-color: rgba(240,185,11,.38); background: rgba(240,185,11,.08); }
+.chart-indicators .ci-hint { margin-left: auto; font-size: calc(8px * var(--font-scale)); color: var(--dim); }
+.chart-ohlc { position: absolute; z-index: 6; top: 60px; left: 8px; max-width: calc(100% - 16px); pointer-events: none; padding: 4px 6px; border: 1px solid rgba(120,140,170,.22); border-radius: 5px; background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(3px); box-shadow: 0 4px 14px rgba(0,0,0,.08); font-family: var(--mono); font-size: calc(8.5px * var(--font-scale)); line-height: 1.35; }
+.ohlc-head { display: flex; align-items: baseline; gap: 6px; color: var(--muted); white-space: nowrap; }
+.ohlc-head b { color: var(--text-2); font-family: var(--ui); font-size: calc(9px * var(--font-scale)); }
+.ohlc-head em { font-style: normal; font-weight: 700; }
+.ohlc-row { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--muted); white-space: nowrap; }
+.ohlc-row span { display: inline-flex; align-items: baseline; gap: 3px; }
+.ohlc-row b { color: var(--text-2); font-weight: 600; }
+.chart-ohlc .up { color: var(--up-red); }
+.chart-ohlc .down { color: var(--down-green); }
 .chart-sym { font-family: var(--mono); font-size: calc(11px * var(--font-scale)); font-weight: 700; }
 .intervals { display: flex; gap: 1px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
 .intervals button { border: 0; background: transparent; color: var(--muted); padding: 2px 5px; font-size: calc(9px * var(--font-scale)); }

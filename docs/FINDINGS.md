@@ -559,4 +559,16 @@ systemctl --user start tboard-window.service
 - 全部 97 处 `font-size: Xpx` 改为 `calc(Xpx * var(--font-scale))`，字号设置同时作用于顶栏、卡片、资讯、弹窗等界面文字。
 - K 线 `layout.fontFamily` / `layout.fontSize` 同步 CSS 变量；App 修改字体时派发 `tboard-font` 事件，图表即时 applyOptions。
 - `index.html` 在首屏前读取 localStorage，减少字体/字号闪烁。
+
+### 9.15 K 线十字光标信息与均线/对数坐标（2026-11-27）
+
+- `ChartPanel` 订阅 `subscribeCrosshairMove`：
+  - 光标移动只在 K 线 time 变化时更新 React state，避免高频重绘。
+  - 左上方 `.chart-ohlc` 显示：时间、开/高/低/收、较前收涨跌幅、实体涨跌幅、振幅、成交量。
+  - 光标移出图表后回退显示最新 K 线；实时 tick 会同步更新最新 K 线信息。
+- 新增 MA5/MA10/MA20/MA60 线，默认关闭，工具栏第二行可独立开关；颜色分别为金/蓝/紫/绿。
+- MA 在历史数据加载后计算，tick 更新时重算当前序列。
+- 新增「对数」坐标按钮，通过 `priceScale("right").mode = PriceScaleMode.Logarithmic` 切换。
+- `.chart-ohlc` 使用半透明背景、等宽字体、`pointer-events:none`，不阻挡图表鼠标操作。
+- 实测 1421 窗口光标信息显示正常，MA5/对数开关可同时启用。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。

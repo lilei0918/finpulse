@@ -1,12 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createChart, LineStyle, type IChartApi, type ISeriesApi } from "lightweight-charts";
-import { ExternalLink, Maximize2, RefreshCw } from "lucide-react";
+import { createChart, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi } from "lightweight-charts";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
-import { displaySymbol, useApp } from "./store";
+import { displaySymbol, fmtCompact, fmtPrice, useApp } from "./store";
 import type { Alert, MetaItem } from "./types";
 
 const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "1d"] as const;
 const SECONDS: Record<string, number> = { "1m": 60, "3m": 180, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+
+type Candle = {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+};
+
+const MA_DEFS = [
+  { key: "ma5", period: 5, color: "#f0b90b" },
+  { key: "ma10", period: 10, color: "#5b8cff" },
+  { key: "ma20", period: 20, color: "#a78bfa" },
+  { key: "ma60", period: 60, color: "#12c98b" },
+] as const;
+
+type MaKey = (typeof MA_DEFS)[number]["key"];
+
+function candleTimeText(time: number, interval: string): string {
+  const d = new Date(time * 1000);
+  const date = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (interval === "1d") return date;
+  return `${date} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
 
 function palette(theme: "dark" | "light") {
   return theme === "light"
@@ -23,15 +48,42 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const maRef = useRef<Partial<Record<MaKey, ISeriesApi<"Line">>>>({});
+  const candleMapRef = useRef<Map<number, Candle>>(new Map());
+  const candleListRef = useRef<Candle[]>([]);
+  const hoverTimeRef = useRef<number | null>(null);
   const linesRef = useRef<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedSource, setFeedSource] = useState<string | null>(null);
   const [feedCache, setFeedCache] = useState<string | null>(null);
+  const [latest, setLatest] = useState<Candle | null>(null);
+  const [hovered, setHovered] = useState<Candle | null>(null);
+  const [maEnabled, setMaEnabled] = useState<Record<MaKey, boolean>>({
+    ma5: false, ma10: false, ma20: false, ma60: false,
+  });
+  const [logScale, setLogScale] = useState(false);
   const theme = useApp((s) => s.theme);
   const tick = useApp((s) => s.ticks[item.key]);
 
   const priceAlerts = useMemo(() => alerts.filter((a) => a.key === item.key && a.kind === "price"), [alerts, item.key]);
+
+  const updateMaSeries = (data: Candle[]) => {
+    for (const def of MA_DEFS) {
+      const series = maRef.current[def.key];
+      if (!series) continue;
+      const values: { time: any; value: number }[] = [];
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) {
+        sum += data[i].close;
+        if (i >= def.period) sum -= data[i - def.period].close;
+        if (i >= def.period - 1) {
+          values.push({ time: data[i].time as any, value: sum / def.period });
+        }
+      }
+      series.setData(values);
+    }
+  };
 
   useEffect(() => {
     const el = host.current;
@@ -59,9 +111,21 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     });
     const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" } });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    const maSeries: Partial<Record<MaKey, ISeriesApi<"Line">>> = {};
+    for (const def of MA_DEFS) {
+      maSeries[def.key] = chart.addLineSeries({
+        color: def.color,
+        lineWidth: 1,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+        visible: false,
+      });
+    }
     chartRef.current = chart;
     candleRef.current = candles;
     volRef.current = vol;
+    maRef.current = maSeries;
     const ro = new ResizeObserver(() => {
       if (host.current) chart.applyOptions({ width: host.current.clientWidth, height: height ?? host.current.clientHeight });
     });
@@ -72,6 +136,9 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
       chartRef.current = null;
       candleRef.current = null;
       volRef.current = null;
+      maRef.current = {};
+      candleMapRef.current = new Map();
+      candleListRef.current = [];
       linesRef.current = [];
     };
   }, [item.key, interval, height]);
@@ -104,6 +171,36 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
   }, []);
 
   useEffect(() => {
+    for (const def of MA_DEFS) {
+      maRef.current[def.key]?.applyOptions({ visible: !!maEnabled[def.key] });
+    }
+  }, [maEnabled, item.key, interval]);
+
+  useEffect(() => {
+    chartRef.current?.priceScale("right").applyOptions({
+      mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
+    });
+  }, [logScale, item.key, interval]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const handler = (param: any) => {
+      if (param.time == null) {
+        hoverTimeRef.current = null;
+        setHovered(null);
+        return;
+      }
+      const time = Number(param.time);
+      if (hoverTimeRef.current === time) return;
+      hoverTimeRef.current = time;
+      setHovered(candleMapRef.current.get(time) || null);
+    };
+    chart.subscribeCrosshairMove(handler);
+    return () => chart.unsubscribeCrosshairMove(handler);
+  }, [item.key, interval]);
+
+  useEffect(() => {
     const el = host.current;
     if (!el || !onQuickAlert) return;
     const handler = (event: MouseEvent) => {
@@ -124,15 +221,24 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     setError(null);
     setFeedSource(null);
     setFeedCache(null);
+    setLatest(null);
+    setHovered(null);
+    hoverTimeRef.current = null;
+    candleMapRef.current = new Map();
+    candleListRef.current = [];
     fetchKlines(item, interval, 500)
       .then(({ bars, source, cache }) => {
         if (cancelled || !candleRef.current || !volRef.current) return;
         setFeedSource(source);
         setFeedCache(cache);
-        const data = bars.map((r) => ({ time: Math.floor(Number(r[0]) / 1000) as any, open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] }));
-        candleRef.current.setData(data);
+        const data: Candle[] = bars.map((r) => ({ time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] }));
+        candleRef.current.setData(data as any);
+        candleMapRef.current = new Map(data.map((d) => [d.time, d]));
+        candleListRef.current = data;
+        setLatest(data[data.length - 1] || null);
+        updateMaSeries(data);
         const p = palette(useApp.getState().theme);
-        volRef.current.setData(data.map((d) => ({ time: d.time, value: d.volume, color: d.close >= d.open ? `${p.up}66` : `${p.down}66` })));
+        volRef.current.setData(data.map((d) => ({ time: d.time as any, value: d.volume, color: d.close >= d.open ? `${p.up}66` : `${p.down}66` })));
         if (data.length) {
           const n = Math.min(120, data.length);
           chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - n), to: data.length + 1 });
@@ -176,19 +282,51 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     const bucket = Math.floor(Date.now() / 1000 / SECONDS[interval]) * SECONDS[interval];
     const last = all[all.length - 1];
     const price = Number(tick.price);
+    const prevVolume = candleMapRef.current.get(last.time)?.volume ?? 0;
+    let updated: Candle;
     if (bucket <= last.time) {
-      series.update({ ...last, close: price, high: Math.max(last.high, price), low: Math.min(last.low, price) });
+      updated = {
+        time: last.time,
+        open: last.open,
+        high: Math.max(last.high, price),
+        low: Math.min(last.low, price),
+        close: price,
+        volume: prevVolume,
+      };
+      series.update(updated as any);
     } else {
-      const bar = { time: bucket as any, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price };
-      series.update(bar);
+      updated = {
+        time: bucket,
+        open: last.close,
+        high: Math.max(last.close, price),
+        low: Math.min(last.close, price),
+        close: price,
+        volume: 0,
+      };
+      series.update(updated as any);
       vol.update({ time: bucket as any, value: 0, color: "rgba(240,75,90,.4)" });
     }
+    const list = candleListRef.current;
+    if (list.length && list[list.length - 1].time === updated.time) list[list.length - 1] = updated;
+    else list.push(updated);
+    candleMapRef.current.set(updated.time, updated);
+    setLatest(updated);
+    setHovered((current) => (current && current.time === updated.time ? updated : current));
+    updateMaSeries(series.data() as unknown as Candle[]);
   }, [tick, interval]);
 
   const binanceUrl = String(item.source).startsWith("binance")
     ? `https://www.binance.com/zh-CN/futures/${encodeURIComponent(item.symbol)}`
     : null;
   const tvUrl = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent((item.source === "futu" ? "NASDAQ:" + item.symbol.replace(/^US\./i, "") : "BINANCE:" + item.symbol + ".P"))}`;
+  const shown = hovered || latest;
+  const shownIndex = shown ? candleListRef.current.findIndex((c) => c.time === shown.time) : -1;
+  const prevClose = shownIndex > 0 ? candleListRef.current[shownIndex - 1]?.close : null;
+  const basePrice = prevClose ?? shown?.open ?? 0;
+  const changePct = shown && basePrice ? ((shown.close - basePrice) / basePrice) * 100 : 0;
+  const bodyPct = shown && shown.open ? ((shown.close - shown.open) / shown.open) * 100 : 0;
+  const amplitude = shown && basePrice ? ((shown.high - shown.low) / basePrice) * 100 : 0;
+  const candleClass = shown && shown.close >= shown.open ? "up" : "down";
 
   return (
     <div className={`chart-panel ${compact ? "compact" : ""}`}>
@@ -211,6 +349,39 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
         {loading && <span className="chart-load"><RefreshCw size={11} className="spin" /> 加载中</span>}
         {error && <span className="chart-error">{error}</span>}
       </div>
+      <div className="chart-indicators">
+        <span className="ci-label">均线</span>
+        {MA_DEFS.map((def) => (
+          <button
+            key={def.key}
+            className={maEnabled[def.key] ? "on" : ""}
+            style={maEnabled[def.key] ? { color: def.color } : undefined}
+            onClick={() => setMaEnabled((prev) => ({ ...prev, [def.key]: !prev[def.key] }))}
+          >MA{def.period}</button>
+        ))}
+        <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
+        <span className="ci-hint">右键 K 线设提醒</span>
+      </div>
+      {shown && (
+        <div className="chart-ohlc" title={hovered ? "光标所在 K 线" : "最新 K 线"}>
+          <div className="ohlc-head">
+            <b>{hovered ? "光标" : "最新"}</b>
+            <span>{candleTimeText(shown.time, interval)}</span>
+            <em className={candleClass} title="较前收涨跌幅">{changePct >= 0 ? "+" : ""}{changePct.toFixed(2)}%</em>
+          </div>
+          <div className="ohlc-row">
+            <span>开<b>{fmtPrice(shown.open)}</b></span>
+            <span>高<b>{fmtPrice(shown.high)}</b></span>
+            <span>低<b>{fmtPrice(shown.low)}</b></span>
+            <span>收<b className={candleClass}>{fmtPrice(shown.close)}</b></span>
+          </div>
+          <div className="ohlc-row">
+            <span>实体<b className={candleClass}>{bodyPct >= 0 ? "+" : ""}{bodyPct.toFixed(2)}%</b></span>
+            <span>振幅<b>{amplitude.toFixed(2)}%</b></span>
+            <span>量<b>{fmtCompact(shown.volume)}</b></span>
+          </div>
+        </div>
+      )}
       <div className="chart-host" ref={host} style={height ? { height } : undefined} />
     </div>
   );
