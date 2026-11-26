@@ -52,6 +52,29 @@
 顶栏显示主要交易时区时间（每秒刷新，按系统时间自动换算）：
 `本地 / 美东 / UTC`；独立胶囊背景、等宽粗体，本地时间用黄色强调。
 
+### 界面字体与字号
+
+设置 →「界面字体」可选：
+
+- **霞鹜文楷**（LXGW WenKai Screen，默认）
+- 系统字体
+- 黑体（Noto Sans CJK）
+
+设置 →「字号」可选：
+
+- 小：90%
+- 标准：100%
+- 大：112%
+- 特大：125%
+
+字体和字号保存在 `localStorage: tboard_ui_v1`，重启恢复；K 线坐标轴文字也会同步字体和字号。
+
+霞鹜文楷来自 <https://github.com/lxgw/LxgwWenKai>。本机已安装 `LXGW WenKai Screen`；未安装时自动回退到系统字体。NixOS 可安装：
+
+```bash
+nix profile install nixpkgs#lxgw-wenkai-screen
+```
+
 ### K 线与主题
 
 - 首次使用 K 线周期 **3 分钟**，默认**不开启任何 MA**；在任一张图切换周期，另一张会自动同步为同一周期。

@@ -549,4 +549,14 @@ systemctl --user start tboard-window.service
 - `EqnNews` 增加 REST 轮询任务：`GET /public/v1/news?channel=all&limit=50`，每 2 秒一次；新消息按 `no`/标题时间桶去重后广播 `news_eqn`。
 - 预加载使用 `broadcast=False`，轮询首次不会重复发送历史；之后的新价格异动会同时进入 Tboard 和 Telegram。
 - 已手动补发用户指出的 `eqn:17623`、`eqn:17624` 两条测试消息。
+
+### 9.14 界面字体与字号设置（2026-11-27）
+
+- `tboard_ui_v1` 新增 `fontFamily` / `fontScale`：
+  - `fontFamily`: `wenkai` / `system` / `sans`
+  - `fontScale`: `0.9` / `1` / `1.12` / `1.25`
+- 默认 `wenkai`，CSS 字体族优先 `LXGW WenKai Screen`、`LXGW WenKai`（GitHub: lxgw/LxgwWenKai），未安装时回退 Noto/系统。
+- 全部 97 处 `font-size: Xpx` 改为 `calc(Xpx * var(--font-scale))`，字号设置同时作用于顶栏、卡片、资讯、弹窗等界面文字。
+- K 线 `layout.fontFamily` / `layout.fontSize` 同步 CSS 变量；App 修改字体时派发 `tboard-font` 事件，图表即时 applyOptions。
+- `index.html` 在首屏前读取 localStorage，减少字体/字号闪烁。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。

@@ -5,7 +5,7 @@ import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel } from "./Chart";
 import { DEFAULT_GROUP, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
-import { readUiPrefs, writeUiPrefs, type CardSize, type ChartSlot } from "./prefs";
+import { readUiPrefs, writeUiPrefs, type CardSize, type ChartSlot, type FontFamily, type FontScale } from "./prefs";
 import {
   WATCH_GROUP_ORDER,
   displaySymbol,
@@ -583,8 +583,10 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   );
 }
 
-function SettingsModal({ cardSize, setCardSize }: {
+function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale }: {
   cardSize: CardSize; setCardSize: (size: CardSize) => void;
+  fontFamily: FontFamily; setFontFamily: (font: FontFamily) => void;
+  fontScale: FontScale; setFontScale: (scale: FontScale) => void;
 }) {
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
@@ -597,13 +599,23 @@ function SettingsModal({ cardSize, setCardSize }: {
         <div className="modal-head"><h3>设置</h3><button className="icon-btn" onClick={() => setOpen(false)}><X size={14} /></button></div>
         <div className="settings-body">
           <div className="setting-row"><span>主题</span><div className="seg"><button className={theme === "dark" ? "on" : ""} onClick={() => setTheme("dark")}>深色</button><button className={theme === "light" ? "on" : ""} onClick={() => setTheme("light")}>浅色</button></div></div>
+          <div className="setting-row"><span>界面字体</span><div className="seg">
+            {([["wenkai", "霞鹜文楷"], ["system", "系统"], ["sans", "黑体"]] as [FontFamily, string][]).map(([v, label]) => (
+              <button key={v} className={fontFamily === v ? "on" : ""} onClick={() => setFontFamily(v)}>{label}</button>
+            ))}
+          </div></div>
+          <div className="setting-row"><span>字号</span><div className="seg">
+            {([[0.9, "小"], [1, "标准"], [1.12, "大"], [1.25, "特大"]] as [FontScale, string][]).map(([v, label]) => (
+              <button key={v} className={fontScale === v ? "on" : ""} onClick={() => setFontScale(v)}>{label}</button>
+            ))}
+          </div></div>
           <div className="setting-row"><span>自选卡片</span><div className="seg">
             {([["auto", "自动"], ["small", "小"], ["medium", "中"], ["large", "大"]] as [CardSize, string][]).map(([v, label]) => (
               <button key={v} className={cardSize === v ? "on" : ""} onClick={() => setCardSize(v)}>{label}</button>
             ))}
           </div></div>
           <div className="setting-row"><span>默认 K 线</span><b className="mono">3m · 无 MA</b></div>
-          <div className="setting-note">提醒由后端常驻监控并保存到本地；窗口打开时额外提供声音、弹窗和系统通知。</div>
+          <div className="setting-note">霞鹜文楷（LXGW WenKai Screen）需系统已安装；未安装时自动回退到系统字体。字号会同步放大界面文字。</div>
         </div>
       </div>
     </div>
@@ -673,6 +685,8 @@ export default function App() {
   const [intervalBottom, setIntervalBottom] = useState(initialUi.intervalTop);
   const [activeSlot, setActiveSlot] = useState<ChartSlot>(initialUi.activeSlot);
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
+  const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
+  const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
   const [groups, setGroups] = useState<GroupConfig>(readGroups);
   const [groupOpen, setGroupOpen] = useState(false);
   const [bulkMode, setBulkMode] = useState(false);
@@ -685,8 +699,13 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => init(), [init]);
   useEffect(() => {
-    writeUiPrefs({ chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, cardSize });
-  }, [chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, cardSize]);
+    writeUiPrefs({ chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, cardSize, fontFamily, fontScale });
+  }, [chartTop, chartBottom, intervalTop, intervalBottom, activeSlot, tab, category, cardSize, fontFamily, fontScale]);
+  useEffect(() => {
+    document.documentElement.dataset.font = fontFamily;
+    document.documentElement.style.setProperty("--font-scale", String(fontScale));
+    window.dispatchEvent(new Event("tboard-font"));
+  }, [fontFamily, fontScale]);
   useEffect(() => { writeGroups(groups); }, [groups]);
   useEffect(() => {
     if (!bulkMode) setSelectedCards(new Set());
@@ -967,7 +986,7 @@ export default function App() {
       <AlertModal />
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
-      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} />
+      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
     </div>
   );

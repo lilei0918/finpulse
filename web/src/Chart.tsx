@@ -37,10 +37,16 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     const el = host.current;
     if (!el) return;
     const p = palette(theme);
+    const rootStyle = getComputedStyle(document.documentElement);
+    const fontScale = parseFloat(rootStyle.getPropertyValue("--font-scale")) || 1;
     const chart = createChart(el, {
       width: el.clientWidth || 600,
       height: (height ?? el.clientHeight) || 300,
-      layout: { background: { color: p.bg }, textColor: p.text },
+      layout: {
+        background: { color: p.bg }, textColor: p.text,
+        fontFamily: rootStyle.getPropertyValue("--ui").trim(),
+        fontSize: Math.round(12 * fontScale),
+      },
       grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
       timeScale: { borderColor: p.border, timeVisible: true, secondsVisible: false },
       rightPriceScale: { borderColor: p.border },
@@ -81,6 +87,21 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     });
     candleRef.current?.applyOptions({ upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down });
   }, [theme]);
+
+  useEffect(() => {
+    const apply = () => {
+      const rootStyle = getComputedStyle(document.documentElement);
+      const scale = parseFloat(rootStyle.getPropertyValue("--font-scale")) || 1;
+      chartRef.current?.applyOptions({
+        layout: {
+          fontFamily: rootStyle.getPropertyValue("--ui").trim(),
+          fontSize: Math.round(12 * scale),
+        },
+      });
+    };
+    window.addEventListener("tboard-font", apply);
+    return () => window.removeEventListener("tboard-font", apply);
+  }, []);
 
   useEffect(() => {
     const el = host.current;

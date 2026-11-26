@@ -1,6 +1,8 @@
 export type ChartSlot = "top" | "bottom";
 export type Tab = "watch" | "futu";
 export type CardSize = "auto" | "small" | "medium" | "large";
+export type FontFamily = "wenkai" | "system" | "sans";
+export type FontScale = 0.9 | 1 | 1.12 | 1.25;
 
 export interface UiPrefs {
   chartTop: string | null;
@@ -11,6 +13,8 @@ export interface UiPrefs {
   tab: Tab;
   category: string;
   cardSize: CardSize;
+  fontFamily: FontFamily;
+  fontScale: FontScale;
 }
 
 const STORAGE_KEY = "tboard_ui_v1";
@@ -24,6 +28,8 @@ const DEFAULTS: UiPrefs = {
   tab: "watch",
   category: "全部",
   cardSize: "auto",
+  fontFamily: "wenkai",
+  fontScale: 1,
 };
 
 function asString(value: unknown): string | null {
@@ -42,6 +48,8 @@ export function readUiPrefs(): UiPrefs {
       tab: raw.tab === "futu" ? "futu" : "watch",
       category: asString(raw.category) || DEFAULTS.category,
       cardSize: ["small", "medium", "large"].includes(raw.cardSize) ? raw.cardSize : "auto",
+      fontFamily: ["wenkai", "system", "sans"].includes(raw.fontFamily) ? raw.fontFamily : "wenkai",
+      fontScale: [0.9, 1, 1.12, 1.25].includes(raw.fontScale) ? raw.fontScale : 1,
     };
   } catch {
     return { ...DEFAULTS };
