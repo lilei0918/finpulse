@@ -32,6 +32,7 @@ const state = {
   futuOrder: [],
   userRefs: {},
   userOrder: [],
+  userGroups: {},
   knownStocks: new Set(),
   searchTimer: null,
   searchSeq: 0,
@@ -210,56 +211,127 @@ function buildFutu(meta) {
 
 // ---------------- 自选 ----------------
 
+const WATCH_GROUP_ORDER = [
+  "加密货币·主流",
+  "加密货币·Meme",
+  "美股·杠杆ETF",
+  "美股·ETF",
+  "美股·个股",
+  "港股",
+  "A股",
+  "商品",
+  "盘前",
+  "韩国",
+];
+const LEVERAGED_WATCH = new Set([
+  "SOXLUSDT", "SOXSUSDT", "TQQQUSDT", "SQQQUSDT", "UVXYUSDT", "MUUUSDT",
+]);
+const MEME_RE = /(PEPE|BONK|DOGE|WIF|FARTCOIN|PENGU|FLOKI|SPX|PUMP|BRETT|MEW|SHIB)/;
+
+function watchGroup(item) {
+  const tag = item.tag || "";
+  const sym = String(item.symbol || "").toUpperCase();
+  if (tag === "加密" || item.market === "crypto") {
+    return MEME_RE.test(sym) ? "加密货币·Meme" : "加密货币·主流";
+  }
+  if (tag === "韩国") return "韩国";
+  if (tag === "港股") return "港股";
+  if (tag === "A股") return "A股";
+  if (tag === "商品") return "商品";
+  if (tag === "盘前") return "盘前";
+  if (tag === "美股" || tag === "美国" || tag === "永续" || item.market === "us" || item.market === "us_perp") {
+    if (LEVERAGED_WATCH.has(sym)) return "美股·杠杆ETF";
+    if (sym === "QQQUSDT") return "美股·ETF";
+    return "美股·个股";
+  }
+  return "美股·个股";
+}
+
+function groupTitle(name) {
+  return name.replace("·", " · ");
+}
+
 function buildWatchlist(meta) {
   const group = (meta.groups || []).find((g) => g.id === "user:watchlist");
   const keys = group ? group.keys : [];
   state.userOrder = keys;
-  const grid = document.getElementById("user-grid");
-  grid.innerHTML = "";
   state.userRefs = {};
+  state.userGroups = {};
+  const host = document.getElementById("user-groups");
+  host.innerHTML = "";
 
+  const byGroup = new Map();
   for (const key of keys) {
     const item = meta.items[key];
     if (!item) continue;
-    const isFutu = item.source === "futu";
-    const isCrypto = item.market === "crypto" || item.source === "binance_futures";
-    const card = el("div", "mk-card mk-watch-card");
-    card.dataset.key = key;
+    const g = watchGroup(item);
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push(key);
+  }
 
-    const remove = el("button", "mk-remove", "×");
-    remove.title = "移除自选";
-    remove.addEventListener("click", (e) => {
-      e.stopPropagation();
-      removeWatchlist(key);
-    });
-    card.appendChild(remove);
+  for (const groupName of WATCH_GROUP_ORDER) {
+    const gkeys = byGroup.get(groupName) || [];
+    if (!gkeys.length) continue;
+    const section = el("section", "watch-group");
+    section.dataset.group = groupName;
+    const head = el("div", "watch-group-head");
+    head.appendChild(el("h4", null, groupTitle(groupName)));
+    const countEl = el("span", "watch-group-count", String(gkeys.length));
+    head.appendChild(countEl);
+    const grid = el("div", "mk-grid");
+    section.appendChild(head);
+    section.appendChild(grid);
+    host.appendChild(section);
+    state.userGroups[groupName] = { section, grid, countEl, keys: gkeys.slice() };
 
-    const head = el("div", "mk-card-head");
-    const sym = String(item.symbol || key);
-    head.appendChild(el("span", "mk-sym", sym));
-    head.appendChild(el("span", "mk-perp", item.tag || (isCrypto ? "加密" : isFutu ? "美股" : "永续")));
-    const name = el("div", "mk-name", item.label || "");
+    for (const key of gkeys) {
+      const item = meta.items[key];
+      if (!item) continue;
+      const isFutu = item.source === "futu";
+      const isCrypto = item.market === "crypto" || item.source === "binance_futures";
+      const card = el("div", "mk-card mk-watch-card");
+      card.dataset.key = key;
+      card.dataset.group = groupName;
 
-    const foot = el("div", "mk-card-foot");
-    const price = el("span", "mk-price", "—");
-    const change = el("span", "chg-pill", "—");
-    foot.appendChild(price);
-    foot.appendChild(change);
-    const sub = el("div", "mk-watch-sub", isCrypto ? "24h" : isFutu ? "—" : "成交额 —");
+      const remove = el("button", "mk-remove", "×");
+      remove.title = "移除自选";
+      remove.addEventListener("click", (e) => {
+        e.stopPropagation();
+        removeWatchlist(key);
+      });
+      card.appendChild(remove);
 
-    card.appendChild(head);
-    card.appendChild(name);
-    card.appendChild(foot);
-    card.appendChild(sub);
-    card.addEventListener("click", () => openKline(key));
-    grid.appendChild(card);
+      const headEl = el("div", "mk-card-head");
+      const sym = String(item.symbol || key);
+      headEl.appendChild(el("span", "mk-sym", sym));
+      const tagText = item.tag || (isCrypto ? "加密" : isFutu ? "美股" : "永续");
+      const tagEl = el("span", "mk-perp", tagText);
+      tagEl.dataset.tag = tagText;
+      headEl.appendChild(tagEl);
+      const name = el("div", "mk-name", item.label || "");
 
-    state.userRefs[key] = {
-      card, price, change, sub,
-      provider: item.source,
-      sym: sym.toLowerCase(),
-      name: (item.label || "").toLowerCase(),
-    };
+      const foot = el("div", "mk-card-foot");
+      const price = el("span", "mk-price", "—");
+      const change = el("span", "chg-pill", "—");
+      foot.appendChild(price);
+      foot.appendChild(change);
+      const sub = el("div", "mk-watch-sub", isCrypto ? "24h" : isFutu ? "—" : "成交额 —");
+
+      card.appendChild(headEl);
+      card.appendChild(name);
+      card.appendChild(foot);
+      card.appendChild(sub);
+      card.addEventListener("click", () => openKline(key));
+      grid.appendChild(card);
+
+      state.userRefs[key] = {
+        card, price, change, sub,
+        provider: item.source,
+        group: groupName,
+        sym: sym.toLowerCase(),
+        name: (item.label || "").toLowerCase(),
+      };
+    }
   }
 
   document.getElementById("user-count").textContent = String(keys.length);
@@ -290,6 +362,15 @@ function applyVisibility() {
     ref.card.style.display = show ? "" : "none";
     if (show) ushown++;
   }
+  for (const [, g] of Object.entries(state.userGroups)) {
+    let shown = 0;
+    for (const key of g.keys) {
+      const ref = state.userRefs[key];
+      if (ref && ref.card.style.display !== "none") shown++;
+    }
+    g.countEl.textContent = `${shown}/${g.keys.length}`;
+    g.section.style.display = shown > 0 ? "" : "none";
+  }
   document.getElementById("user-count").textContent = String(ushown);
   document.getElementById("user-empty").classList.toggle(
     "hidden", ushown > 0 || state.userOrder.length > 0
@@ -303,7 +384,7 @@ function watchTurnover(key) {
   return Number(v);
 }
 
-// 自选按成交额倒序；每 10 秒重排一次，避免每 2.5 秒跳动。
+// 自选按类型分组，组内按成交额倒序；每 10 秒重排一次，避免每 2.5 秒跳动。
 function sortWatchlistByTurnover() {
   const keys = state.userOrder.slice().sort((a, b) => {
     const va = watchTurnover(a);
@@ -311,11 +392,16 @@ function sortWatchlistByTurnover() {
     if (va === vb) return a.localeCompare(b);
     return vb - va;
   });
-  const grid = document.getElementById("user-grid");
-  if (!grid) return;
+  for (const g of Object.values(state.userGroups)) {
+    g.grid.innerHTML = "";
+    g.keys = [];
+  }
   for (const key of keys) {
     const ref = state.userRefs[key];
-    if (ref) grid.appendChild(ref.card);
+    const g = ref && state.userGroups[ref.group];
+    if (!g) continue;
+    g.grid.appendChild(ref.card);
+    g.keys.push(key);
   }
   state.userOrder = keys;
 }

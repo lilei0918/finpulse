@@ -323,7 +323,13 @@ WS_SPOT   = wss://data-stream.binance.vision/stream
   - 前端每 **10 秒**按 `turnover DESC` 重排一次，避免 2.5 秒刷新时卡片持续跳动；
   - 卡片底部统一显示 `成交额 $x`，富途追加盘前/盘后，加密追加资金费率。
 - 顶部涨跌家数改为统计自选列表。
-- 搜索框保留；移除旧的「成交额/涨跌幅/价格/名称」排序 tab（自选固定成交额倒序）。
+- 搜索框保留；移除旧的「成交额/涨跌幅/价格/名称」排序 tab。
+- 自选改为**按类型分组**，组内按成交额倒序：
+  `加密货币·主流 / 加密货币·Meme / 美股·杠杆ETF / 美股·ETF / 美股·个股 / 港股 / A股 / 商品 / 盘前 / 韩国`。
+- 中文名称 `13px/600` 突出显示；地区标签着色：美股青、港股紫、A股橙、韩国蓝、商品金、盘前橙红、加密黄。
+- 新增 Meme 组（官方合约代码）：
+  `1000PEPE / 1000BONK / DOGE / WIF / FARTCOIN / PENGU / 1000FLOKI / SPX(SPX6900) / PUMP / BRETT / MEW`。
+  其中 1000 前缀是 Binance 的实际 1000 倍面值合约。
 - 自选卡片显示完整合约代码（`BTCUSDT` / `ETHUSDT` / `NVDAUSDT`）；
   K 线工具栏新增「币安交易 ↗」直达 `https://www.binance.com/zh-CN/futures/<SYMBOL>`，
   富途标的隐藏该链接。

@@ -184,6 +184,40 @@
   border-radius: var(--r-xl);
 }
 .mk-watchlist-section .mk-grid { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); }
+.watch-groups { display: flex; flex-direction: column; gap: 14px; }
+.watch-group { display: flex; flex-direction: column; gap: 7px; }
+.watch-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(252, 213, 53, .45);
+}
+.watch-group-head h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-strong);
+  letter-spacing: .3px;
+}
+.watch-group-count { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.mk-watch-card .mk-name {
+  margin-top: 2px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.mk-watch-card .mk-perp { font-weight: 600; }
+.mk-watch-card .mk-perp[data-tag="加密"] { color: var(--accent); border-color: rgba(252, 213, 53, .45); }
+.mk-watch-card .mk-perp[data-tag="美股"],
+.mk-watch-card .mk-perp[data-tag="美国"] { color: var(--proxy); border-color: rgba(45, 189, 182, .45); }
+.mk-watch-card .mk-perp[data-tag="港股"] { color: #b18cff; border-color: rgba(177, 140, 255, .45); }
+.mk-watch-card .mk-perp[data-tag="A股"] { color: #ff9f43; border-color: rgba(255, 159, 67, .45); }
+.mk-watch-card .mk-perp[data-tag="韩国"] { color: #4aa8ff; border-color: rgba(74, 168, 255, .45); }
+.mk-watch-card .mk-perp[data-tag="商品"] { color: #f0b90b; border-color: rgba(240, 185, 11, .45); }
+.mk-watch-card .mk-perp[data-tag="盘前"] { color: #ff7a45; border-color: rgba(255, 122, 69, .45); }
 .mk-card .mk-remove {
   position: absolute;
   top: 6px;
