@@ -63,7 +63,24 @@ header#source-bar .brand { font-weight: 700; letter-spacing: .4px; color: var(--
 .source.down .dot { background: var(--down-red); }
 .source .name { color: var(--text); }
 .source .detail { color: var(--muted); }
-#clock { margin-left: auto; font-family: var(--mono); color: var(--muted); font-size: 12px; }
+.clocks {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  white-space: nowrap;
+}
+.clock-item { display: inline-flex; align-items: baseline; gap: 4px; font-family: var(--mono); }
+.clock-label { color: var(--muted); font-size: 9.5px; letter-spacing: .3px; }
+.clock-time { color: var(--muted-strong); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.clock-item.local .clock-time { color: var(--text); }
+@media (max-width: 1280px) {
+  .clocks { gap: 9px; }
+  .clock-time { font-size: 10.5px; }
+}
+@media (max-width: 980px) {
+  .clock-item:nth-child(4), .clock-item:nth-child(5) { display: none; }
+}
 
 /* ---------- 布局 ---------- */
 main.grid {

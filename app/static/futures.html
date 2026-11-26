@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>自选行情 · Tboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261126m" />
-  <link rel="stylesheet" href="/static/futures.css?v=20261126m" />
+  <link rel="stylesheet" href="/static/style.css?v=20261126n" />
+  <link rel="stylesheet" href="/static/futures.css?v=20261126n" />
 </head>
 <body>
   <div id="app">
@@ -13,7 +13,13 @@
       <span class="brand">Tboard</span>
       <nav class="nav"><a href="/" class="active">自选行情</a></nav>
       <div id="sources"><span class="source"><span class="dot"></span><span class="name">连接中…</span></span></div>
-      <span id="clock">--:--:--</span>
+      <div id="clocks" class="clocks">
+        <span class="clock-item local" title="本地系统时间"><span class="clock-label">本地</span><span id="clock-local" class="clock-time">--:--:--</span></span>
+        <span class="clock-item" title="美国东部时间（纽约）"><span class="clock-label">美东</span><span id="clock-ny" class="clock-time">--:--:--</span></span>
+        <span class="clock-item" title="英国伦敦时间"><span class="clock-label">伦敦</span><span id="clock-lon" class="clock-time">--:--:--</span></span>
+        <span class="clock-item" title="日本东京时间"><span class="clock-label">东京</span><span id="clock-tokyo" class="clock-time">--:--:--</span></span>
+        <span class="clock-item" title="香港时间"><span class="clock-label">香港</span><span id="clock-hk" class="clock-time">--:--:--</span></span>
+      </div>
     </header>
 
     <main class="mk-page">
@@ -180,7 +186,7 @@
     </div>
     <div id="alert-toasts" class="alert-toasts"></div>
 
-  <script src="/static/vendor/lightweight-charts.js?v=20261126m"></script>
-  <script src="/static/futures.js?v=20261126m"></script>
+  <script src="/static/vendor/lightweight-charts.js?v=20261126n"></script>
+  <script src="/static/futures.js?v=20261126n"></script>
 </body>
 </html>

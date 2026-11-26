@@ -1567,6 +1567,32 @@ function connect() {
   ws.onerror = () => { try { ws.close(); } catch {} };
 }
 
+const CLOCK_ZONES = [
+  ["clock-local", null],
+  ["clock-ny", "America/New_York"],
+  ["clock-lon", "Europe/London"],
+  ["clock-tokyo", "Asia/Tokyo"],
+  ["clock-hk", "Asia/Hong_Kong"],
+];
+const CLOCK_FORMATS = new Map(CLOCK_ZONES.map(([id, tz]) => [
+  id,
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz || undefined,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }),
+]));
+
+function updateWorldClocks() {
+  const now = new Date();
+  for (const [id] of CLOCK_ZONES) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = CLOCK_FORMATS.get(id).format(now);
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   setupControls();
   alerts = loadAlerts();
@@ -1579,15 +1605,7 @@ document.addEventListener("DOMContentLoaded", () => {
     state.search = q.trim().toLowerCase();
     scheduleOfficialSearch(q);
   }
-  setInterval(() => {
-    const now = new Date();
-    let tz = "";
-    try {
-      tz = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
-        .formatToParts(now).find((p) => p.type === "timeZoneName")?.value || "";
-    } catch { /* ignore */ }
-    document.getElementById("clock").textContent =
-      now.toLocaleTimeString("zh-CN", { hour12: false }) + (tz ? " " + tz : "");
-  }, 1000);
+  updateWorldClocks();
+  setInterval(updateWorldClocks, 1000);
   connect();
 });
