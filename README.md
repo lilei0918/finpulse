@@ -13,6 +13,7 @@
 - 自选支持自定义分组、分组折叠、置顶、批量移动/删除；界面设置与两张 K 线合约重启恢复。
 - 提醒由后端常驻监控，支持重复触发/冷却、触发历史、统一管理；窗口打开时声音 + 系统通知。
 - 右侧预留约三个卡片的宽度显示**实时资讯**：同时接入 1ms.news 与 EquationNews WebSocket 推送。
+- 1ms + EquationNews 的全部新消息可实时转发到 Telegram 私聊/群/频道。
 - 桌面启动：独立 Electron 窗口（不是 Chrome 窗口），记住窗口位置/尺寸/最大化；旧版原生页面保留 `/classic`。
 
 数据源：**Binance**（加密/美股永续）+ **富途 OpenAPI**（美股/指数/收益率）。
@@ -154,6 +155,32 @@ curl -X DELETE http://127.0.0.1:8765/api/alerts/<id>
 - 两个来源各自维护连接状态；顶部 `1ms` / `EQN` 小标签绿色表示已连接。
 - 资讯按时间合并排序，显示来源、时间、利好/利空（1ms 提供）、重要度、币种和标题；点击打开原文。
 - 调试接口：`curl http://127.0.0.1:8765/api/live-news`。
+
+### Telegram 推送
+
+当前配置为**两个来源的全部新消息**都推送：
+
+- 1ms.news + EquationNews 的每一条新推送
+- 预加载历史不会重复发 Telegram
+- 同一消息 ID 去重
+- 每条间隔 1.1 秒，避免超过 Telegram 单会话频率限制
+- 包含来源、时间、利好/利空、重要度、标题、摘要、币种和原文链接
+- 后端发送，Token / Chat ID 不会进入前端
+
+配置：
+
+```text
+~/.config/tboard/telegram_bot_token   600
+~/.config/tboard/telegram_chat_id     600
+```
+
+测试：
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/telegram/test
+```
+
+如果收到「Tboard Telegram 推送测试」，说明链路正常。
 
 ### 富途美股时段（按系统时间）
 

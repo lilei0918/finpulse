@@ -528,3 +528,13 @@ systemctl --user start tboard-window.service
 - `/` 改为返回 `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache`。
 - Electron 每次启动用 `?v=<timestamp>` 加载页面，强制重新取 index；哈希资源仍可正常缓存。
 - 实测实际 Electron（1421×1036）：实时资讯栏宽 177.6px，130 条消息，`1ms`/`EQN` 均在线，自选 7 列 75×75 方形无滚动条。
+
+### 9.12 Telegram 全量资讯推送（2026-11-27）
+
+- Bot Token 与 Chat ID 保存在 `~/.config/tboard/telegram_bot_token`、`~/.config/tboard/telegram_chat_id`（600）。
+- `app/telegram.py` 监听 `news_1ms` / `news_eqn` 广播，两个来源全部新消息入队发送。
+- 预加载历史使用 `broadcast=False`，不会重复推送。
+- 发送队列串行，间隔 1.1s/条；按 `provider:id` 去重；HTML 格式，截断 3800 字符。
+- 429 时按 Telegram `retry_after` 等待后重试。
+- 测试接口：`POST /api/telegram/test`。
+- 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。

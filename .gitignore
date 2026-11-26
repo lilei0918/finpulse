@@ -37,6 +37,8 @@ web/dist/
 futu_key.json
 futu.json
 
-# 1ms.news key (actual file lives in ~/.config/tboard/1ms_key)
+# 1ms.news / Telegram secrets (actual files live in ~/.config/tboard/)
 1ms_key
 1ms_last_id
+telegram_bot_token
+telegram_chat_id

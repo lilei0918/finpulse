@@ -29,6 +29,7 @@ from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
 from .sources.futu_quotes import FutuSource
 from .store import SnapshotStore
+from .telegram import TelegramNotifier
 
 logging.basicConfig(
     level=logging.INFO,
@@ -349,9 +350,18 @@ async def lifespan(app: FastAPI):
     app.state.futu_search_cache = {}
     app.state.binance_ban_until = 0
 
-    app.state.live_news = OneMsNews(app.state.http, manager.broadcast)
+    app.state.telegram = TelegramNotifier(app.state.http)
+    await app.state.telegram.start()
+
+    async def push_news(payload: dict) -> None:
+        await manager.broadcast(payload)
+        notifier = getattr(app.state, "telegram", None)
+        if notifier is not None:
+            notifier.handle(payload)
+
+    app.state.live_news = OneMsNews(app.state.http, push_news)
     await app.state.live_news.start()
-    app.state.eqn_news = EqnNews(app.state.http, manager.broadcast)
+    app.state.eqn_news = EqnNews(app.state.http, push_news)
     await app.state.eqn_news.start()
 
     app.state.alert_engine = AlertEngine(store, manager.broadcast)
@@ -386,6 +396,8 @@ async def lifespan(app: FastAPI):
             await app.state.live_news.stop()
         if getattr(app.state, "eqn_news", None) is not None:
             await app.state.eqn_news.stop()
+        if getattr(app.state, "telegram", None) is not None:
+            await app.state.telegram.stop()
         if app.state.news_collector is not None:
             await app.state.news_collector.stop()
         if app.state.news_store is not None:
@@ -771,6 +783,29 @@ async def api_watchlist_remove(key: str):
 
     await _broadcast_watchlist(store)
     return JSONResponse({"ok": True, "key": key})
+
+
+@app.post("/api/telegram/test")
+async def api_telegram_test():
+    service = getattr(app.state, "telegram", None)
+    if service is None or not service.enabled:
+        return JSONResponse({"error": "telegram not configured"}, status_code=503)
+    service.handle({
+        "type": "news_1ms",
+        "data": {
+            "provider": "1ms",
+            "id": f"test-{int(time.time())}",
+            "ts": int(time.time() * 1000),
+            "title": "Tboard Telegram 推送测试",
+            "summary": "如果你看到这条消息，说明 1ms + EquationNews 的实时资讯转发已接通。",
+            "sentiment": "neutral",
+            "importance": 2,
+            "symbols": ["BTCUSDT"],
+            "source": {"name": "Tboard"},
+            "url": "http://127.0.0.1:8765/",
+        },
+    })
+    return JSONResponse({"ok": True})
 
 
 @app.get("/api/live-news")
