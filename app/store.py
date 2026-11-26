@@ -119,6 +119,17 @@ class SnapshotStore:
                 return key in g.keys
         return False
 
+    def set_watch_order(self, keys: list[str], group_id: str = "user:watchlist") -> None:
+        with self._lock:
+            for g in self.config.groups:
+                if g.id != group_id:
+                    continue
+                wanted = [k for k in keys if k in g.keys]
+                rest = [k for k in g.keys if k not in wanted]
+                g.keys = wanted + rest
+                self._version += 1
+                break
+
     def remove_item(self, key: str) -> None:
         with self._lock:
             self.config.items.pop(key, None)

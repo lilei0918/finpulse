@@ -2,10 +2,11 @@
 
 在 NixOS（Wayland，flakes）上运行的桌面行情看板。**只读**：不实现、不调用、不暴露任何下单 / 撤单 / 划转函数。
 
-**唯一页面：自选行情（`/`）**
-- 自选区按类型分组：加密货币·主流 / 加密货币·Meme / 美股·杠杆ETF / 美股·个股/ETF / 港股 / A股 / 商品 / 其他市场（盘前/韩国）；组内按成交额倒序。
-- 富途现货区已隐藏，页面只保留自选永续；分类标签可筛选，56 个自选在 1680×1000 下一页显示。
-- 点击任意卡片看 K 线：OHLC、成交量、MA5/10/20/60/200、最高最低价线、十字光标、「适配/全部」、TradingView / 币安交易入口、价格提醒。
+**唯一页面：React v2 自选行情（`/`）**
+- 技术栈：React 19 + TypeScript + Vite + Zustand + TradingView Lightweight Charts。
+- 左侧自选卡片网格 + 右侧固定资讯栏 + 底部 3 分钟 K 线 dock。
+- 支持 Binance 永续、富途美股、自选、提醒、拖拽排序、dark/light 主题、官方搜索。
+- 旧版原生页面保留在 `/classic`（兼容/回退用）。
 
 数据源：**Binance**（加密/美股永续）+ **富途 OpenAPI**（美股/指数/收益率）。
 
@@ -24,14 +25,14 @@
 
 | 路径 | 内容 |
 |---|---|
-| `/` | **自选行情（唯一页面）**：自选按类型分组（加密货币主流/Meme、美股杠杆ETF/个股ETF、港股/A股/商品/其他），组内按成交额倒序；顶部分类标签可筛选；紧凑网格一页显示；富途现货区隐藏 |
-| `/futures` | 同上（兼容旧链接） |
+| `/` | **React v2 自选行情**：左侧卡片网格 + 右侧资讯栏 + 底部 3m K 线 dock；自选/富途 tab、分类筛选、搜索添加、拖拽排序、提醒、dark/light |
+| `/classic` | 旧版原生页面（兼容/回退） |
+| `/futures` | 旧版兼容链接（原生页面） |
 
-> 原「看板」页面与原「币安美股永续」96 卡片区已移除。币安 96 个内置标的仍在后台作为搜索/自选引用源，
-> 但只有加入自选后才会显示，避免与自选大量重复。
+> React v2 由 `web/` 构建，FastAPI 托管 `web/dist`；如果 `web/dist` 不存在则 `/` 自动回退到旧页面。
 
-自选先按类型分组，组内按成交额倒序：币安用 24h `quoteVolume`，富途用快照 `turnover`；每 10 秒重排一次，
-避免每 2.5 秒跳动。卡片底部显示成交额；中文简介用 11.5px 粗体突出，地区/类型标签按颜色区分（美股青、港股紫、A股橙、韩国蓝、商品金、盘前橙红、加密黄）。
+自选默认按类型 + 成交额排序：币安用 24h `quoteVolume`，富途用快照 `turnover`。
+拖动卡片会切换到**手动排序**并保存到后端，刷新/重启后保持。卡片底部显示成交额；中文简介 11.5px 粗体，地区/类型标签按颜色区分。
 分类以顶部紧凑标签呈现，可点击筛选；左侧卡片约 75px 高、149px 宽，右侧固定约 400px 资讯栏。
 实测 1680×1000 内 56 个自选 + 资讯栏一页放下，无页面滚动条。
 
@@ -47,7 +48,7 @@
 
 - 默认 K 线周期 **3 分钟**，默认**不开启任何 MA**；如需均线可手动点亮。
 - 右上角 ☀️/🌙 按钮切换 **dark / light** 主题，选择保存在本机浏览器。
-- K 线弹窗只覆盖左侧卡片区，右侧资讯栏保持可见。
+- 默认显示底部 K 线 dock（3m、无 MA），与右侧资讯栏同时可见；点「展开」看全屏图表。
 
 ### 搜索与自选
 
@@ -68,10 +69,11 @@
 - 自选卡片显示**完整合约代码**（`BTCUSDT` / `ETHUSDT` / `NVDAUSDT`），不是 `BTC` / `ETH` 简写。
 - 卡片名称后带地区/类型标签：`美股` / `韩国` / `美国` / `港股` / `A股` / `商品` / `盘前` / `加密`。
   例如 `SKHYNIXUSDT` = SK海力士（韩国），`SKHYUSDT` = SK海力士（美国）。
-- 点击自选卡片打开 K 线；K 线工具栏的「币安交易 ↗」直达对应合约页
+- 点击自选卡片：底部 K 线 dock 切换该标的，右侧资讯同步；点「展开」看完整图表。
+- K 线工具栏的「币安交易 ↗」直达对应合约页
   `https://www.binance.com/zh-CN/futures/<SYMBOL>`（富途标的自动隐藏该链接）。
 - 内置的 96 个币安美股永续不再单独展示；搜索到后加入自选即用 **ref 引用**，不会重复订阅行情。
-- 自选按类型分组、组内成交额倒序（每 10 秒重排）；支持加密永续（BTC/ETH/SOL/XRP/BNB/TRX/HYPE 等）、Meme（PEPE/BONK/DOGE/WIF/FARTCOIN/PENGU/FLOKI/SPX6900/PUMP/BRETT/MEW）、商品（XAU/XAG）、港股/A股/韩股、盘前标的。
+- 自选按类型分组、组内成交额倒序；拖拽后进入手动排序。支持加密永续、Meme、商品、港股/A股/韩股、盘前标的。
 - 添加时自动注册新闻代码别名，并重建一次本地资讯索引，所以新股票也能查历史资讯。
 
 接口：
@@ -118,8 +120,7 @@ Futu 有对应扩展成交价时优先用扩展价格，否则用最近成交价
 
 ### 个股资讯（右侧固定栏）
 
-点击左侧卡片后，右侧资讯栏显示该股近 200 天资讯；K 线弹窗只占左侧区域，资讯栏同时可见。
-标题命中该股的排在正文顺带提及的前面。未选择时自动展示 NVDA（或第一只有资讯的股票）。
+点击左侧卡片后，右侧资讯栏显示该股近 200 天资讯；底部 K 线 dock 同步切换。标题命中该股的排在正文顺带提及的前面。未选择时自动展示 NVDA/第一只股票资讯。
 
 - **来源**：财联社电报 + Bloomberg / CNBC / Seeking Alpha / Benzinga / CoinDesk / CoinTelegraph RSS（每 2 分钟轮询）。
 - **历史存量**：启动时自动导入共享归档 `/run/media/lilei/DATATB/TradingNews/archive/*.jsonl`，
@@ -157,6 +158,48 @@ nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 - 页面：<http://127.0.0.1:8765>
 - 健康检查：<http://127.0.0.1:8765/healthz>（`status: ok` 表示各源在线）
+
+### React v2 构建 / 开发
+
+生产构建（FastAPI 直接托管 `web/dist`）：
+
+```bash
+cd ~/Documents/Tboard/web
+pnpm install
+pnpm build                 # 生成 web/dist
+# 或：bash scripts/build-web.sh
+cd ..
+systemctl --user restart tboard-backend.service
+# 打开窗口 / 刷新页面即可
+```
+
+开发模式（Vite 热更新 + 现有后端）：
+
+```bash
+# 终端 1：后端
+cd ~/Documents/Tboard
+nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
+
+# 终端 2：前端
+cd ~/Documents/Tboard/web
+pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 8765
+```
+
+> `web/dist` 被 `.gitignore` 忽略；重新 clone 或清理后需要执行一次 `pnpm build`。
+> 如果 `web/dist` 不存在，`/` 会自动回退到旧版 `/classic`。
+
+### 如何打包启动
+
+当前采用 **React 静态前端 + FastAPI + systemd + Chrome app**，不需要 Tauri/Electron 安装包：
+
+1. `cd web && pnpm install && pnpm build`
+2. `systemctl --user restart tboard-backend.service`
+3. 后端托管 `web/dist`；`tboard-window.service` 登录后打开 `http://127.0.0.1:8765/`
+4. 开机自启由 systemd linger 保证
+
+如果以后需要单文件桌面安装包，再考虑：
+- **Tauri 2**：需安装 Rust，`pnpm tauri build` → AppImage/deb，Python 后端需 sidecar。
+- **Electron**：可参考 `/run/media/lilei/DATATB/Tboard` 的 electron-builder 配置 → AppImage/deb。
 
 ---
 
@@ -275,8 +318,14 @@ chmod 600 ~/.config/tboard/futu_key.json
 ## 目录
 
 ```
+web/                 React 19 + TS + Vite 前端（root 托管 web/dist；/classic 为旧版）
+  src/App.tsx        主布局：卡片 + 资讯 + 底部 K 线 dock
+  src/Chart.tsx      Lightweight Charts 3m/无 MA
+  src/NewsPanel.tsx  右侧资讯栏
+  src/AlertModal.tsx 价格/涨跌幅提醒
+  src/store.ts       Zustand + WebSocket/自选/主题
 app/
-  main.py            FastAPI + WebSocket + /healthz
+  main.py            FastAPI + WebSocket + /healthz + web/dist 托管
   config.py          .env + YAML 配置加载
   models.py          Tick / SourceStatus
   store.py           快照合并 + 新鲜度 + 基差派生
@@ -292,7 +341,8 @@ app/
     futu_quotes.py      美股/ETF/港股（快照轮询）
   static/            futures.html / futures.js / futures.css / style.css / vendor/lightweight-charts.js
 config/              watchlist.yaml / sources.yaml / us_perps.yaml
-scripts/             probe_binance.py / probe_futu.py / futu_auth.py / news_query.py / run.sh / open-window.shdesktop/             tboard-backend.service / tboard-window.service / tboard.desktop
+scripts/             probe_binance.py / probe_futu.py / futu_auth.py / news_query.py / build-web.sh / run.sh / open-window.sh
+desktop/             tboard-backend.service / tboard-window.service / tboard.desktop
 docs/FINDINGS.md     探测与实测结论
 tests/               单元测试
 ```

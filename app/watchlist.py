@@ -150,3 +150,29 @@ def remove_ref(key: str) -> bool:
 
 def has_ref(key: str) -> bool:
     return str(key or "").strip() in load()["refs"]
+
+
+def set_order(order: list[str]) -> list[str]:
+    """保存自选展示顺序（只保留字符串，去重）。"""
+    with _LOCK:
+        data = load()
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for key in order:
+            key = str(key or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            cleaned.append(key)
+        # 把文件中存在但本次顺序未包含的项补到末尾，避免丢项
+        known = list(data.get("order", []))
+        known += [f"{r.get('ticker')}USDT.WATCH" for r in data.get("binance", []) if r.get("ticker")]
+        known += [f"{r.get('code')}.WATCH" for r in data.get("futu", []) if r.get("code")]
+        known += list(data.get("refs", []))
+        for key in known:
+            if key and key not in seen:
+                seen.add(key)
+                cleaned.append(key)
+        data["order"] = cleaned
+        _save(data)
+        return cleaned

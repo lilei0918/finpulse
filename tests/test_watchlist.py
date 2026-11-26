@@ -68,6 +68,16 @@ def test_config_merges_builtin_refs(_isolated_watchlist: Path):
     assert items["SOLUSDT.WATCH"].market == "crypto"
 
 
+def test_set_order_preserves_entries(_isolated_watchlist: Path):
+    watchlist.add("binance", {"ticker": "ACN", "name": "埃森哲"})
+    watchlist.add("binance", {"ticker": "SOL", "name": "Solana", "source": "crypto"})
+    watchlist.add_ref("NVDAUSDT.PERP")
+    order = ["SOLUSDT.WATCH", "NVDAUSDT.PERP", "ACNUSDT.WATCH"]
+    saved = watchlist.set_order(order)
+    assert saved == order
+    assert watchlist.load()["order"] == order
+
+
 def test_news_symbols_include_user_watchlist(_isolated_watchlist: Path):
     watchlist.add("futu", {"code": "US.ABNB", "name": "爱彼迎"})
     news_symbols.symbol_aliases.cache_clear()

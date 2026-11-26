@@ -24,6 +24,9 @@ data/
 .cache/
 tboard_news.db
 tboard_news.db-*
+web/node_modules/
+web/dist/
+*.tsbuildinfo
 
 # ===== Editor / OS =====
 .DS_Store

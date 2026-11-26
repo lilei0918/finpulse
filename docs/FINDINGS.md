@@ -384,3 +384,49 @@ WS_SPOT   = wss://data-stream.binance.vision/stream
 - 布局实测：1680×1000 下 56 张卡片 + 400px 资讯栏，`scrollHeight == clientHeight`，无页面滚动条。
   卡片约 149×75px，12.5px 中文名 / 16px 价格。
 - 浅色主题滚动条单独调成 `#c3ccd8`，避免右侧出现黑条。
+
+---
+
+## 9. React v2 前端（2026-11-26）
+
+### 9.1 架构
+
+Windows 参考项目 `/run/media/lilei/DATATB/Tboard` 是 **Electron 38 + React 19 + TS + Vite + Zustand + Lightweight Charts**。
+本机没有 Rust/cargo，且已有 FastAPI 数据层，因此 v2 采用：
+
+```text
+web/        React 19 + TypeScript + Vite + Zustand + Lightweight Charts
+FastAPI     /ws + /api/* + 托管 web/dist
+systemd     tboard-backend + tboard-window（Chrome app）
+```
+
+- `/`：新版 React 页面；`/classic`：旧原生页面回退。
+- `web/dist` 被 gitignore；重新 clone 后需 `pnpm build`。
+- 数据层**不直连 Binance**：统一消费后端 `/ws` meta + snapshot，K 线/资讯/搜索/自选走 `/api/*`。
+- 这样保留 Futu、资讯 SQLite、自选动态订阅，不重复实现行情协议。
+
+### 9.2 已迁移功能
+
+- 顶部：连接状态、本地/美东/伦敦/东京/香港时钟、dark/light。
+- Radar 条：涨跌分布、24h 成交额、平均涨跌、领涨/领跌、行情覆盖。
+- 自选/富途美股 tab；分类 chips；官方搜索添加/移除；拖拽排序（PUT `/api/watchlist/order`）。
+- 左侧卡片网格 + 右侧固定资讯栏（约 400px）。
+- 底部 K 线 dock：默认 **3m、无 MA**；支持 1m–1d、适配、币安交易、TradingView、展开全屏。
+- 提醒：价格/区间涨跌幅、K 线价格线、弹窗/浏览器通知、localStorage。
+- 旧版的实时行情、提醒、主题、设置入口均保留；新增 React 组件化便于后续维护。
+
+### 9.3 构建与启动（当前方案）
+
+```bash
+cd ~/Documents/Tboard/web
+pnpm install
+pnpm build
+
+systemctl --user restart tboard-backend.service
+systemctl --user start tboard-window.service
+```
+
+- FastAPI 自动托管 `web/dist`；`tboard-window` 打开 `http://127.0.0.1:8765/`。
+- 开机自启仍由 systemd linger + 两个用户服务负责。
+- 开发：`pnpm dev`（5173，代理 `/api`、`/ws` 到 8765）。
+- 若后续要 AppImage/deb：Tauri 2 需安装 Rust 并把 Python 后端作为 sidecar；Electron 可直接复用参考项目 electron-builder 配置。当前选择 systemd/Chrome，不生成安装包。

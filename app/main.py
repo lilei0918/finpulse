@@ -38,6 +38,7 @@ logging.getLogger("websockets").setLevel(logging.WARNING)
 log = logging.getLogger("tboard")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 BINANCE_FAPI = "https://fapi.binance.com"
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
 # 富途 ktype：1=1m, 6=5m, 7=15m, 9=60m, 15=240m, 2=日, 3=周, 4=月
@@ -154,9 +155,20 @@ app = FastAPI(title="Tboard", lifespan=lifespan)
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+_WEB_ASSETS = WEB_DIST / "assets"
+if _WEB_ASSETS.exists():
+    app.mount("/assets", StaticFiles(directory=str(_WEB_ASSETS)), name="web-assets")
+
 
 @app.get("/")
 async def index():
+    if (WEB_DIST / "index.html").exists():
+        return FileResponse(str(WEB_DIST / "index.html"))
+    return FileResponse(str(STATIC_DIR / "futures.html"))
+
+
+@app.get("/classic")
+async def classic_page():
     return FileResponse(str(STATIC_DIR / "futures.html"))
 
 
@@ -351,6 +363,19 @@ async def api_watchlist():
     group = next((g for g in store.config.groups if g.id == "user:watchlist"), None)
     keys = list(group.keys) if group else []
     return JSONResponse({"entries": watchlist.load(), "keys": keys})
+
+
+@app.put("/api/watchlist/order")
+async def api_watchlist_order(payload: dict):
+    """保存手动拖拽顺序。"""
+    order = payload.get("order")
+    if not isinstance(order, list):
+        return JSONResponse({"error": "order must be a list"}, status_code=400)
+    cleaned = watchlist.set_order([str(x) for x in order])
+    store: SnapshotStore = app.state.store
+    store.set_watch_order(cleaned)
+    await _broadcast_watchlist(store)
+    return JSONResponse({"ok": True, "order": cleaned})
 
 
 @app.post("/api/watchlist")
