@@ -53,6 +53,7 @@ interface AppState {
   alerts: Alert[];
   settingsOpen: boolean;
   alertOpen: boolean;
+  alertsOpen: boolean;
   init: () => () => void;
   hydrateMeta: (meta: Meta) => void;
   applySnapshot: (snap: Snapshot) => void;
@@ -63,6 +64,7 @@ interface AppState {
   setManualOrder: (order: string[]) => void;
   setSettingsOpen: (open: boolean) => void;
   setAlertOpen: (open: boolean) => void;
+  setAlertsOpen: (open: boolean) => void;
   addAlert: (a: Alert) => void;
   updateAlert: (id: string, patch: Partial<Alert>) => void;
   removeAlert: (id: string) => void;
@@ -109,6 +111,7 @@ export const useApp = create<AppState>((set, get) => ({
   alerts: readAlerts(),
   settingsOpen: false,
   alertOpen: false,
+  alertsOpen: false,
 
   init: () => {
     let ws: WebSocket | null = null;
@@ -181,6 +184,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setAlertOpen: (alertOpen) => set({ alertOpen }),
+  setAlertsOpen: (alertsOpen) => set({ alertsOpen }),
 
   addAlert: (a) => {
     const alerts = [a, ...get().alerts];

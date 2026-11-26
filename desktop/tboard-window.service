@@ -9,6 +9,7 @@ Type=simple
 ExecStart=/home/lilei/Documents/Tboard/scripts/open-window.sh
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=5
 
 [Install]
 WantedBy=graphical-session.target

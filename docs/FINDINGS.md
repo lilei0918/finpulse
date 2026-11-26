@@ -436,7 +436,7 @@ systemctl --user start tboard-window.service
 
 - 默认主题为 **light**：`web/index.html` 初始 `data-theme="light"`，存储键 `tboard_theme_v2` 仅在值为 `dark` 时切深色。
 - 图表配色不再读运行时 CSS 变量，改为 `Chart.tsx` 内 `palette(theme)` 固定浅/深色值，避免图表创建早于主题变量应用时仍显示深色背景。
-- 右栏 `.watch-scroll` 使用 `overflow: hidden`；`.grid` 高度 100%、`grid-auto-rows: minmax(0, 1fr)`，卡片随可用高度拉伸，不出现下拉条。
+- 右栏 `.watch-scroll` 使用 `overflow: hidden`；当时 `.grid` 高度 100%、`grid-auto-rows: minmax(0, 1fr)`，卡片随可用高度拉伸（该纵向拉伸布局已在 9.6 改为方形自适应）。
 - 分类色通过卡片 `data-group` 的左侧 3px 色条区分：
   `加密货币·主流` 金黄、`加密货币·Meme` 橙、`美股·杠杆ETF` 绿、`美股·个股/ETF` 蓝、`港股` 紫、`A股` 橙黄、`商品` 黄、`其他市场` 灰。
 - 实测（1680×1050，55 个自选）：`watchClientHeight == watchScrollHeight == 717`，`scrollable=false`；卡片约 129.7×65.1px，6 列 × 10 行铺满。
@@ -450,3 +450,15 @@ systemctl --user start tboard-window.service
 - 自选卡片监听价格变化：上涨红闪、下跌绿闪（700ms）；使用递增 key 重启 CSS 动画。
 - 离线判定：WebSocket 断开、tick 缺失、`tick.stale`、对应 `tick.source` 数据源断开或价格为 null。离线卡片整体 `opacity .52 + grayscale .72`，价格转灰并显示「离线」。
 - 实测：停止后端后 55 张卡片全部灰化、币安状态显示「离线」；后端恢复后自动重连并恢复正常。价格闪烁通过 CDP 轮询捕获到 `flash-up` 与 `flash-down`。
+
+### 9.6 方形自选卡片与提醒管理（2026-11-26）
+
+- 自选卡片改为**正方形**，不再用 `grid-auto-rows: 1fr` 纵向拉伸填满高度。
+- `squareGrid(width, height, count)` 枚举列数，取 `min(列宽, 行高, 150)` 最大的方案；卡片最小 38px，间距 6px。
+  数量少时正常方形（最多 150px），数量过多时自动缩小，始终保持方阵且 `overflow: hidden` 无下拉条。
+- 实测（1680×1050，55 个自选）：95×95px，8 列 × 7 行，`scrollHeight == clientHeight`；
+  1200×800 时 69×69px，7 列；筛选后只剩 4 个时 150×150px，单行不拉伸。
+- 小方块启用紧凑模式：隐藏中文名、成交额、分类标签和拖动把手，只保留代码、价格、涨跌幅；更小时进一步缩小字号。
+- 顶栏新增铃铛按钮（带总数徽标）管理全部提醒：统一查看、单条暂停/启用/删除、全部暂停/全部启用。
+- 提醒仍为前端监控，只有 Tboard 窗口打开时才检测触发。
+- `tboard-window.service` 增加 `TimeoutStopSec=5`，并给 Electron 增加 SIGTERM/SIGINT 退出处理，避免重启窗口时卡在 `stop-sigterm`。

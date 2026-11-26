@@ -7,6 +7,21 @@ if (process.env.WAYLAND_DISPLAY) {
 }
 
 let win = null;
+let stopping = false;
+
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  try {
+    if (win && !win.isDestroyed()) win.destroy();
+  } catch { /* ignore */ }
+  app.quit();
+  setTimeout(() => app.exit(0), 1500);
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+app.on("before-quit", () => { stopping = true; });
 
 function createWindow() {
   win = new BrowserWindow({

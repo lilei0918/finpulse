@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { GripVertical, Moon, Search, Settings, Sun, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Bell, GripVertical, Moon, Search, Settings, Sun, X } from "lucide-react";
 import { addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
-import { AlertModal } from "./AlertModal";
+import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel } from "./Chart";
 import { readUiPrefs, writeUiPrefs, type ChartSlot } from "./prefs";
 import {
@@ -24,6 +24,23 @@ const CLOCKS: [string, string | null][] = [
   ["美东", "America/New_York"],
   ["UTC", "UTC"],
 ];
+
+const GRID_GAP = 6;
+const CARD_MAX = 150;
+const CARD_MIN = 38;
+
+function squareGrid(width: number, height: number, count: number): { cols: number; size: number } {
+  if (width <= 0 || height <= 0 || count <= 0) return { cols: 1, size: 120 };
+  let best = { cols: 1, size: CARD_MIN };
+  for (let cols = 1; cols <= count; cols++) {
+    const rows = Math.ceil(count / cols);
+    const byWidth = (width - (cols - 1) * GRID_GAP) / cols;
+    const byHeight = (height - (rows - 1) * GRID_GAP) / rows;
+    const size = Math.min(byWidth, byHeight, CARD_MAX);
+    if (size >= best.size) best = { cols, size };
+  }
+  return { cols: best.cols, size: Math.max(CARD_MIN, Math.floor(best.size)) };
+}
 
 function clockText(tz: string | null): string {
   return new Intl.DateTimeFormat("en-GB", {
@@ -70,7 +87,10 @@ function Header() {
   const setTheme = useApp((s) => s.setTheme);
   const connected = useApp((s) => s.connected);
   const sources = useApp((s) => s.sources);
+  const alerts = useApp((s) => s.alerts);
+  const setAlertsOpen = useApp((s) => s.setAlertsOpen);
   const [, tick] = useState(0);
+  const enabledAlerts = alerts.filter((a) => a.enabled).length;
   useEffect(() => {
     const timer = window.setInterval(() => tick((x) => x + 1), 1000);
     return () => window.clearInterval(timer);
@@ -86,6 +106,10 @@ function Header() {
           <span className="clock" key={label}><b>{label}</b><span>{clockText(tz)}</span></span>
         ))}
       </div>
+      <button className={`icon-btn alert-manage-btn ${alerts.length ? "has" : ""}`} title={`提醒管理（${alerts.length} 条，${enabledAlerts} 条监控中）`} onClick={() => setAlertsOpen(true)}>
+        <Bell size={15} />
+        {alerts.length > 0 && <span className="icon-badge">{alerts.length}</span>}
+      </button>
       <button className="icon-btn" title="切换主题" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
         {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
       </button>
@@ -206,12 +230,14 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   );
 }
 
-function Card({ item, tick, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true }: {
-  item: MetaItem; tick?: Tick; onOpen: () => void; onRemove: () => void;
+function Card({ item, tick, size, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true }: {
+  item: MetaItem; tick?: Tick; size: number; onOpen: () => void; onRemove: () => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void;
   removable?: boolean; dragEnabled?: boolean;
 }) {
   const tag = item.tag || "永续";
+  const compact = size < 108;
+  const tiny = size < 78;
   const group = groupFor(item);
   const price = tick?.price;
   const pct = tick?.change_pct;
@@ -243,7 +269,7 @@ function Card({ item, tick, onOpen, onRemove, onDragStart, onDrop, onDragEnd, re
   }, [price, tick?.ts_recv, offline]);
 
   return (
-    <div className={`card ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={onOpen} data-key={item.key}>
+    <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}`} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={onOpen} data-key={item.key}>
       <div className="card-head">
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>
@@ -271,10 +297,34 @@ function CardGrid({ keys, onOpen, onRemove, onReorder, removable = true, dragEna
 }) {
   const meta = useApp((s) => s.meta);
   const ticks = useApp((s) => s.ticks);
+  const host = useRef<HTMLDivElement | null>(null);
+  const [layout, setLayout] = useState<{ cols: number; size: number } | null>(null);
   const drag = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const parent = host.current?.parentElement;
+    if (!parent) return;
+    const update = () => {
+      const cs = getComputedStyle(parent);
+      const width = parent.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const height = parent.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const next = squareGrid(width, height, keys.length);
+      setLayout((prev) => (prev && prev.cols === next.cols && prev.size === next.size ? prev : next));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [keys.length, meta]);
+
   if (!meta) return <div className="empty">等待元数据…</div>;
+  const size = layout?.size ?? 120;
   return (
-    <div className="grid">
+    <div
+      className="grid"
+      ref={host}
+      style={layout ? { gridTemplateColumns: `repeat(${layout.cols}, ${layout.size}px)`, gridAutoRows: `${layout.size}px` } : undefined}
+    >
       {keys.map((k) => {
         const item = meta.items[k];
         if (!item) return null;
@@ -283,6 +333,7 @@ function CardGrid({ keys, onOpen, onRemove, onReorder, removable = true, dragEna
             key={k}
             item={item}
             tick={ticks[k]}
+            size={size}
             onOpen={() => onOpen(k)}
             onRemove={() => onRemove(k)}
             onDragStart={() => { drag.current = k; }}
@@ -543,6 +594,7 @@ export default function App() {
       </div>
 
       <AlertModal />
+      <AlertManager />
       <SettingsModal />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
     </div>
