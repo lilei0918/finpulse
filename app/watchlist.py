@@ -2,8 +2,8 @@
 
 结构：
 {
-  "binance": [{"ticker": "ACN", "name": "埃森哲", "source": "tradifi"}],
-  "futu":    [{"code": "US.ABNB", "name": "爱彼迎", "sec_type": "STOCK"}],
+  "binance": [{"ticker": "ACN", "name": "埃森哲", "source": "tradifi", "tag": "美股"}],
+  "futu":    [{"code": "US.ABNB", "name": "爱彼迎", "sec_type": "STOCK", "tag": "美股"}],
   "refs":    ["NVDAUSDT.PERP", "BTCUSDT.PERP"],
   "order":   ["NVDAUSDT.PERP", "ACNUSDT.WATCH", "BTCUSDT.PERP"]
 }

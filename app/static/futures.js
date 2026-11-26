@@ -224,7 +224,7 @@ function buildWatchlist(meta) {
     const head = el("div", "mk-card-head");
     const sym = String(item.symbol || key);
     head.appendChild(el("span", "mk-sym", sym));
-    head.appendChild(el("span", "mk-perp", isCrypto ? "加密" : isFutu ? "美股" : "永续"));
+    head.appendChild(el("span", "mk-perp", item.tag || (isCrypto ? "加密" : isFutu ? "美股" : "永续")));
     const name = el("div", "mk-name", item.label || "");
 
     const foot = el("div", "mk-card-foot");
@@ -683,7 +683,8 @@ function openKline(key) {
   kl.bars = [];
   document.getElementById("kl-sym").textContent = item.symbol;
   document.getElementById("kl-name").textContent = item.label || "";
-  document.getElementById("kl-tag").textContent = item.source === "futu" ? "美股" : "永续";
+  document.getElementById("kl-tag").textContent =
+    item.tag || (item.source === "futu" ? "美股" : "永续");
   document.getElementById("kline-modal").classList.remove("hidden");
   document.getElementById("kline-modal").setAttribute("aria-hidden", "false");
   updateModalQuote();
@@ -1040,6 +1041,7 @@ async function addWatchlist(item, query) {
     name: item.name || item.label || "",
     label: item.label || item.name || "",
     sec_type: item.sec_type || "",
+    tag: item.tag || "",
   };
   if (item.source === "binance") body.ticker = item.ticker;
   else body.code = item.code;

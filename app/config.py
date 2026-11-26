@@ -37,6 +37,10 @@ MARKET_UP_COLOR = {
     "cn": "red",
     "hk": "red",
 }
+MARKET_TAG = {
+    "crypto": "加密", "us": "美股", "us_perp": "美股",
+    "macro": "宏观", "cn": "A股", "hk": "港股", "watchlist": "自选",
+}
 SECTION_TITLES = {
     "crypto": "加密永续",
     "macro": "宏观（代理）",
@@ -67,6 +71,7 @@ class DisplayItem:
     prominent: bool = False
     scale: float = 1.0
     suffix: str = ""
+    tag: str = ""
 
 
 @dataclass
@@ -135,6 +140,7 @@ def _build_registry(watchlist: dict, sources: dict) -> tuple[dict[str, DisplayIt
             prominent=prominent,
             scale=float(spec.get("scale", 1.0) or 1.0),
             suffix=str(spec.get("suffix", "") or ""),
+            tag=MARKET_TAG.get(market, ""),
         )
 
     # crypto / macro 是扁平列表；us 是分组列表；cn 是 {items: [...]}
@@ -221,6 +227,7 @@ def _load_user_watchlist(
             market="crypto" if is_crypto else "us_perp",
             source="binance_futures" if is_crypto else "binance_tradifi",
             symbol=f"{ticker}USDT",
+            tag=str(row.get("tag") or ("加密" if is_crypto else "美股")),
         )
         custom_keys.append(key)
 
@@ -240,6 +247,7 @@ def _load_user_watchlist(
             market=market,
             source="futu",
             symbol=code,
+            tag=MARKET_TAG.get(market, ""),
         )
         custom_keys.append(key)
 
@@ -287,6 +295,7 @@ def _load_us_perps() -> tuple[dict[str, DisplayItem], Optional[DisplayGroup]]:
             market="us_perp",
             source="binance_tradifi",
             symbol=f"{ticker}USDT",
+            tag="美股",
         )
         keys.append(key)
     if not keys:

@@ -249,6 +249,7 @@ class SnapshotStore:
                     "proxy_of": v.proxy_of,
                     "hidden": v.hidden,
                     "suffix": v.suffix,
+                    "tag": v.tag,
                 }
                 for k, v in self.config.items.items()
             }

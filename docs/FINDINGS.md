@@ -327,3 +327,5 @@ WS_SPOT   = wss://data-stream.binance.vision/stream
 - 自选卡片显示完整合约代码（`BTCUSDT` / `ETHUSDT` / `NVDAUSDT`）；
   K 线工具栏新增「币安交易 ↗」直达 `https://www.binance.com/zh-CN/futures/<SYMBOL>`，
   富途标的隐藏该链接。
+- 自选卡片增加地区/类型标签（`美股/韩国/美国/港股/A股/商品/盘前/加密`）；
+  例如 `SKHYNIXUSDT`=SK海力士（韩国），`SKHYUSDT`=SK海力士（美国）。

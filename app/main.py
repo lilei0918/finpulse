@@ -21,7 +21,7 @@ from .config import DisplayItem, load_config
 from .futu_auth import API_HOST, FutuCredentials
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
-from .search import binance_universe, search_binance, search_futu
+from .search import UNDERLYING_TAG, binance_universe, search_binance, search_futu
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
 from .sources.futu_quotes import FutuSource
@@ -373,16 +373,18 @@ async def api_watchlist_add(payload: dict):
             return JSONResponse({"error": "not in binance equity perps"}, status_code=404)
         symbol = row["symbol"]
         is_crypto = bool(row.get("is_crypto"))
+        tag = (str(payload.get("tag") or "").replace("永续", "")
+               or ("加密" if is_crypto else UNDERLYING_TAG.get(row.get("underlying_type") or "", "美股")))
         key = f"{ticker}USDT.WATCH"
         item = DisplayItem(
             key=key, label=label or ticker,
             market="crypto" if is_crypto else "us_perp",
             source="binance_futures" if is_crypto else "binance_tradifi",
-            symbol=symbol,
+            symbol=symbol, tag=tag,
         )
         kind, value = "binance", ticker
         entry = {"ticker": ticker, "name": item.label,
-                 "source": "crypto" if is_crypto else "tradifi"}
+                 "source": "crypto" if is_crypto else "tradifi", "tag": tag}
     elif source == "futu":
         code = str(payload.get("code") or "").upper().strip()
         if not re.fullmatch(r"US\.[A-Z0-9.]{1,20}", code):
@@ -390,11 +392,11 @@ async def api_watchlist_add(payload: dict):
         key = f"{code}.WATCH"
         item = DisplayItem(
             key=key, label=label or code, market="us",
-            source="futu", symbol=code,
+            source="futu", symbol=code, tag="美股",
         )
         kind, value = "futu", code
         entry = {"code": code, "name": item.label,
-                 "sec_type": str(payload.get("sec_type") or "")}
+                 "sec_type": str(payload.get("sec_type") or ""), "tag": "美股"}
     else:
         return JSONResponse({"error": "source must be binance or futu"}, status_code=400)
 

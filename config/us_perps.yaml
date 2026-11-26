@@ -14,7 +14,7 @@
 
 - { ticker: AVGO,  name: 博通 }
 - { ticker: TSM,   name: 台积电 }
-- { ticker: AMD,   name: AMD }
+- { ticker: AMD,   name: AMD（超威半导体） }
 - { ticker: MU,    name: 美光 }
 - { ticker: SMCI,  name: 超微电脑 }
 - { ticker: ARM,   name: Arm }
@@ -86,7 +86,7 @@
 - { ticker: VRT,   name: Vertiv }
 - { ticker: VST,   name: Vistra }
 
-- { ticker: MSTR,  name: Strategy }
+- { ticker: MSTR,  name: Strategy（MSTR） }
 - { ticker: MARA,  name: MARA }
 - { ticker: IREN,  name: IREN }
 - { ticker: CRCL,  name: Circle }
