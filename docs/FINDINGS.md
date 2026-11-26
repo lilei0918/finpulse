@@ -329,3 +329,21 @@ WS_SPOT   = wss://data-stream.binance.vision/stream
   富途标的隐藏该链接。
 - 自选卡片增加地区/类型标签（`美股/韩国/美国/港股/A股/商品/盘前/加密`）；
   例如 `SKHYNIXUSDT`=SK海力士（韩国），`SKHYUSDT`=SK海力士（美国）。
+
+### 8.7 个股提醒与富途时段（2026-11-26）
+
+- **提醒类型**（K 线工具栏「🔔 提醒」）：
+  - 价格 ≥ / ≤ 阈值；
+  - N 分钟（2/5/15/30/60）涨跌幅 ≥ / ≤ 阈值。
+- 前端实现，保存在 `localStorage: tboard_alerts_v1`；页面需运行。
+- 触发：右上角 toast +（授权后）浏览器 Notification；一次性，可重新启用。
+- 区间涨跌幅：
+  - 页面每次 snapshot 记录价格，保留 65 分钟；
+  - 创建提醒时额外拉 `/api/klines` 或 `/api/futu-klines` 的 1m K 线 75 根补基准；
+  - 用「窗口起点到当前」的百分比计算，页面刚打开也能立即判断 2m/5m。
+- 无头 Chrome（CDP）实测：创建 `BTCUSDT ≥ 60,936.90` 后下一轮 snapshot 触发，
+  toast 与 localStorage 正常；2m/5m 计算返回百分比。
+- **富途时段**：`session_for` 改为完全按系统时间换算美东：
+  04:00–09:30 盘前、09:30–16:00 盘中、16:00–20:00 盘后、20:00–04:00 夜盘、周末休市。
+  不再因为缺少 `pre_price/after_price/overnight_price` 而回退为 `closed`。
+  实测 2026-11-26 12:20 CST（23:20 ET）显示「夜盘」。

@@ -56,6 +56,13 @@ const newsState = {
   limit: 80,
 };
 
+// ---------------- 提醒状态 ----------------
+const ALERT_STORE_KEY = "tboard_alerts_v1";
+const alertState = { key: null, item: null };
+let alerts = [];
+const alertHistory = {};
+const alertSeeded = new Set();
+
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -138,12 +145,17 @@ function buildRows(meta) {
   buildWatchlist(meta);
   buildFutu(meta);
   applyVisibility();
+  seedAlertHistories();
+  updateAlertBadge();
 
   const params = new URLSearchParams(location.search);
   const open = params.get("open");
   const qi = params.get("interval");
   if (qi && KL_INTERVALS.has(qi)) pendingInterval = qi;
-  if (open && (state.userRefs[open] || state.futuRefs[open])) openKline(open);
+  if (open && (state.userRefs[open] || state.futuRefs[open])) {
+    openKline(open);
+    if (params.get("alert") === "1") openAlertPanel();
+  }
 }
 
 function buildFutu(meta) {
@@ -349,6 +361,10 @@ function updateSnapshot(snap) {
     ref.card.classList.toggle("stale", !!t.stale);
     if (t.ts_recv) newest = Math.max(newest, t.ts_recv);
   }
+
+  recordAlertHistory(ticks);
+  evaluateAlerts(ticks);
+  updateFutuSession(ticks);
 
   let up = 0;
   let down = 0;
@@ -687,6 +703,10 @@ function openKline(key) {
     item.tag || (item.source === "futu" ? "美股" : "永续");
   document.getElementById("kline-modal").classList.remove("hidden");
   document.getElementById("kline-modal").setAttribute("aria-hidden", "false");
+  closeAlertPanel();
+  alertState.key = key;
+  alertState.item = item;
+  updateAlertBadge();
   updateModalQuote();
   prepareNews(item);
 
@@ -908,6 +928,10 @@ function closeKline() {
   kl.loadedLimit = 0;
   document.getElementById("kl-ohlc").innerHTML = "";
   document.getElementById("kl-extremes").innerHTML = "";
+  closeAlertPanel();
+  alertState.key = null;
+  alertState.item = null;
+  updateAlertBadge();
   resetNews();
 }
 
@@ -1072,6 +1096,349 @@ async function removeWatchlist(key) {
   }
 }
 
+// ---------------- 价格 / 涨跌幅提醒 ----------------
+
+function loadAlerts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ALERT_STORE_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((a) => a && a.key && (a.type === "price" || a.type === "change"))
+      .map((a) => ({ ...a, last: null }));
+  } catch {
+    return [];
+  }
+}
+
+function saveAlerts() {
+  try {
+    const clean = alerts.map(({ last, ...rest }) => rest);
+    localStorage.setItem(ALERT_STORE_KEY, JSON.stringify(clean));
+  } catch { /* ignore */ }
+}
+
+function alertItem() {
+  return alertState.item || (state.meta && state.meta.items[alertState.key]) || null;
+}
+
+function alertCurrentPrice() {
+  const t = alertState.key ? state.ticks[alertState.key] : null;
+  return t && t.price !== null && t.price !== undefined ? Number(t.price) : null;
+}
+
+function requestNotifyPermission() {
+  try {
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+  } catch { /* ignore */ }
+}
+
+function alertCondition(a) {
+  const sym = a.symbol || a.key;
+  if (a.type === "price") {
+    return `${sym} · 价格 ${a.dir === "above" ? "≥" : "≤"} ${fmtPrice(a.threshold)}`;
+  }
+  const v = a.dir === "above" ? a.threshold : -a.threshold;
+  return `${sym} · ${a.windowMin}分钟${a.dir === "above" ? "涨幅 ≥" : "跌幅 ≤"} ${v.toFixed(2)}%`;
+}
+
+function conditionMet(a, value) {
+  if (a.type === "price") {
+    return a.dir === "above" ? value >= a.threshold : value <= a.threshold;
+  }
+  return a.dir === "above" ? value >= a.threshold : value <= -a.threshold;
+}
+
+function recordAlertHistory(ticks) {
+  const now = Date.now();
+  const cutoff = now - 65 * 60 * 1000;
+  for (const [key, t] of Object.entries(ticks)) {
+    if (!t || t.price === null || t.price === undefined) continue;
+    const price = Number(t.price);
+    if (!isFinite(price) || price <= 0) continue;
+    const arr = alertHistory[key] || (alertHistory[key] = []);
+    const last = arr[arr.length - 1];
+    if (last && now - last.ts < 1500) last.price = price;
+    else arr.push({ ts: now, price });
+    while (arr.length > 2 && arr[0].ts < cutoff) arr.shift();
+  }
+}
+
+function changeOver(key, windowMin) {
+  const arr = alertHistory[key];
+  if (!arr || arr.length < 2) return null;
+  const now = Date.now();
+  const last = arr[arr.length - 1];
+  let base = arr[0];
+  for (let i = arr.length - 1; i >= 0; i--) {
+    if (arr[i].ts <= now - windowMin * 60000) { base = arr[i]; break; }
+  }
+  if (!base || !last || base.price <= 0) return null;
+  if (last.ts - base.ts < Math.min(windowMin * 60000 * 0.8, 30000)) return null;
+  return ((last.price / base.price) - 1) * 100;
+}
+
+async function seedAlertHistory(key) {
+  if (alertSeeded.has(key)) return;
+  const item = state.meta && state.meta.items[key];
+  if (!item) return;
+  alertSeeded.add(key);
+  const isFutu = item.source === "futu";
+  const url = isFutu
+    ? `/api/futu-klines?symbol=${encodeURIComponent(item.symbol)}&interval=1m&limit=75`
+    : `/api/klines?symbol=${encodeURIComponent(item.symbol)}&interval=1m&limit=75`;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const raw = await r.json();
+    if (!Array.isArray(raw)) throw new Error("bad klines");
+    const points = [];
+    for (const k of raw) {
+      const ts = Number(k[0]) + 60000;
+      const price = Number(k[4]);
+      if (ts > 0 && price > 0) points.push({ ts, price });
+    }
+    const map = new Map();
+    for (const p of (alertHistory[key] || [])) map.set(Math.round(p.ts / 1000), p);
+    for (const p of points) map.set(Math.round(p.ts / 1000), p);
+    alertHistory[key] = [...map.values()].sort((a, b) => a.ts - b.ts);
+  } catch {
+    alertSeeded.delete(key);
+  }
+}
+
+function seedAlertHistories() {
+  const keys = new Set(
+    alerts.filter((a) => a.type === "change").map((a) => a.key)
+  );
+  for (const key of keys) seedAlertHistory(key);
+}
+
+function notifyAlert(a, current) {
+  const msg = a.type === "price"
+    ? `${a.label || a.symbol} 现价 ${fmtPrice(current)}，触发 ${alertCondition(a)}`
+    : `${a.label || a.symbol} ${a.windowMin}分钟涨跌幅 ${fmtPct(current)}，触发 ${alertCondition(a)}`;
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification(`Tboard 提醒 · ${a.symbol}`, { body: msg, tag: a.id });
+    }
+  } catch { /* ignore */ }
+}
+
+function showAlertToast(a, current) {
+  const box = document.getElementById("alert-toasts");
+  if (!box) return;
+  const toast = el("div", "alert-toast");
+  toast.appendChild(el("div", "at-title", `🔔 ${a.symbol} · ${a.label || ""}`));
+  toast.appendChild(el("div", "at-body", alertCondition(a) + (a.type === "price"
+    ? `　现价 ${fmtPrice(current)}`
+    : `　当前 ${fmtPct(current)}`)));
+  toast.appendChild(el("div", "at-meta",
+    new Date().toLocaleString("zh-CN", { hour12: false })));
+
+  const actions = el("div", "at-actions");
+  const view = el("button", null, "查看 K 线");
+  view.addEventListener("click", () => {
+    toast.remove();
+    if (state.meta && state.meta.items[a.key]) openKline(a.key);
+  });
+  const close = el("button", null, "关闭");
+  close.addEventListener("click", () => toast.remove());
+  actions.appendChild(view);
+  actions.appendChild(close);
+  toast.appendChild(actions);
+  box.appendChild(toast);
+  setTimeout(() => toast.remove(), 20000);
+}
+
+function triggerAlert(a, current) {
+  a.enabled = false;
+  a.triggeredAt = Date.now();
+  saveAlerts();
+  showAlertToast(a, current);
+  notifyAlert(a, current);
+  if (alertState.key === a.key) renderAlertPanel();
+  updateAlertBadge();
+}
+
+function evaluateAlerts(ticks) {
+  if (!alerts.length) return;
+  for (const a of alerts) {
+    if (!a.enabled) continue;
+    const t = ticks[a.key];
+    if (!t || t.price === null || t.price === undefined) continue;
+    let current = Number(t.price);
+    if (a.type === "change") {
+      const pct = changeOver(a.key, a.windowMin);
+      if (pct === null) continue;
+      current = pct;
+    }
+    const cond = conditionMet(a, current);
+    const prev = a.last;
+    a.last = current;
+    if (cond && (prev === null || prev === undefined || !conditionMet(a, prev))) {
+      triggerAlert(a, current);
+    }
+  }
+}
+
+function refreshAlertForm(resetValue) {
+  const item = alertItem();
+  if (!item) return;
+  const typeEl = document.getElementById("alert-type");
+  const dirEl = document.getElementById("alert-dir");
+  const winWrap = document.getElementById("alert-window-wrap");
+  const type = typeEl.value;
+  const prevDir = dirEl.value;
+  dirEl.innerHTML = "";
+  const opts = type === "price"
+    ? [["above", "价格 ≥"], ["below", "价格 ≤"]]
+    : [["above", "涨幅 ≥"], ["below", "跌幅 ≤"]];
+  for (const [value, text] of opts) {
+    const o = document.createElement("option");
+    o.value = value;
+    o.textContent = text;
+    dirEl.appendChild(o);
+  }
+  if (opts.some(([v]) => v === prevDir)) dirEl.value = prevDir;
+  winWrap.classList.toggle("hidden", type !== "change");
+
+  const valEl = document.getElementById("alert-value");
+  valEl.step = type === "price" ? "0.01" : "0.1";
+  if (resetValue) {
+    const price = alertCurrentPrice();
+    valEl.value = type === "price"
+      ? (price === null ? "" : String(Number(price.toFixed(4))))
+      : "2";
+  }
+  const current = alertCurrentPrice();
+  const hint = type === "price"
+    ? `当前价格 ${fmtPrice(current)}；触发后弹窗 + 浏览器通知一次。`
+    : `${document.getElementById("alert-window").value} 分钟涨跌幅 = 窗口起点到现在的百分比；创建后先用最近 1 分钟 K 线补基准。`;
+  document.getElementById("alert-hint").textContent = hint;
+}
+
+function renderAlertPanel() {
+  const list = document.getElementById("alert-list");
+  if (!list) return;
+  const rows = alerts.filter((a) => a.key === alertState.key);
+  document.getElementById("alert-count").textContent = String(rows.length);
+  list.innerHTML = "";
+  if (!rows.length) {
+    list.appendChild(el("div", "alert-empty", "暂无提醒，创建一个价格或区间涨跌幅提醒。"));
+    return;
+  }
+  for (const a of rows) {
+    const row = el("div", "alert-row");
+    row.appendChild(el("div", "alert-cond", alertCondition(a)));
+    const status = a.enabled
+      ? el("span", "alert-status on", "监控中")
+      : el("span", "alert-status hit",
+        "已触发 " + new Date(a.triggeredAt || Date.now()).toLocaleTimeString("zh-CN", { hour12: false }));
+    row.appendChild(status);
+    if (!a.enabled) {
+      const arm = el("button", null, "重新启用");
+      arm.addEventListener("click", () => {
+        a.enabled = true;
+        a.triggeredAt = null;
+        a.last = null;
+        saveAlerts();
+        renderAlertPanel();
+        updateAlertBadge();
+      });
+      row.appendChild(arm);
+    }
+    const del = el("button", null, "删除");
+    del.addEventListener("click", () => {
+      alerts = alerts.filter((x) => x.id !== a.id);
+      saveAlerts();
+      renderAlertPanel();
+      updateAlertBadge();
+    });
+    row.appendChild(del);
+    list.appendChild(row);
+  }
+}
+
+function updateAlertBadge() {
+  const badge = document.getElementById("alert-badge");
+  if (!badge) return;
+  if (!alertState.key) {
+    badge.classList.add("hidden");
+    return;
+  }
+  const n = alerts.filter((a) => a.key === alertState.key && a.enabled).length;
+  badge.textContent = String(n);
+  badge.classList.toggle("hidden", n <= 0);
+}
+
+function openAlertPanel() {
+  if (!alertState.key) return;
+  const item = alertItem();
+  if (!item) return;
+  document.getElementById("alert-symbol").textContent =
+    `${item.symbol} · ${item.label || ""}${item.tag ? " · " + item.tag : ""}`;
+  document.getElementById("alert-type").value = "price";
+  document.getElementById("alert-window").value = "2";
+  refreshAlertForm(true);
+  renderAlertPanel();
+  document.getElementById("alert-modal").classList.remove("hidden");
+  document.getElementById("alert-modal").setAttribute("aria-hidden", "false");
+  requestNotifyPermission();
+}
+
+function closeAlertPanel() {
+  const modal = document.getElementById("alert-modal");
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.setAttribute("aria-hidden", "true");
+  }
+}
+
+function createAlert() {
+  const item = alertItem();
+  if (!item) return;
+  const type = document.getElementById("alert-type").value;
+  const dir = document.getElementById("alert-dir").value;
+  const threshold = Math.abs(Number(document.getElementById("alert-value").value));
+  const windowMin = Number(document.getElementById("alert-window").value) || 2;
+  if (!isFinite(threshold) || threshold <= 0) {
+    document.getElementById("alert-hint").textContent = "请输入大于 0 的数值。";
+    return;
+  }
+  const alert = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    key: alertState.key,
+    symbol: item.symbol,
+    label: item.label || "",
+    tag: item.tag || "",
+    type, dir, threshold,
+    windowMin: type === "change" ? windowMin : 0,
+    createdAt: Date.now(),
+    triggeredAt: null,
+    enabled: true,
+    last: null,
+  };
+  alerts.unshift(alert);
+  saveAlerts();
+  if (type === "change") seedAlertHistory(alert.key);
+  renderAlertPanel();
+  updateAlertBadge();
+  requestNotifyPermission();
+}
+
+function updateFutuSession(ticks) {
+  const el = document.getElementById("futu-session");
+  if (!el) return;
+  let sess = "";
+  for (const key of state.futuOrder) {
+    const t = ticks[key];
+    if (t && t.session) { sess = t.session; break; }
+  }
+  el.textContent = sess ? (SESSION_LABEL[sess] || sess) : "—";
+  el.className = "mk-session " + sess;
+}
+
 // ---------------- 控件 ----------------
 
 function setupControls() {
@@ -1093,6 +1460,12 @@ function setupControls() {
 
   document.getElementById("kl-close").addEventListener("click", closeKline);
   document.getElementById("kl-backdrop").addEventListener("click", closeKline);
+  document.getElementById("kl-alert").addEventListener("click", openAlertPanel);
+  document.getElementById("alert-close").addEventListener("click", closeAlertPanel);
+  document.getElementById("alert-backdrop").addEventListener("click", closeAlertPanel);
+  document.getElementById("alert-type").addEventListener("change", () => refreshAlertForm(true));
+  document.getElementById("alert-window").addEventListener("change", () => refreshAlertForm(false));
+  document.getElementById("alert-add").addEventListener("click", createAlert);
   document.getElementById("news-refresh").addEventListener("click", () => {
     if (newsState.symbol) loadNews(newsState.symbol, true);
   });
@@ -1115,7 +1488,15 @@ function setupControls() {
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { hideSearchResults(); closeKline(); }
+    if (e.key === "Escape") {
+      const alertModal = document.getElementById("alert-modal");
+      if (alertModal && !alertModal.classList.contains("hidden")) {
+        closeAlertPanel();
+        return;
+      }
+      hideSearchResults();
+      closeKline();
+    }
   });
   document.querySelectorAll("#kl-intervals button").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1152,6 +1533,8 @@ function connect() {
 
 document.addEventListener("DOMContentLoaded", () => {
   setupControls();
+  alerts = loadAlerts();
+  updateAlertBadge();
   const params = new URLSearchParams(location.search);
   const q = params.get("q");
   if (q) {
@@ -1161,8 +1544,14 @@ document.addEventListener("DOMContentLoaded", () => {
     scheduleOfficialSearch(q);
   }
   setInterval(() => {
+    const now = new Date();
+    let tz = "";
+    try {
+      tz = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+        .formatToParts(now).find((p) => p.type === "timeZoneName")?.value || "";
+    } catch { /* ignore */ }
     document.getElementById("clock").textContent =
-      new Date().toLocaleTimeString("zh-CN", { hour12: false }) + " CST";
+      now.toLocaleTimeString("zh-CN", { hour12: false }) + (tz ? " " + tz : "");
   }, 1000);
   connect();
 });

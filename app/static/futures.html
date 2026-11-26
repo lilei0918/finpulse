@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>自选行情 · Tboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261126k" />
-  <link rel="stylesheet" href="/static/futures.css?v=20261126k" />
+  <link rel="stylesheet" href="/static/style.css?v=20261126l" />
+  <link rel="stylesheet" href="/static/futures.css?v=20261126l" />
 </head>
 <body>
   <div id="app">
@@ -48,8 +48,11 @@
 
         <section class="mk-section">
           <div class="mk-section-head">
-            <h2>富途美股 <span class="mk-section-sub">盘前 / 盘后实时</span></h2>
-            <span class="mk-section-count" id="futu-count">--</span>
+            <h2>富途美股 <span class="mk-section-sub">盘前 / 盘中 / 盘后 / 夜盘 · 按系统时间</span></h2>
+            <span class="mk-section-head-right">
+              <span id="futu-session" class="mk-session">—</span>
+              <span class="mk-section-count" id="futu-count">--</span>
+            </span>
           </div>
           <div id="futu-grid" class="mk-grid"></div>
           <div class="mk-section-note">期货主连（VX / ES / NQ / YM / GC）需 CME 行情权限；当前无权限时不显示。</div>
@@ -92,6 +95,7 @@
             </div>
             <button id="kl-fit" class="kl-fit" title="适配：显示最近可清晰查看的K线">⤢ 适配</button>
             <button id="kl-all" class="kl-fit" title="显示全部历史K线">全部</button>
+            <button id="kl-alert" class="kl-fit" title="价格 / 区间涨跌幅提醒">🔔 提醒<span id="alert-badge" class="alert-badge hidden">0</span></button>
             <a id="kl-binance" class="kl-tv hidden" target="_blank" rel="noopener">币安交易 ↗</a>
             <a id="kl-tv" class="kl-tv" target="_blank" rel="noopener">TradingView ↗</a>
             <button id="kl-close" class="kl-close" title="关闭 (Esc)">×</button>
@@ -126,7 +130,57 @@
       </div>
     </div>
   </div>
-  <script src="/static/vendor/lightweight-charts.js?v=20261126k"></script>
-  <script src="/static/futures.js?v=20261126k"></script>
+    <!-- 提醒 -->
+    <div id="alert-modal" class="alert-modal hidden" aria-hidden="true">
+      <div class="alert-backdrop" id="alert-backdrop"></div>
+      <div class="alert-panel" role="dialog" aria-modal="true" aria-label="价格提醒">
+        <div class="alert-head">
+          <div>
+            <h3>价格 / 涨跌幅提醒</h3>
+            <div id="alert-symbol" class="alert-symbol">—</div>
+          </div>
+          <button id="alert-close" class="kl-close" title="关闭">×</button>
+        </div>
+        <div class="alert-body">
+          <div class="alert-form">
+            <label>类型
+              <select id="alert-type">
+                <option value="price">价格</option>
+                <option value="change">区间涨跌幅</option>
+              </select>
+            </label>
+            <label>条件
+              <select id="alert-dir"></select>
+            </label>
+            <label id="alert-window-wrap" class="hidden">窗口
+              <select id="alert-window">
+                <option value="2">2 分钟</option>
+                <option value="5">5 分钟</option>
+                <option value="15">15 分钟</option>
+                <option value="30">30 分钟</option>
+                <option value="60">60 分钟</option>
+              </select>
+            </label>
+            <label>数值
+              <input id="alert-value" type="number" step="0.01" min="0" />
+            </label>
+            <button id="alert-add" class="alert-add">创建提醒</button>
+          </div>
+          <div id="alert-hint" class="alert-hint"></div>
+          <div class="alert-list-head">
+            <span>该标的提醒</span>
+            <span id="alert-count" class="alert-count">0</span>
+          </div>
+          <div id="alert-list" class="alert-list"></div>
+          <div class="alert-note">
+            提醒保存在本机浏览器；页面需保持运行。区间涨跌幅会先用最近 1 分钟 K 线补基准。
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="alert-toasts" class="alert-toasts"></div>
+
+  <script src="/static/vendor/lightweight-charts.js?v=20261126l"></script>
+  <script src="/static/futures.js?v=20261126l"></script>
 </body>
 </html>

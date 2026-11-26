@@ -46,21 +46,14 @@ def session_for(code: str, ts_ms: int, snap: dict) -> str:
         if dt.weekday() >= 5:
             return SESSION_CLOSED
         m = dt.hour * 60 + dt.minute
+        # 按系统当前时间（换算美东）判断，不依赖是否有盘前/盘后成交
         if 4 * 60 <= m < 9 * 60 + 30:
-            cal = "pre"
-            if not snap.get("pre_price"):
-                return SESSION_CLOSED
-        elif 9 * 60 + 30 <= m < 16 * 60:
-            cal = "regular"
-        elif 16 * 60 <= m < 20 * 60:
-            cal = "post"
-            if not snap.get("after_price"):
-                return SESSION_CLOSED
-        else:
-            cal = "overnight"
-            if not snap.get("overnight_price"):
-                return SESSION_CLOSED
-        return cal
+            return "pre"
+        if 9 * 60 + 30 <= m < 16 * 60:
+            return "regular"
+        if 16 * 60 <= m < 20 * 60:
+            return "post"
+        return "overnight"
     if market in ("SH", "SZ", "BJ"):
         dt = dt_utc.astimezone(CN_TZ)
         if dt.weekday() >= 5:
