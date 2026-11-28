@@ -99,6 +99,7 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     ma5: false, ma10: false, ma20: false, ma60: false,
   });
   const [logScale, setLogScale] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const theme = useApp((s) => s.theme);
   const tick = useApp((s) => s.ticks[item.key]);
 
@@ -270,6 +271,7 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     setError(null);
     setFeedSource(null);
     setFeedCache(null);
+    setShowAll(false);
     setLatest(null);
     setHovered(null);
     hoverTimeRef.current = null;
@@ -391,7 +393,17 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
         ) : (
           <div className="intervals">{INTERVALS.map((iv) => <button key={iv} className={iv === interval ? "on" : ""} onClick={() => onIntervalChange(iv)}>{INTERVAL_LABEL[iv] || iv}</button>)}</div>
         )}
-        <button className="mini" onClick={() => { chartRef.current?.timeScale().fitContent(); }}>全部</button>
+        <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => {
+          if (!showAll) {
+            chartRef.current?.timeScale().fitContent();
+            setShowAll(true);
+          } else {
+            chartRef.current?.timeScale().applyOptions({ barSpacing: 6, rightOffset: 5 });
+            chartRef.current?.timeScale().scrollToRealTime();
+            setShowAll(false);
+          }
+        }}>全部</button>
+        {compact && binanceUrl && <a className="mini binance-link" href={binanceUrl} target="_blank" rel="noopener" title="打开币安合约交易"><ExternalLink size={10} /> 币安</a>}
         {!compact && binanceUrl && <a className="mini" href={binanceUrl} target="_blank" rel="noopener"><ExternalLink size={10} /> 币安交易</a>}
         {!compact && <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>}
         {onAlert && <button className="mini" onClick={(e) => { e.stopPropagation(); onAlert(item.key); }}>🔔 提醒</button>}

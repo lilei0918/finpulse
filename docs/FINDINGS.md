@@ -612,4 +612,13 @@ systemctl --user start tboard-window.service
 - 移除富途 tab、富途个股和搜索中的富途结果；`allSystemKeys` 过滤 `source=futu`。移除后「全部」实测 279 条，含 TradFi，不含 `US.*`。
 - tab 名称：收藏 / 全部 / TradFi。
 - 四图 ChartPanel 使用 `compact` 工具栏：周期改为下拉选择，隐藏交易所外链以适配半宽。
+
+### 9.21 四图默认 15m、外接屏与全历史切换（2026-11-28）
+
+- 默认四图合约仍为 BTC/ANT/NVDA/XAU；默认周期迁移为 `15m`（`tboard_default_15m_v1` 一次性迁移）。
+- 去掉四图顶部「图 1–4」slot-head；图表直接从工具栏开始。
+- compact 工具栏增加币安快捷入口（外链图标 + 币安），直达 `binance.com/zh-CN/futures/<SYMBOL>`。
+- 「全部」按钮改为切换：第一次 `fitContent()` 显示全部历史；第二次恢复 `barSpacing=6, rightOffset=5` 并 `scrollToRealTime()`，按窗口宽度自适应。
+- 移除顶部 Radar 统计栏（涨跌分布/成交额/平均涨跌/领涨领跌）。
+- Electron 启动选择面积最大的非主屏显示器：若保存位置在外接屏则沿用，否则居中；支持 `TBOARD_DISPLAY=primary` 强制主屏。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。

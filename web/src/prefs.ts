@@ -8,7 +8,7 @@ export const DEFAULT_CHART_KEYS = [
   "XAUUSDT.PERP",
 ];
 
-export const DEFAULT_CHART_INTERVAL = "1m";
+export const DEFAULT_CHART_INTERVAL = "15m";
 export type CardSize = "auto" | "small" | "medium" | "large";
 export type FontFamily = "pro" | "wenkai" | "system" | "sans";
 export type FontScale = 0.9 | 1 | 1.12 | 1.25;
@@ -31,6 +31,8 @@ export interface UiPrefs {
 
 const STORAGE_KEY = "tboard_ui_v1";
 const FONT_MIGRATION_KEY = "tboard_font_default_v2";
+const INTERVAL_15M_KEY = "tboard_default_15m_v1";
+const FOUR_CHART_DEFAULT_KEY = "tboard_default_4charts_v1";
 const INTERVALS = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"]);
 const DEFAULTS: UiPrefs = {
   chartTop: null,
@@ -64,6 +66,20 @@ export function readUiPrefs(): UiPrefs {
       raw.fontFamily = "pro";
       localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
     }
+    const migrate15m = !localStorage.getItem(INTERVAL_15M_KEY);
+    if (migrate15m) {
+      localStorage.setItem(INTERVAL_15M_KEY, "1");
+      raw.chartInterval = "15m";
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
+    }
+    const migrateFourCharts = !localStorage.getItem(FOUR_CHART_DEFAULT_KEY);
+    if (migrateFourCharts) {
+      localStorage.setItem(FOUR_CHART_DEFAULT_KEY, "1");
+      raw.chartKeys = [...DEFAULT_CHART_KEYS];
+      raw.chartInterval = "15m";
+      raw.activeChart = 0;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
+    }
     return {
       chartTop: asString(raw.chartTop),
       chartBottom: asString(raw.chartBottom),
@@ -73,7 +89,7 @@ export function readUiPrefs(): UiPrefs {
       chartKeys: Array.isArray(raw.chartKeys) && raw.chartKeys.length === 4 && raw.chartKeys.every((k: any) => typeof k === "string")
         ? raw.chartKeys
         : [...DEFAULT_CHART_KEYS],
-      chartInterval: INTERVALS.has(raw.chartInterval) ? raw.chartInterval : DEFAULT_CHART_INTERVAL,
+      chartInterval: migrate15m ? "15m" : (INTERVALS.has(raw.chartInterval) ? raw.chartInterval : DEFAULT_CHART_INTERVAL),
       activeChart: Number.isInteger(raw.activeChart) && raw.activeChart >= 0 && raw.activeChart < 4 ? raw.activeChart : 0,
       tab: raw.tab === "other" || raw.tab === "futu" ? "watch" : (["tradfi", "all"].includes(raw.tab) ? raw.tab : "watch"),
       category: asString(raw.category) || DEFAULTS.category,

@@ -56,21 +56,40 @@ process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 app.on("before-quit", () => { stopping = true; });
 
+function chooseDisplay(saved) {
+  const primary = screen.getPrimaryDisplay();
+  const mode = process.env.TBOARD_DISPLAY || "external";
+  if (mode === "primary") return primary;
+  const external = screen.getAllDisplays()
+    .filter((d) => d.id !== primary.id)
+    .sort((a, b) => b.workArea.width * b.workArea.height - a.workArea.width * a.workArea.height)[0];
+  if (!external) return primary;
+  // 已保存的位置在外接屏上则沿用，否则把窗口居中放到外接屏。
+  const a = external.workArea;
+  if (Number.isFinite(saved.x) && Number.isFinite(saved.y)
+    && saved.x + 80 > a.x && saved.x < a.x + a.width - 80
+    && saved.y + 40 > a.y && saved.y < a.y + a.height - 40) {
+    return { display: external, savedPosition: true };
+  }
+  return { display: external, savedPosition: false };
+}
+
 function createWindow() {
   const renderUrl = new URL(APP_URL);
   renderUrl.searchParams.set("v", Date.now().toString());
   const saved = loadWindowState();
-  const displays = screen.getAllDisplays();
-  const visible = Number.isFinite(saved.x) && Number.isFinite(saved.y)
-    && displays.some((d) => {
-      const a = d.workArea;
-      return saved.x + 80 > a.x && saved.x < a.x + a.width - 80
-        && saved.y + 40 > a.y && saved.y < a.y + a.height - 40;
-    });
+  const target = chooseDisplay(saved);
+  const display = target.display || target;
+  const area = display.workArea;
+  const width = Math.min(Number(saved.width) || 1680, area.width);
+  const height = Math.min(Number(saved.height) || 1050, area.height);
+  const x = target.savedPosition ? saved.x : Math.round(area.x + (area.width - width) / 2);
+  const y = target.savedPosition ? saved.y : Math.round(area.y + (area.height - height) / 2);
   win = new BrowserWindow({
-    width: Number(saved.width) || 1680,
-    height: Number(saved.height) || 1050,
-    ...(visible ? { x: saved.x, y: saved.y } : {}),
+    width,
+    height,
+    x,
+    y,
     minWidth: 1200,
     minHeight: 760,
     title: "Tboard",
@@ -82,6 +101,7 @@ function createWindow() {
     },
   });
   if (saved.maximized) win.maximize();
+  console.log(`[tboard] display=${display.id} bounds=${x},${y} ${width}x${height}`);
   win.setMenuBarVisibility(false);
   win.loadURL(renderUrl.toString()).catch(() => {});
   win.webContents.setWindowOpenHandler(({ url }) => {

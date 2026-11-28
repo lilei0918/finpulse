@@ -34,8 +34,6 @@ const PRIMARY_TABS = [
   ["tradfi", "TradFi"],
 ] as const;
 
-const CHART_LABELS = ["图 1", "图 2", "图 3", "图 4"];
-
 const ALL_CATEGORIES = ["加密货币", "美股", "港股", "A股", "韩国", "盘前", "商品", "指数/外汇"];
 
 function allCategoryFor(item: MetaItem): string {
@@ -1470,7 +1468,6 @@ export default function App() {
     <div className="app">
       <Header />
       <div className="page">
-        <Radar keys={sourceKeys} />
         <div className="toolbar">
           <div className="toolbar-title">自选行情</div>
           <div className="toolbar-right">
@@ -1493,10 +1490,6 @@ export default function App() {
                     if (key) selectKey(key);
                   }}
                 >
-                  <div className="slot-head">
-                    <span>{CHART_LABELS[idx]}</span>
-                    <em>{item ? `${displaySymbol(item)} · 点击右侧卡片切换` : "选择标的"}</em>
-                  </div>
                   {item ? (
                     <ChartPanel
                       compact
