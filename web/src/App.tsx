@@ -20,6 +20,13 @@ import {
 } from "./store";
 import type { Alert, MetaItem, SearchItem, Tick } from "./types";
 import { SESSION_LABEL } from "./types";
+import btcIcon from "./assets/tokens/btc.png";
+import ethIcon from "./assets/tokens/eth.png";
+import usdtIcon from "./assets/tokens/usdt.png";
+import bnbIcon from "./assets/tokens/bnb.png";
+import usdcIcon from "./assets/tokens/usdc.png";
+import solIcon from "./assets/tokens/sol.png";
+import hypeIcon from "./assets/tokens/hype.png";
 import "./styles.css";
 
 const CLOCKS: [string, string | null][] = [
@@ -108,28 +115,55 @@ function BinanceLink() {
   );
 }
 
-const SPOT_ICONS: Record<string, string> = {
-  USDT: "https://assets.coingecko.com/coins/images/325/small/Tether.png",
-  USDC: "https://assets.coingecko.com/coins/images/6319/small/usdc.png",
+type SpotAsset = {
+  id: string;
+  label: string;
+  key: string;
+  icon: string;
+  color: string;
+  invert?: boolean;
+  digits?: number;
 };
 
-function SpotIcon({ asset }: { asset: "USDT" | "USDC" }) {
+const SPOT_ASSETS: SpotAsset[] = [
+  { id: "BTC", label: "Bitcoin", key: "BTCUSDT.SPOT", icon: btcIcon, color: "#f7931a", digits: 2 },
+  { id: "ETH", label: "Ethereum", key: "ETHUSDT.SPOT", icon: ethIcon, color: "#627eea", digits: 2 },
+  { id: "USDT", label: "Tether", key: "USDCUSDT.SPOT", icon: usdtIcon, color: "#26a17b", invert: true, digits: 4 },
+  { id: "BNB", label: "BNB Chain", key: "BNBUSDT.SPOT", icon: bnbIcon, color: "#f3ba2f", digits: 2 },
+  { id: "USDC", label: "USD Coin", key: "USDCUSDT.SPOT", icon: usdcIcon, color: "#2775ca", digits: 4 },
+  { id: "SOL", label: "Solana", key: "SOLUSDT.SPOT", icon: solIcon, color: "#9945ff", digits: 2 },
+  { id: "HYPE", label: "Hyperliquid", key: "HYPEUSDT.SPOT", icon: hypeIcon, color: "#50d2c1", digits: 2 },
+];
+
+function SpotIcon({ asset }: { asset: SpotAsset }) {
   const [ok, setOk] = useState(true);
-  if (!ok) return <span className={`spot-icon-fallback ${asset.toLowerCase()}`} />;
-  return <img className="spot-icon" src={SPOT_ICONS[asset]} alt="" draggable={false} onError={() => setOk(false)} />;
+  if (!ok) return <span className="spot-icon-fallback" style={{ background: asset.color }} />;
+  return <img className="spot-icon" src={asset.icon} alt="" draggable={false} onError={() => setOk(false)} />;
+}
+
+function spotPrice(asset: SpotAsset, raw: number | null | undefined): string {
+  if (raw == null || !Number.isFinite(Number(raw))) return "—";
+  const value = asset.invert ? 1 / Number(raw) : Number(raw);
+  if (!Number.isFinite(value)) return "—";
+  if (asset.digits != null) {
+    return value.toLocaleString("en-US", {
+      minimumFractionDigits: asset.digits,
+      maximumFractionDigits: asset.digits,
+    });
+  }
+  return fmtPrice(value);
 }
 
 function SpotTicker() {
   const ticks = useApp((s) => s.ticks);
   return (
     <div className="spot-ticker">
-      {(["USDT", "USDC"] as const).map((asset) => {
-        const tick = ticks[`BTC${asset}.SPOT`];
-        const price = tick?.price;
+      {SPOT_ASSETS.map((asset) => {
+        const tick = ticks[asset.key];
         return (
-          <span className={`spot-pill ${tick?.stale ? "offline" : ""}`} key={asset} title={`BTC/${asset} 现货`}>
+          <span className={`spot-pill ${tick?.stale ? "offline" : ""}`} key={asset.id} title={`${asset.label} 现货`}>
             <SpotIcon asset={asset} />
-            <b>{fmtPrice(price)}</b>
+            <b>{spotPrice(asset, tick?.price)}</b>
           </span>
         );
       })}

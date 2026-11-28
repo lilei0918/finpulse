@@ -635,3 +635,13 @@ systemctl --user start tboard-window.service
 - 删除旧版原生页面（`app/static/*`、`/classic`、`/futures`）；`/` 只托管 `web/dist`。
 - 后端数据源恢复为 3 路：`binance_futures` / `binance_spot` / `binance_us_perps`；`/healthz` 无 Futu。
 - 实测：四图默认 15m，统计行无溢出；「全部」279 条、无 `US.*`、无「其他」；搜索、收藏、TradFi 均无 Futu。
+
+
+### 9.23 顶部 7 个现货基准胶囊（2026-11-28）
+
+- 由 BTC/USDT、BTC/USDC 两个 pill 扩展为 7 个：BTC、ETH、USDT、BNB、USDC、SOL、HYPE。
+- 隐藏现货项扩展为：`BTCUSDT.SPOT`、`ETHUSDT.SPOT`、`BNBUSDT.SPOT`、`SOLUSDT.SPOT`、`HYPEUSDT.SPOT`、`USDCUSDT.SPOT`；仍不进入自选/全部。
+- USDT 价格由 `USDCUSDT` 取倒数得到，USDC 直接取 `USDCUSDT`；两者都显示 4 位小数，其余资产 2 位。
+- 图标改为 `web/src/assets/tokens/*.png` 本地资源，经 Vite 内联/打包，不再依赖 CoinGecko 或币安 CDN。
+- 工具栏由 flex 改为 `grid-template-columns: 1fr auto 1fr`，7 个 pill 在页面正中；1200–1517 宽度均实测不压住标题和搜索框。
+- 窄窗口（<1400px）过滤框缩到 90px、搜索框缩到 170px，保证中间 538px 胶囊组不重叠。

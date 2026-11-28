@@ -12,15 +12,28 @@ crypto:
   ETHUSDT.PERP:
     source: binance_futures
     symbol: ETHUSDT
+  # 顶部现货基准价（隐藏项，只给 SpotTicker 订阅，不进入自选/全部列表）
   BTCUSDT.SPOT:
     source: binance_spot
     symbol: BTCUSDT
     hidden: true
-  BTCUSDC.SPOT:
-    source: binance_spot
-    symbol: BTCUSDC
-    hidden: true
   ETHUSDT.SPOT:
     source: binance_spot
     symbol: ETHUSDT
+    hidden: true
+  BNBUSDT.SPOT:
+    source: binance_spot
+    symbol: BNBUSDT
+    hidden: true
+  SOLUSDT.SPOT:
+    source: binance_spot
+    symbol: SOLUSDT
+    hidden: true
+  HYPEUSDT.SPOT:
+    source: binance_spot
+    symbol: HYPEUSDT
+    hidden: true
+  USDCUSDT.SPOT:
+    source: binance_spot
+    symbol: USDCUSDT
     hidden: true
