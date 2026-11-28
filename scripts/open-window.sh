@@ -27,4 +27,13 @@ ARGS=(--no-sandbox)
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   ARGS+=(--ozone-platform=wayland)
 fi
+# 默认核显。实测 Niri/Wayland 下强制 NVIDIA render node 会出现窗口只剩外框、
+# 内容空白的合成问题；需要尝试独显低 CPU 模式时显式开启：
+#   TBOARD_GPU=nvidia scripts/open-window.sh
+if [[ "${TBOARD_GPU:-igpu}" == "nvidia" ]]; then
+  NV_RENDER="$(readlink -f /dev/dri/by-path/pci-0000:01:00.0-render 2>/dev/null || true)"
+  if [[ -n "$NV_RENDER" && -e "$NV_RENDER" ]]; then
+    ARGS+=(--render-node-override="$NV_RENDER")
+  fi
+fi
 exec "$ELECTRON" "${ARGS[@]}" electron/main.cjs

@@ -579,4 +579,11 @@ systemctl --user start tboard-window.service
 - 数字区域使用 `font-variant-numeric: tabular-nums`，价格、涨跌幅、OHLC、时钟对齐更稳定。
 - `fillWatch = tab=watch && category=全部 && query为空 && groupView=false` 时 `maxSize=Infinity`，主自选网格按剩余宽高尽量放大方块并铺满。
 - 分类筛选、搜索、富途 tab、自定义分组视图仍用 `CARD_MAX[cardSize]`，保持不强制占满。
+
+### 9.17 NVIDIA render-node 导致 Tboard 只剩外框（2026-11-28）
+
+- 现象：systemd 启动的 Electron 窗口只显示外框，内部页面空白；同一构建手动启动并用 CDP 截图时有内容。
+- 实测 `--render-node-override=/dev/dri/renderD128`（NVIDIA）在 Niri/Wayland 下出现合成层空白；移除该参数回退核显后窗口正常显示。
+- `scripts/open-window.sh` 默认改为 `TBOARD_GPU=igpu`；独显低 CPU 模式保留为显式 `TBOARD_GPU=nvidia` 选项。
+- 当前实际服务进程命令行不再带 `--render-node-override`，截图确认 K 线、列表和资讯均正常渲染。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。

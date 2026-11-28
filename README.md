@@ -485,7 +485,8 @@ tests/               单元测试
 | 搜索无富途结果 | 富途搜索限频 10 次/30 秒；稍等重试，或检查 Futu AppKey |
 | A股显示"无权限" | 在富途 AppKey/账户开通 A股 行情 |
 | 图表/期货 Ticker Tape 空白 | 无外网或 TradingView 不可达；8 秒后显示提示，其余面板不受影响 |
-| Wayland 窗口异常 | `run.sh` 已加 `--ozone-platform=wayland` |
+| Wayland 窗口异常 / 只有外框空白 | 默认已使用核显，避免 Niri + NVIDIA render-node 合成空白；如仍异常重启 `tboard-window.service` |
+| 想尝试独显低 CPU 模式 | `TBOARD_GPU=nvidia scripts/open-window.sh`；部分 Niri/Wayland 组合会出现空白，此时改回默认核显 |
 
 ---
 
