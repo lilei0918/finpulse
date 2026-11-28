@@ -693,3 +693,5 @@ systemctl --user start tboard-window.service
 - 5m/24h 列显示不完整：`quote-list` 网格把这两列从 `minmax(44px,.64fr)` 加宽到 `minmax(68px,.8fr)`，价格/涨跌幅字号 10.5px 并禁止换行；1200 和 1517 宽度实测无溢出。
 - K 线合约价：原先加密永续在 fapi 451 时回退现货 K 线，导致 BTC/ETH 显示「现货备用」。现在 `contract_eligible` 同时覆盖 `binance_futures` 与 `binance_tradifi`，统一使用 `data.binance.vision` 合约归档 + `fstream` kline 流。
 - 合约归档从原来 3 个日文件扩展到月度归档：15m 取 6 个月 + 当前月日文件，30m/1h/2h/4h/8h/12h 取 24 个月，1d 取 36 个月；实测 BTC/ETH/NVDA/XAU 15m 均返回 17692 根合约 K 线，来源 `binance-contract-stream`。
+- 修复 15m/1h 混入 1d：`archive_parts` 的当前月日文件原来硬编码为 `1d`，导致 15m/1h 图表当前月每天只有一根日线，older 月份才是正确周期。现在日内周期统一使用 `source_interval`（15m 用 15m 日文件，1h 用 1h 日文件），并新增回归测试。
+- 实测修复后 BTCUSDT：15m 20000 根，19998 个间隔为 900000ms；1h 18169 根，18167 个间隔为 3600000ms；仅剩今日归档未生成造成的单次尾部缺口。

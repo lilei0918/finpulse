@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -8,7 +9,7 @@ import pytest
 from app.config import DisplayItem
 from app.main import app, api_klines
 from app.sources.binance_futures import BinanceUsPerpsSource
-from app.sources.futures_klines import ContractFeed
+from app.sources.futures_klines import ContractFeed, archive_parts
 
 
 @pytest.mark.asyncio
@@ -29,6 +30,15 @@ async def test_restricted_contract_returns_archive_and_skips_repeated_rest(monke
         assert json.loads(response.body) == [bar]
         assert response.headers["X-Tboard-Kline-Cache"] == "stream"
     upstream.get.assert_awaited_once()
+
+
+def test_intraday_archive_uses_requested_interval_for_current_month():
+    parts = archive_parts("15m", date(2026, 11, 29))
+    assert parts
+    assert {part[0] for part in parts} == {"15m"}
+    # 当前月日文件也必须是 15m，不能退化成 1d。
+    assert parts[0][1] == "daily"
+    assert parts[0][0] == "15m"
 
 
 @pytest.mark.asyncio

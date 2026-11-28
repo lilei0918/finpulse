@@ -50,14 +50,15 @@ def archive_parts(interval: str, today: date):
     if interval in {"1m", "3m", "5m"}:
         return [(interval, "daily", (today - DAY * i).isoformat()) for i in range(1, 4)]
     month = today.replace(day=1)
-    # 当前月用日文件补齐（月文件通常要等月末才生成）。
-    parts = [("1d", "daily", (today - DAY * i).isoformat()) for i in range(1, today.day)]
     if interval in {"1d", "3d", "1w", "1M", "1y"}:
         source_interval = "1d"
         months = 60 if interval == "1y" else 36
     else:
         source_interval = interval
         months = 6 if interval == "15m" else 24
+    # 当前月用日文件补齐（月文件通常要等月末才生成）。
+    # 注意：日内周期必须用 interval 自己的日文件，不能硬编码 1d。
+    parts = [(source_interval, "daily", (today - DAY * i).isoformat()) for i in range(1, today.day)]
     for _ in range(months):
         month = (month - DAY).replace(day=1)
         parts.append((source_interval, "monthly", month.strftime("%Y-%m")))
