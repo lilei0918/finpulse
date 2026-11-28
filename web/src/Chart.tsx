@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createChart, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi } from "lightweight-charts";
+import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
 import { displaySymbol, fmtCompact, fmtPrice, useApp } from "./store";
 import type { Alert, MetaItem } from "./types";
 
-const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "1d"] as const;
-const SECONDS: Record<string, number> = { "1m": 60, "3m": 180, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
+const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "24H", "1w": "1W", "1M": "1M", "1y": "1Y" };
+const SECONDS: Record<string, number> = { "1m": 60, "3m": 180, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "8h": 28800, "1d": 86400, "1w": 604800, "1M": 2592000, "1y": 31536000 };
+// 日内短周期默认只取 5000 根，长周期才拉全历史（上限 20000）。
+const INTRADAY_FAST = new Set(["1m", "3m", "5m"]);
+const KLINE_LIMIT = 20000;
+const INTRADAY_LIMIT = 5000;
+// 图表实时刷新节流：行情快照 2 次/秒，画布 1 次/秒足够。
+const TICK_THROTTLE_MS = 1000;
 
 type Candle = {
   time: number;
@@ -18,10 +25,10 @@ type Candle = {
 };
 
 const MA_DEFS = [
-  { key: "ma5", period: 5, color: "#f0b90b" },
-  { key: "ma10", period: 10, color: "#5b8cff" },
-  { key: "ma20", period: 20, color: "#a78bfa" },
-  { key: "ma60", period: 60, color: "#12c98b" },
+  { key: "ma5", period: 5, color: "#ffb020" },
+  { key: "ma10", period: 10, color: "#5ab8ff" },
+  { key: "ma20", period: 20, color: "#8f6bff" },
+  { key: "ma60", period: 60, color: "#50d2c1" },
 ] as const;
 
 type MaKey = (typeof MA_DEFS)[number]["key"];
@@ -29,19 +36,47 @@ type MaKey = (typeof MA_DEFS)[number]["key"];
 function candleTimeText(time: number, interval: string): string {
   const d = new Date(time * 1000);
   const date = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  if (interval === "1d") return date;
+  if (["1d", "3d", "1w", "1M", "1y"].includes(interval)) return date;
   return `${date} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+// 坐标轴/十字线用本地时间（lightweight-charts 默认按 UTC 显示）
+function localTickMark(time: Time, type: TickMarkType): string {
+  if (typeof time !== "number") return String(time);
+  const d = new Date(time * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  switch (type) {
+    case TickMarkType.Year:
+      return String(d.getFullYear());
+    case TickMarkType.Month:
+      return `${d.getMonth() + 1}月`;
+    case TickMarkType.DayOfMonth:
+      return `${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+    case TickMarkType.Time:
+      return `${p(d.getHours())}:${p(d.getMinutes())}`;
+    case TickMarkType.TimeWithSeconds:
+      return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    default:
+      return `${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+  }
+}
+
+function localTimeText(time: Time): string {
+  if (typeof time !== "number") return String(time);
+  const d = new Date(time * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function palette(theme: "dark" | "light") {
   return theme === "light"
-    ? { bg: "#ffffff", text: "#667085", border: "#d9e1ec", up: "#dc2626", down: "#059669" }
-    : { bg: "#111923", text: "#718096", border: "#223044", up: "#f04b5a", down: "#12c98b" };
+    ? { bg: "#ffffff", text: "#697270", border: "#dce5e5", up: "#d75c75", down: "#199670" }
+    : { bg: "#131d21", text: "#949e9c", border: "#232d31", up: "#ed7088", down: "#20a97f" };
 }
 
-export function ChartPanel({ item, alerts, interval, onIntervalChange, height, compact = false, onAlert, onQuickAlert }: {
+export function ChartPanel({ item, alerts, interval, onIntervalChange, height, compact = false, note, onAlert, onQuickAlert }: {
   item: MetaItem; alerts: Alert[]; interval: string; onIntervalChange: (interval: string) => void;
-  height?: number; compact?: boolean; onAlert?: (key: string) => void;
+  height?: number; compact?: boolean; note?: string; onAlert?: (key: string) => void;
   onQuickAlert?: (price: number) => void;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -52,6 +87,7 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
   const candleMapRef = useRef<Map<number, Candle>>(new Map());
   const candleListRef = useRef<Candle[]>([]);
   const hoverTimeRef = useRef<number | null>(null);
+  const lastTickRef = useRef(0);
   const linesRef = useRef<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +121,18 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     }
   };
 
+  const updateLastMa = (data: Candle[]) => {
+    if (!data.length) return;
+    const last = data[data.length - 1];
+    for (const def of MA_DEFS) {
+      const series = maRef.current[def.key];
+      if (!series || data.length < def.period) continue;
+      let sum = 0;
+      for (let i = data.length - def.period; i < data.length; i++) sum += data[i].close;
+      series.update({ time: last.time as any, value: sum / def.period });
+    }
+  };
+
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -100,7 +148,8 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
         fontSize: Math.round(12 * fontScale),
       },
       grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
-      timeScale: { borderColor: p.border, timeVisible: true, secondsVisible: false },
+      localization: { timeFormatter: localTimeText },
+      timeScale: { borderColor: p.border, timeVisible: true, secondsVisible: false, tickMarkFormatter: localTickMark },
       rightPriceScale: { borderColor: p.border },
       crosshair: { mode: 0 },
     });
@@ -224,9 +273,10 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     setLatest(null);
     setHovered(null);
     hoverTimeRef.current = null;
+    lastTickRef.current = 0;
     candleMapRef.current = new Map();
     candleListRef.current = [];
-    fetchKlines(item, interval, 500)
+    fetchKlines(item, interval, INTRADAY_FAST.has(interval) ? INTRADAY_LIMIT : KLINE_LIMIT)
       .then(({ bars, source, cache }) => {
         if (cancelled || !candleRef.current || !volRef.current) return;
         setFeedSource(source);
@@ -261,7 +311,7 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
       if (!Number.isFinite(a.threshold)) continue;
       linesRef.current.push(candles.createPriceLine({
         price: a.threshold,
-        color: a.enabled ? "#f0b90b" : "#7f8da3",
+        color: a.enabled ? "#50d2c1" : "#657072",
         lineWidth: 1,
         lineStyle: a.enabled ? LineStyle.Dashed : LineStyle.Dotted,
         axisLabelVisible: true,
@@ -277,10 +327,13 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     const series = candleRef.current;
     const vol = volRef.current;
     if (!chart || !series || !vol) return;
-    const all = (series.data() as any[]);
-    if (!all.length) return;
-    const bucket = Math.floor(Date.now() / 1000 / SECONDS[interval]) * SECONDS[interval];
-    const last = all[all.length - 1];
+    const list = candleListRef.current;
+    if (!list.length) return;
+    const now = Date.now();
+    if (now - lastTickRef.current < TICK_THROTTLE_MS) return;
+    lastTickRef.current = now;
+    const bucket = Math.floor(now / 1000 / SECONDS[interval]) * SECONDS[interval];
+    const last = list[list.length - 1];
     const price = Number(tick.price);
     const prevVolume = candleMapRef.current.get(last.time)?.volume ?? 0;
     let updated: Candle;
@@ -304,15 +357,14 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
         volume: 0,
       };
       series.update(updated as any);
-      vol.update({ time: bucket as any, value: 0, color: "rgba(240,75,90,.4)" });
+      vol.update({ time: bucket as any, value: 0, color: "rgba(237,112,136,.4)" });
     }
-    const list = candleListRef.current;
     if (list.length && list[list.length - 1].time === updated.time) list[list.length - 1] = updated;
     else list.push(updated);
     candleMapRef.current.set(updated.time, updated);
     setLatest(updated);
     setHovered((current) => (current && current.time === updated.time ? updated : current));
-    updateMaSeries(series.data() as unknown as Candle[]);
+    updateLastMa(list);
   }, [tick, interval]);
 
   const binanceUrl = String(item.source).startsWith("binance")
@@ -332,14 +384,16 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
     <div className={`chart-panel ${compact ? "compact" : ""}`}>
       <div className="chart-toolbar">
         <span className="chart-sym">{displaySymbol(item)}</span>
-        <div className="intervals">{INTERVALS.map((iv) => <button key={iv} className={iv === interval ? "on" : ""} onClick={() => onIntervalChange(iv)}>{iv}</button>)}</div>
-        <button className="mini" onClick={() => {
-          const data = candleRef.current?.data() as any[] | undefined;
-          const len = data?.length || 0;
-          chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, len - 120), to: len + 1 });
-        }}>适配</button>
-        {binanceUrl && <a className="mini" href={binanceUrl} target="_blank" rel="noopener"><ExternalLink size={10} /> 币安交易</a>}
-        <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>
+        {compact ? (
+          <select className="interval-select" value={interval} onChange={(e) => onIntervalChange(e.target.value)} title="K 线周期（四图同步）">
+            {INTERVALS.map((iv) => <option key={iv} value={iv}>{INTERVAL_LABEL[iv] || iv}</option>)}
+          </select>
+        ) : (
+          <div className="intervals">{INTERVALS.map((iv) => <button key={iv} className={iv === interval ? "on" : ""} onClick={() => onIntervalChange(iv)}>{INTERVAL_LABEL[iv] || iv}</button>)}</div>
+        )}
+        <button className="mini" onClick={() => { chartRef.current?.timeScale().fitContent(); }}>全部</button>
+        {!compact && binanceUrl && <a className="mini" href={binanceUrl} target="_blank" rel="noopener"><ExternalLink size={10} /> 币安交易</a>}
+        {!compact && <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>}
         {onAlert && <button className="mini" onClick={(e) => { e.stopPropagation(); onAlert(item.key); }}>🔔 提醒</button>}
         {feedSource && feedSource !== "binance" && feedSource !== "futu" && (
           <span className="chart-source" title={`${feedSource}${feedCache ? ` · ${feedCache}` : ""}`}>
@@ -349,6 +403,7 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
         {loading && <span className="chart-load"><RefreshCw size={11} className="spin" /> 加载中</span>}
         {error && <span className="chart-error">{error}</span>}
       </div>
+      {note && <div className="chart-info" title={note}>{note}</div>}
       <div className="chart-indicators">
         <span className="ci-label">均线</span>
         {MA_DEFS.map((def) => (

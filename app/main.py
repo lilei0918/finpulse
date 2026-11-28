@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import alerts as alert_store
@@ -47,7 +47,7 @@ BINANCE_FAPI = "https://fapi.binance.com"
 BINANCE_VISION = "https://data-api.binance.vision"
 KLINE_CACHE_TTL = 30
 KLINE_STALE_TTL = 900
-KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
+KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"}
 # 富途 ktype：1=1m, 6=5m, 7=15m, 9=60m, 15=240m, 2=日, 3=周, 4=月
 FUTU_KTYPE = {"1m": 1, "5m": 6, "15m": 7, "1h": 9, "4h": 15, "1d": 2, "1w": 3, "1M": 4}
 
@@ -79,9 +79,29 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+_reindex_task = None
+
+
 async def _broadcast_watchlist(store: SnapshotStore) -> None:
+    # 只广播 meta（分组/展示项变化）。行情快照由 _broadcaster 每 0.3s 推送，
+    # 这里再调用一次全量 snapshot() 属于重复计算，是自选增删卡顿的来源之一。
     await manager.broadcast(store.meta())
-    await manager.broadcast(store.snapshot())
+
+
+def _schedule_news_reindex(news_store) -> None:
+    """后台重建资讯 symbol 索引，并合并短时间内的多次增删（不阻塞自选接口）。"""
+    global _reindex_task
+    if _reindex_task is not None and not _reindex_task.done():
+        return
+
+    async def _run() -> None:
+        await asyncio.sleep(2.0)
+        try:
+            await asyncio.to_thread(news_store.reindex_symbols)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("重建资讯索引失败: %s", exc)
+
+    _reindex_task = asyncio.create_task(_run())
 
 
 async def _fetch_futu_history(symbol: str, interval: str, limit: int) -> list:
@@ -89,7 +109,7 @@ async def _fetch_futu_history(symbol: str, interval: str, limit: int) -> list:
     creds = app.state.futu_creds
     if creds is None:
         raise RuntimeError("futu credentials unavailable")
-    ktype = FUTU_KTYPE.get("5m" if interval == "3m" else interval)
+    ktype = FUTU_KTYPE.get({"3m": "5m", "8h": "1h", "1y": "1M"}.get(interval, interval))
     if ktype is None:
         raise ValueError("invalid futu interval")
     limit = max(10, min(int(limit), 20000))
@@ -328,6 +348,52 @@ async def _broadcaster(store: SnapshotStore) -> None:
             await manager.broadcast(payload)
 
 
+def _to_float(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+async def _coin_info_loop(app) -> None:
+    """币安资产接口（币种信息页同源）：市值=价格×流通量，排名按市值排序，24h成交额=qv。"""
+    url = "https://www.binance.com/bapi/asset/v2/public/asset-service/product/get-products"
+    while True:
+        try:
+            r = await app.state.http.get(url, timeout=20)
+            r.raise_for_status()
+            rows = (r.json() or {}).get("data") or []
+            items: dict[str, dict] = {}
+            for row in rows:
+                if row.get("q") != "USDT" or row.get("st") != "TRADING":
+                    continue
+                base = str(row.get("b") or "").upper()
+                price = _to_float(row.get("c"))
+                cs = _to_float(row.get("cs"))
+                qv = _to_float(row.get("qv"))
+                if not base or price is None or cs is None:
+                    continue
+                mcap = price * cs
+                if mcap <= 0:
+                    continue
+                items[base] = {
+                    "name": row.get("an") or row.get("adn") or base,
+                    "mcap": mcap,
+                    "vol24": qv,
+                }
+            ranked = sorted(items.items(), key=lambda kv: kv[1]["mcap"], reverse=True)
+            for idx, (_base, info) in enumerate(ranked, start=1):
+                info["rank"] = idx
+            app.state.coin_info = items
+            app.state.coin_info_ts = int(time.time() * 1000)
+            log.info("币种信息已更新: %d 个", len(items))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("币种信息拉取失败: %s", exc)
+        await asyncio.sleep(300)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     cfg = load_config()
@@ -349,6 +415,8 @@ async def lifespan(app: FastAPI):
     app.state.kline_cache = {}
     app.state.futu_search_cache = {}
     app.state.binance_ban_until = 0
+    app.state.coin_info = {}
+    app.state.coin_info_ts = 0
 
     app.state.telegram = TelegramNotifier(app.state.http)
     await app.state.telegram.start()
@@ -385,11 +453,13 @@ async def lifespan(app: FastAPI):
             news_store.close()
 
     task = asyncio.create_task(_broadcaster(store), name="broadcaster")
+    coin_task = asyncio.create_task(_coin_info_loop(app), name="coin-info")
     try:
         yield
     finally:
         task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        coin_task.cancel()
+        await asyncio.gather(task, coin_task, return_exceptions=True)
         if getattr(app.state, "alert_engine", None) is not None:
             await app.state.alert_engine.stop()
         if getattr(app.state, "live_news", None) is not None:
@@ -443,6 +513,39 @@ async def futures_page():
     return FileResponse(str(STATIC_DIR / "futures.html"))
 
 
+def _aggregate_yearly(bars: list) -> list:
+    """把月度 K 线合并为年度 K 线（1y 周期）。"""
+    out: list = []
+    cur_year: int | None = None
+    for b in bars:
+        try:
+            ts = int(b[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        year = datetime.fromtimestamp(ts / 1000).year
+        if cur_year != year:
+            out.append(list(b))
+            cur_year = year
+            continue
+        agg = out[-1]
+        try:
+            agg[2] = max(float(agg[2]), float(b[2]))  # high
+        except (TypeError, ValueError, IndexError):
+            pass
+        try:
+            agg[3] = min(float(agg[3]), float(b[3]))  # low
+        except (TypeError, ValueError, IndexError):
+            pass
+        agg[4] = b[4]  # close
+        agg[6] = b[6]  # close time
+        for idx in (5, 7, 8, 9, 10):
+            try:
+                agg[idx] = float(agg[idx]) + float(b[idx])
+            except (TypeError, ValueError, IndexError):
+                pass
+    return out
+
+
 @app.get("/api/klines")
 async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
     """Binance USDⓈ-M K 线，带缓存、限频友好提示和备用源。
@@ -483,6 +586,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
         }, status_code=503)
 
     client = app.state.http
+    fetch_interval = "1M" if interval == "1y" else interval
     bars: list = []
     end: int | None = None
     remaining = limit
@@ -490,7 +594,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
     try:
         while remaining > 0:
             chunk = min(1500, remaining)
-            params = {"symbol": symbol, "interval": interval, "limit": chunk}
+            params = {"symbol": symbol, "interval": fetch_interval, "limit": chunk}
             if end is not None:
                 params["endTime"] = end
             data = None
@@ -527,6 +631,8 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
         upstream_error = exc
 
     if not upstream_error and bars:
+        if interval == "1y":
+            bars = _aggregate_yearly(bars)
         cache[key] = (now, bars, "binance")
         return _kline_response(bars, "binance")
 
@@ -617,6 +723,102 @@ async def api_search(q: str, limit: int = 12):
             item["key"] = found.key if found else None
             items.append(item)
     return JSONResponse({"q": query, "items": items, "errors": errors})
+
+
+_LOGO_CACHE: dict[str, tuple[bytes, str]] = {}
+
+
+@app.get("/api/coin-info")
+async def api_coin_info():
+    """币种信息：市值 / 市值排名 / 24h成交额（来自币安资产接口，后端每 5 分钟刷新）。"""
+    return JSONResponse({
+        "updated": getattr(app.state, "coin_info_ts", 0),
+        "items": getattr(app.state, "coin_info", {}),
+    })
+
+
+@app.get("/api/logo/{base}")
+async def api_logo(base: str):
+    """标的图标：加密标的走币安 CDN，经后端取图并缓存（前端同源加载，规避直连失败）。"""
+    base = re.sub(r"[^A-Za-z0-9]", "", base)[:16].upper()
+    if not base:
+        return JSONResponse({"error": "bad base"}, status_code=400)
+    cached = _LOGO_CACHE.get(base)
+    if cached is not None:
+        return Response(content=cached[0], media_type=cached[1],
+                        headers={"Cache-Control": "max-age=86400"})
+    try:
+        r = await app.state.http.get(
+            f"https://bin.bnbstatic.com/static/assets/logos/{base}.png", timeout=8
+        )
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "fetch failed"}, status_code=502)
+    ctype = (r.headers.get("content-type") or "").split(";")[0].strip()
+    if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) < 64:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    _LOGO_CACHE[base] = (r.content, ctype)
+    return Response(content=r.content, media_type=ctype,
+                    headers={"Cache-Control": "max-age=86400"})
+
+
+_LOGO_STOCK_CACHE: dict[str, tuple[bytes, str]] = {}
+
+
+@app.get("/api/logo-stock/{ticker}")
+async def api_logo_stock(ticker: str):
+    """股票/ETF 图标：Financial Modeling Prep 公开 logo（后端缓存）。
+
+    币安对 TradFi 标的不提供图标 CDN（403），这里用第三方公司 logo；
+    失败时前端回退 TradingView / 首字母色块。
+    """
+    ticker = re.sub(r"[^A-Za-z0-9.]", "", ticker)[:16].upper()
+    if not ticker:
+        return JSONResponse({"error": "bad ticker"}, status_code=400)
+    cached = _LOGO_STOCK_CACHE.get(ticker)
+    if cached is not None:
+        return Response(content=cached[0], media_type=cached[1],
+                        headers={"Cache-Control": "max-age=86400"})
+    try:
+        r = await app.state.http.get(
+            f"https://financialmodelingprep.com/image-stock/{ticker}.png",
+            headers={"User-Agent": "Mozilla/5.0"}, timeout=10,
+        )
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "fetch failed"}, status_code=502)
+    ctype = (r.headers.get("content-type") or "").split(";")[0].strip()
+    if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) < 256:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    _LOGO_STOCK_CACHE[ticker] = (r.content, ctype)
+    return Response(content=r.content, media_type=ctype,
+                    headers={"Cache-Control": "max-age=86400"})
+
+
+_LOGO_TV_CACHE: dict[str, tuple[bytes, str]] = {}
+
+
+@app.get("/api/logo-tv/{slug}")
+async def api_logo_tv(slug: str):
+    """股票/金属等图标：TradingView logo CDN（币安图表合作方），后端缓存。"""
+    slug = re.sub(r"[^A-Za-z0-9-]", "", slug)[:64].lower()
+    if not slug:
+        return JSONResponse({"error": "bad slug"}, status_code=400)
+    cached = _LOGO_TV_CACHE.get(slug)
+    if cached is not None:
+        return Response(content=cached[0], media_type=cached[1],
+                        headers={"Cache-Control": "max-age=86400"})
+    try:
+        r = await app.state.http.get(
+            f"https://s3-symbol-logo.tradingview.com/{slug}.svg",
+            headers={"User-Agent": "Mozilla/5.0"}, timeout=10,
+        )
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "fetch failed"}, status_code=502)
+    ctype = (r.headers.get("content-type") or "").split(";")[0].strip()
+    if r.status_code != 200 or len(r.content) < 32 or "svg" not in ctype:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    _LOGO_TV_CACHE[slug] = (r.content, ctype)
+    return Response(content=r.content, media_type=ctype,
+                    headers={"Cache-Control": "max-age=86400"})
 
 
 @app.get("/api/watchlist")
@@ -735,10 +937,7 @@ async def api_watchlist_add(payload: dict):
         register_alias(ticker, item.label, str(payload.get("name") or ""))
         news_store = getattr(app.state, "news_store", None)
         if news_store is not None:
-            try:
-                await asyncio.to_thread(news_store.reindex_symbols)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("重建资讯索引失败: %s", exc)
+            _schedule_news_reindex(news_store)
 
     await _broadcast_watchlist(store)
     return JSONResponse({"ok": True, "key": key, "in_watchlist": True,

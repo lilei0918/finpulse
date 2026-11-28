@@ -44,7 +44,11 @@ class BinanceFapiSource(DataSource):
         self.with_ratios = with_ratios
         self.batch_ticker = batch_ticker
         self.items = [it for it in items if it.source in source_kinds]
-        self.by_symbol = {it.symbol: it for it in self.items}
+        # 同一合约可能被多个展示项引用（自选 *.WATCH 与内置 *.PERP），
+        # 因此 symbol → 展示项列表，行情要分发给所有 key。
+        self.by_symbol: dict[str, list] = {}
+        for it in self.items:
+            self.by_symbol.setdefault(it.symbol, []).append(it)
         self.status_cb = status_cb
         self.agg = StatusAggregator(self.name, status_cb)
         self._emit: Optional[EmitFn] = None
@@ -101,10 +105,10 @@ class BinanceFapiSource(DataSource):
     # ---------------- 动态自选 ----------------
 
     async def add_item(self, item) -> bool:
-        if item.key in {it.key for it in self.items} or item.symbol in self.by_symbol:
+        if item.key in {it.key for it in self.items}:
             return False
         self.items.append(item)
-        self.by_symbol[item.symbol] = item
+        self.by_symbol.setdefault(item.symbol, []).append(item)
         self.trade_symbols.add(item.symbol)
         if item.market != "crypto":
             self.book_symbols.discard(item.symbol)
@@ -117,9 +121,14 @@ class BinanceFapiSource(DataSource):
         if item is None:
             return False
         self.items.remove(item)
-        self.by_symbol.pop(item.symbol, None)
-        self.trade_symbols.discard(item.symbol)
-        self.book_symbols.discard(item.symbol)
+        group = self.by_symbol.get(item.symbol) or []
+        group = [it for it in group if it.key != key]
+        if group:
+            self.by_symbol[item.symbol] = group
+        else:
+            self.by_symbol.pop(item.symbol, None)
+            self.trade_symbols.discard(item.symbol)
+            self.book_symbols.discard(item.symbol)
         await self._resubscribe()
         return True
 
@@ -138,12 +147,12 @@ class BinanceFapiSource(DataSource):
 
     async def refresh_symbol(self, symbol: str) -> None:
         """新增自选后立即拉一次 24h，避免等下一轮批量 ticker。"""
-        item = self.by_symbol.get(symbol)
-        if item is None or self._ban_until_ms > now_ms():
+        items = self.by_symbol.get(symbol)
+        if not items or self._ban_until_ms > now_ms():
             return
         try:
             d = await self._get(f"/fapi/v1/ticker/24hr?symbol={symbol}")
-            self._emit_price_meta(item, d)
+            self._emit_price_meta(items, d)
         except Exception as exc:  # noqa: BLE001
             log.debug("[%s] 新增自选即时报价失败 %s: %s", self.name, symbol, exc)
 
@@ -175,8 +184,8 @@ class BinanceFapiSource(DataSource):
 
     async def _on_mark_price(self, data: dict) -> None:
         symbol = data.get("s")
-        item = self.by_symbol.get(symbol)
-        if item is None or self._emit is None:
+        items = self.by_symbol.get(symbol)
+        if not items or self._emit is None:
             return
         try:
             mark = float(data["p"])
@@ -189,45 +198,48 @@ class BinanceFapiSource(DataSource):
             }
         except (KeyError, ValueError):
             return
-        tick = Tick(
-            key=item.key, source=self.name, symbol=symbol, market=item.market,
-            quality=item.quality, session=SESSION_247, extra=extra,
-        )
-        # 代理品种没有独立"最后成交"展示需求，直接用标记价；加密永续用 aggTrade。
-        if item.market == "macro":
-            tick.price = mark
-            tick.ts_exchange = int(data.get("E", now_ms()))
-        self._emit(tick)
+        for item in items:
+            tick = Tick(
+                key=item.key, source=self.name, symbol=symbol, market=item.market,
+                quality=item.quality, session=SESSION_247, extra=extra,
+            )
+            # 代理品种没有独立"最后成交"展示需求，直接用标记价；加密永续用 aggTrade。
+            if item.market == "macro":
+                tick.price = mark
+                tick.ts_exchange = int(data.get("E", now_ms()))
+            self._emit(tick)
 
     async def _on_agg_trade(self, data: dict) -> None:
         symbol = data.get("s")
-        item = self.by_symbol.get(symbol)
-        if item is None or self._emit is None:
+        items = self.by_symbol.get(symbol)
+        if not items or self._emit is None:
             return
         try:
             price = float(data["p"])
         except (KeyError, ValueError):
             return
-        self._emit(Tick(
-            key=item.key, source=self.name, symbol=symbol, market=item.market,
-            price=price, quality=item.quality, session=SESSION_247,
-            ts_exchange=int(data.get("E", now_ms())),
-        ))
+        for item in items:
+            self._emit(Tick(
+                key=item.key, source=self.name, symbol=symbol, market=item.market,
+                price=price, quality=item.quality, session=SESSION_247,
+                ts_exchange=int(data.get("E", now_ms())),
+            ))
 
     async def _on_book_ticker(self, data: dict) -> None:
         symbol = data.get("s")
-        item = self.by_symbol.get(symbol)
-        if item is None or self._emit is None:
+        items = self.by_symbol.get(symbol)
+        if not items or self._emit is None:
             return
         try:
             bid = float(data["b"])
             ask = float(data["a"])
         except (KeyError, ValueError):
             return
-        self._emit(Tick(
-            key=item.key, source=self.name, symbol=symbol, market=item.market,
-            bid=bid, ask=ask, quality=item.quality, session=SESSION_247,
-        ))
+        for item in items:
+            self._emit(Tick(
+                key=item.key, source=self.name, symbol=symbol, market=item.market,
+                bid=bid, ask=ask, quality=item.quality, session=SESSION_247,
+            ))
 
     # ---------------- REST 轮询 ----------------
 
@@ -260,40 +272,40 @@ class BinanceFapiSource(DataSource):
                     data = await self._get("/fapi/v1/ticker/24hr")
                     if isinstance(data, list):
                         for row in data:
-                            item = self.by_symbol.get(row.get("symbol", ""))
-                            if item is not None:
-                                self._emit_price_meta(item, row)
+                            items = self.by_symbol.get(row.get("symbol", ""))
+                            if items:
+                                self._emit_price_meta(items, row)
                 else:
                     for sym in symbols:
-                        item = self.by_symbol[sym]
+                        items = self.by_symbol[sym]
                         try:
                             d = await self._get(f"/fapi/v1/ticker/24hr?symbol={sym}")
-                            self._emit_price_meta(item, d)
+                            self._emit_price_meta(items, d)
                         except Exception as e:  # noqa: BLE001
                             log.debug("[%s] 24hr %s 失败: %s", self.name, sym, e)
                         await asyncio.sleep(0.15)  # 温和限频
 
                 # 加密永续：资金费率兜底（markPrice 流已是主来源）
                 for sym in symbols:
-                    item = self.by_symbol[sym]
-                    if item.market != "crypto":
-                        continue
-                    try:
-                        p = await self._get(f"/fapi/v1/premiumIndex?symbol={sym}")
-                        self._emit(Tick(
-                            key=item.key, source=self.name, symbol=sym, market=item.market,
-                            session=SESSION_247, quality=item.quality,
-                            extra={
-                                "mark_price": float(p.get("markPrice", 0)) or None,
-                                "index_price": float(p.get("indexPrice", 0)) or None,
-                                "funding_rate": float(p.get("lastFundingRate", 0)),
-                                "next_funding_ts": int(p.get("nextFundingTime", 0)) or None,
-                                "mark_ts": int(p.get("time", now_ms())),
-                            },
-                        ))
-                    except Exception as e:  # noqa: BLE001
-                        log.debug("[%s] premiumIndex %s 失败: %s", self.name, sym, e)
-                    await asyncio.sleep(0.15)
+                    for item in self.by_symbol[sym]:
+                        if item.market != "crypto":
+                            continue
+                        try:
+                            p = await self._get(f"/fapi/v1/premiumIndex?symbol={sym}")
+                            self._emit(Tick(
+                                key=item.key, source=self.name, symbol=sym, market=item.market,
+                                session=SESSION_247, quality=item.quality,
+                                extra={
+                                    "mark_price": float(p.get("markPrice", 0)) or None,
+                                    "index_price": float(p.get("indexPrice", 0)) or None,
+                                    "funding_rate": float(p.get("lastFundingRate", 0)),
+                                    "next_funding_ts": int(p.get("nextFundingTime", 0)) or None,
+                                    "mark_ts": int(p.get("time", now_ms())),
+                                },
+                            ))
+                        except Exception as e:  # noqa: BLE001
+                            log.debug("[%s] premiumIndex %s 失败: %s", self.name, sym, e)
+                        await asyncio.sleep(0.15)
                 self.agg.set_poll(True)
             except asyncio.CancelledError:
                 raise
@@ -308,8 +320,8 @@ class BinanceFapiSource(DataSource):
                 continue
             try:
                 for sym in self.perp_symbols:
-                    item = self.by_symbol.get(sym)
-                    if item is None:
+                    items = self.by_symbol.get(sym)
+                    if not items:
                         continue
                     extra: dict = {}
                     ts = now_ms()
@@ -335,10 +347,11 @@ class BinanceFapiSource(DataSource):
                         except Exception as e:  # noqa: BLE001
                             log.debug("[%s] %s %s 失败: %s", self.name, path, sym, e)
                     if extra and self._emit:
-                        self._emit(Tick(
-                            key=item.key, source=self.name, symbol=sym, market=item.market,
-                            session=SESSION_247, quality=item.quality, extra=extra,
-                        ))
+                        for item in items:
+                            self._emit(Tick(
+                                key=item.key, source=self.name, symbol=sym, market=item.market,
+                                session=SESSION_247, quality=item.quality, extra=extra,
+                            ))
                     await asyncio.sleep(0.2)
                 self.agg.set_poll(True)
             except asyncio.CancelledError:
@@ -348,7 +361,7 @@ class BinanceFapiSource(DataSource):
                 log.warning("[%s] OI/多空比轮询异常: %s", self.name, e)
             await asyncio.sleep(30)
 
-    def _emit_price_meta(self, item, d: dict) -> None:
+    def _emit_price_meta(self, items: list, d: dict) -> None:
         if self._emit is None:
             return
         try:
@@ -362,13 +375,14 @@ class BinanceFapiSource(DataSource):
             extra = {}
             if qvol not in (None, ""):
                 extra["turnover"] = float(qvol)
-            self._emit(Tick(
-                key=item.key, source=self.name, symbol=item.symbol, market=item.market,
-                price=price,
-                change_pct=float(change) if change is not None else None,
-                volume=float(vol) if vol is not None else None,
-                session=SESSION_247, quality=item.quality, extra=extra,
-            ))
+            for item in items:
+                self._emit(Tick(
+                    key=item.key, source=self.name, symbol=item.symbol, market=item.market,
+                    price=price,
+                    change_pct=float(change) if change is not None else None,
+                    volume=float(vol) if vol is not None else None,
+                    session=SESSION_247, quality=item.quality, extra=extra,
+                ))
         except (ValueError, TypeError):
             pass
 

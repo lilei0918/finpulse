@@ -1,110 +1,264 @@
 # =====================================================================
-# 知名美股永续（Binance USDⓈ-M · TRADIFI_PERPETUAL）
-# ticker: 美股代码；name: 显示名
-# 生成的合约代码为 <TICKER>USDT（永续），仅用于行情展示（只读）。
+# 币安 TradFi 永续（USDⓈ-M · TRADIFI_PERPETUAL）—— 全量清单
+# ticker: 标的代码；symbol: 实际合约（默认 <TICKER>USDT，个别用 USD1 结算）
+# name: 显示名
+# 生成的 key 为 <SYMBOL>.PERP，仅用于行情展示（只读）。
 # 可自由增删；不在此列表的合约不会订阅。
 # =====================================================================
-- { ticker: NVDA,  name: 英伟达 }
-- { ticker: AAPL,  name: 苹果 }
-- { ticker: MSFT,  name: 微软 }
+
+# ---- 1.1 GPU / CPU / ASIC / 代工 / 存储 ----
+- { ticker: NVDA, name: 英伟达 }
+- { ticker: AMD, name: AMD（超威半导体） }
+- { ticker: AVGO, name: 博通 }
+- { ticker: TSM, name: 台积电 }
+- { ticker: INTC, name: 英特尔 }
+- { ticker: QCOM, name: 高通 }
+- { ticker: ARM, name: Arm }
+- { ticker: CBRS, name: Cerebras }
+- { ticker: MRVL, name: 迈威尔 }
+- { ticker: TXN, name: 德州仪器 }
+- { ticker: MU, name: 美光 }
+- { ticker: SNDK, name: 闪迪 }
+- { ticker: WDC, name: 西部数据 }
+- { ticker: STXX, name: 希捷科技 }
+- { ticker: SKHY, name: SK 海力士 ADR }
+- { ticker: SKHYNIX, name: SK 海力士 }
+- { ticker: SAMSUNG, name: 三星电子 }
+- { ticker: GIGADEV, name: 兆易创新（H 股） }
+- { ticker: CXMT, name: 长鑫存储 }
+- { ticker: HANMI, name: 韩美半导体 }
+- { ticker: SAMSUNGEM, name: 三星电机 }
+
+# ---- 1.2 半导体设备 / 材料 / EDA / 测试 ----
+- { ticker: ASML, name: 阿斯麦 }
+- { ticker: LRCX, name: 泛林 }
+- { ticker: KLAC, name: 科磊 }
+- { ticker: AMAT, name: 应用材料 }
+- { ticker: TER, name: 泰瑞达 }
+- { ticker: SNPS, name: Synopsys（新思科技） }
+- { ticker: AXTI, name: AXT }
+
+# ---- 1.3 光通信 / 网络 / 高速连接 ----
+- { ticker: CRDO, name: Credo }
+- { ticker: ALAB, name: Astera }
+- { ticker: COHR, name: Coherent }
+- { ticker: LITE, name: Lumentum }
+- { ticker: AAOI, name: Applied Optoelectronics }
+- { ticker: CIEN, name: Ciena }
+- { ticker: GLW, name: 康宁 }
+- { ticker: ANET, name: Arista Networks }
+- { ticker: CSCO, name: 思科 }
+- { ticker: ZHONGJI, name: 中际旭创（H 股） }
+
+# ---- 1.4 服务器 / 存储硬件 / EMS / PC ----
+- { ticker: SMCI, name: 超微电脑 }
+- { ticker: DELL, name: 戴尔 }
+- { ticker: HPE, name: 慧与（HPE） }
+- { ticker: FLEX, name: Flex }
+- { ticker: PENG, name: Penguin Solutions }
+- { ticker: HK0992, name: 联想集团（港股） }
+
+# ---- 1.5 相关非杠杆 ETF ----
+- { ticker: SMH, name: 半导体 ETF }
+- { ticker: DRAM, name: 存储器主题 ETF }
+- { ticker: LYTE, name: 光子/光学主题 ETF }
+
+# ---- 2. AI 云、数据中心、电力与能源基础设施 ----
+- { ticker: CRWV, name: CoreWeave }
+- { ticker: NBIS, name: Nebius }
+- { ticker: IREN, name: IREN }
+- { ticker: APLD, name: Applied Digital }
+- { ticker: SHAZ, name: SharonAI }
+- { ticker: AGPU, name: Axe Compute }
+- { ticker: HUT, name: Hut 8 }
+- { ticker: VST, name: Vistra }
+- { ticker: GEV, name: GE Vernova }
+- { ticker: VRT, name: Vertiv }
+- { ticker: FLNC, name: Fluence Energy }
+- { ticker: BE, name: Bloom Energy }
+- { ticker: OKLO, name: Oklo }
+
+# ---- 3.1 AI 大模型 / 生成式 AI ----
+- { ticker: OPENAI, name: OpenAI }
+- { ticker: ANTHROPIC, name: Anthropic }
+- { ticker: MOONSHOT, name: 月之暗面 }
+- { ticker: ZHIPU, name: 智谱 }
+- { ticker: MINIMAX, name: MiniMax }
+
+# ---- 3.2 云计算 / 企业软件 / SaaS / 数据平台 ----
+- { ticker: MSFT, name: 微软 }
+- { ticker: ORCL, name: 甲骨文 }
+- { ticker: IBM, name: IBM }
+- { ticker: NOW, name: ServiceNow }
+- { ticker: CRM, name: Salesforce }
+- { ticker: ADBE, name: Adobe }
+- { ticker: SNOW, name: Snowflake }
+- { ticker: MDB, name: MongoDB }
+- { ticker: DDOG, name: Datadog }
+- { ticker: TEAM, name: Atlassian }
+- { ticker: GTLB, name: GitLab }
+- { ticker: PATH, name: UiPath }
+- { ticker: ACN, name: 埃森哲 }
+- { ticker: PLTR, name: Palantir }
+- { ticker: BSP, name: Bending Spoons }
+
+# ---- 3.3 网络安全 / 云安全 / CDN ----
+- { ticker: PANW, name: Palo Alto }
+- { ticker: CRWD, name: CrowdStrike }
+- { ticker: ZS, name: Zscaler }
+- { ticker: NET, name: Cloudflare }
+- { ticker: AKAM, name: Akamai }
+
+# ---- 4. 互联网平台、媒体、广告、游戏与消费互联网 ----
 - { ticker: GOOGL, name: 谷歌 }
-- { ticker: AMZN,  name: 亚马逊 }
-- { ticker: META,  name: Meta }
-- { ticker: TSLA,  name: 特斯拉 }
+- { ticker: META, name: Meta }
+- { ticker: AMZN, name: 亚马逊 }
+- { ticker: NFLX, name: 奈飞 }
+- { ticker: DIS, name: 迪士尼 }
+- { ticker: UBER, name: Uber }
+- { ticker: SHOP, name: Shopify }
+- { ticker: EBAY, name: eBay }
+- { ticker: RDDT, name: Reddit }
+- { ticker: RUM, name: Rumble }
+- { ticker: DJT, name: 特朗普媒体 }
+- { ticker: GME, name: 游戏驿站 }
+- { ticker: AMC, name: AMC }
+- { ticker: DKNG, name: DraftKings }
+- { ticker: TTWO, name: Take-Two }
+- { ticker: ZM, name: Zoom }
+- { ticker: SONY, name: 索尼 }
+- { ticker: APP, name: AppLovin }
+- { ticker: BABA, name: 阿里巴巴 }
+- { ticker: PDD, name: 拼多多 }
+- { ticker: HK0700, name: 腾讯（港股） }
+- { ticker: TENCENT, name: 腾讯（港股，另一代码） }
+- { ticker: KUAISHOU, name: 快手 }
+- { ticker: MEITUAN, name: 美团 }
+- { ticker: NAVER, name: NAVER }
+- { ticker: HK0625, name: 希音 SHEIN }
 
-- { ticker: AVGO,  name: 博通 }
-- { ticker: TSM,   name: 台积电 }
-- { ticker: AMD,   name: AMD（超威半导体） }
-- { ticker: MU,    name: 美光 }
-- { ticker: SMCI,  name: 超微电脑 }
-- { ticker: ARM,   name: Arm }
-- { ticker: ASML,  name: 阿斯麦 }
-- { ticker: QCOM,  name: 高通 }
-- { ticker: TXN,   name: 德州仪器 }
-- { ticker: AMAT,  name: 应用材料 }
-- { ticker: LRCX,  name: 泛林 }
-- { ticker: KLAC,  name: 科磊 }
-- { ticker: MRVL,  name: 迈威尔 }
-- { ticker: INTC,  name: 英特尔 }
-- { ticker: ALAB,  name: Astera }
-- { ticker: CRWV,  name: CoreWeave }
+# ---- 5. 金融、支付、银行、资管与加密金融 ----
+- { ticker: JPM, name: 摩根大通 }
+- { ticker: GS, name: 高盛 }
+- { ticker: BX, name: 黑石 }
+- { ticker: BRKB, name: 伯克希尔哈撒韦 B 股 }
+- { ticker: V, name: Visa }
+- { ticker: PYPL, name: PayPal }
+- { ticker: SOFI, name: SoFi }
+- { ticker: HOOD, name: Robinhood }
+- { ticker: COIN, name: Coinbase }
+- { ticker: CRCL, name: Circle }
+- { ticker: PAYP, name: PayPay }
+- { ticker: MSTR, name: Strategy（MSTR） }
+- { ticker: STRC, name: Strategy 优先股 STRC }
+- { ticker: BMNR, name: BitMine }
+- { ticker: USDEX, name: StablecoinX }
+- { ticker: SECZ, name: Securitize }
+- { ticker: CYPH, name: Cypherpunk Technologies }
+- { ticker: MARA, name: MARA }
+- { ticker: USDBRL, name: 美元/巴西雷亚尔 }
+- { ticker: BITO, name: 比特币期货 ETF }
+- { ticker: ZCSH, name: Zcash ETF }
 
-- { ticker: NFLX,  name: 奈飞 }
-- { ticker: ORCL,  name: 甲骨文 }
-- { ticker: CRM,   name: Salesforce }
-- { ticker: ADBE,  name: Adobe }
-- { ticker: NOW,   name: ServiceNow }
-- { ticker: PLTR,  name: Palantir }
-- { ticker: SNOW,  name: Snowflake }
-- { ticker: CRWD,  name: CrowdStrike }
-- { ticker: PANW,  name: Palo Alto }
-- { ticker: DDOG,  name: Datadog }
-- { ticker: NET,   name: Cloudflare }
-- { ticker: SHOP,  name: Shopify }
-- { ticker: BABA,  name: 阿里巴巴 }
-- { ticker: PDD,   name: 拼多多 }
-- { ticker: UBER,  name: Uber }
-- { ticker: COIN,  name: Coinbase }
-- { ticker: HOOD,  name: Robinhood }
-- { ticker: RDDT,  name: Reddit }
-- { ticker: MELI,  name: MercadoLibre }
-- { ticker: NU,    name: Nu Holdings }
+# ---- 6. 医疗健康、生物科技与制药 ----
+- { ticker: LLY, name: 礼来 }
+- { ticker: NVO, name: 诺和诺德 }
+- { ticker: MRK, name: 默沙东 }
+- { ticker: UNH, name: 联合健康 }
+- { ticker: MRNA, name: Moderna }
+- { ticker: VKTX, name: Viking Therapeutics }
+- { ticker: TEM, name: Tempus }
+- { ticker: HIMS, name: Hims & Hers }
+- { ticker: TWST, name: Twist Bioscience }
+- { ticker: XBI, name: 生物科技 ETF }
+- { ticker: OURA, name: Oura }
 
-- { ticker: JPM,   name: 摩根大通 }
-- { ticker: GS,    name: 高盛 }
-- { ticker: BAC,   name: 美国银行 }
-- { ticker: V,     name: Visa }
-- { ticker: IBKR,  name: 盈透 }
-- { ticker: PYPL,  name: PayPal }
+# ---- 7. 消费零售、食品饮料、服装、汽车与消费电子 ----
+- { ticker: AAPL, name: 苹果 }
+- { ticker: TSLA, name: 特斯拉 }
+- { ticker: RIVN, name: Rivian }
+- { ticker: CVNA, name: Carvana }
+- { ticker: COST, name: 好市多 }
+- { ticker: WMT, name: 沃尔玛 }
+- { ticker: HD, name: 家得宝 }
+- { ticker: MCD, name: 麦当劳 }
+- { ticker: KO, name: 可口可乐 }
+- { ticker: NKE, name: 耐克 }
+- { ticker: WEN, name: Wendy's }
+- { ticker: HK1810, name: 小米（港股） }
+- { ticker: HYUNDAI, name: 现代汽车 }
+- { ticker: BYD, name: 比亚迪（港股） }
+- { ticker: LGELECTRONICS, name: LG 电子 }
+- { ticker: GPRO, name: GoPro }
+- { ticker: POPMART, name: 泡泡玛特 }
 
-- { ticker: LLY,   name: 礼来 }
-- { ticker: UNH,   name: 联合健康 }
-- { ticker: JNJ,   name: 强生 }
-- { ticker: ABBV,  name: 艾伯维 }
-- { ticker: MRK,   name: 默沙东 }
-- { ticker: PFE,   name: 辉瑞 }
-- { ticker: AMGN,  name: 安进 }
-- { ticker: MRNA,  name: Moderna }
+# ---- 8. 工业、材料、稀土与关键矿产 ----
+- { ticker: CAT, name: 卡特彼勒 }
+- { ticker: MP, name: MP Materials }
+- { ticker: USAR, name: USA Rare Earth }
+- { ticker: CRML, name: Critical Metals }
+- { ticker: BNC, name: CEA Industries }
+- { ticker: FWDI, name: Forward Industries }
 
-- { ticker: WMT,   name: 沃尔玛 }
-- { ticker: COST,  name: 好市多 }
-- { ticker: HD,    name: 家得宝 }
-- { ticker: MCD,   name: 麦当劳 }
-- { ticker: NKE,   name: 耐克 }
-- { ticker: KO,    name: 可口可乐 }
-- { ticker: DIS,   name: 迪士尼 }
+# ---- 9. 航天、国防、通信、量子与机器人 ----
+- { ticker: RKLB, name: Rocket Lab }
+- { ticker: RDW, name: Redwire }
+- { ticker: ASTS, name: AST SpaceMobile }
+- { ticker: SPCX, name: SpaceX }
+- { ticker: SPCXUSD1, symbol: SPCXUSD1, name: SpaceX（USD1 结算） }
+- { ticker: ONDS, name: Ondas }
+- { ticker: IONQ, name: IonQ }
+- { ticker: QNTX, name: Quantinuum }
+- { ticker: UNITREE, name: 宇树科技 }
+- { ticker: BOT, name: RoboStrategy }
+- { ticker: NOK, name: 诺基亚 }
+- { ticker: BBX, name: BlackBerry（黑莓） }
 
-- { ticker: CAT,   name: 卡特彼勒 }
-- { ticker: ETN,   name: 伊顿 }
-- { ticker: GEV,   name: GE Vernova }
-- { ticker: XOM,   name: 埃克森美孚 }
-- { ticker: OXY,   name: 西方石油 }
-- { ticker: CCJ,   name: 卡梅科 }
-- { ticker: OKLO,  name: Oklo }
-- { ticker: SMR,   name: NuScale }
-- { ticker: CEG,   name: Constellation }
-- { ticker: VRT,   name: Vertiv }
-- { ticker: VST,   name: Vistra }
+# ---- 10. 能源与商品 ----
+- { ticker: XOM, name: 埃克森美孚 }
+- { ticker: XLE, name: 能源板块 ETF }
+- { ticker: URNM, name: 铀矿 ETF }
+- { ticker: GDX, name: 黄金矿业 ETF }
+- { ticker: BWET, name: 油轮运输 ETF }
+- { ticker: XAU, name: 黄金 }
+- { ticker: XAG, name: 白银 }
+- { ticker: XPT, name: 铂金 }
+- { ticker: XPD, name: 钯金 }
+- { ticker: COPPER, name: 铜 }
+- { ticker: CL, name: WTI 原油 }
+- { ticker: BZ, name: 布伦特原油 }
+- { ticker: NATGAS, name: 天然气 }
 
-- { ticker: MSTR,  name: Strategy（MSTR） }
-- { ticker: MARA,  name: MARA }
-- { ticker: IREN,  name: IREN }
-- { ticker: CRCL,  name: Circle }
+# ---- 11. 宽基与区域 ETF（非杠杆） ----
+- { ticker: SPY, name: 标普 500 ETF }
+- { ticker: QQQ, name: 纳斯达克 100 ETF }
+- { ticker: IWM, name: 罗素 2000 ETF }
+- { ticker: EWY, name: 韩国 ETF }
+- { ticker: EWJ, name: 日本 ETF }
+- { ticker: EWT, name: 台湾 ETF }
+- { ticker: EWZ, name: 巴西 ETF }
+- { ticker: KSTR, name: 上证科创板 50 ETF }
+- { ticker: KODEX200, name: 韩国 KODEX 200 ETF }
 
-- { ticker: APP,   name: AppLovin }
-- { ticker: CVNA,  name: Carvana }
-- { ticker: SOFI,  name: SoFi }
-- { ticker: RKLB,  name: Rocket Lab }
-- { ticker: IONQ,  name: IonQ }
-- { ticker: ASTS,  name: AST SpaceMobile }
-- { ticker: TEM,   name: Tempus }
-- { ticker: GME,   name: 游戏驿站 }
-- { ticker: AMC,   name: AMC }
-- { ticker: RIVN,  name: Rivian }
-- { ticker: NIO,   name: 蔚来 }
-- { ticker: IBM,   name: IBM }
-- { ticker: CSCO,  name: 思科 }
-- { ticker: DELL,  name: 戴尔 }
-- { ticker: NVO,   name: 诺和诺德 }
-- { ticker: SONY,  name: 索尼 }
-- { ticker: BX,    name: 黑石 }
+# ---- 12. 杠杆与反向 ETF / 单股杠杆 ----
+- { ticker: SOXL, name: 半导体 3 倍做多 ETF }
+- { ticker: SOXS, name: 半导体 3 倍做空 ETF }
+- { ticker: TQQQ, name: 纳指 100 3 倍做多 ETF }
+- { ticker: SQQQ, name: 纳指 100 3 倍做空 ETF }
+- { ticker: UVXY, name: VIX 短期期货波动率 ETF }
+- { ticker: KORU, name: 韩国股市 3 倍做多 ETF }
+- { ticker: MVLL, name: Marvell 2 倍做多 ETF }
+- { ticker: INTW, name: 英特尔 2 倍做多 ETF }
+- { ticker: SNXX, name: 闪迪 2 倍做多 ETF }
+- { ticker: MUU, name: 美光 2 倍做多 ETF }
+- { ticker: TZA, name: 小盘股 3 倍做空 ETF }
+- { ticker: TMF, name: 美国长期国债 3 倍做多 ETF }
+- { ticker: TBT, name: 美国长期国债反向 ETF }
+- { ticker: CSOPSKHYNIX2L, name: SK 海力士 2 倍杠杆产品 }
+- { ticker: CSOPSAMSUNG2L, name: 三星电子 2 倍杠杆产品 }
+- { ticker: SKUU, name: SK 海力士 2 倍做多 ETF }
+- { ticker: SKDD, name: SK 海力士 2 倍做空 ETF }
+- { ticker: RAM, name: DRAM 2 倍做多 ETF }
+- { ticker: NVDL, name: 英伟达 2 倍做多 ETF }
+- { ticker: TSLL, name: 特斯拉 2 倍做多 ETF }
+- { ticker: MSTU, name: MSTR 2 倍做多 ETF }

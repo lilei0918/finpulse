@@ -288,13 +288,15 @@ def _load_us_perps() -> tuple[dict[str, DisplayItem], Optional[DisplayGroup]]:
         if not isinstance(e, dict) or not e.get("ticker"):
             continue
         ticker = str(e["ticker"]).upper()
-        key = f"{ticker}USDT.PERP"
+        # 个别合约不是 USDT 本位（如 SPCXUSD1），允许用 symbol 覆盖。
+        symbol = str(e.get("symbol") or f"{ticker}USDT").upper()
+        key = f"{symbol}.PERP"
         items[key] = DisplayItem(
             key=key,
             label=e.get("name", ticker),
             market="us_perp",
             source="binance_tradifi",
-            symbol=f"{ticker}USDT",
+            symbol=symbol,
             tag="美股",
         )
         keys.append(key)

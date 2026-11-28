@@ -11,6 +11,7 @@ import logging
 import os
 import random
 import ssl
+import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,22 @@ KEY_FILE = Path.home() / ".config" / "tboard" / "1ms_key"
 STATE_FILE = Path.home() / ".config" / "tboard" / "1ms_last_id"
 EQN_API = "https://api.eqn.news/public/v1"
 EQN_WS = "wss://api.eqn.news/public/ws"
+
+# 启动后只广播"发布时刻 >= 启动基线"的新闻，避免开机/重连时把历史或
+# 离线积压（预加载失败时 ids 为空）全部推给 Telegram。留 60s 容差应对时钟偏差。
+STARTUP_GRACE_MS = 60_000
+
+
+def _after_start(item: dict[str, Any], baseline_ms: int) -> bool:
+    if baseline_ms <= 0:
+        return True
+    try:
+        ts = int(item.get("ts") or 0)
+    except (TypeError, ValueError):
+        ts = 0
+    if ts <= 0:
+        return True
+    return ts >= baseline_ms
 
 
 def load_key() -> str:
@@ -118,6 +135,7 @@ class OneMsNews:
         self.last_error = ""
         self._task: Optional[asyncio.Task] = None
         self._stopping = False
+        self.baseline_ms = 0
 
     def snapshot(self, limit: int = 80) -> dict[str, Any]:
         return {
@@ -131,6 +149,7 @@ class OneMsNews:
         if not self.key:
             log.warning("1ms.news 未配置 Key，实时消息停用")
             return
+        self.baseline_ms = int(time.time() * 1000) - STARTUP_GRACE_MS
         await self._fetch_recent()
         self._task = asyncio.create_task(self._run(), name="1ms-news")
         log.info("1ms.news 实时消息已启动")
@@ -178,7 +197,7 @@ class OneMsNews:
                 _save_last_id(n)
         except (TypeError, ValueError):
             pass
-        if broadcast:
+        if broadcast and _after_start(item, self.baseline_ms):
             asyncio.create_task(self.broadcast({"type": "news_1ms", "data": item}))
 
     async def _run(self) -> None:
@@ -319,6 +338,7 @@ class EqnNews:
         self._task: Optional[asyncio.Task] = None
         self._poll_task: Optional[asyncio.Task] = None
         self._stopping = False
+        self.baseline_ms = 0
 
     def snapshot(self, limit: int = 60) -> dict[str, Any]:
         return {
@@ -329,6 +349,7 @@ class EqnNews:
         }
 
     async def start(self) -> None:
+        self.baseline_ms = int(time.time() * 1000) - STARTUP_GRACE_MS
         await self._fetch_recent()
         self._task = asyncio.create_task(self._run(), name="eqn-news-ws")
         self._poll_task = asyncio.create_task(self._poll(), name="eqn-news-poll")
@@ -386,7 +407,7 @@ class EqnNews:
                 self.dedupe.clear()
         self.ids.add(item_id)
         self.items.appendleft(item)
-        if broadcast:
+        if broadcast and _after_start(item, self.baseline_ms):
             asyncio.create_task(self.broadcast({"type": "news_eqn", "data": item}))
 
     async def _ping(self, ws) -> None:

@@ -3,7 +3,7 @@ import { bulkAlerts as bulkAlertsApi, createAlert, deleteAlert, fetchAlerts, pat
 import { readUiPrefs } from "./prefs";
 import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem } from "./types";
 
-const THEME_KEY = "tboard_theme_v2";
+const THEME_KEY = "tboard_theme_v3";
 const MANUAL_KEY = "tboard_watch_order";
 const ALERT_KEY = "tboard_alerts_v1";
 
@@ -47,7 +47,7 @@ interface AppState {
   futuKeys: string[];
   order: string[];
   manual: boolean;
-  tab: "watch" | "futu";
+  tab: "watch" | "all" | "tradfi";
   category: string;
   selectedKey: string | null;
   theme: "dark" | "light";
@@ -67,7 +67,7 @@ interface AppState {
   init: () => () => void;
   hydrateMeta: (meta: Meta) => void;
   applySnapshot: (snap: Snapshot) => void;
-  setTab: (tab: "watch" | "futu") => void;
+  setTab: (tab: "watch" | "all" | "tradfi") => void;
   setCategory: (cat: string) => void;
   selectKey: (key: string | null) => void;
   setTheme: (theme: "dark" | "light") => void;
@@ -103,7 +103,8 @@ function readAlerts(): Alert[] {
 }
 
 function readTheme(): "dark" | "light" {
-  return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  // 默认跟随 Hyperliquid 深色主题；用户手动切到浅色后才保持浅色。
+  return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
 }
 
 const initialUi = readUiPrefs();

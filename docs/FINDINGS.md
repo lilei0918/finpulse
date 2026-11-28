@@ -586,4 +586,30 @@ systemctl --user start tboard-window.service
 - 实测 `--render-node-override=/dev/dri/renderD128`（NVIDIA）在 Niri/Wayland 下出现合成层空白；移除该参数回退核显后窗口正常显示。
 - `scripts/open-window.sh` 默认改为 `TBOARD_GPU=igpu`；独显低 CPU 模式保留为显式 `TBOARD_GPU=nvidia` 选项。
 - 当前实际服务进程命令行不再带 `--render-node-override`，截图确认 K 线、列表和资讯均正常渲染。
+
+### 9.18 右侧 tab 重组（2026-11-28）
+
+- 顶部工具栏的 `自选永续 / 其他自选 / TradFi / 富途美股` + 行业 chips 全部移到右侧 `watch-head` / `watch-cats`，位于 `列表 / 管理分组 / 批量` 上方。
+- `watch` tab 改名为「收藏」，仅默认分组；原 `other` 改成「全部」，数据改为整个 `watchKeys`，并按全部自定义/分类分组展示。
+- `Tab` 类型改为 `watch | all | tradfi | futu`；旧 localStorage 的 `other` 自动迁移到 `all`。
+- 保留细分 chips：全部细分 / 加密货币·主流 / Meme / 美股杠杆 ETF / 美股个股 / 港股 / A股 / 商品 / 其他市场。
+- 顶部工具栏只保留「自选行情」标题、过滤、搜索、设置。
+
+### 9.19 全部标的视图与收藏去细分（2026-11-28）
+
+- 「收藏」tab 移除分类 chips 和分组标题，只保留一个扁平收藏列表；`GroupedList` 增加 `hideSectionHeaders` 与 `watchSet`，非自选标的不显示星标/移除。
+- 「全部」tab 改为 `Object.keys(meta.items)` 去掉 hidden 项，当前实测 314 个标的，覆盖加密、TradFi、富途、指数/外汇。
+- 「全部」按 `allCategoryFor()` 分为：加密货币 / 美股 / 港股 / A股 / 韩国 / 盘前 / 商品 / 指数/外汇，无「其他」分组。
+- TradFi 目录重命名为「TradFi」，富途美股重命名为「富途」。
+- 实测：收藏 6 条扁平列表；全部 314 条，Futu `US.*` 与 TradFi `*USDT.PERP` 均存在；所有分区标题无「其他」。
+
+### 9.20 四 K 线 + 右侧资讯布局（2026-11-28）
+
+- 主区域改为 2×2 四 K 线网格，右侧固定宽度 `clamp(380px,29vw,440px)`。
+- 默认四图：`BTCUSDT.PERP`、`ANTUSDT.WATCH`、`NVDAUSDT.PERP`、`XAUUSDT.PERP`，默认周期 `1m`；写入 `chartKeys/chartInterval/activeChart`。
+- 四图共享周期状态；点任一张切换周期，四张同步。
+- 右侧自选在资讯上方；资讯高度 `flex:0 0 48%`，约为此前全高资讯的一半。
+- 移除富途 tab、富途个股和搜索中的富途结果；`allSystemKeys` 过滤 `source=futu`。移除后「全部」实测 279 条，含 TradFi，不含 `US.*`。
+- tab 名称：收藏 / 全部 / TradFi。
+- 四图 ChartPanel 使用 `compact` 工具栏：周期改为下拉选择，隐藏交易所外链以适配半宽。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。

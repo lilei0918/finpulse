@@ -108,9 +108,15 @@ class BinanceWSConnection:
                 if self.url.startswith("wss"):
                     kwargs["ssl"] = make_ssl_context()
                 async with websockets.connect(self.url, **kwargs) as ws:
-                    await ws.send(json.dumps(
-                        {"method": "SUBSCRIBE", "params": self.streams, "id": 1}
-                    ))
+                    # 单个 SUBSCRIBE 消息过大会被服务端以 1008 "Payload too long" 断开，
+                    # 这里按 100 条/批分多次订阅（Binance 限制 10 条消息/秒）。
+                    for i in range(0, len(self.streams), 100):
+                        batch = self.streams[i:i + 100]
+                        await ws.send(json.dumps(
+                            {"method": "SUBSCRIBE", "params": batch, "id": 1 + i // 100}
+                        ))
+                        if i:
+                            await asyncio.sleep(0.2)
                     connected_at = asyncio.get_running_loop().time()
                     self.state.connected = True
                     self.state.detail = f"已订阅 {len(self.streams)} 条流"

@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light" data-font="pro">
+<html lang="zh-CN" data-theme="dark" data-font="pro">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d171c" />
     <title>Tboard · 自选永续</title>
     <script>
       try {
-        if (localStorage.getItem("tboard_theme_v2") === "dark") {
-          document.documentElement.dataset.theme = "dark";
-        }
+        document.documentElement.dataset.theme =
+          localStorage.getItem("tboard_theme_v3") === "light" ? "light" : "dark";
         const ui = JSON.parse(localStorage.getItem("tboard_ui_v1") || "{}");
         const migrateFont = !localStorage.getItem("tboard_font_default_v2");
         if (migrateFont) localStorage.setItem("tboard_font_default_v2", "1");

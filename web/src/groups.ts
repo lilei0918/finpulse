@@ -12,11 +12,183 @@ export interface GroupConfig {
 }
 
 const KEY = "tboard_groups_v1";
+const SEED_KEY = "tboard_groups_seed_ai_v1";
+const FAV_KEY = "tboard_groups_fav_v1";
 const DEFAULT_GROUP = "default";
+
+// 分类分组（配合「收藏」= 默认分组：未归属的标的即收藏）
+const CATEGORY_GROUPS: CustomGroup[] = [
+  { id: "cat-crypto", name: "加密" },
+  { id: "cat-us", name: "美股" },
+  { id: "cat-etf", name: "ETF杠杆" },
+  { id: "cat-commodity", name: "商品" },
+];
+
+const FAV_MOVE: Record<string, string> = {
+  "SOLUSDT.WATCH": "cat-crypto",
+  "XRPUSDT.WATCH": "cat-crypto",
+  "BNBUSDT.WATCH": "cat-crypto",
+  "SPXUSDT.WATCH": "cat-crypto",
+  "BRETTUSDT.WATCH": "cat-crypto",
+  "AAPLUSDT.PERP": "cat-us",
+  "MSTRUSDT.PERP": "cat-us",
+  "TENCENTUSDT.WATCH": "cat-us",
+  "SPCXUSDT.WATCH": "cat-us",
+  "TSLA.US": "cat-us",
+  "MUUUSDT.WATCH": "cat-etf",
+  "UVXYUSDT.WATCH": "cat-etf",
+  "XAGUSDT.WATCH": "cat-commodity",
+};
+
+const FAV_KEYS = ["BTCUSDT.PERP", "ETHUSDT.PERP", "HYPEUSDT.WATCH", "XAUUSDT.WATCH"];
+
+const LEVERAGED_KEYS = new Set([
+  "SOXLUSDT", "SOXSUSDT", "TQQQUSDT", "SQQQUSDT", "UVXYUSDT", "MUUUSDT",
+]);
+
+
+// 一次性导入的 AI 标的清单分组（来源：用户的 ai-watchlist.md）。
+// 只在首次加载时合并进 localStorage；之后用户可自由增删改，不受影响。
+const SEED_GROUPS: CustomGroup[] = [
+  { id: "ai-hw", name: "AI硬件" },
+  { id: "ai-model", name: "AI模型层" },
+  { id: "ai-compute", name: "AI算力DePIN" },
+  { id: "ai-agent", name: "AI智能体" },
+  { id: "ai-data", name: "AI数据层" },
+  { id: "ai-other", name: "AI其他" },
+];
+
+const SEED_ASSIGNMENTS: Record<string, string> = {
+  // A. AI 硬件
+  "NVDAUSDT.PERP": "ai-hw",
+  "AVGOUSDT.PERP": "ai-hw",
+  "AMDUSDT.PERP": "ai-hw",
+  "INTCUSDT.PERP": "ai-hw",
+  "TSMUSDT.PERP": "ai-hw",
+  "MUUSDT.PERP": "ai-hw",
+  "SKHYNIXUSDT.WATCH": "ai-hw",
+  "SKHYUSDT.WATCH": "ai-hw",
+  "SNDKUSDT.WATCH": "ai-hw",
+  "LITEUSDT.WATCH": "ai-hw",
+  "AAOIUSDT.WATCH": "ai-hw",
+  "ZHONGJIUSDT.WATCH": "ai-hw",
+  "CXMTUSDT.WATCH": "ai-hw",
+  "CRWVUSDT.PERP": "ai-hw",
+  "NBISUSDT.WATCH": "ai-hw",
+  "DELLUSDT.PERP": "ai-hw",
+  "ORCLUSDT.PERP": "ai-hw",
+  "MSFTUSDT.PERP": "ai-hw",
+  "GOOGLUSDT.PERP": "ai-hw",
+  "AMZNUSDT.PERP": "ai-hw",
+  "METAUSDT.PERP": "ai-hw",
+  "TSLAUSDT.PERP": "ai-hw",
+  "QQQUSDT.WATCH": "ai-hw",
+  "TQQQUSDT.WATCH": "ai-hw",
+  "SQQQUSDT.WATCH": "ai-hw",
+  "SOXLUSDT.WATCH": "ai-hw",
+  "SOXSUSDT.WATCH": "ai-hw",
+  "MINIMAXUSDT.WATCH": "ai-hw",
+  "ZHIPUUSDT.WATCH": "ai-hw",
+  "OPENAIUSDT.WATCH": "ai-hw",
+  "UNITREEUSDT.WATCH": "ai-hw",
+  "ANTUSDT.WATCH": "ai-hw",
+  // B1. 智能网络 / 模型层
+  "NEARUSDT.WATCH": "ai-model",
+  "TAOUSDT.WATCH": "ai-model",
+  "ICPUSDT.WATCH": "ai-model",
+  "VVVUSDT.WATCH": "ai-model",
+  "FETUSDT.WATCH": "ai-model",
+  // B2. 算力 / DePIN
+  "RENDERUSDT.WATCH": "ai-compute",
+  "AKTUSDT.WATCH": "ai-compute",
+  "IOUSDT.WATCH": "ai-compute",
+  "ATHUSDT.WATCH": "ai-compute",
+  "0GUSDT.WATCH": "ai-compute",
+  // B3. AI 智能体（AI16Z 已不在币安合约列表，跳过）
+  "VIRTUALUSDT.WATCH": "ai-agent",
+  "GOATUSDT.WATCH": "ai-agent",
+  "AIXBTUSDT.WATCH": "ai-agent",
+  "ACTUSDT.WATCH": "ai-agent",
+  "COOKIEUSDT.WATCH": "ai-agent",
+  "ZEREBROUSDT.WATCH": "ai-agent",
+  // B4. 数据层
+  "GRASSUSDT.WATCH": "ai-data",
+  "GRTUSDT.WATCH": "ai-data",
+  "ARUSDT.WATCH": "ai-data",
+  "FILUSDT.WATCH": "ai-data",
+  "VANAUSDT.WATCH": "ai-data",
+  // B5. 其他
+  "WLDUSDT.WATCH": "ai-other",
+  "LINKUSDT.WATCH": "ai-other",
+  "EIGENUSDT.WATCH": "ai-other",
+  "KAITOUSDT.WATCH": "ai-other",
+};
+
+function applySeed(cfg: GroupConfig): GroupConfig {
+  try {
+    if (localStorage.getItem(SEED_KEY)) return cfg;
+    localStorage.setItem(SEED_KEY, "1");
+  } catch {
+    return cfg;
+  }
+  for (const g of SEED_GROUPS) {
+    if (!cfg.groups.some((x) => x.id === g.id)) cfg.groups.push({ ...g });
+  }
+  // 文档分组优先；用户已有的自定义归属保留
+  cfg.assignments = { ...SEED_ASSIGNMENTS, ...cfg.assignments };
+  cfg.groupView = true;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cfg));
+  } catch {
+    /* ignore */
+  }
+  return cfg;
+}
+
+// 一次性迁移：默认分组改名「收藏」+ 非收藏标的归入分类分组 + 指定标的进入收藏。
+function applyFavMigration(cfg: GroupConfig): GroupConfig {
+  try {
+    if (localStorage.getItem(FAV_KEY)) return cfg;
+    localStorage.setItem(FAV_KEY, "1");
+  } catch {
+    return cfg;
+  }
+  cfg.groups = cfg.groups.map((g) =>
+    g.id === DEFAULT_GROUP ? { ...g, name: "收藏" } : g,
+  );
+  for (const g of CATEGORY_GROUPS) {
+    if (!cfg.groups.some((x) => x.id === g.id)) cfg.groups.push({ ...g });
+  }
+  cfg.assignments = { ...cfg.assignments, ...FAV_MOVE };
+  // 这些进入收藏（= 不归属任何分组）
+  delete cfg.assignments["NVDAUSDT.PERP"];
+  for (const k of FAV_KEYS) delete cfg.assignments[k];
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cfg));
+  } catch {
+    /* ignore */
+  }
+  return cfg;
+}
+
+// 「收藏」切换用：把标的放回它天然所属的分组
+export function naturalGroupId(key: string, symbol: string, market?: string): string | null {
+  const ai = SEED_ASSIGNMENTS[key];
+  if (ai) return ai;
+  const base = String(symbol || "")
+    .replace(/USDT$/i, "")
+    .replace(/^US\./i, "")
+    .toUpperCase();
+  if (["XAU", "XAG", "GC", "SI", "CL", "NG", "OIL"].includes(base)) return "cat-commodity";
+  if (LEVERAGED_KEYS.has(String(symbol || "").toUpperCase())) return "cat-etf";
+  if (market === "crypto") return "cat-crypto";
+  return "cat-us";
+}
+
 
 function defaults(): GroupConfig {
   return {
-    groups: [{ id: DEFAULT_GROUP, name: "默认" }],
+    groups: [{ id: DEFAULT_GROUP, name: "收藏" }],
     assignments: {},
     collapsed: [],
     pinned: [],
@@ -25,15 +197,16 @@ function defaults(): GroupConfig {
 }
 
 export function readGroups(): GroupConfig {
+  let cfg: GroupConfig;
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
     const groups = Array.isArray(raw.groups)
       ? raw.groups.filter((g: any) => g && typeof g.id === "string" && typeof g.name === "string")
       : [];
     if (!groups.some((g: CustomGroup) => g.id === DEFAULT_GROUP)) {
-      groups.unshift({ id: DEFAULT_GROUP, name: "默认" });
+      groups.unshift({ id: DEFAULT_GROUP, name: "收藏" });
     }
-    return {
+    cfg = {
       groups,
       assignments: raw.assignments && typeof raw.assignments === "object" ? raw.assignments : {},
       collapsed: Array.isArray(raw.collapsed) ? raw.collapsed.filter((x: any) => typeof x === "string") : [],
@@ -41,8 +214,9 @@ export function readGroups(): GroupConfig {
       groupView: raw.groupView === true,
     };
   } catch {
-    return defaults();
+    cfg = defaults();
   }
+  return applyFavMigration(applySeed(cfg));
 }
 
 export function writeGroups(config: GroupConfig) {
