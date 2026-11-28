@@ -31,6 +31,29 @@ def path() -> Path:
     return Path(os.environ.get("TBOARD_WATCHLIST_PATH", str(DEFAULT_PATH))).expanduser()
 
 
+DEFAULT_FAVORITES = ("BTCUSDT.PERP", "ETHUSDT.PERP", "NVDAUSDT.PERP", "XAUUSDT.PERP")
+
+
+def seed_defaults() -> None:
+    """首次启动时给「收藏」放 4 个内置基准标的。
+
+    用 marker 记录，用户之后清空收藏不会每次启动又被塞回来。
+    """
+    p = path()
+    marker = p.with_name(p.name + ".seeded")
+    if marker.exists() and p.exists():
+        return
+    try:
+        data = load()
+        if not data["binance"] and not data["refs"]:
+            for key in DEFAULT_FAVORITES:
+                add_ref(key)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("1\n", encoding="utf-8")
+    except OSError as exc:  # noqa: BLE001
+        log.warning("初始化默认收藏失败: %s", exc)
+
+
 def load() -> dict:
     p = path()
     out = {"binance": [], "refs": [], "order": []}

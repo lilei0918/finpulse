@@ -316,7 +316,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   reloadWatchlist: async () => {
     try {
-      const data = await fetch("/api/watchlist").then((r) => r.json());
+      const data = await fetch("/api/watchlist", { cache: "no-store" }).then((r) => r.json());
       if (Array.isArray(data.keys)) {
         const order = get().order.length ? get().order : readManual();
         const keys = data.keys as string[];

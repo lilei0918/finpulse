@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Moon, Pin, Search, Settings, Star, Sun, X } from "lucide-react";
-import { addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
+import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel } from "./Chart";
 import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
@@ -43,15 +43,28 @@ const PRIMARY_TABS = [
 
 const ALL_CATEGORIES = ["加密货币", "美股", "港股", "A股", "韩国", "盘前", "商品", "指数/外汇"];
 
+const KOREA_SYMBOLS = new Set([
+  "SKHYNIX", "SAMSUNG", "SAMSUNGEM", "HANMI", "KODEX200",
+  "EWY", "KORU", "CSOPSKHYNIX2L",
+]);
+const COMMODITY_SYMBOLS = new Set([
+  "XAU", "XAG", "COPPER", "CL", "BZ", "NATGAS", "GC", "SI", "HG", "NG", "OIL",
+]);
+
 function allCategoryFor(item: MetaItem): string {
   const tag = item.tag || "";
+  const label = item.label || "";
+  const base = String(item.symbol || "").toUpperCase().replace(/USDT$/, "").replace(/USD1$/, "");
   if (tag === "加密" || item.market === "crypto") return "加密货币";
-  if (tag === "港股") return "港股";
-  if (tag === "A股") return "A股";
-  if (tag === "韩国") return "韩国";
-  if (tag === "商品") return "商品";
-  if (tag === "盘前") return "盘前";
-  if (item.market === "macro") return "指数/外汇";
+  if (tag === "港股" || tag === "A股" || tag === "韩国" || tag === "商品"
+    || tag === "盘前" || tag === "指数/外汇") return tag;
+  // 「全部」里的 TradFi 永续默认 tag=美股，用代码/名称补回更细的板块。
+  if (/^HK\d+/i.test(base) || /港股|H\s*股/.test(label)) return "港股";
+  if (KOREA_SYMBOLS.has(base) || /韩国|韩股/.test(label)) return "韩国";
+  if (COMMODITY_SYMBOLS.has(base)) return "商品";
+  if (/A股|沪深|上证|深证/.test(label)) return "A股";
+  if (/盘前|Pre-?Market/i.test(label)) return "盘前";
+  if (/指数|外汇|收益率/.test(label) || item.market === "macro") return "指数/外汇";
   if (tag === "美股" || tag === "美国" || item.source === "futu") return "美股";
   if (item.market === "hk") return "港股";
   if (item.market === "cn") return "A股";
@@ -655,6 +668,8 @@ const WatchRow = memo(function WatchRowImpl({ k, item, tick, connected, sourceCo
   const prevPrice = useRef<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [starred, setStarred] = useState(isFav);
+  useEffect(() => setStarred(isFav), [isFav]);
   const dataStatus = tick?.data_status;
   const offline = !connected
     || !tick
@@ -700,16 +715,17 @@ const WatchRow = memo(function WatchRowImpl({ k, item, tick, connected, sourceCo
       onDragEnd={onDragEnd}
     >
       {selectMode && <span className="wl-check">{selected ? "✓" : ""}</span>}
-      {inWatch && (
-        <button
-          className={`wl-star ${isFav ? "on" : ""}`}
-          title={isFav ? "取消收藏" : "加入收藏"}
-          onClick={(e) => { e.stopPropagation(); onToggleFav(k); }}
-        >
-          <Star size={11} fill={isFav ? "currentColor" : "none"} />
-        </button>
-      )}
-      {!inWatch && <span className="wl-star-placeholder" />}
+      <button
+        className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
+        title={starred ? "取消收藏" : "设为收藏"}
+        onClick={(e) => {
+          e.stopPropagation();
+          setStarred((v) => !v);
+          onToggleFav(k);
+        }}
+      >
+        <Star size={11} fill={starred ? "currentColor" : "none"} />
+      </button>
       <AssetLogo item={item} />
       <span className="wl-sym">{displaySymbol(item)}</span>
       <span className="wl-name" title={item.label}>{item.label}</span>
@@ -861,14 +877,18 @@ function GroupedList({ sections, pinned, selected, selectMode, assignments, watc
   );
 }
 
-const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, connected, sourceConnected, selected, note, onOpen, onEditNote }: {
+const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, connected, sourceConnected, selected, inWatch, isFav, note, onToggleFav, onOpen, onEditNote }: {
   k: string; item: MetaItem; name: string; brief: string;
   tick?: Tick; connected: boolean; sourceConnected: boolean; selected: boolean;
+  inWatch: boolean; isFav: boolean;
   note?: string;
+  onToggleFav: (k: string) => void;
   onOpen: (k: string) => void; onEditNote: (k: string, text: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [starred, setStarred] = useState(isFav);
+  useEffect(() => setStarred(isFav), [isFav]);
   const dataStatus = tick?.data_status;
   const offline = !connected
     || !tick
@@ -882,6 +902,17 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
   return (
     <div className={`tf-row ${selected ? "selected" : ""} ${offline ? "offline" : ""}`} onClick={() => onOpen(k)}>
       <div className="tf-main">
+        <button
+          className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
+          title={starred ? "取消收藏" : "设为收藏"}
+          onClick={(e) => {
+            e.stopPropagation();
+            setStarred((v) => !v);
+            onToggleFav(k);
+          }}
+        >
+          <Star size={11} fill={starred ? "currentColor" : "none"} />
+        </button>
         <AssetLogo item={item} />
         <span className="wl-sym">{item.symbol}</span>
         <span className="wl-name" title={name}>{name}</span>
@@ -937,12 +968,17 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
   && a.connected === b.connected
   && a.sourceConnected === b.sourceConnected
   && a.selected === b.selected
+  && a.inWatch === b.inWatch
+  && a.isFav === b.isFav
   && a.note === b.note);
 
 // TradFi 目录：按 MD 板块分组，显示名称/简介/实时价格，并提供币安合约页直达。
-function TradFiList({ sections, notes, onToggleCollapse, onOpen, onEditNote }: {
+function TradFiList({ sections, notes, watchSet, assignments, onToggleFav, onToggleCollapse, onOpen, onEditNote }: {
   sections: WatchSection[];
   notes: Record<string, string>;
+  watchSet: Set<string>;
+  assignments: Record<string, string>;
+  onToggleFav: (key: string) => void;
   onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void;
   onEditNote: (key: string, text: string) => void;
@@ -985,7 +1021,10 @@ function TradFiList({ sections, notes, onToggleCollapse, onOpen, onEditNote }: {
                     connected={connected}
                     sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
                     selected={selectedKey === k}
+                    inWatch={watchSet.has(k)}
+                    isFav={watchSet.has(k) && (assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP}
                     note={notes[k]}
+                    onToggleFav={onToggleFav}
                     onOpen={onOpen}
                     onEditNote={onEditNote}
                   />
@@ -1405,8 +1444,31 @@ export default function App() {
     });
   }, []);
 
-  // 收藏切换：收藏 = 默认分组（未归属）；取消收藏则放回天然分组
-  const toggleFav = useCallback((key: string) => {
+  // 收藏切换：不在自选里的标的先加入自选，再按「收藏 = 默认分组」切换。
+  const toggleFav = useCallback(async (key: string) => {
+    const state = useApp.getState();
+    if (!state.watchKeys.includes(key)) {
+      // 先乐观更新，星标和收藏数立即变化；失败再回滚。
+      setGroups((prev) => {
+        const assignments = { ...prev.assignments };
+        delete assignments[key];
+        return { ...prev, assignments };
+      });
+      useApp.setState((prev) => ({
+        watchKeys: prev.watchKeys.includes(key) ? prev.watchKeys : [...prev.watchKeys, key],
+        order: prev.order.includes(key) ? prev.order : [...prev.order, key],
+      }));
+      try {
+        await addWatchRef(key);
+        await state.reloadWatchlist();
+      } catch {
+        useApp.setState((prev) => ({
+          watchKeys: prev.watchKeys.filter((k) => k !== key),
+          order: prev.order.filter((k) => k !== key),
+        }));
+      }
+      return;
+    }
     setGroups((prev) => {
       const assignments = { ...prev.assignments };
       const cur = assignments[key] || DEFAULT_GROUP;
@@ -1664,6 +1726,9 @@ export default function App() {
                   <TradFiList
                     sections={tradfiSections}
                     notes={notes}
+                    watchSet={watchSet}
+                    assignments={groups.assignments}
+                    onToggleFav={toggleFav}
                     onToggleCollapse={toggleTradfiCollapse}
                     onOpen={openCard}
                     onEditNote={editNote}

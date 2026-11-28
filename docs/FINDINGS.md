@@ -672,3 +672,16 @@ systemctl --user start tboard-window.service
   - 关闭 Electron 后后端进程被清理；
   - `web/dist`、`config` 从 PyInstaller 资源目录正确加载。
 - Windows exe/NSIS 最终构建仍需在 Windows 11 或 GitHub Actions Windows runner 上执行。
+
+### 9.26 修复 Windows 全新安装的三处问题（2026-11-28）
+
+- 收藏为空：全新 Windows 用户没有 `watchlist.json`，且「全部」行内只在已收藏时显示星标。
+  - `watchlist.seed_defaults()` 在首次启动写入 `BTCUSDT.PERP / ETHUSDT.PERP / NVDAUSDT.PERP / XAUUSDT.PERP` 四个默认收藏，并用 `.seeded` marker 防止清空后反复回填。
+  - `WatchRow` / `TradFiRow` 对每一行都显示可点击星标；未收藏时调用新增的 `POST /api/watchlist/ref` 加入 ref，再乐观更新 `watchKeys`。
+- 「全部」细分不足：`us_perps.yaml` 的 TradFi 项全部 tag=美股，且用户自定义标签在全新机器上不存在。
+  - `allCategoryFor()` 增加代码/名称推断：`HK####`/H 股 → 港股，韩国 ticker/名称 → 韩国，XAU/XAG/CL/BZ/NATGAS 等 → 商品，保留用户已有 tag 优先。
+  - 实测全新库：加密货币 / 美股 / 港股 / A股 / 韩国 / 商品 六个分区。
+- 实时资讯为空：Windows 上 1ms 没有 Key，EQN 可能被网络阻断，前端只订阅两个 live WS 就为空。
+  - 新增 `GET /api/news/latest`，返回本地 RSS/财联社 SQLite 最新 50 条，并映射成 LiveNewsItem。
+  - `LiveNews` 每 15 秒拉取一次并与 1ms/EQN 合并去重；RSS 条目标记 `RSS`。
+- 顺带修复 `/api/watchlist` 的 GET 缓存导致星标点击后 UI 不更新的问题：前端 `cache: no-store`，后端加 `Cache-Control: no-store`。

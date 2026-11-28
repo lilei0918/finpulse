@@ -6,7 +6,7 @@ import logging
 import re
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -215,6 +215,7 @@ async def _coin_info_loop(app) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    watchlist.seed_defaults()
     cfg = load_config()
     store = SnapshotStore(cfg)
     app.state.store = store
@@ -594,7 +595,8 @@ async def api_watchlist():
     store: SnapshotStore = app.state.store
     group = next((g for g in store.config.groups if g.id == "user:watchlist"), None)
     keys = list(group.keys) if group else []
-    return JSONResponse({"entries": watchlist.load(), "keys": keys})
+    return JSONResponse({"entries": watchlist.load(), "keys": keys},
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.put("/api/watchlist/order")
@@ -698,6 +700,19 @@ async def api_watchlist_add(payload: dict):
     return JSONResponse({"ok": True, "key": key, "in_watchlist": True,
                          "item": {"key": key, "label": item.label,
                                   "symbol": item.symbol, "source": item.source}})
+
+
+@app.post("/api/watchlist/ref")
+async def api_watchlist_add_ref(payload: dict):
+    """把「全部」里的内置标的加入收藏（ref，不新建订阅）。"""
+    key = str(payload.get("key") or "").strip()
+    store: SnapshotStore = app.state.store
+    if key not in store.config.items:
+        return JSONResponse({"error": "unknown key"}, status_code=404)
+    watchlist.add_ref(key)
+    store.register_watch_ref(key)
+    await _broadcast_watchlist(store)
+    return JSONResponse({"ok": True, "key": key, "in_watchlist": True})
 
 
 @app.delete("/api/watchlist")
@@ -845,6 +860,36 @@ async def api_news(symbol: str, days: int = 200, limit: int = 200,
         log.warning("资讯查询失败 %s: %s", symbol, e)
         return JSONResponse({"error": "query failed", "items": []}, status_code=500)
     return JSONResponse(result)
+
+
+@app.get("/api/news/latest")
+async def api_news_latest(limit: int = 50):
+    """全局最新资讯（本地 RSS/SQLite），作为 1ms/EQN 推送不可用时的兜底。"""
+    store = getattr(app.state, "news_store", None)
+    if store is None:
+        return JSONResponse({"items": []})
+    try:
+        rows = await asyncio.to_thread(store.recent, limit)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("最新资讯查询失败: %s", exc)
+        return JSONResponse({"items": []})
+    items = []
+    for row in rows:
+        published = int(row.get("published_at") or 0)
+        items.append({
+            "id": f"rss:{row.get('id')}",
+            "provider": "rss",
+            "title": row.get("title") or "",
+            "summary": row.get("summary") or "",
+            "url": row.get("url") or "",
+            "ts": published * 1000,
+            "time": datetime.fromtimestamp(published, tz=timezone.utc).isoformat() if published else "",
+            "sentiment": "neutral",
+            "importance": None,
+            "symbols": [],
+            "source": {"name": row.get("source") or "RSS"},
+        })
+    return JSONResponse({"items": items})
 
 
 @app.get("/api/news/status")

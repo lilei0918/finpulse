@@ -8,7 +8,7 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function fetchWatchlist() {
-  return json<{ keys: string[]; entries: any }>("/api/watchlist");
+  return json<{ keys: string[]; entries: any }>("/api/watchlist", { cache: "no-store" });
 }
 
 export function fetchAlerts() {
@@ -50,6 +50,14 @@ export function addWatchlist(payload: Record<string, unknown>) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+  });
+}
+
+export function addWatchRef(key: string) {
+  return json<{ ok: boolean; key: string }>("/api/watchlist/ref", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key }),
   });
 }
 

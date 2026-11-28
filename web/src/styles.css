@@ -222,6 +222,7 @@ button { font-weight: 500; }
 .ln-time { color: var(--text-2); }
 .ln-provider { padding: 0 2px; border-radius: 2px; background: var(--panel-2); color: var(--muted); font-size: calc(7px * var(--font-scale)); }
 .ln-provider.eqn { color: var(--violet); }
+.ln-provider.rss { color: var(--amber); }
 .ln-sentiment { padding: 0 3px; border-radius: 2px; }
 .ln-sentiment.up { color: var(--up-red); background: rgba(var(--up-rgb),.1); }
 .ln-sentiment.down { color: var(--down-green); background: rgba(var(--down-rgb),.1); }

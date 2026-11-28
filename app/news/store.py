@@ -360,6 +360,15 @@ class NewsStore:
             self.conn.commit()
 
     # ---------------------------------------------------------------- read
+    def recent(self, limit: int = 50) -> list[dict]:
+        """最新全局资讯（不限定 symbol），用于实时资讯栏的兜底。"""
+        limit = max(1, min(int(limit), 200))
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM news ORDER BY published_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def query(self, symbol: str, days: int = 200, limit: int = 200,
               offset: int = 0, keyword: str | None = None) -> dict:
         symbol = symbol.upper()

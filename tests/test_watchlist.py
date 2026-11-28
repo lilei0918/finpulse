@@ -63,6 +63,14 @@ def test_config_merges_builtin_refs(_isolated_watchlist: Path):
     assert items["SOLUSDT.WATCH"].market == "crypto"
 
 
+def test_seed_default_favorites(_isolated_watchlist: Path):
+    watchlist.seed_defaults()
+    assert watchlist.load()["refs"] == list(watchlist.DEFAULT_FAVORITES)
+    # 二次调用不会重复写入
+    watchlist.seed_defaults()
+    assert watchlist.load()["refs"] == list(watchlist.DEFAULT_FAVORITES)
+
+
 def test_set_order_preserves_entries(_isolated_watchlist: Path):
     watchlist.add("binance", {"ticker": "ACN", "name": "埃森哲"})
     watchlist.add("binance", {"ticker": "SOL", "name": "Solana", "source": "crypto"})
