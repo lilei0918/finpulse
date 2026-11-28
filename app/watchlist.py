@@ -3,12 +3,11 @@
 结构：
 {
   "binance": [{"ticker": "ACN", "name": "埃森哲", "source": "tradifi", "tag": "美股"}],
-  "futu":    [{"code": "US.ABNB", "name": "爱彼迎", "sec_type": "STOCK", "tag": "美股"}],
   "refs":    ["NVDAUSDT.PERP", "BTCUSDT.PERP"],
   "order":   ["NVDAUSDT.PERP", "ACNUSDT.WATCH", "BTCUSDT.PERP"]
 }
 
-- binance/futu：新增标的，会创建 *.WATCH 展示项；
+- binance：新增标的，会创建 *.WATCH 展示项；
 - refs：引用内置看板已有的 key，不重复订阅，仅加入「自选」分组；
 - order：自选区显示顺序（跨来源）。
 """
@@ -32,7 +31,7 @@ def path() -> Path:
 
 def load() -> dict:
     p = path()
-    out = {"binance": [], "futu": [], "refs": [], "order": []}
+    out = {"binance": [], "refs": [], "order": []}
     if not p.exists():
         return out
     try:
@@ -40,12 +39,11 @@ def load() -> dict:
     except Exception as exc:  # noqa: BLE001
         log.warning("读取自选失败 %s: %s", p, exc)
         return out
-    for kind in ("binance", "futu"):
-        rows = data.get(kind)
-        if isinstance(rows, list):
-            for row in rows:
-                if isinstance(row, dict):
-                    out[kind].append(row)
+    rows = data.get("binance")
+    if isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, dict):
+                out["binance"].append(row)
     refs = data.get("refs")
     if isinstance(refs, list):
         out["refs"] = [str(x) for x in refs if x]
@@ -66,8 +64,9 @@ def _save(data: dict) -> None:
 
 
 def key_for(kind: str, value: str) -> str:
-    value = str(value or "").upper().strip()
-    return f"{value}USDT.WATCH" if kind == "binance" else f"{value}.WATCH"
+    if kind != "binance":
+        raise ValueError("invalid kind")
+    return f"{str(value or '').upper().strip()}USDT.WATCH"
 
 
 def _append_order(data: dict, key: str) -> None:
@@ -78,38 +77,36 @@ def _append_order(data: dict, key: str) -> None:
 
 def add(kind: str, entry: dict) -> dict:
     """添加一条自选（新建 *.WATCH 展示项）；重复时返回原有记录。"""
-    if kind not in ("binance", "futu"):
+    if kind != "binance":
         raise ValueError("invalid kind")
     with _LOCK:
         data = load()
-        key_field = "ticker" if kind == "binance" else "code"
-        value = str(entry.get(key_field) or "").upper().strip()
+        value = str(entry.get("ticker") or "").upper().strip()
         if not value:
-            raise ValueError(f"missing {key_field}")
-        for row in data[kind]:
-            if str(row.get(key_field) or "").upper() == value:
+            raise ValueError("missing ticker")
+        for row in data["binance"]:
+            if str(row.get("ticker") or "").upper() == value:
                 return row
         row = dict(entry)
-        row[key_field] = value
-        data[kind].append(row)
+        row["ticker"] = value
+        data["binance"].append(row)
         _append_order(data, key_for(kind, value))
         _save(data)
         return row
 
 
 def remove(kind: str, value: str) -> bool:
-    if kind not in ("binance", "futu"):
+    if kind != "binance":
         raise ValueError("invalid kind")
-    key_field = "ticker" if kind == "binance" else "code"
     value = str(value or "").upper().strip()
     with _LOCK:
         data = load()
-        before = len(data[kind])
-        data[kind] = [
-            row for row in data[kind]
-            if str(row.get(key_field) or "").upper() != value
+        before = len(data["binance"])
+        data["binance"] = [
+            row for row in data["binance"]
+            if str(row.get("ticker") or "").upper() != value
         ]
-        if len(data[kind]) == before:
+        if len(data["binance"]) == before:
             return False
         key = key_for(kind, value)
         data["order"] = [k for k in data.get("order", []) if k != key]
@@ -118,9 +115,10 @@ def remove(kind: str, value: str) -> bool:
 
 
 def has(kind: str, value: str) -> bool:
-    key_field = "ticker" if kind == "binance" else "code"
+    if kind != "binance":
+        return False
     value = str(value or "").upper().strip()
-    return any(str(r.get(key_field) or "").upper() == value for r in load()[kind])
+    return any(str(r.get("ticker") or "").upper() == value for r in load()["binance"])
 
 
 def add_ref(key: str) -> None:
@@ -167,7 +165,6 @@ def set_order(order: list[str]) -> list[str]:
         # 把文件中存在但本次顺序未包含的项补到末尾，避免丢项
         known = list(data.get("order", []))
         known += [f"{r.get('ticker')}USDT.WATCH" for r in data.get("binance", []) if r.get("ticker")]
-        known += [f"{r.get('code')}.WATCH" for r in data.get("futu", []) if r.get("code")]
         known += list(data.get("refs", []))
         for key in known:
             if key and key not in seen:

@@ -8,6 +8,8 @@
 - 最右侧：自选（收藏 / 全部 / TradFi），下方是实时资讯；富途入口及个股已从界面移除。
 - 支持 Binance 永续、TradFi、自选、提醒、拖拽排序、dark/light 主题、官方搜索。
 - 顶栏显示币安三路数据源状态（永续 / 现货 / 美股）；价格变动闪烁，按离线/延迟/休市细分状态。
+- 「自选行情」工具栏正中显示 BTC/USDT、BTC/USDC 现货图标与实时价格（USDT/USDC 图标 + 数字，无文字标签）。
+- 四图头部横向显示：价格、24h 涨跌幅、24h 成交量、未平仓量、资金费率、市值。
 - 四张 K 线各自独立缩放/十字光标；切换任一张的周期会同步四张；右键 K 线任意价格可直接创建提醒。
 - 每张图工具栏都有「币安」快捷入口，直达对应合约交易页。
 - 「全部」按钮第一次显示全部已加载历史，第二次恢复按当前窗口宽度自适应。
@@ -17,15 +19,14 @@
 - 提醒由后端常驻监控，支持重复触发/冷却、触发历史、统一管理；窗口打开时声音 + 系统通知。
 - 右侧自选下方显示**实时资讯**：同时接入 1ms.news 与 EquationNews WebSocket 推送，高度约为原资讯栏的一半。
 - 1ms + EquationNews 的全部新消息可实时转发到 Telegram 私聊/群/频道。
-- 桌面启动：独立 Electron 窗口（不是 Chrome 窗口），记住窗口位置/尺寸/最大化；旧版原生页面保留 `/classic`。
+- 桌面启动：独立 Electron 窗口（不是 Chrome 窗口），默认在外接显示器居中启动，记住尺寸/最大化。
 
-数据源：**Binance**（加密/美股永续）+ **富途 OpenAPI**（美股/指数/收益率）。
+数据源：**Binance**（加密 / 美股永续 / 现货）。
 
 ---
 
 ## 安全
 
-- 富途使用 **Ed25519 AppKey**，私钥保存在 `~/.config/tboard/futu_key.json`（权限 600），**不入仓库、不放环境变量**（官方建议）。
 - Binance 公共行情无需 Key；`.env` 中的 Binance Key 仅备用（只读 + IP 白名单）。
 - 后端只监听 `127.0.0.1:8765`。
 - 代码中不存在任何交易/资金接口调用。
@@ -37,17 +38,15 @@
 | 路径 | 内容 |
 |---|---|
 | `/` | **React v2 自选行情**：2×2 四 K 线，右侧收藏/全部/TradFi + 下方实时资讯；搜索添加、拖拽排序、提醒、dark/light；独立 Electron 窗口 |
-| `/classic` | 旧版原生页面（兼容/回退） |
-| `/futures` | 旧版兼容链接（原生页面） |
 
-> React v2 由 `web/` 构建，FastAPI 托管 `web/dist`；如果 `web/dist` 不存在则 `/` 自动回退到旧页面。
+> React v2 由 `web/` 构建，FastAPI 托管 `web/dist`。
 
-自选默认按类型 + 成交额排序：币安用 24h `quoteVolume`，富途用快照 `turnover`。
+自选默认按类型 + 成交额排序，币安用 24h `quoteVolume`。
 拖动卡片会切换到**手动排序**并保存到后端，刷新/重启后保持。卡片底部显示成交额；中文简介 11.5px 粗体，地区/类型标签按颜色区分。
-分类以顶部分类 chips 呈现，可点击筛选；左半屏上下两个 K 线，右半屏自选卡片网格。
+分类以顶部分类 chips 呈现，可点击筛选；主区域 2×2 四 K 线，右侧自选列表。
 右栏卡片按面板宽度排成**正方形**，不再纵向拉伸填满；数量过多时所有方块自动缩小以完整显示，不出现下拉条。设置里可选卡片上限「自动 / 小 / 中 / 大」。不同类别用不同左侧色条区分（加密主流/ Meme / 美股杠杆 ETF / 美股个股 / 港股 / A股 / 商品 / 其他）。
 自选支持自定义分组（默认分组 + 自建分组）、分组视图、分组折叠、置顶、批量移动/删除；这些界面配置保存在 `localStorage: tboard_groups_v1`。
-主「自选」全部视图会忽略卡片上限，按剩余宽高自动放大方块铺满空间；分类筛选、搜索、富途 tab、自定义分组视图继续使用「自动/小/中/大」上限，不强制占满。
+主「自选」全部视图会忽略卡片上限，按剩余宽高自动放大方块铺满空间；分类筛选、搜索、自定义分组视图继续使用「自动/小/中/大」上限，不强制占满。
 
 ### 右侧自选 tab
 
@@ -98,15 +97,17 @@ nix profile install nixpkgs#lxgw-wenkai-screen
 
 - 默认 K 线周期 **15 分钟**，默认**不开启任何 MA**；在任一张图切换周期，四张图自动同步为同一周期。
 - 默认 **light（浅色）**；右上角 ☀️/🌙 按钮切换 **dark / light**，选择保存在本机浏览器（`tboard_theme_v2`）。
-- 左侧上下两个 K 线图，右侧卡片点击后加载到当前选中的上方/下方图表。
-- 两张 K 线的十字光标、缩放和拖动各自独立，不再联动。
-- 在任一张图切换周期时，另一张同步为同一周期。
-- 光标移到某根 K 线时，左上角显示：时间、开/高/低/收、较前收涨跌幅、实体涨跌幅、振幅、成交量；移出后显示最新 K 线。
+- 2×2 四个独立 K 线图；右侧卡片点击后加载到当前选中的图 1–4。
+- 四张 K 线的十字光标、缩放和拖动各自独立；在任一张图切换周期时，四张同步为同一周期。
+- 每张图头部横向显示：价格、24h 涨跌幅、24h 成交量、未平仓量、资金费率、市值。
+- 光标移到某根 K 线时，左上角用横向 `O H L C Vol` 显示开/高/低/收/成交量；移出后显示最新 K 线。
 - 可独立开关 MA5 / MA10 / MA20 / MA60 均线，默认关闭。
 - 支持对数坐标切换、适配可视范围、右键快速提醒。
-- K 线优先使用 Binance 合约接口；遇到 418/429/451 限频时自动切换备用源：加密用现货 K 线，股票永续用富途对应正股/ETF，并在工具栏标出「现货备用 / 富途 US.SQQQ」。
+- K 线优先使用 Binance 合约接口；遇到 418/429/451 限频时，加密标的自动切换币安现货 K 线，并在工具栏标出「现货备用」。
+- 每张图工具栏都有「币安」快捷入口，直达对应合约交易页。
+- 「全部」按钮第一次显示全部已加载历史，第二次恢复按当前窗口宽度自适应。
 - 在 K 线区域右键，可直接以点击位置的价格创建提醒。
-- 重启后恢复上方/下方合约、同步后的 K 线周期、当前选中图表、tab、分类筛选和卡片尺寸；保存在 `localStorage: tboard_ui_v1`。
+- 重启后恢复四图合约、同步后的 K 线周期、当前选中图表、tab 和卡片尺寸；保存在 `localStorage: tboard_ui_v1`。
 - Electron 独立窗口默认选择面积最大的外接显示器，居中启动；记住尺寸和最大化状态。强制主屏可用 `TBOARD_DISPLAY=primary`。
 
 ### 搜索与自选
@@ -116,9 +117,8 @@ nix profile install nixpkgs#lxgw-wenkai-screen
 1. **本地过滤**：已加载的卡片按代码/名称即时过滤。
 2. **官方库搜索**（约 300ms 防抖）：
    - **币安官方** `GET /fapi/v1/exchangeInfo`：美股/港股/A股/韩股/商品/盘前 TradFi 永续 + 加密永续，当前共约 **764** 个可交易合约。
-   - **富途官方** `GET /api/v1.0/quote/search-quote?keyword=...`：返回美股股票/ETF，显示中文名与代码。
 
-搜索结果分「币安官方 / 富途官方」两组：
+搜索结果来自币安官方库：
 
 - 点击行：如果该标的已在看板，直接打开 K 线。
 - 未自选的显示「＋ 自选」，点击后立即加入自选区，**无需重启**。
@@ -128,9 +128,9 @@ nix profile install nixpkgs#lxgw-wenkai-screen
 - 自选卡片显示**完整合约代码**（`BTCUSDT` / `ETHUSDT` / `NVDAUSDT`），不是 `BTC` / `ETH` 简写。
 - 卡片名称后带地区/类型标签：`美股` / `韩国` / `美国` / `港股` / `A股` / `商品` / `盘前` / `加密`。
   例如 `SKHYNIXUSDT` = SK海力士（韩国），`SKHYUSDT` = SK海力士（美国）。
-- 点击自选卡片：加载到当前选中的上方/下方 K 线图；不再有底部 dock 或资讯栏。
+- 点击自选卡片：加载到当前选中的图 1–4；不再有底部 dock。
 - K 线工具栏的「币安交易 ↗」直达对应合约页
-  `https://www.binance.com/zh-CN/futures/<SYMBOL>`（富途标的自动隐藏该链接）。
+  `https://www.binance.com/zh-CN/futures/<SYMBOL>`。
 - 内置的 96 个币安美股永续不再单独展示；搜索到后加入自选即用 **ref 引用**，不会重复订阅行情。
 - 自选按类型分组、组内成交额倒序；拖拽后进入手动排序。支持加密永续、Meme、商品、港股/A股/韩股、盘前标的。
 - 自选另有一套用户自定义分组：分组视图下按组显示、可折叠；批量模式可勾选多张卡片后移动到分组、置顶/取消置顶或批量删除。
@@ -147,7 +147,6 @@ curl -X POST http://127.0.0.1:8765/api/watchlist \
 curl -X DELETE "http://127.0.0.1:8765/api/watchlist?key=ACNUSDT.WATCH"
 ```
 
-> 富途搜索接口有频率限制（10 次/30 秒），后端做了 60 秒查询缓存 + 3 秒最小间隔。
 > 自选分为「新建项」`*.WATCH` 和「内置引用」`*.PERP` / `*.US`；删除引用只从自选区移除，不会删除主看板或停止内置行情。
 
 ### 价格 / 涨跌幅提醒（后端常驻）
@@ -187,7 +186,7 @@ curl -X DELETE http://127.0.0.1:8765/api/alerts/<id>
 
 ### 实时资讯（1ms.news + EquationNews）
 
-右侧自选区域预留约三个卡片宽度的实时资讯栏，两个来源合并按时间倒序：
+右侧自选下方是实时资讯，两个来源合并按时间倒序：
 
 | 来源 | 接入方式 | 鉴权 | 标记 |
 |---|---|---|---|
@@ -232,24 +231,9 @@ curl -X POST http://127.0.0.1:8765/api/telegram/test
 
 如果收到「Tboard Telegram 推送测试」，说明链路正常。
 
-### 富途美股时段（按系统时间）
-
-后端用系统当前时间换算美东时间，显示：
-
-| 美东时间 | 显示 |
-|---|---|
-| 04:00–09:30 | 盘前 |
-| 09:30–16:00 | 盘中 |
-| 16:00–20:00 | 盘后 |
-| 20:00–04:00 | 夜盘 |
-| 周末 | 休市 |
-
-即使某个时段暂时没有盘前/盘后成交，也会按时间显示「盘前/盘后/夜盘」，不会误显示为休市。
-Futu 有对应扩展成交价时优先用扩展价格，否则用最近成交价。
-
 ### 个股资讯（当前 v2 已隐藏）
 
-资讯 API 与本地 SQLite 库仍保留（`/api/news`、`/api/news/status`），但 React v2 页面按需求**不显示资讯栏**；旧版 `/classic` 仍可查看。
+资讯 API 与本地 SQLite 库仍保留（`/api/news`、`/api/news/status`）；React v2 页面在右侧自选下方显示实时资讯。
 
 - **来源**：财联社电报 + Bloomberg / CNBC / Seeking Alpha / Benzinga / CoinDesk / CoinTelegraph RSS（每 2 分钟轮询）。
 - **历史存量**：启动时自动导入共享归档 `/run/media/lilei/DATATB/TradingNews/archive/*.jsonl`，
@@ -316,7 +300,7 @@ pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 876
 ```
 
 > `web/dist` 被 `.gitignore` 忽略；重新 clone 或清理后需要执行一次 `pnpm build`。
-> 如果 `web/dist` 不存在，`/` 会自动回退到旧版 `/classic`。
+> 如果 `web/dist` 不存在，`/` 会返回提示，请先运行 `cd web && pnpm build`。
 
 ### 如何打包启动
 
@@ -365,58 +349,14 @@ systemctl --user disable tboard-window.service
 
 ---
 
-## 富途 AppKey 配置
-
-1. 打开 <https://open.futunn.com/dashboard> → **AppKey 管理** → 创建 AppKey：
-   - 签名算法选 **Ed25519**（或 RSA-SHA256）
-   - 上传公钥，授权 **行情读取**（`quote:read`）；如需 A股/期货，在权限里一并勾选
-2. 把 AppKey ID 与**私钥 PEM** 写入 `~/.config/tboard/futu_key.json`：
-
-```json
-{
-  "app_key": "你的 AppKey ID",
-  "private_key_pem": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
-}
-```
-
-```bash
-chmod 600 ~/.config/tboard/futu_key.json
-```
-
-> 也可用 OAuth 方式：`uv run python scripts/futu_auth.py`（浏览器授权一次，token 存 `~/.config/tboard/futu.json`）。
-> 程序优先使用 AppKey，找不到时才回退 OAuth。
-> 自定义路径：设置 `FUTU_KEY_PATH` / `FUTU_TOKEN_PATH`。
-
-### 当前账户权限（2026-11-25 实测）
-
-| 市场/品种 | 状态 |
-|---|---|
-| 美股个股 / ETF | ✅ 可用 |
-| 港股 | ✅ 可用 |
-| 美股指数 | ✅ `US..DJI` / `US..SPX` / `US..IXIC` / `US..VIX` |
-| 美元指数 | ✅ `FX.USDindex` |
-| 美债收益率 | ✅ `US..TYX` / `US..TNX`（×10，显示为 %） |
-| A股 | ❌ 无权限（面板会提示；开通后自动出数） |
-| 美股期货（ES/NQ/YM/VX/GC） | ⚠️ 合约有效，但无 CME 行情权限（当前隐藏） |
-
-- **VIX / 美元 / 股指** 当前用 ETF 代理：`VIXY` / `UUP` / `SPY` / `QQQ` / `DIA` / `IWM`。
-- **真·股指期货**用顶部 TradingView Ticker Tape 对照。
-- 开通期货权限后，把 `config/sources.yaml` 里对应 symbol 改为 `US.ESmain` / `US.NQmain` / `US.YMmain` / `US.RTYmain` 即可切真值。
-- 开通 A股 权限后，`SH.600519` / `SZ.000001` 自动出数。
-
-运行探测：`uv run python scripts/probe_futu.py`（输出各市场可用性与期货权限）。
-
----
-
 ## 配置
 
 | 文件 | 作用 |
 |---|---|
-| `~/.config/tboard/futu_key.json` | 富途 AppKey + 私钥（600，勿提交） |
 | `~/.config/tboard/watchlist.json` | 用户自选（600，自动写入；格式见 `app/watchlist.py`） |
 | `config/watchlist.yaml` | 展示分组、自选股、`prominent`（顶部定盘重点项） |
-| `config/sources.yaml` | 展示项 → 数据源 + 富途代码 + 质量/代理元数据 |
-| `config/us_perps.yaml` | 币安美股永续清单（ticker + 中文名），用于 `/futures` 页面 |
+| `config/sources.yaml` | 展示项 → 数据源 + Binance 交易对 + 质量/代理元数据 |
+| `config/us_perps.yaml` | 币安美股永续清单（ticker + 中文名 + 分组） |
 
 改完配置重启后端生效。
 
@@ -448,7 +388,6 @@ chmod 600 ~/.config/tboard/futu_key.json
 
 ## 实现要点（详见 `docs/FINDINGS.md`）
 
-- **富途**：`POST /api/v1.0/quote/snapshot` 批量取数，2.5s 轮询（≈24 次/分钟，低于入口 100/分钟）；Ed25519 签名。
 - **币安美股永续**：`markPrice@1s` + `aggTrade` 实时，24h 涨跌用一次批量 `/fapi/v1/ticker/24hr`；96 个知名美股。
 - **Binance WS 已拆分**（2026-03）：`/public`（bookTicker）与 `/market`（markPrice、aggTrade），旧端点只收 public。
 - 基差 = 永续标记价 − 现货价，在 `store` 中派生。
@@ -459,9 +398,9 @@ chmod 600 ~/.config/tboard/futu_key.json
 ## 目录
 
 ```
-web/                 React 19 + TS + Vite 前端（root 托管 web/dist；/classic 为旧版）
+web/                 React 19 + TS + Vite 前端（root 托管 web/dist）
   src/App.tsx        主布局：左侧上下双 K 线 + 右侧自选卡片
-  src/Chart.tsx      Lightweight Charts 3m/无 MA
+  src/Chart.tsx      Lightweight Charts 四图 / 默认 15m / 无 MA
   src/AlertModal.tsx 价格/涨跌幅提醒
   src/store.ts       Zustand + WebSocket/自选/主题
 app/
@@ -469,8 +408,7 @@ app/
   config.py          .env + YAML 配置加载
   models.py          Tick / SourceStatus
   store.py           快照合并 + 新鲜度 + 基差派生
-  futu_auth.py       富途 AppKey 签名 / OAuth token
-  search.py          币安 exchangeInfo + 富途 search-quote 官方搜索
+  search.py          币安 exchangeInfo 官方搜索
   watchlist.py       用户自选持久化（~/.config/tboard/watchlist.json）
   news/              个股资讯：symbols.py（代码识别）/ feeds.py（RSS+财联社）/ store.py（SQLite）/ collector.py（轮询）
   sources/
@@ -478,10 +416,8 @@ app/
     binance_ws.py    WS 连接（重连/重订阅/状态）
     binance_futures.py  加密永续
     binance_spot.py     现货（算基差）
-    futu_quotes.py      美股/ETF/港股（快照轮询）
-  static/            futures.html / futures.js / futures.css / style.css / vendor/lightweight-charts.js
 config/              watchlist.yaml / sources.yaml / us_perps.yaml
-scripts/             probe_binance.py / probe_futu.py / futu_auth.py / news_query.py / build-web.sh / run.sh / open-window.sh
+scripts/             probe_binance.py / news_query.py / build-web.sh / run.sh / open-window.sh
 desktop/             tboard-backend.service / tboard-window.service / tboard.desktop
 docs/FINDINGS.md     探测与实测结论
 tests/               单元测试
@@ -494,11 +430,7 @@ tests/               单元测试
 | 现象 | 处理 |
 |---|---|
 | 页面全灰、显示"界面离线/数据源断线" | 检查后端 `healthz`、WebSocket 和代理；查看 `logs/server.log` |
-| 富途红色、美股空白 | 检查 `~/.config/tboard/futu_key.json` 与 AppKey 权限；先跑 `probe_futu.py` |
-| 旧版 `/classic` 资讯为空 | 查看 `curl 127.0.0.1:8765/api/news/status`；确认数据盘已挂载、资讯源无报错 |
 | 搜索无币安结果 | 当前代理节点被 Binance 限制（HTTP 451）或节点超时；换非美国节点（日本/新加坡/香港） |
-| 搜索无富途结果 | 富途搜索限频 10 次/30 秒；稍等重试，或检查 Futu AppKey |
-| A股显示"无权限" | 在富途 AppKey/账户开通 A股 行情 |
 | 图表/期货 Ticker Tape 空白 | 无外网或 TradingView 不可达；8 秒后显示提示，其余面板不受影响 |
 | Wayland 窗口异常 / 只有外框空白 | 默认已使用核显，避免 Niri + NVIDIA render-node 合成空白；如仍异常重启 `tboard-window.service` |
 | 想尝试独显低 CPU 模式 | `TBOARD_GPU=nvidia scripts/open-window.sh`；部分 Niri/Wayland 组合会出现空白，此时改回默认核显 |
@@ -508,16 +440,15 @@ tests/               单元测试
 ## 验收状态
 
 - 加密：BTC/ETH 永续 + 资金费率/倒计时/持仓量/基差/多空比；单元测试通过。
-- 美股：Mag7 + AI 硬件（盘前/盘后标记）；富途 Ed25519 实测通过。
-- 搜索：币安官方 `exchangeInfo` + 富途官方 `search-quote`，结果可直接加/减自选，重启保留。
+- 美股：TradFi 永续实时行情，四图可加载 ANT/NVDA/XAU 等标的。
+- 搜索：币安官方 `exchangeInfo`，结果可直接加/减自选，重启保留。
 - 提醒：后端常驻监控价格与 2/5/15/30/60 分钟涨跌幅，支持重复触发/冷却、触发历史；窗口打开时弹窗 + 声音 + 浏览器通知。
-- 时段：富途美股按系统时间显示盘前/盘中/盘后/夜盘，周末休市。
 - 时钟：顶栏本地/美东/UTC，按系统时间每秒换算（含夏令时）。
-- 资讯：API/SQLite 保留；React v2 页面已隐藏资讯栏（旧版 `/classic` 可查看）。
+- 资讯：API/SQLite 保留；React v2 页面在自选下方显示实时资讯。
 - 主题：默认浅色，右上角 ☀️/🌙 切换 dark/light，持久化到本机浏览器。
-- K 线：默认 **3 分钟**、默认**不开启任何 MA**；只联动周期，十字光标/缩放各自独立，周期随界面设置恢复。
+- K 线：默认 **15 分钟**、默认**不开启任何 MA**；四图只联动周期，十字光标/缩放各自独立。
 - 顶栏：币安永续/现货/美股三路连接状态，断线时显示红色。
 - 自选卡片：价格变化时红/绿闪烁；数据源断开/无数据/界面离线时整卡灰化，延迟显示黄色状态，休市轻微变淡。
 - K 线周期联动（十字光标/缩放独立）、右键快速提醒、自定义分组/折叠/置顶/批量操作、卡片尺寸偏好、Electron 窗口位置尺寸记忆。
-- 布局：自选（成交额倒序）+ 富途美股；已移除币安 96 卡片区和旧爆仓信息。
+- 布局：2×2 四 K 线 + 右侧收藏/全部/TradFi + 下方实时资讯；已移除富途与顶部统计栏。
 - 桌面：`run.sh` 一键启动；`desktop/` 提供 .desktop 与 systemd 模板。

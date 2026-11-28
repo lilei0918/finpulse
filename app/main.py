@@ -6,10 +6,8 @@ import logging
 import re
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -20,14 +18,12 @@ from . import alerts as alert_store
 from . import watchlist
 from .alerts import AlertEngine
 from .config import DisplayItem, load_config
-from .futu_auth import API_HOST, FutuCredentials
 from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
-from .search import UNDERLYING_TAG, binance_universe, search_binance, search_futu
+from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
-from .sources.futu_quotes import FutuSource
 from .store import SnapshotStore
 from .telegram import TelegramNotifier
 
@@ -41,15 +37,12 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("websockets").setLevel(logging.WARNING)
 log = logging.getLogger("tboard")
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 BINANCE_FAPI = "https://fapi.binance.com"
 BINANCE_VISION = "https://data-api.binance.vision"
 KLINE_CACHE_TTL = 30
 KLINE_STALE_TTL = 900
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"}
-# 富途 ktype：1=1m, 6=5m, 7=15m, 9=60m, 15=240m, 2=日, 3=周, 4=月
-FUTU_KTYPE = {"1m": 1, "5m": 6, "15m": 7, "1h": 9, "4h": 15, "1d": 2, "1w": 3, "1M": 4}
 
 
 class ConnectionManager:
@@ -104,190 +97,6 @@ def _schedule_news_reindex(news_store) -> None:
     _reindex_task = asyncio.create_task(_run())
 
 
-async def _fetch_futu_history(symbol: str, interval: str, limit: int) -> list:
-    """富途历史 K 线，失败抛异常。3m 自动用 5m。"""
-    creds = app.state.futu_creds
-    if creds is None:
-        raise RuntimeError("futu credentials unavailable")
-    ktype = FUTU_KTYPE.get({"3m": "5m", "8h": "1h", "1y": "1M"}.get(interval, interval))
-    if ktype is None:
-        raise ValueError("invalid futu interval")
-    limit = max(10, min(int(limit), 20000))
-    client = app.state.http
-    path = f"/api/v1.0/quote/{symbol}/history-kline"
-    end = (datetime.now(ZoneInfo("America/New_York")) + timedelta(days=1)).strftime("%Y-%m-%d")
-    bars: list = []
-    remaining = limit
-    token = None
-    next_time = None
-    first = True
-    while remaining > 0:
-        params = {"ktype": ktype, "autype": 1, "num": 370, "extended_time": 0}
-        if first:
-            params["end"] = end
-        elif token:
-            params["page_token"] = token
-        elif next_time:
-            params["next_time"] = next_time
-        else:
-            break
-        d = None
-        for attempt in range(3):
-            try:
-                query = urlencode(params)
-                headers = await creds.headers("GET", path, query=query)
-                r = await client.get(API_HOST + path + "?" + query, headers=headers)
-                r.raise_for_status()
-                d = r.json()
-                break
-            except Exception:  # noqa: BLE001
-                if attempt == 2:
-                    raise
-                await asyncio.sleep(0.6)
-        first = False
-        if not d:
-            break
-        if d.get("ret_code") not in (0, None):
-            raise RuntimeError(f"futu ret_code={d.get('ret_code')} {d.get('ret_msg')}")
-        data = d.get("data") or {}
-        page = data.get("kline_list") or []
-        if not page:
-            break
-        prec = int(data.get("volume_precision") or 0)
-        mapped = []
-        for k in page:
-            o, h, l, c = k.get("open"), k.get("high"), k.get("low"), k.get("close")
-            if o in (None, 0) or c in (None, 0):
-                continue
-            vol = float(k.get("volume") or 0)
-            if prec:
-                vol /= 10 ** prec
-            mapped.append([k.get("time_key"), o, h, l, c, vol])
-        bars = mapped + bars
-        remaining -= len(page)
-        pg = d.get("pagination") or {}
-        has_more = bool(pg.get("has_more"))
-        token = pg.get("next_page_token")
-        next_time = data.get("next_time")
-        if not has_more or (not token and not next_time):
-            break
-    return bars
-
-
-async def _futu_search_rows(query: str) -> list[dict]:
-    query = (query or "").strip()
-    if not query:
-        return []
-    cache = getattr(app.state, "futu_search_cache", None)
-    if cache is None:
-        cache = app.state.futu_search_cache = {}
-    hit = cache.get(query.lower())
-    if hit and time.time() - hit[0] < 3600:
-        return hit[1]
-    creds = app.state.futu_creds
-    if creds is None:
-        return []
-    path = "/api/v1.0/quote/search-quote"
-    params = {"keyword": query, "num": "30", "max_count": "30"}
-    qs = urlencode(params)
-    headers = await creds.headers("GET", path, query=qs)
-    r = await app.state.http.get(API_HOST + path + "?" + qs, headers=headers)
-    r.raise_for_status()
-    d = r.json()
-    if d.get("ret_code") not in (0, None):
-        return []
-    rows = []
-    for it in (d.get("data") or {}).get("items") or []:
-        if str(it.get("sec_type") or "") not in ("STOCK", "ETF"):
-            continue
-        code = str(it.get("code") or "").upper()
-        if not code or "." not in code:
-            continue
-        rows.append({
-            "code": code,
-            "market": str(it.get("market") or "").upper(),
-            "name": str(it.get("name") or code),
-            "sec_type": str(it.get("sec_type") or ""),
-        })
-    cache[query.lower()] = (time.time(), rows)
-    return rows
-
-
-def _futu_pref_markets(tag: str) -> set[str]:
-    if tag == "港股":
-        return {"HK"}
-    if tag == "A股":
-        return {"SH", "SZ", "CN"}
-    if tag == "韩国":
-        return {"KR"}
-    if tag in ("美股", "美国", "盘前"):
-        return {"US"}
-    return set()
-
-
-async def _fallback_stock_klines(item, symbol: str, interval: str, limit: int) -> tuple[list, str] | None:
-    base = symbol[:-4] if symbol.upper().endswith("USDT") else symbol
-    tag = str(getattr(item, "tag", "") or "")
-    pref = _futu_pref_markets(tag)
-    tried: set[str] = set()
-
-    # 美股/ETF 先走最常见的 US.<TICKER>，避免一次搜索请求
-    if pref == {"US"} and re.fullmatch(r"[A-Z0-9.]{1,20}", base):
-        code = f"US.{base}"
-        tried.add(code)
-        try:
-            bars = await _fetch_futu_history(code, interval, limit)
-            if bars:
-                return bars, f"futu:{code}"
-        except Exception:
-            pass
-
-    queries = [base]
-    label = str(getattr(item, "label", "") or "")
-    if label and label.lower() != base.lower():
-        queries.append(label)
-
-    candidates: list[tuple[int, str]] = []
-    for q in queries:
-        try:
-            rows = await _futu_search_rows(q)
-        except Exception as exc:  # noqa: BLE001
-            log.debug("富途搜索失败 %s: %s", q, exc)
-            continue
-        for row in rows:
-            code = row["code"]
-            if code in tried:
-                continue
-            market = row["market"]
-            score = 0
-            if pref and market not in pref:
-                score += 100
-            suffix = code.split(".")[-1].upper()
-            if suffix == base.upper():
-                score -= 20
-            name = row["name"].lower()
-            if base.lower() == name:
-                score -= 15
-            elif base.lower() in name:
-                score -= 5
-            if label and label.lower() in name:
-                score -= 5
-            candidates.append((score, code))
-    candidates.sort(key=lambda x: x[0])
-    for _, code in candidates[:4]:
-        if code in tried:
-            continue
-        tried.add(code)
-        try:
-            bars = await _fetch_futu_history(code, interval, limit)
-            if bars:
-                log.info("富途备用 K 线 %s -> %s", symbol, code)
-                return bars, f"futu:{code}"
-        except Exception:
-            continue
-    return None
-
-
 async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
     client = app.state.http
     params = {"symbol": symbol, "interval": interval, "limit": max(10, min(limit, 1000))}
@@ -306,12 +115,7 @@ async def _fallback_klines(item, symbol: str, interval: str, limit: int) -> tupl
                 return bars, "binance-spot"
         except Exception as exc:  # noqa: BLE001
             log.warning("现货备用 K 线失败 %s %s: %r", symbol, interval, exc)
-        return None
-    try:
-        return await _fallback_stock_klines(item, symbol, interval, limit)
-    except Exception as exc:  # noqa: BLE001
-        log.debug("富途备用 K 线失败 %s: %s", symbol, exc)
-        return None
+    return None
 
 
 def _binance_ban_until(text: str) -> int:
@@ -330,9 +134,8 @@ def build_sources(cfg, store: SnapshotStore):
     items = list(cfg.items.values())
     futures = BinanceFuturesSource(items, store.update_status)
     spot = BinanceSpotSource(items, store.update_status)
-    futu = FutuSource(items, store.update_status, FutuCredentials())
     us_perps = BinanceUsPerpsSource(items, store.update_status)
-    return [futures, spot, futu, us_perps]
+    return [futures, spot, us_perps]
 
 
 async def _broadcaster(store: SnapshotStore) -> None:
@@ -358,10 +161,25 @@ def _to_float(value) -> float | None:
 async def _coin_info_loop(app) -> None:
     """币安资产接口（币种信息页同源）：市值=价格×流通量，排名按市值排序，24h成交额=qv。"""
     url = "https://www.binance.com/bapi/asset/v2/public/asset-service/product/get-products"
+    # 币安 bapi 会拦截默认的 python-httpx User-Agent，带上浏览器 UA 才能取到数据。
+    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"}
     while True:
         try:
-            r = await app.state.http.get(url, timeout=20)
-            r.raise_for_status()
+            r = None
+            last_exc: Exception | None = None
+            for attempt in range(3):
+                try:
+                    # 独立客户端：避免共享连接池里残留的坏连接，并绕过 bapi 的 UA 拦截。
+                    async with httpx.AsyncClient(timeout=25, headers=headers) as client:
+                        r = await client.get(url)
+                        r.raise_for_status()
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+                    if attempt < 2:
+                        await asyncio.sleep(2)
+            if r is None:
+                raise last_exc or RuntimeError("empty response")
             rows = (r.json() or {}).get("data") or []
             items: dict[str, dict] = {}
             for row in rows:
@@ -390,7 +208,7 @@ async def _coin_info_loop(app) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            log.warning("币种信息拉取失败: %s", exc)
+            log.warning("币种信息拉取失败: %r", exc)
         await asyncio.sleep(300)
 
 
@@ -400,9 +218,6 @@ async def lifespan(app: FastAPI):
     store = SnapshotStore(cfg)
     app.state.store = store
     app.state.sources = build_sources(cfg, store)
-    app.state.futu_creds = next(
-        (s.creds for s in app.state.sources if getattr(s, "name", "") == "futu"), None
-    )
 
     for src in app.state.sources:
         try:
@@ -413,7 +228,6 @@ async def lifespan(app: FastAPI):
     log.info("已启动 %d 个数据源", len(app.state.sources))
     app.state.http = httpx.AsyncClient(timeout=15)
     app.state.kline_cache = {}
-    app.state.futu_search_cache = {}
     app.state.binance_ban_until = 0
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
@@ -482,9 +296,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Tboard", lifespan=lifespan)
 
-if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
 _WEB_ASSETS = WEB_DIST / "assets"
 if _WEB_ASSETS.exists():
     app.mount("/assets", StaticFiles(directory=str(_WEB_ASSETS)), name="web-assets")
@@ -497,20 +308,7 @@ async def index():
             "Cache-Control": "no-store, no-cache, must-revalidate",
             "Pragma": "no-cache",
         })
-    return FileResponse(str(STATIC_DIR / "futures.html"), headers={
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-        "Pragma": "no-cache",
-    })
-
-
-@app.get("/classic")
-async def classic_page():
-    return FileResponse(str(STATIC_DIR / "futures.html"))
-
-
-@app.get("/futures")
-async def futures_page():
-    return FileResponse(str(STATIC_DIR / "futures.html"))
+    return JSONResponse({"error": "web/dist 未构建，请先运行 cd web && pnpm build"}, status_code=503)
 
 
 def _aggregate_yearly(bars: list) -> list:
@@ -581,7 +379,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
             return _kline_response(hit[1], hit[2], "stale")
         until = datetime.fromtimestamp(ban_until / 1000).astimezone().strftime("%H:%M")
         return JSONResponse({
-            "error": f"币安 K 线接口被限频，预计 {until} 恢复；备用源也不可用，请稍后重试",
+            "error": f"币安 K 线接口被限频，预计 {until} 恢复；请稍后重试",
             "ban_until": ban_until,
         }, status_code=503)
 
@@ -649,47 +447,19 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
     ban_until = int(getattr(app.state, "binance_ban_until", 0) or 0)
     if ban_until > now * 1000:
         until = datetime.fromtimestamp(ban_until / 1000).astimezone().strftime("%H:%M")
-        msg = f"币安 K 线接口被限频，预计 {until} 恢复；备用源也不可用，请稍后重试"
+        msg = f"币安 K 线接口被限频，预计 {until} 恢复；请稍后重试"
     else:
         name = type(upstream_error).__name__ if upstream_error else "empty response"
         if isinstance(upstream_error, httpx.HTTPStatusError):
             name = f"HTTP {upstream_error.response.status_code}"
-        msg = f"K 线数据源暂时不可用（{name}），已尝试备用源，请稍后重试"
+        msg = f"K 线数据源暂时不可用（{name}），请稍后重试"
     log.warning("K 线失败 %s %s: %s", symbol, interval, upstream_error)
     return JSONResponse({"error": msg, "ban_until": ban_until}, status_code=503)
 
 
-@app.get("/api/futu-klines")
-async def api_futu_klines(symbol: str, interval: str = "1d", limit: int = 3000):
-    """富途历史 K 线（只读），转为 Binance 风格数组，支持分页拉取。"""
-    store: SnapshotStore = app.state.store
-    allowed = {it.symbol for it in store.config.items.values() if it.source == "futu"}
-    if symbol not in allowed:
-        return JSONResponse({"error": "symbol not allowed"}, status_code=400)
-    if interval not in FUTU_KTYPE and interval != "3m":
-        return JSONResponse({"error": "invalid interval"}, status_code=400)
-    limit = max(10, min(int(limit), 20000))
-    now = time.time()
-    key = ("futu", symbol, interval, limit)
-    hit = app.state.kline_cache.get(key)
-    if hit and now - hit[0] < KLINE_CACHE_TTL:
-        return _kline_response(hit[1], hit[2], "hit")
-    try:
-        bars = await _fetch_futu_history(symbol, interval, limit)
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
-    except RuntimeError as exc:
-        status = 503 if "credentials" in str(exc) else 502
-        return JSONResponse({"error": f"futu: {exc}"}, status_code=status)
-    except Exception as exc:  # noqa: BLE001
-        return JSONResponse({"error": f"futu upstream: {type(exc).__name__}"}, status_code=502)
-    app.state.kline_cache[key] = (now, bars, "futu")
-    return _kline_response(bars, "futu")
-
-
 @app.get("/api/search")
 async def api_search(q: str, limit: int = 12):
-    """搜索币安官方 exchangeInfo + 富途官方 search-quote。"""
+    """搜索币安官方 exchangeInfo。"""
     query = (q or "").strip()
     limit = max(1, min(int(limit), 20))
     if not query:
@@ -698,9 +468,6 @@ async def api_search(q: str, limit: int = 12):
     store: SnapshotStore = app.state.store
     tasks = [search_binance(app.state.http, query, limit)]
     labels = ["binance"]
-    if app.state.futu_creds is not None:
-        tasks.append(search_futu(app.state.http, app.state.futu_creds, query, limit))
-        labels.append("futu")
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     items: list[dict] = []
@@ -874,20 +641,8 @@ async def api_watchlist_add(payload: dict):
         kind, value = "binance", ticker
         entry = {"ticker": ticker, "name": item.label,
                  "source": "crypto" if is_crypto else "tradifi", "tag": tag}
-    elif source == "futu":
-        code = str(payload.get("code") or "").upper().strip()
-        if not re.fullmatch(r"US\.[A-Z0-9.]{1,20}", code):
-            return JSONResponse({"error": "only US futu codes are supported"}, status_code=400)
-        key = f"{code}.WATCH"
-        item = DisplayItem(
-            key=key, label=label or code, market="us",
-            source="futu", symbol=code, tag="美股",
-        )
-        kind, value = "futu", code
-        entry = {"code": code, "name": item.label,
-                 "sec_type": str(payload.get("sec_type") or ""), "tag": "美股"}
     else:
-        return JSONResponse({"error": "source must be binance or futu"}, status_code=400)
+        return JSONResponse({"error": "source must be binance"}, status_code=400)
 
     existing = next(
         (it for it in store.config.items.values()
@@ -913,9 +668,8 @@ async def api_watchlist_add(payload: dict):
     watchlist.add(kind, entry)
     store.register_item(item)
     try:
-        src_name = ("futu" if kind == "futu" else
-                    "binance_futures" if item.source == "binance_futures" else
-                    "binance_us_perps")
+        src_name = ("binance_futures" if item.source == "binance_futures"
+                    else "binance_us_perps")
         src = next((s for s in app.state.sources
                     if getattr(s, "name", "") == src_name), None)
         added = await src.add_item(item) if src is not None else False
@@ -933,7 +687,7 @@ async def api_watchlist_add(payload: dict):
         return JSONResponse({"error": f"source: {type(exc).__name__}"}, status_code=502)
 
     if item.market != "crypto":
-        ticker = item.symbol[:-4] if kind == "binance" else item.symbol.replace("US.", "", 1)
+        ticker = item.symbol[:-4] if item.symbol.endswith("USDT") else item.symbol
         register_alias(ticker, item.label, str(payload.get("name") or ""))
         news_store = getattr(app.state, "news_store", None)
         if news_store is not None:
@@ -962,14 +716,9 @@ async def api_watchlist_remove(key: str):
     if item is None:
         return JSONResponse({"error": "not found"}, status_code=404)
 
-    if item.source in ("binance_tradifi", "binance_futures"):
-        kind = "binance"
-        value = item.symbol[:-4] if item.symbol.endswith("USDT") else item.symbol
-        src_name = "binance_futures" if item.source == "binance_futures" else "binance_us_perps"
-    else:
-        kind = "futu"
-        value = item.symbol
-        src_name = "futu"
+    kind = "binance"
+    value = item.symbol[:-4] if item.symbol.endswith("USDT") else item.symbol
+    src_name = "binance_futures" if item.source == "binance_futures" else "binance_us_perps"
 
     watchlist.remove(kind, value)
     store.remove_item(key)

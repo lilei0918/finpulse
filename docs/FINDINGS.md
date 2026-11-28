@@ -622,3 +622,16 @@ systemctl --user start tboard-window.service
 - 移除顶部 Radar 统计栏（涨跌分布/成交额/平均涨跌/领涨领跌）。
 - Electron 启动选择面积最大的非主屏显示器：若保存位置在外接屏则沿用，否则居中；支持 `TBOARD_DISPLAY=primary` 强制主屏。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。
+
+### 9.22 现货基价、四图统计行与 Futu 彻底移除（2026-11-28）
+
+- 「自选行情」工具栏正中新增两个现货 pill：USDT/USDC 圆形图标 + `BTC/USDT`、`BTC/USDC` 实时价格，无字母标签；数据来自隐藏项 `BTCUSDT.SPOT` / `BTCUSDC.SPOT`。
+- `config/sources.yaml` 新增隐藏 `BTCUSDC.SPOT`，`BinanceSpotSource` 同时订阅 `BTCUSDT` 与 `BTCUSDC`。
+- 四图头部改为横向统计行：价格、24h 涨跌幅、24h 成交量、OI（按价格折算 USD 名义价值）、资金费率、市值。
+- 市值来自 `/api/coin-info`；币安 bapi 会拦截 python-httpx 默认 UA，后端请求显式使用浏览器 UA 后恢复。
+- `fmtCompact` 增加 T（万亿）单位，BTC 市值显示为 `$1.19T`。
+- 光标 K 线信息改为横向 `O H L C Vol`，移除开/高/低/收/实体/振幅中文行。
+- 移除 Futu 运行时路径：`FutuSource`、Futu 搜索、`/api/futu-klines`、Futu 自选增删、`futu_auth.py`、`futu_quotes.py`、Futu 脚本与测试。
+- 删除旧版原生页面（`app/static/*`、`/classic`、`/futures`）；`/` 只托管 `web/dist`。
+- 后端数据源恢复为 3 路：`binance_futures` / `binance_spot` / `binance_us_perps`；`/healthz` 无 Futu。
+- 实测：四图默认 15m，统计行无溢出；「全部」279 条、无 `US.*`、无「其他」；搜索、收藏、TradFi 均无 Futu。

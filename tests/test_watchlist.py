@@ -22,36 +22,31 @@ def _isolated_watchlist(tmp_path: Path, monkeypatch):
 
 
 def test_watchlist_add_remove(_isolated_watchlist: Path):
-    assert watchlist.load() == {"binance": [], "futu": [], "refs": [], "order": []}
+    assert watchlist.load() == {"binance": [], "refs": [], "order": []}
     watchlist.add("binance", {"ticker": "ACN", "name": "埃森哲"})
     watchlist.add("binance", {"ticker": "ACN", "name": "重复"})
-    watchlist.add("futu", {"code": "US.ABNB", "name": "爱彼迎"})
     watchlist.add_ref("NVDAUSDT.PERP")
     data = watchlist.load()
     assert len(data["binance"]) == 1
     assert data["binance"][0]["name"] == "埃森哲"
-    assert data["futu"][0]["code"] == "US.ABNB"
     assert data["refs"] == ["NVDAUSDT.PERP"]
-    assert data["order"] == ["ACNUSDT.WATCH", "US.ABNB.WATCH", "NVDAUSDT.PERP"]
+    assert data["order"] == ["ACNUSDT.WATCH", "NVDAUSDT.PERP"]
     assert _isolated_watchlist.exists()
     assert oct(_isolated_watchlist.stat().st_mode & 0o777) == "0o600"
     assert watchlist.remove("binance", "ACN") is True
     assert watchlist.remove("binance", "ACN") is False
-    assert watchlist.has("futu", "US.ABNB")
+    assert watchlist.has("binance", "ACN") is False
     assert watchlist.remove_ref("NVDAUSDT.PERP") is True
-    assert watchlist.load()["order"] == ["US.ABNB.WATCH"]
+    assert watchlist.load()["order"] == []
 
 
 def test_config_merges_user_watchlist(_isolated_watchlist: Path):
     watchlist.add("binance", {"ticker": "ACN", "name": "埃森哲"})
-    watchlist.add("futu", {"code": "US.ABNB", "name": "爱彼迎"})
     items, group = _load_user_watchlist()
     assert group.id == "user:watchlist"
-    assert group.keys == ["ACNUSDT.WATCH", "US.ABNB.WATCH"]
+    assert group.keys == ["ACNUSDT.WATCH"]
     assert items["ACNUSDT.WATCH"].source == "binance_tradifi"
     assert items["ACNUSDT.WATCH"].symbol == "ACNUSDT"
-    assert items["US.ABNB.WATCH"].source == "futu"
-    assert items["US.ABNB.WATCH"].market == "us"
 
 
 def test_config_merges_builtin_refs(_isolated_watchlist: Path):
@@ -79,10 +74,10 @@ def test_set_order_preserves_entries(_isolated_watchlist: Path):
 
 
 def test_news_symbols_include_user_watchlist(_isolated_watchlist: Path):
-    watchlist.add("futu", {"code": "US.ABNB", "name": "爱彼迎"})
+    watchlist.add("binance", {"ticker": "ABNB", "name": "爱彼迎", "source": "tradifi"})
     news_symbols.symbol_aliases.cache_clear()
     news_symbols._matchers.cache_clear()
-    assert news_symbols.normalize_symbol("US.ABNB") == "ABNB"
+    assert news_symbols.normalize_symbol("ABNBUSDT") == "ABNB"
     assert "ABNB" in news_symbols.match("Airbnb raises guidance; 爱彼迎预订创新高")
     news_symbols.register_alias("ABNB", "爱彼迎", "Airbnb")
     assert news_symbols.normalize_symbol("ABNB") == "ABNB"

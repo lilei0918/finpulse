@@ -33,6 +33,7 @@ const STORAGE_KEY = "tboard_ui_v1";
 const FONT_MIGRATION_KEY = "tboard_font_default_v2";
 const INTERVAL_15M_KEY = "tboard_default_15m_v1";
 const FOUR_CHART_DEFAULT_KEY = "tboard_default_4charts_v1";
+const FOUR_CHART_DEFAULT_KEY_V2 = "tboard_default_4charts_v2";
 const INTERVALS = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"]);
 const DEFAULTS: UiPrefs = {
   chartTop: null,
@@ -75,6 +76,14 @@ export function readUiPrefs(): UiPrefs {
     const migrateFourCharts = !localStorage.getItem(FOUR_CHART_DEFAULT_KEY);
     if (migrateFourCharts) {
       localStorage.setItem(FOUR_CHART_DEFAULT_KEY, "1");
+      raw.chartKeys = [...DEFAULT_CHART_KEYS];
+      raw.chartInterval = "15m";
+      raw.activeChart = 0;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
+    }
+    const migrateFourChartsV2 = !localStorage.getItem(FOUR_CHART_DEFAULT_KEY_V2);
+    if (migrateFourChartsV2) {
+      localStorage.setItem(FOUR_CHART_DEFAULT_KEY_V2, "1");
       raw.chartKeys = [...DEFAULT_CHART_KEYS];
       raw.chartInterval = "15m";
       raw.activeChart = 0;

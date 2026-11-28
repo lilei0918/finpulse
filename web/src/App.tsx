@@ -108,6 +108,35 @@ function BinanceLink() {
   );
 }
 
+const SPOT_ICONS: Record<string, string> = {
+  USDT: "https://assets.coingecko.com/coins/images/325/small/Tether.png",
+  USDC: "https://assets.coingecko.com/coins/images/6319/small/usdc.png",
+};
+
+function SpotIcon({ asset }: { asset: "USDT" | "USDC" }) {
+  const [ok, setOk] = useState(true);
+  if (!ok) return <span className={`spot-icon-fallback ${asset.toLowerCase()}`} />;
+  return <img className="spot-icon" src={SPOT_ICONS[asset]} alt="" draggable={false} onError={() => setOk(false)} />;
+}
+
+function SpotTicker() {
+  const ticks = useApp((s) => s.ticks);
+  return (
+    <div className="spot-ticker">
+      {(["USDT", "USDC"] as const).map((asset) => {
+        const tick = ticks[`BTC${asset}.SPOT`];
+        const price = tick?.price;
+        return (
+          <span className={`spot-pill ${tick?.stale ? "offline" : ""}`} key={asset} title={`BTC/${asset} 现货`}>
+            <SpotIcon asset={asset} />
+            <b>{fmtPrice(price)}</b>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 function Header() {
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
@@ -1322,29 +1351,14 @@ export default function App() {
     });
   }, [tab, filtered, tradfiCollapsed]);
 
-  // K 线头部信息行：一句简介 · 市值 · 市值排名 · 24h成交额 · 组内序号
-  // 市值/排名来自币安资产接口（后端缓存），成交额取合约实时 tick。
-  const chartNote = useCallback((key: string | null | undefined): string | undefined => {
+  // K 线头部统计行里的「市值」：来自币安资产接口（后端缓存）。
+  const marketCapFor = useCallback((key: string | null | undefined): number | undefined => {
     if (!key) return undefined;
     const it = meta?.items[key];
     if (!it) return undefined;
-    const info = infoFor(it.symbol);
-    const brief = notes[key] || info?.brief;
     const base = it.symbol.replace(/USDT$/i, "").replace(/^US\./i, "").toUpperCase();
-    const ci = coinInfo[base];
-    const tick = useApp.getState().ticks[key];
-    const parts: string[] = [];
-    if (brief) parts.push(brief);
-    if (ci?.mcap) parts.push(`市值 $${fmtCompact(ci.mcap)}`);
-    if (ci?.rank) parts.push(`排名 #${ci.rank}`);
-    const turnover = ci?.vol24 ?? tick?.extra?.turnover;
-    if (turnover != null) parts.push(`24h成交额 $${fmtCompact(turnover)}`);
-    const sec = sections.find((s) => s.keys.includes(key));
-    if (sec && sec.keys.length > 1) {
-      parts.push(`${sec.name} · 第 ${sec.keys.indexOf(key) + 1}/${sec.keys.length}`);
-    }
-    return parts.length ? parts.join(" · ") : undefined;
-  }, [meta, sections, coinInfo, notes]);
+    return coinInfo[base]?.mcap;
+  }, [meta, coinInfo]);
 
   // 自定义简介（双击列表里的简介编辑，存 localStorage）
   const editNote = useCallback((key: string, text: string) => {
@@ -1470,6 +1484,7 @@ export default function App() {
       <div className="page">
         <div className="toolbar">
           <div className="toolbar-title">自选行情</div>
+          <SpotTicker />
           <div className="toolbar-right">
             <input className="filter-input" placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
             <SearchBox onPick={() => setQuery("")} />
@@ -1496,7 +1511,7 @@ export default function App() {
                       item={item}
                       alerts={alerts}
                       interval={chartInterval}
-                      note={chartNote(item.key)}
+                      mcap={marketCapFor(item.key)}
                       onIntervalChange={changeInterval}
                       onQuickAlert={(p) => quickAlert(item.key, p)}
                       onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }}

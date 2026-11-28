@@ -1,4 +1,4 @@
-"""官方标的搜索：Binance USDⓈ-M + 富途 search-quote。"""
+"""官方标的搜索：Binance USDⓈ-M。"""
 from __future__ import annotations
 
 import asyncio
@@ -6,12 +6,10 @@ import logging
 import re
 import time
 from pathlib import Path
-from urllib.parse import urlencode
 
 import httpx
 import yaml
 
-from .futu_auth import API_HOST, FutuCredentials
 from .watchlist import load as load_watchlist
 
 log = logging.getLogger(__name__)
@@ -22,12 +20,6 @@ BINANCE_FAPI = "https://fapi.binance.com"
 _binance_lock = asyncio.Lock()
 _binance_cache: tuple[float, list[dict]] = (0.0, [])
 _binance_ban_until = 0.0
-
-_futu_lock = asyncio.Lock()
-_futu_cache: dict[str, tuple[float, list[dict]]] = {}
-_futu_last_call = 0.0
-FUTU_CACHE_TTL = 60.0
-FUTU_MIN_INTERVAL = 3.0
 
 CRYPTO_NAMES: dict[str, str] = {
     "BTC": "比特币", "ETH": "以太坊", "SOL": "Solana", "XRP": "XRP（瑞波）",
@@ -148,63 +140,3 @@ async def search_binance(client: httpx.AsyncClient, query: str, limit: int = 12)
         }))
     hits.sort(key=lambda x: (x[0], x[1]["ticker"]))
     return [h[1] for h in hits[:limit]]
-
-
-async def search_futu(client: httpx.AsyncClient, creds: FutuCredentials,
-                      query: str, limit: int = 12) -> list[dict]:
-    global _futu_last_call
-    q = query.strip()
-    if not q:
-        return []
-    key = q.lower()
-    now = time.monotonic()
-    cached = _futu_cache.get(key)
-    if cached and now - cached[0] < FUTU_CACHE_TTL:
-        return cached[1][:limit]
-
-    async with _futu_lock:
-        now = time.monotonic()
-        cached = _futu_cache.get(key)
-        if cached and now - cached[0] < FUTU_CACHE_TTL:
-            return cached[1][:limit]
-        wait = FUTU_MIN_INTERVAL - (now - _futu_last_call)
-        if wait > 0:
-            await asyncio.sleep(wait)
-        path = "/api/v1.0/quote/search-quote"
-        params = {"keyword": q, "num": "30", "max_count": "30"}
-        query_s = urlencode(params)
-        headers = await creds.headers("GET", path, query=query_s)
-        r = await client.get(API_HOST + path + "?" + query_s, headers=headers)
-        _futu_last_call = time.monotonic()
-        r.raise_for_status()
-        d = r.json()
-        if d.get("ret_code") not in (0, None):
-            raise RuntimeError(f"futu ret_code={d.get('ret_code')} {d.get('ret_msg')}")
-        rows = []
-        for it in (d.get("data") or {}).get("items") or []:
-            if it.get("market") != "US":
-                continue
-            sec_type = str(it.get("sec_type") or "")
-            if sec_type not in ("STOCK", "ETF"):
-                continue
-            code = str(it.get("code") or "").upper()
-            if not code:
-                continue
-            name = str(it.get("name") or code)
-            label = str(it.get("sc_name") or name)
-            rows.append({
-                "source": "futu",
-                "provider": "futu",
-                "code": code,
-                "symbol": code,
-                "name": name,
-                "label": label,
-                "sec_type": sec_type,
-                "market": "us",
-            })
-            if len(rows) >= limit:
-                break
-        if len(_futu_cache) > 300:
-            _futu_cache.clear()
-        _futu_cache[key] = (time.monotonic(), rows)
-        return rows

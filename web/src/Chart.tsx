@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
-import { displaySymbol, fmtCompact, fmtPrice, useApp } from "./store";
+import { displaySymbol, fmtCompact, fmtPct, fmtPrice, useApp } from "./store";
 import type { Alert, MetaItem } from "./types";
 
 const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
@@ -74,9 +74,9 @@ function palette(theme: "dark" | "light") {
     : { bg: "#131d21", text: "#949e9c", border: "#232d31", up: "#ed7088", down: "#20a97f" };
 }
 
-export function ChartPanel({ item, alerts, interval, onIntervalChange, height, compact = false, note, onAlert, onQuickAlert }: {
+export function ChartPanel({ item, alerts, interval, onIntervalChange, height, compact = false, mcap, onAlert, onQuickAlert }: {
   item: MetaItem; alerts: Alert[]; interval: string; onIntervalChange: (interval: string) => void;
-  height?: number; compact?: boolean; note?: string; onAlert?: (key: string) => void;
+  height?: number; compact?: boolean; mcap?: number; onAlert?: (key: string) => void;
   onQuickAlert?: (price: number) => void;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
@@ -378,9 +378,16 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
   const prevClose = shownIndex > 0 ? candleListRef.current[shownIndex - 1]?.close : null;
   const basePrice = prevClose ?? shown?.open ?? 0;
   const changePct = shown && basePrice ? ((shown.close - basePrice) / basePrice) * 100 : 0;
-  const bodyPct = shown && shown.open ? ((shown.close - shown.open) / shown.open) * 100 : 0;
-  const amplitude = shown && basePrice ? ((shown.high - shown.low) / basePrice) * 100 : 0;
   const candleClass = shown && shown.close >= shown.open ? "up" : "down";
+  const turnover = tick?.extra?.turnover;
+  const openInterest = tick?.extra?.open_interest;
+  const oiNotional = openInterest != null && tick?.price != null
+    ? Number(openInterest) * Number(tick.price)
+    : openInterest != null ? Number(openInterest) : null;
+  const funding = tick?.extra?.funding_rate;
+  const fundingText = funding != null && Number.isFinite(Number(funding))
+    ? `${(Number(funding) * 100).toFixed(4)}%`
+    : "—";
 
   return (
     <div className={`chart-panel ${compact ? "compact" : ""}`}>
@@ -415,7 +422,14 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
         {loading && <span className="chart-load"><RefreshCw size={11} className="spin" /> 加载中</span>}
         {error && <span className="chart-error">{error}</span>}
       </div>
-      {note && <div className="chart-info" title={note}>{note}</div>}
+      <div className="chart-stats">
+        <b className={`cs-price ${tick?.change_pct != null && tick.change_pct >= 0 ? "up" : tick?.change_pct != null ? "down" : ""}`}>{fmtPrice(tick?.price)}</b>
+        <span className="cs-item"><i>24h</i><em className={tick?.change_pct != null && tick.change_pct >= 0 ? "up" : tick?.change_pct != null ? "down" : ""}>{fmtPct(tick?.change_pct)}</em></span>
+        <span className="cs-item"><i>24h量</i><em>{turnover != null ? `$${fmtCompact(turnover)}` : "—"}</em></span>
+        <span className="cs-item"><i>OI</i><em>{oiNotional != null ? `$${fmtCompact(oiNotional)}` : "—"}</em></span>
+        <span className="cs-item"><i>费率</i><em>{fundingText}</em></span>
+        <span className="cs-item"><i>市值</i><em>{mcap != null ? `$${fmtCompact(mcap)}` : "—"}</em></span>
+      </div>
       <div className="chart-indicators">
         <span className="ci-label">均线</span>
         {MA_DEFS.map((def) => (
@@ -437,15 +451,11 @@ export function ChartPanel({ item, alerts, interval, onIntervalChange, height, c
             <em className={candleClass} title="较前收涨跌幅">{changePct >= 0 ? "+" : ""}{changePct.toFixed(2)}%</em>
           </div>
           <div className="ohlc-row">
-            <span>开<b>{fmtPrice(shown.open)}</b></span>
-            <span>高<b>{fmtPrice(shown.high)}</b></span>
-            <span>低<b>{fmtPrice(shown.low)}</b></span>
-            <span>收<b className={candleClass}>{fmtPrice(shown.close)}</b></span>
-          </div>
-          <div className="ohlc-row">
-            <span>实体<b className={candleClass}>{bodyPct >= 0 ? "+" : ""}{bodyPct.toFixed(2)}%</b></span>
-            <span>振幅<b>{amplitude.toFixed(2)}%</b></span>
-            <span>量<b>{fmtCompact(shown.volume)}</b></span>
+            <span>O<b>{fmtPrice(shown.open)}</b></span>
+            <span>H<b>{fmtPrice(shown.high)}</b></span>
+            <span>L<b>{fmtPrice(shown.low)}</b></span>
+            <span>C<b className={candleClass}>{fmtPrice(shown.close)}</b></span>
+            <span>Vol<b>{fmtCompact(shown.volume)}</b></span>
           </div>
         </div>
       )}

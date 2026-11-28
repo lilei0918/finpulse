@@ -207,7 +207,7 @@ def _load_user_watchlist(
 ) -> tuple[dict[str, DisplayItem], DisplayGroup]:
     """把用户自选文件合并成展示项 + 单独的「自选」分组。
 
-    - binance/futu：新建 *.WATCH 展示项；
+    - binance：新建 *.WATCH 展示项；
     - refs：只把内置 key 放进自选分组，不重复创建展示项/订阅。
     """
     existing_items = existing_items or {}
@@ -228,26 +228,6 @@ def _load_user_watchlist(
             source="binance_futures" if is_crypto else "binance_tradifi",
             symbol=f"{ticker}USDT",
             tag=str(row.get("tag") or ("加密" if is_crypto else "美股")),
-        )
-        custom_keys.append(key)
-
-    for row in data.get("futu", []):
-        code = str(row.get("code") or "").upper().strip()
-        if not code:
-            continue
-        market = "us"
-        if code.startswith("HK."):
-            market = "hk"
-        elif code.startswith(("SH.", "SZ.", "BJ.")):
-            market = "cn"
-        key = f"{code}.WATCH"
-        items[key] = DisplayItem(
-            key=key,
-            label=str(row.get("name") or code),
-            market=market,
-            source="futu",
-            symbol=code,
-            tag=MARKET_TAG.get(market, ""),
         )
         custom_keys.append(key)
 
@@ -328,6 +308,12 @@ def load_config() -> AppConfig:
     user_items, user_group = _load_user_watchlist(items)
     items.update(user_items)
     groups.append(user_group)
+
+    # Futu 功能已从系统移除：不再注册/订阅 Futu 展示项。
+    items = {k: v for k, v in items.items() if v.source != "futu"}
+    for group in groups:
+        group.keys = [k for k in group.keys if k in items]
+    groups = [g for g in groups if g.keys]
 
     return AppConfig(
         items=items,

@@ -1,7 +1,7 @@
 # =====================================================================
 # 数据源映射：展示项 key → 数据源 + 源内符号
-#   source : binance_futures | binance_spot | futu
-#   symbol : Futu 代码格式 <MARKET>.<CODE>，如 US.NVDA / SH.600519
+#   source : binance_futures | binance_spot
+#   symbol : Binance 交易对，如 BTCUSDT / BTCUSDC
 # =====================================================================
 
 # ---- 加密：Binance ----
@@ -16,63 +16,11 @@ crypto:
     source: binance_spot
     symbol: BTCUSDT
     hidden: true
+  BTCUSDC.SPOT:
+    source: binance_spot
+    symbol: BTCUSDC
+    hidden: true
   ETHUSDT.SPOT:
     source: binance_spot
     symbol: ETHUSDT
     hidden: true
-
-# ---- 富途 OpenAPI ----
-futu:
-  # ==== 宏观（ETF 代理；真指数/期货本账户无权限）====
-  VIXY.US: { symbol: US.VIXY, quality: proxy, proxy_of: VIX 恐慌指数 }
-  UUP.US:  { symbol: US.UUP,  quality: proxy, proxy_of: 美元指数 }
-  SPY.US:  { symbol: US.SPY,  quality: proxy, proxy_of: 标普500指数 }
-  QQQ.US:  { symbol: US.QQQ,  quality: proxy, proxy_of: 纳斯达克100 }
-  DIA.US:  { symbol: US.DIA,  quality: proxy, proxy_of: 道琼斯指数 }
-  IWM.US:  { symbol: US.IWM,  quality: proxy, proxy_of: 罗素2000 }
-  SMH.US:  { symbol: US.SMH,  quality: proxy, proxy_of: 费城半导体ETF }
-  GDX.US:  { symbol: US.GDX,  quality: proxy, proxy_of: 黄金矿业ETF }
-  TLT.US:  { symbol: US.TLT,  quality: proxy, proxy_of: 20年期美债 }
-  IBIT.US: { symbol: US.IBIT, quality: proxy, proxy_of: iShares 比特币信托 }
-  USO.US:  { symbol: US.USO,  quality: proxy, proxy_of: 原油ETF }
-  # 若开通 CME 期货行情（期货账户 + CME LV2），可换成真期货：
-  # ES.US: { symbol: US.ESmain,  quality: realtime }
-  # NQ.US: { symbol: US.NQmain,  quality: realtime }
-  # YM.US: { symbol: US.YMmain,  quality: realtime }
-  # RTY.US:{ symbol: US.RTYmain, quality: realtime }
-
-  # ==== 美股个股 ====
-  NVDA.US:  { symbol: US.NVDA }
-  AAPL.US:  { symbol: US.AAPL }
-  MSFT.US:  { symbol: US.MSFT }
-  GOOGL.US: { symbol: US.GOOGL }
-  AMZN.US:  { symbol: US.AMZN }
-  META.US:  { symbol: US.META }
-  TSLA.US:  { symbol: US.TSLA }
-  AVGO.US:  { symbol: US.AVGO }
-  TSM.US:   { symbol: US.TSM }
-  AMD.US:   { symbol: US.AMD }
-  MU.US:    { symbol: US.MU }
-  SMCI.US:  { symbol: US.SMCI }
-
-  # ==== A股（需 AppKey/账户开通 A股 行情）====
-  600519.SH: { symbol: SH.600519 }
-  000001.SZ: { symbol: SZ.000001 }
-  # 300750.SZ: { symbol: SZ.300750 }
-  # A股指数（需权限）：
-  # SH000001.CN: { symbol: SH.000001 }
-  # SZ399001.CN: { symbol: SZ.399001 }
-
-  # ==== 指数 / 收益率 / 个股（2026-11-25 实测有报价）====
-  VIX.US:   { symbol: US..VIX }
-  DXY.US:   { symbol: FX.USDindex }
-  US30Y.US: { symbol: US..TYX, scale: 0.1, suffix: "%" }   # Cboe 30Y 收益率 ×10
-  US10Y.US: { symbol: US..TNX, scale: 0.1, suffix: "%" }   # Cboe 10Y 收益率 ×10
-  ANT.US:   { symbol: US.ANT }
-
-  # ==== 期货主连（需 CME 期货行情权限；当前账户无权限则不显示）====
-  VX.US: { symbol: US.VXmain }
-  ES.US: { symbol: US.ESmain }
-  NQ.US: { symbol: US.NQmain }
-  YM.US: { symbol: US.YMmain }
-  GC.US: { symbol: US.GCmain }
