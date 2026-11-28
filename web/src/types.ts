@@ -38,6 +38,7 @@ export interface Tick {
   data_status?: DataStatus;
   stale_secs?: number;
   age_ms?: number | null;
+  ts_exchange?: number | null;
   ts_recv: number | null;
   extra: Record<string, any>;
 }

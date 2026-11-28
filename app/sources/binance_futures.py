@@ -70,6 +70,8 @@ class BinanceFapiSource(DataSource):
 
         market_streams = [f"{s.lower()}@markPrice@1s" for s in symbols]
         market_streams += [f"{s.lower()}@aggTrade" for s in symbols if s in self.trade_symbols]
+        # 24h 涨跌幅/成交额走 ticker WS；REST /ticker/24hr 在部分网络下会 451。
+        market_streams += [f"{s.lower()}@ticker" for s in symbols]
         public_streams = [f"{s.lower()}@bookTicker" for s in symbols if s in self.book_symbols]
 
         market_state = self.agg.add_conn("market")
@@ -138,6 +140,8 @@ class BinanceFapiSource(DataSource):
         symbols = list(self.by_symbol)
         market_streams = [f"{s.lower()}@markPrice@1s" for s in symbols]
         market_streams += [f"{s.lower()}@aggTrade" for s in symbols if s in self.trade_symbols]
+        # 24h 涨跌幅/成交额走 ticker WS；REST /ticker/24hr 在部分网络下会 451。
+        market_streams += [f"{s.lower()}@ticker" for s in symbols]
         public_streams = [f"{s.lower()}@bookTicker" for s in symbols if s in self.book_symbols]
         for conn in self._conns:
             if conn.label == "market":
@@ -175,6 +179,11 @@ class BinanceFapiSource(DataSource):
         etype = data.get("e")
         if etype == "markPriceUpdate":
             await self._on_mark_price(data)
+        elif etype == "24hrTicker":
+            items = self.by_symbol.get(data.get("s"), [])
+            self._emit_price_meta(items, {"priceChangePercent": data.get("P"), "quoteVolume": data.get("q"),
+                                          "volume": data.get("v"), "lastPrice": data.get("c"),
+                                          "closeTime": data.get("E")})
         elif etype == "aggTrade":
             await self._on_agg_trade(data)
 
@@ -380,6 +389,7 @@ class BinanceFapiSource(DataSource):
                     key=item.key, source=self.name, symbol=item.symbol, market=item.market,
                     price=price,
                     change_pct=float(change) if change is not None else None,
+                    ts_exchange=int(d["closeTime"]) if d.get("closeTime") else None,
                     volume=float(vol) if vol is not None else None,
                     session=SESSION_247, quality=item.quality, extra=extra,
                 ))

@@ -103,12 +103,14 @@ export async function fetchKlines(
   item: { source: string; symbol: string },
   interval: string,
   limit = 500,
+  signal?: AbortSignal,
 ): Promise<KlineResult> {
   const futu = item.source === "futu";
   const iv = futu && interval === "3m" ? "5m" : interval;
   const path = futu ? "/api/futu-klines" : "/api/klines";
   const r = await fetch(
-    `${path}?symbol=${encodeURIComponent(item.symbol)}&interval=${encodeURIComponent(iv)}&limit=${limit}`,
+    `${path}?symbol=${encodeURIComponent(item.symbol)}&interval=${encodeURIComponent(iv)}&limit=${limit}&spot=${item.source === "binance_spot"}`,
+    { signal },
   );
   const data = await r.json();
   if (!r.ok || !Array.isArray(data)) throw new Error(data?.error || `HTTP ${r.status}`);

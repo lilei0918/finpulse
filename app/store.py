@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import deque
 from typing import Any, Optional
 
 from .config import METRIC_FRESHNESS_MS, MARKET_FRESHNESS_MS, AppConfig
@@ -37,6 +38,7 @@ class SnapshotStore:
         self._lock = threading.Lock()
         self._ticks: dict[str, Tick] = {}
         self._sources: dict[str, SourceStatus] = {}
+        self._price_history: dict[str, deque[tuple[int, float]]] = {}
         self._version = 0
 
     # ---------------- 写入（线程安全）----------------
@@ -67,10 +69,36 @@ class SnapshotStore:
             if tick.extra:
                 cur.extra.update(tick.extra)
             if has_price:
-                cur.ts_recv = now_ms()
+                ts = now_ms()
+                cur.ts_recv = ts
                 if tick.ts_exchange is not None:
                     cur.ts_exchange = tick.ts_exchange
+                self._update_five_minute(cur, ts)
             self._version += 1
+
+    def _update_five_minute(self, tick: Tick, ts: int) -> None:
+        """维护最近 6 分钟价格，算出稳定的 5m 涨跌幅。
+
+        放到后端做，页面刷新/重启窗口后不必重新等 5 分钟。
+        """
+        price = tick.price
+        if price is None or price <= 0:
+            return
+        hist = self._price_history.setdefault(tick.key, deque())
+        hist.append((ts, float(price)))
+        # 保留 6 分钟，既够找 5 分钟基准，又不会无限增长。
+        cutoff = ts - 360_000
+        while hist and hist[0][0] < cutoff:
+            hist.popleft()
+        five_ago = ts - 300_000
+        base: tuple[int, float] | None = None
+        for sample_ts, sample_price in hist:
+            if sample_ts <= five_ago:
+                base = (sample_ts, sample_price)
+            else:
+                break
+        if base is not None and 300_000 <= ts - base[0] <= 330_000 and base[1] > 0:
+            tick.extra["change_5m"] = (float(price) / base[1] - 1) * 100
 
     def update_status(self, status: SourceStatus) -> None:
         with self._lock:

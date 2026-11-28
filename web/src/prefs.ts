@@ -21,6 +21,8 @@ export interface UiPrefs {
   activeSlot: ChartSlot;
   chartKeys: string[];
   chartInterval: string;
+  syncPeriods: boolean;
+  slotPeriods: string[];
   activeChart: number;
   tab: Tab;
   category: string;
@@ -43,6 +45,8 @@ const DEFAULTS: UiPrefs = {
   activeSlot: "top",
   chartKeys: DEFAULT_CHART_KEYS,
   chartInterval: DEFAULT_CHART_INTERVAL,
+  syncPeriods: true,
+  slotPeriods: Array(4).fill(DEFAULT_CHART_INTERVAL),
   activeChart: 0,
   tab: "watch",
   category: "全部",
@@ -99,6 +103,8 @@ export function readUiPrefs(): UiPrefs {
         ? raw.chartKeys
         : [...DEFAULT_CHART_KEYS],
       chartInterval: migrate15m ? "15m" : (INTERVALS.has(raw.chartInterval) ? raw.chartInterval : DEFAULT_CHART_INTERVAL),
+      syncPeriods: raw.syncPeriods !== false,
+      slotPeriods: Array.from({ length: 4 }, (_, i) => INTERVALS.has(raw.slotPeriods?.[i]) ? raw.slotPeriods[i] : DEFAULT_CHART_INTERVAL),
       activeChart: Number.isInteger(raw.activeChart) && raw.activeChart >= 0 && raw.activeChart < 4 ? raw.activeChart : 0,
       tab: raw.tab === "other" || raw.tab === "futu" ? "watch" : (["tradfi", "all"].includes(raw.tab) ? raw.tab : "watch"),
       category: asString(raw.category) || DEFAULTS.category,

@@ -41,6 +41,7 @@ export function groupLabel(g: string): string {
 interface AppState {
   meta: Meta | null;
   ticks: Record<string, Tick>;
+  fiveMinute: Record<string, number>;
   sources: Record<string, SourceStatus>;
   connected: boolean;
   watchKeys: string[];
@@ -112,9 +113,33 @@ const initialUi = readUiPrefs();
 let pendingSnapshot: Snapshot | null = null;
 let snapshotTimer: number | undefined;
 
+// Sample the displayed live quotes every five seconds, using server time.
+const samples: { time: number; prices: Map<string, number> }[] = [];
+function fiveMinuteChanges(snapshot: Snapshot): Record<string, number> {
+  const now = snapshot.server_ts;
+  const cutoff = now - 300_000;
+  while (samples.length > 1 && samples[1].time <= cutoff) samples.shift();
+  const base = samples[0];
+  const last = samples[samples.length - 1];
+  const sample = !last || now - last.time >= 5000;
+  const prices = new Map<string, number>();
+  const changes: Record<string, number> = {};
+  for (const [key, tick] of Object.entries(snapshot.ticks)) {
+    if (tick.data_status !== "live" || tick.price == null || tick.price <= 0) continue;
+    if (sample) prices.set(key, tick.price);
+    const start = base?.prices.get(key);
+    if (start && base.time <= cutoff && cutoff - base.time <= 7500) {
+      changes[key] = (tick.price / start - 1) * 100;
+    }
+  }
+  if (sample) samples.push({ time: now, prices });
+  return changes;
+}
+
 export const useApp = create<AppState>((set, get) => ({
   meta: null,
   ticks: {},
+  fiveMinute: {},
   sources: {},
   connected: false,
   watchKeys: [],
@@ -151,7 +176,9 @@ export const useApp = create<AppState>((set, get) => ({
         get().loadAlerts();
       };
       ws.onclose = () => {
-        set({ connected: false });
+        samples.length = 0;
+        pendingSnapshot = null;
+        set({ connected: false, fiveMinute: {} });
         if (!closed) retry = window.setTimeout(connect, 2000);
       };
       ws.onerror = () => { try { ws?.close(); } catch { /* ignore */ } };
@@ -202,7 +229,7 @@ export const useApp = create<AppState>((set, get) => ({
     return () => {
       closed = true;
       if (retry) window.clearTimeout(retry);
-      if (snapshotTimer) window.clearTimeout(snapshotTimer);
+      if (snapshotTimer) window.cancelAnimationFrame(snapshotTimer);
       snapshotTimer = undefined;
       pendingSnapshot = null;
       ws?.close();
@@ -238,12 +265,23 @@ export const useApp = create<AppState>((set, get) => ({
   applySnapshot: (snap) => {
     pendingSnapshot = snap;
     if (snapshotTimer) return;
-    snapshotTimer = window.setTimeout(() => {
+    snapshotTimer = window.requestAnimationFrame(() => {
       const next = pendingSnapshot;
       pendingSnapshot = null;
       snapshotTimer = undefined;
-      if (next) useApp.setState({ ticks: next.ticks || {}, sources: next.sources || {} });
-    }, 500);
+      if (next) {
+        const fromServer: Record<string, number> = {};
+        for (const [key, tick] of Object.entries(next.ticks || {})) {
+          const value = (tick as any).extra?.change_5m;
+          if (value != null && Number.isFinite(Number(value))) fromServer[key] = Number(value);
+        }
+        useApp.setState({
+          ticks: next.ticks || {},
+          fiveMinute: { ...fiveMinuteChanges(next), ...fromServer },
+          sources: next.sources || {},
+        });
+      }
+    });
   },
 
   setTab: (tab) => set({ tab }),

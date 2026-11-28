@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Bell, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Moon, Pin, Search, Settings, Star, Sun, X } from "lucide-react";
 import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
-import { ChartPanel } from "./Chart";
+import { ChartPanel, INTERVALS, INTERVAL_LABEL } from "./Chart";
 import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
@@ -656,8 +656,8 @@ function AssetLogo({ item }: { item: MetaItem }) {
   );
 }
 
-const WatchRow = memo(function WatchRowImpl({ k, item, tick, connected, sourceConnected, pinned, selected, selectMode, removable, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd }: {
-  k: string; item: MetaItem; tick?: Tick; connected: boolean; sourceConnected: boolean;
+const WatchRow = memo(function WatchRowImpl({ k, item, tick, fiveMinute, connected, sourceConnected, pinned, selected, selectMode, removable, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd }: {
+  k: string; item: MetaItem; tick?: Tick; fiveMinute?: number; connected: boolean; sourceConnected: boolean;
   pinned: boolean; selected: boolean; selectMode: boolean; removable: boolean; dragEnabled: boolean;
   isFav: boolean; inWatch: boolean; note?: string;
   onToggleFav: (k: string) => void; onEditNote: (k: string, text: string) => void;
@@ -727,34 +727,23 @@ const WatchRow = memo(function WatchRowImpl({ k, item, tick, connected, sourceCo
         <Star size={11} fill={starred ? "currentColor" : "none"} />
       </button>
       <AssetLogo item={item} />
-      <span className="wl-sym">{displaySymbol(item)}</span>
-      <span className="wl-name" title={item.label}>{item.label}</span>
-      {editing ? (
-        <input
-          className="wl-brief-input"
-          autoFocus
-          value={draft}
-          placeholder="备注（回车保存，Esc 取消）"
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => setDraft(e.target.value)}
+      <div className="quote-symbol">
+        <span className="wl-sym" title={item.label}>{displaySymbol(item)}</span>
+        {editing ? <input className="wl-brief-input" autoFocus value={draft} aria-label="编辑备注"
+          onClick={e => e.stopPropagation()} onChange={e => setDraft(e.target.value)}
           onBlur={() => { onEditNote(k, draft); setEditing(false); }}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Enter") { onEditNote(k, draft); setEditing(false); }
-            if (e.key === "Escape") { setEditing(false); }
-          }}
-        />
-      ) : (
-        <span
-          className="wl-brief"
-          title={brief ? `${brief}（双击编辑）` : "双击添加备注"}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}
-        >
-          {brief}
-        </span>
-      )}
-      <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}</span>
+          onKeyDown={e => {
+            if (e.key === "Escape") setEditing(false);
+            if (e.key === "Enter") e.currentTarget.blur();
+          }} /> :
+          <button className="quote-note" title={brief || "编辑备注"} onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}>{note || item.label}</button>}
+      </div>
+      <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}
+        {(!connected || dataStatus === "source_offline" || dataStatus === "delayed") && <small className="quote-warning">
+          {!connected || dataStatus === "source_offline" ? "离线" : `延迟 ${tick?.stale_secs ?? Math.round((tick?.age_ms ?? 0) / 1000)} 秒`}
+        </small>}
+      </span>
+      <span className={`wl-pct ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
       <span className={`wl-pct ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""}`}>{fmtPct(pct)}</span>
       {removable && inWatch && !selectMode && (
         <button className="wl-remove" title="移除" onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
@@ -764,12 +753,13 @@ const WatchRow = memo(function WatchRowImpl({ k, item, tick, connected, sourceCo
     </div>
   );
 }, (a, b) =>
-  a.k === b.k
+  a.k === b.k && a.fiveMinute === b.fiveMinute
   && a.item.label === b.item.label
   && a.item.symbol === b.item.symbol
   && a.tick?.price === b.tick?.price
   && a.tick?.change_pct === b.tick?.change_pct
   && a.tick?.data_status === b.tick?.data_status
+  && a.tick?.stale_secs === b.tick?.stale_secs
   && a.tick?.stale === b.tick?.stale
   && a.connected === b.connected
   && a.sourceConnected === b.sourceConnected
@@ -802,24 +792,40 @@ function GroupedList({ sections, pinned, selected, selectMode, assignments, watc
   const connected = useApp((s) => s.connected);
   const sources = useApp((s) => s.sources);
   const drag = useRef<string | null>(null);
+  const selectedKey = useApp(s => s.selectedKey);
+  const fiveMinute = useApp(s => s.fiveMinute);
+  const [sort, setSort] = useState<{ field: "5m" | "24h" | "price"; direction: number } | null>(null);
+  const [frozen, setFrozen] = useState<Map<string, number> | null>(null);
+  const value = (key: string) => sort?.field === "5m" ? fiveMinute[key] : sort?.field === "price" ? ticks[key]?.price : ticks[key]?.change_pct;
+  const ordered = (section: WatchSection) => [...section.keys].sort((a, b) => {
+    if (frozen && sort) return (frozen.get(a) ?? Infinity) - (frozen.get(b) ?? Infinity);
+    const pin = Number(pinned.has(b)) - Number(pinned.has(a));
+    if (pin || !sort) return pin;
+    const x = value(a), y = value(b);
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return (x - y) * sort.direction;
+  });
   if (!meta) return <div className="empty">等待元数据…</div>;
-  const visible = sections.filter((s) => s.keys.length > 0);
+  const visible = sections.filter(s => s.keys.length).map(section => ({ ...section, keys: ordered(section) }));
+  const freeze = () => {
+    if (sort && !frozen) setFrozen(new Map(visible.flatMap(section => section.keys.map((k, i) => [k, i] as const))));
+  };
   return (
-    <div className="watch-groups watch-list">
+    <div className={`watch-groups watch-list quote-list ${selectMode ? "selecting" : ""}`} onMouseLeave={() => setFrozen(null)}>
       <div className="wl-cols">
-        <span className="c-star" />
-        <span className="c-logo" />
-        <span className="c-sym">代码</span>
-        <span className="c-name">名称</span>
-        <span className="c-brief">简介</span>
-        <span className="c-price">最新价</span>
-        <span className="c-pct">涨跌%</span>
+        <span className="quote-caption">币对</span>
+        {([["price", "最新价"], ["5m", "5m"], ["24h", "24h"]] as const).map(([field, label]) => (
+          <button key={field} className={sort?.field === field ? "sorted" : ""} title={field === "5m" ? "最近五分钟涨跌幅，积累足够行情后显示" : label}
+            onClick={() => { setFrozen(null); setSort(sort?.field !== field ? { field, direction: -1 } : sort.direction === -1 ? { field, direction: 1 } : null); }}>
+            {label}{sort?.field === field ? sort.direction < 0 ? " ↓" : " ↑" : ""}
+          </button>
+        ))}
       </div>
       {visible.map((section) => {
-        const keys = [...section.keys].sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
+        const keys = section.keys;
         const pinCount = keys.filter((k) => pinned.has(k)).length;
         const rows = (
-          <div className="wl-rows">
+          <div className="wl-rows" onMouseEnter={freeze}>
             {keys.map((k) => {
               const item = meta.items[k];
               if (!item) return null;
@@ -831,13 +837,14 @@ function GroupedList({ sections, pinned, selected, selectMode, assignments, watc
                   k={k}
                   item={item}
                   tick={tick}
+                  fiveMinute={fiveMinute[k]}
                   connected={connected}
                   sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
                   pinned={pinned.has(k)}
-                  selected={selected.has(k)}
+                  selected={selectMode ? selected.has(k) : selectedKey === k}
                   selectMode={selectMode}
                   removable={removable}
-                  dragEnabled={dragEnabled && !selectMode}
+                  dragEnabled={dragEnabled && !selectMode && !sort}
                   isFav={inWatch && (assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP}
                   inWatch={inWatch}
                   note={notes[k]}
@@ -1242,6 +1249,10 @@ export default function App() {
   const [chartKeys, setChartKeys] = useState<string[]>(initialUi.chartKeys);
   const [chartInterval, setChartInterval] = useState(initialUi.chartInterval);
   const [activeChart, setActiveChart] = useState(initialUi.activeChart);
+  const [syncPeriods, setSyncPeriods] = useState(initialUi.syncPeriods);
+  const [slotPeriods, setSlotPeriods] = useState(initialUi.slotPeriods);
+  const [singleChart, setSingleChart] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
@@ -1268,6 +1279,8 @@ export default function App() {
       return new Set();
     }
   });
+  const [deleting, setDeleting] = useState(false);
+  const [deleteResult, setDeleteResult] = useState("");
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedCards, setSelectedCards] = useState<Set<string>>(new Set());
   const [bulkGroup, setBulkGroup] = useState(DEFAULT_GROUP);
@@ -1308,8 +1321,8 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
-    writeUiPrefs({ chartKeys, chartInterval, activeChart, tab, cardSize, fontFamily, fontScale });
-  }, [chartKeys, chartInterval, activeChart, tab, cardSize, fontFamily, fontScale]);
+    writeUiPrefs({ chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale });
+  }, [chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale]);
   useEffect(() => {
     document.documentElement.dataset.font = fontFamily;
     document.documentElement.style.setProperty("--font-scale", String(fontScale));
@@ -1513,12 +1526,21 @@ export default function App() {
   const deleteSelected = async () => {
     if (!selectedCards.size) return;
     if (!window.confirm(`删除选中的 ${selectedCards.size} 个自选？`)) return;
-    for (const key of selectedCards) {
-      try { await removeWatchlist(key); } catch { /* continue with remaining */ }
+    if (deleting) return;
+    setDeleting(true);
+    setDeleteResult("");
+    const failed = new Set<string>();
+    try {
+      for (const key of selectedCards) {
+        try { await removeWatchlist(key); } catch { failed.add(key); }
+      }
+      await useApp.getState().reloadWatchlist();
+      setSelectedCards(failed);
+      setBulkMode(failed.size > 0);
+      setDeleteResult(`已删除 ${selectedCards.size - failed.size} 个自选${failed.size ? `，${failed.size} 个失败，已保留选中，可再次删除` : ""}`);
+    } finally {
+      setDeleting(false);
     }
-    setSelectedCards(new Set());
-    setBulkMode(false);
-    await useApp.getState().reloadWatchlist();
   };
   const toggleCollapse = (id: string) => {
     const next = new Set(groups.collapsed);
@@ -1570,26 +1592,41 @@ export default function App() {
     setChartKeys((prev) => prev.map((k, i) => (i === activeChartRef.current ? key : k)));
   }, [selectKey]);
 
-  const changeInterval = useCallback((value: string) => {
-    setChartInterval(value);
-  }, []);
+  const currentPeriod = syncPeriods ? chartInterval : slotPeriods[activeChart];
+  const changeInterval = (value: string) => {
+    if (syncPeriods) setChartInterval(value);
+    else setSlotPeriods(prev => prev.map((v, i) => i === activeChart ? value : v));
+  };
 
   return (
-    <div className="app">
+    <div className={`app ${focusMode ? "focus-mode" : ""}`}>
       <Header />
       <div className="page">
         <div className="toolbar">
-          <div className="toolbar-title">自选行情</div>
+          <div className="chart-controls">
+            <select aria-label="图表布局" value={singleChart ? "one" : "four"} onChange={e => setSingleChart(e.target.value === "one")}>
+              <option value="four">四图</option><option value="one">单图</option>
+            </select>
+            <button aria-pressed={syncPeriods} onClick={() => {
+              if (syncPeriods) setSlotPeriods(Array(4).fill(chartInterval));
+              else setChartInterval(currentPeriod);
+              setSyncPeriods(!syncPeriods);
+            }}>{syncPeriods ? "周期联动" : "独立周期"}</button>
+            <select aria-label={syncPeriods ? "四图周期" : "当前图周期"} value={currentPeriod} onChange={e => changeInterval(e.target.value)}>
+              {INTERVALS.map(iv => <option key={iv} value={iv}>{INTERVAL_LABEL[iv] || iv}</option>)}
+            </select>
+            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)}>{focusMode ? "退出专注" : "专注"}</button>
+          </div>
           <SpotTicker />
           <div className="toolbar-right">
-            <input className="filter-input" placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input type="search" aria-label="过滤当前列表" className={query ? "filter-input has-query" : "filter-input"} placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
             <SearchBox onPick={() => setQuery("")} />
             <button className="icon-btn" title="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
         </div>
 
         <div className="terminal-layout">
-          <div className="chart-grid">
+          <div className={`chart-grid ${singleChart ? "single-chart" : ""}`}>
             {chartKeys.map((key, idx) => {
               const item = chartItems[idx];
               return (
@@ -1603,12 +1640,11 @@ export default function App() {
                 >
                   {item ? (
                     <ChartPanel
-                      compact
+                      onZoom={() => { setActiveChart(idx); setSingleChart(v => !v); }}
                       item={item}
                       alerts={alerts}
-                      interval={chartInterval}
+                      interval={syncPeriods ? chartInterval : slotPeriods[idx]}
                       mcap={marketCapFor(item.key)}
-                      onIntervalChange={changeInterval}
                       onQuickAlert={(p) => quickAlert(item.key, p)}
                       onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }}
                     />
@@ -1665,10 +1701,11 @@ export default function App() {
                 <button className="mini" disabled={!selectedCards.size} onClick={moveSelected}>移动</button>
                 <button className="mini" disabled={!selectedCards.size} onClick={() => pinSelected(true)}>置顶</button>
                 <button className="mini" disabled={!selectedCards.size} onClick={() => pinSelected(false)}>取消置顶</button>
-                <button className="mini danger" disabled={!selectedCards.size} onClick={deleteSelected}>删除</button>
+                <button className="mini danger" disabled={deleting || !selectedCards.size} onClick={deleteSelected}>{deleting ? "删除中…" : "删除"}</button>
                 <button className="mini" disabled={!selectedCards.size} onClick={() => setSelectedCards(new Set())}>清空</button>
               </div>
             )}
+            {tab === "watch" && deleteResult && <div className="bulk-result" role="status">{deleteResult}<button className="mini" onClick={() => setDeleteResult("")}>关闭</button></div>}
             <div className="watch-scroll">
               {tab === "watch" ? (
                   groups.groupView ? (

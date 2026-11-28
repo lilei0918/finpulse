@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -23,6 +25,7 @@ from .news.symbols import normalize_symbol, register_alias
 from .paths import web_dist
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
+from .sources.futures_klines import FuturesKlines
 from .sources.binance_spot import BinanceSpotSource
 from .store import SnapshotStore
 from .telegram import TelegramNotifier
@@ -45,28 +48,36 @@ KLINE_STALE_TTL = 900
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"}
 
 
+class ClientSender:
+    def __init__(self, ws: WebSocket):
+        self.ws = ws
+        self.pending: deque[tuple[str, str]] = deque()
+        self.ready = asyncio.Event()
+
+    def enqueue(self, kind: str, message: str) -> None:
+        if kind == "snapshot":
+            self.pending = deque(entry for entry in self.pending if entry[0] != kind)
+        self.pending.append((kind, message))
+        self.ready.set()
+
+    async def run(self) -> None:
+        while True:
+            await self.ready.wait()
+            while self.pending:
+                _, message = self.pending.popleft()
+                await asyncio.wait_for(self.ws.send_text(message), timeout=10)
+            self.ready.clear()
+
+
 class ConnectionManager:
     def __init__(self) -> None:
-        self.active: set[WebSocket] = set()
-        self._send_lock = asyncio.Lock()
-
-    async def connect(self, ws: WebSocket) -> None:
-        await ws.accept()
-        self.active.add(ws)
-
-    def disconnect(self, ws: WebSocket) -> None:
-        self.active.discard(ws)
+        self.active: set[ClientSender] = set()
 
     async def broadcast(self, payload: dict) -> None:
-        dead = []
-        async with self._send_lock:
-            for ws in list(self.active):
-                try:
-                    await ws.send_json(payload)
-                except Exception:  # noqa: BLE001
-                    dead.append(ws)
-        for ws in dead:
-            self.disconnect(ws)
+        if self.active:
+            message = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            for sender in self.active:
+                sender.enqueue(payload["type"], message)
 
 
 manager = ConnectionManager()
@@ -109,7 +120,9 @@ async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
 async def _fallback_klines(item, symbol: str, interval: str, limit: int) -> tuple[list, str] | None:
     if item is not None and item.market == "crypto":
         try:
-            bars = await _fetch_spot_klines(symbol, interval, limit)
+            bars = await _fetch_spot_klines(symbol, "1M" if interval == "1y" else interval, limit)
+            if interval == "1y":
+                bars = _aggregate_yearly(bars)
             if bars:
                 log.info("币安合约 K 线不可用，使用现货备用 %s %s", symbol, interval)
                 return bars, "binance-spot"
@@ -145,7 +158,7 @@ async def _broadcaster(store: SnapshotStore) -> None:
     while True:
         await asyncio.sleep(1.0)
         now = time.time() * 1000
-        if store.version != last_version or now - last_ts > 3000:
+        if manager.active and (store.version != last_version or now - last_ts > 3000):
             payload = store.snapshot()
             last_version = store.version
             last_ts = now
@@ -229,6 +242,8 @@ async def lifespan(app: FastAPI):
 
     log.info("已启动 %d 个数据源", len(app.state.sources))
     app.state.http = httpx.AsyncClient(timeout=15)
+    app.state.contract_klines = FuturesKlines(app.state.http)
+    app.state.contract_retry_at = 0
     app.state.kline_cache = {}
     app.state.binance_ban_until = 0
     app.state.coin_info = {}
@@ -288,6 +303,7 @@ async def lifespan(app: FastAPI):
             await app.state.news_collector.stop()
         if app.state.news_store is not None:
             app.state.news_store.close()
+        await app.state.contract_klines.close()
         await app.state.http.aclose()
         for src in reversed(app.state.sources):
             try:
@@ -322,7 +338,7 @@ def _aggregate_yearly(bars: list) -> list:
             ts = int(b[0])
         except (TypeError, ValueError, IndexError):
             continue
-        year = datetime.fromtimestamp(ts / 1000).year
+        year = datetime.fromtimestamp(ts / 1000, timezone.utc).year
         if cur_year != year:
             out.append(list(b))
             cur_year = year
@@ -347,7 +363,7 @@ def _aggregate_yearly(bars: list) -> list:
 
 
 @app.get("/api/klines")
-async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
+async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot: bool = False):
     """Binance USDⓈ-M K 线，带缓存、限频友好提示和备用源。
 
     - 币安合约接口被 418/429/451 限频时，加密品种回退现货 K 线；
@@ -365,13 +381,28 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
 
     now = time.time()
     cache = app.state.kline_cache
-    key = (symbol, interval, limit)
+    key = (symbol, interval, limit, spot)
     hit = cache.get(key)
-    if hit and now - hit[0] < KLINE_CACHE_TTL:
+    if hit and now - hit[0] < (5 if limit <= 24 else KLINE_CACHE_TTL):
         return _kline_response(hit[1], hit[2], "hit")
 
+    # 币安合约 REST 在部分网络会被 451；TradFi 和加密永续都改用
+    # data.binance.vision 合约归档 + fstream kline 流，保证显示合约价。
+    contract_eligible = not spot and item is not None and item.source in ("binance_tradifi", "binance_futures")
+    async def contract_fallback():
+        rows, live = await app.state.contract_klines.bars(symbol, interval, limit)
+        if rows:
+            return _kline_response(rows, "binance-contract-stream", "stream" if live else "archive")
+        if hit and now - hit[0] < KLINE_STALE_TTL:
+            return _kline_response(hit[1], hit[2], "stale")
+        return JSONResponse({"error": "正在等待该合约的公开 K 线数据"}, status_code=503)
+
+    if contract_eligible and app.state.contract_retry_at > now:
+        return await contract_fallback()
     ban_until = int(getattr(app.state, "binance_ban_until", 0) or 0)
-    if ban_until > now * 1000:
+    if not spot and ban_until > now * 1000:
+        if contract_eligible:
+            return await contract_fallback()
         fallback = await _fallback_klines(item, symbol, interval, limit)
         if fallback:
             bars, source = fallback
@@ -393,14 +424,15 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
     upstream_error: Exception | None = None
     try:
         while remaining > 0:
-            chunk = min(1500, remaining)
+            chunk = min(1000 if spot else 1500, remaining)
             params = {"symbol": symbol, "interval": fetch_interval, "limit": chunk}
             if end is not None:
                 params["endTime"] = end
             data = None
             for attempt in range(3):
                 try:
-                    r = await client.get(f"{BINANCE_FAPI}/fapi/v1/klines", params=params)
+                    url = f"{BINANCE_VISION}/api/v3/klines" if spot else f"{BINANCE_FAPI}/fapi/v1/klines"
+                    r = await client.get(url, params=params)
                     r.raise_for_status()
                     data = r.json()
                     break
@@ -408,7 +440,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
                     code = exc.response.status_code
                     if code in (418, 429, 451):
                         ban = _binance_ban_until(exc.response.text)
-                        if ban:
+                        if ban and not spot:
                             app.state.binance_ban_until = ban
                         raise
                     if attempt == 2:
@@ -433,11 +465,16 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
     if not upstream_error and bars:
         if interval == "1y":
             bars = _aggregate_yearly(bars)
-        cache[key] = (now, bars, "binance")
-        return _kline_response(bars, "binance")
+        source = "spot" if spot else "binance"
+        cache[key] = (now, bars, source)
+        return _kline_response(bars, source)
+
+    if contract_eligible and isinstance(upstream_error, httpx.HTTPStatusError) and upstream_error.response.status_code in (418, 429, 451):
+        app.state.contract_retry_at = time.time() + 120
+        return await contract_fallback()
 
     # 上游失败或被限频：优先备用源
-    fallback = await _fallback_klines(item, symbol, interval, limit)
+    fallback = None if spot else await _fallback_klines(item, symbol, interval, limit)
     if fallback:
         fallback_bars, source = fallback
         cache[key] = (now, fallback_bars, source)
@@ -447,7 +484,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500):
         return _kline_response(hit[1], hit[2], "stale")
 
     ban_until = int(getattr(app.state, "binance_ban_until", 0) or 0)
-    if ban_until > now * 1000:
+    if not spot and ban_until > now * 1000:
         until = datetime.fromtimestamp(ban_until / 1000).astimezone().strftime("%H:%M")
         msg = f"币安 K 线接口被限频，预计 {until} 恢复；请稍后重试"
     else:
@@ -917,21 +954,31 @@ async def healthz():
 
 @app.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket):
-    await manager.connect(websocket)
+    await websocket.accept()
+    sender = ClientSender(websocket)
     store: SnapshotStore = app.state.store
-    try:
-        await websocket.send_json(store.meta())
-        await websocket.send_json(store.snapshot())
-        live_news = getattr(app.state, "live_news", None)
-        if live_news is not None:
-            await websocket.send_json(live_news.snapshot())
-        eqn_news = getattr(app.state, "eqn_news", None)
-        if eqn_news is not None:
-            await websocket.send_json(eqn_news.snapshot())
+    initial = [store.meta(), store.snapshot()]
+    for attr in ("live_news", "eqn_news"):
+        feed = getattr(app.state, attr, None)
+        if feed is not None:
+            initial.append(feed.snapshot())
+    for payload in initial:
+        sender.enqueue(payload["type"], json.dumps(payload, ensure_ascii=False))
+    manager.active.add(sender)
+
+    async def receive() -> None:
         while True:
-            # 客户端目前不发送业务消息；保持连接直到断开
             await websocket.receive_text()
-    except WebSocketDisconnect:
-        manager.disconnect(websocket)
-    except Exception:  # noqa: BLE001
-        manager.disconnect(websocket)
+
+    tasks = [asyncio.create_task(receive()), asyncio.create_task(sender.run())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        manager.active.discard(sender)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await websocket.close()
+        except (RuntimeError, WebSocketDisconnect, OSError):
+            pass

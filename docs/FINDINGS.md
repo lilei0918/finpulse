@@ -685,3 +685,11 @@ systemctl --user start tboard-window.service
   - 新增 `GET /api/news/latest`，返回本地 RSS/财联社 SQLite 最新 50 条，并映射成 LiveNewsItem。
   - `LiveNews` 每 15 秒拉取一次并与 1ms/EQN 合并去重；RSS 条目标记 `RSS`。
 - 顺带修复 `/api/watchlist` 的 GET 缓存导致星标点击后 UI 不更新的问题：前端 `cache: no-store`，后端加 `Cache-Control: no-store`。
+
+### 9.27 自选列表 5m/24h 与合约 K 线修复（2026-11-29）
+
+- 自选列表 24h 涨跌幅为空：加密永续 `BinanceFuturesSource` 原来只靠 REST `/fapi/v1/ticker/24hr`，该接口在受限网络返回 451；改为所有 USDⓈ-M 合约都订阅 `<symbol>@ticker` WS，24h 涨跌幅/成交额由 WS 持续更新。
+- 自选列表 5m 涨跌幅长时间为 `—`：原来只在浏览器内采样，页面刷新/重开要重新等 5 分钟。改到后端 `SnapshotStore` 维护最近 6 分钟价格历史，算出 `extra.change_5m`；前端优先使用后端值，刷新窗口后立即可见。
+- 5m/24h 列显示不完整：`quote-list` 网格把这两列从 `minmax(44px,.64fr)` 加宽到 `minmax(68px,.8fr)`，价格/涨跌幅字号 10.5px 并禁止换行；1200 和 1517 宽度实测无溢出。
+- K 线合约价：原先加密永续在 fapi 451 时回退现货 K 线，导致 BTC/ETH 显示「现货备用」。现在 `contract_eligible` 同时覆盖 `binance_futures` 与 `binance_tradifi`，统一使用 `data.binance.vision` 合约归档 + `fstream` kline 流。
+- 合约归档从原来 3 个日文件扩展到月度归档：15m 取 6 个月 + 当前月日文件，30m/1h/2h/4h/8h/12h 取 24 个月，1d 取 36 个月；实测 BTC/ETH/NVDA/XAU 15m 均返回 17692 根合约 K 线，来源 `binance-contract-stream`。

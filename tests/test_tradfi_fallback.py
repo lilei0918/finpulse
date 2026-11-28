@@ -1,0 +1,52 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from app.config import DisplayItem
+from app.main import app, api_klines
+from app.sources.binance_futures import BinanceUsPerpsSource
+from app.sources.futures_klines import ContractFeed
+
+
+@pytest.mark.asyncio
+async def test_restricted_contract_returns_archive_and_skips_repeated_rest(monkeypatch):
+    item = DisplayItem("NVDAUSDT.PERP", "NVDA", "us_perp", "binance_tradifi", "NVDAUSDT")
+    store = SimpleNamespace(config=SimpleNamespace(items={item.key: item}))
+    upstream = AsyncMock()
+    upstream.get.return_value = httpx.Response(451, request=httpx.Request("GET", "https://example.test"))
+    feed = AsyncMock()
+    bar = [1000, 10, 11, 9, 10.5, 200]
+    feed.bars.return_value = ([bar], True)
+    for name, value in dict(store=store, http=upstream, kline_cache={}, contract_retry_at=0,
+                            binance_ban_until=0, contract_klines=feed).items():
+        monkeypatch.setattr(app.state, name, value, raising=False)
+    for limit in (5000, 24):
+        response = await api_klines(item.symbol, "15m", limit)
+        assert response.status_code == 200
+        assert json.loads(response.body) == [bar]
+        assert response.headers["X-Tboard-Kline-Cache"] == "stream"
+    upstream.get.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_same_contract_live_kline_replaces_archived_volume():
+    feed = ContractFeed(None, "NVDAUSDT", "15m")
+    feed.history = {1000: [1000, 10, 11, 9, 10, 20]}
+    await feed.on_kline({"s": "NVDAUSDT", "k": dict(t=1000, o="10", h="13", l="9", c="12", v="35")})
+    assert feed.bars(24) == [[1000, 10, 13, 9, 12, 35]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("percent", ["0.000", "-1.275", "2.200"])
+async def test_ws_ticker_updates_builtin_and_watchlist(percent):
+    items = [DisplayItem(key, "NVDA", "us_perp", "binance_tradifi", "NVDAUSDT")
+             for key in ("NVDAUSDT.PERP", "NVDAUSDT.WATCH")]
+    source = BinanceUsPerpsSource(items, lambda _: None)
+    ticks = []
+    source._emit = ticks.append
+    await source._on_market(dict(e="24hrTicker", s="NVDAUSDT", c="120", P=percent, q="5000", E=1500))
+    assert [(t.key, t.change_pct, t.price, t.ts_exchange) for t in ticks] == [
+        (item.key, float(percent), 120, 1500) for item in items]

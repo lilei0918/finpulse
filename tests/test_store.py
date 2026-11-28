@@ -34,6 +34,20 @@ def test_merge_metrics_do_not_overwrite_price():
     assert t.ts_recv == price_ts
 
 
+def test_five_minute_change_from_backend_history(monkeypatch):
+    now = [1_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    store.update_tick(Tick(key="BTCUSDT.PERP", source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=100.0))
+    now[0] += 300_000
+    store.update_tick(Tick(key="BTCUSDT.PERP", source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=110.0))
+    tick = store._ticks["BTCUSDT.PERP"]
+    assert tick.extra["change_5m"] == pytest.approx(10.0)
+    assert store.snapshot()["ticks"]["BTCUSDT.PERP"]["extra"]["change_5m"] == pytest.approx(10.0)
+
+
 def test_stale_when_old():
     store = SnapshotStore(make_config())
     store.update_tick(Tick(key="BTCUSDT.PERP", source="binance_futures", symbol="BTCUSDT",

@@ -192,7 +192,7 @@ function defaults(): GroupConfig {
     assignments: {},
     collapsed: [],
     pinned: [],
-    groupView: false,
+    groupView: true,
   };
 }
 
@@ -211,7 +211,7 @@ export function readGroups(): GroupConfig {
       assignments: raw.assignments && typeof raw.assignments === "object" ? raw.assignments : {},
       collapsed: Array.isArray(raw.collapsed) ? raw.collapsed.filter((x: any) => typeof x === "string") : [],
       pinned: Array.isArray(raw.pinned) ? raw.pinned.filter((x: any) => typeof x === "string") : [],
-      groupView: raw.groupView === true,
+      groupView: raw.groupView !== false,
     };
   } catch {
     cfg = defaults();
