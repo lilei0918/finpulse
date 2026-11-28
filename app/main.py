@@ -139,12 +139,13 @@ def build_sources(cfg, store: SnapshotStore):
 
 
 async def _broadcaster(store: SnapshotStore) -> None:
+    # 前端图表自身限制为 1s 更新，列表无需 3Hz 重渲染；1s 推送显著降低 CPU。
     last_version = -1
     last_ts = 0.0
     while True:
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(1.0)
         now = time.time() * 1000
-        if store.version != last_version or now - last_ts > 2000:
+        if store.version != last_version or now - last_ts > 3000:
             payload = store.snapshot()
             last_version = store.version
             last_ts = now

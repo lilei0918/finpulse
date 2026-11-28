@@ -645,3 +645,10 @@ systemctl --user start tboard-window.service
 - 图标改为 `web/src/assets/tokens/*.png` 本地资源，经 Vite 内联/打包，不再依赖 CoinGecko 或币安 CDN。
 - 工具栏由 flex 改为 `grid-template-columns: 1fr auto 1fr`，7 个 pill 在页面正中；1200–1517 宽度均实测不压住标题和搜索框。
 - 窄窗口（<1400px）过滤框缩到 90px、搜索框缩到 170px，保证中间 538px 胶囊组不重叠。
+
+### 9.24 CPU / 内存排查（2026-11-28）
+
+- 排查发现此前自动化测试遗留了 5 个 `/tmp/tboard-*` headless Chrome 实例，单实例渲染进程 20%–34% CPU、500–700MB RSS；已全部终止并清理临时 profile。
+- Tboard 后端快照广播从 `0.3s` 降为 `1.0s`：四图自身已是 1s tick 节流，列表无需 3Hz 重渲染。
+- 稳定后实测（8 核机器）：`tboard-window` 约 15%–20% 单核，`tboard-backend` 约 8%–10% 单核；窗口 RSS 约 500–520MB，后端约 200–230MB。
+- 连续采样 2 分钟，窗口内存稳定在 ~515MB，无持续增长；此前峰值来自启动阶段与测试实例叠加。
