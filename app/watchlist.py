@@ -19,9 +19,11 @@ import os
 import threading
 from pathlib import Path
 
+from .paths import data_dir
+
 log = logging.getLogger(__name__)
 
-DEFAULT_PATH = Path.home() / ".config" / "tboard" / "watchlist.json"
+DEFAULT_PATH = data_dir() / "watchlist.json"
 _LOCK = threading.Lock()
 
 

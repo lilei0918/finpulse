@@ -1,0 +1,57 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install Python dependencies
+        run: uv sync --group dev
+
+      - name: Build web
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Build backend
+        run: >
+          uv run pyinstaller tboard-backend.spec --noconfirm --clean
+          --distpath backend-dist --workpath build/pyinstaller
+
+      - name: Build NSIS installer
+        working-directory: web
+        run: pnpm exec electron-builder --win nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tboard-windows
+          path: release/*.exe
+          if-no-files-found: error

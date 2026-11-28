@@ -312,9 +312,38 @@ pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 876
 4. 开机自启由 systemd linger 保证
 5. 手动打开窗口：`systemctl --user start tboard-window.service` 或 `cd web && pnpm desktop`
 
-如果以后需要单文件桌面安装包，再考虑：
-- **Tauri 2**：需安装 Rust，`pnpm tauri build` → AppImage/deb，Python 后端需 sidecar。
-- **Electron**：可参考 `/run/media/lilei/DATATB/Tboard` 的 electron-builder 配置 → AppImage/deb。
+### Windows 11 安装包
+
+仓库已包含 Windows 11 打包配置：
+
+- 前端：`electron-builder` + NSIS 安装包
+- 后端：`PyInstaller` onedir 生成 `tboard-backend.exe`
+- Electron 主进程在打包版启动时自动拉起后端，退出时关闭后端
+- 后端资源（`web/dist`、`config`）随 PyInstaller 一起打包
+- 用户配置 / 密钥 / 自选 / 提醒：`%APPDATA%\Tboard`
+- 资讯库 / 缓存：`%LOCALAPPDATA%\Tboard`
+- 后端日志：`%APPDATA%\Tboard\logs\backend.log`
+- `.env`、`1ms_key`、`telegram_bot_token` 等可放在 `%APPDATA%\Tboard`
+
+在 Windows 11 上构建：
+
+```powershell
+# 需要 Python 3.12、uv、Node.js 22+、pnpm
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+```
+
+或双击 `scripts\build-windows.bat`。
+
+产物：
+
+```text
+release\Tboard-Setup-2.0.0.exe
+```
+
+也可以通过 GitHub Actions 构建：`.github/workflows/build-windows.yml` 会在 `windows-latest` 上生成安装包并上传 artifact。
+
+> PyInstaller 不能从 Linux 交叉编译 Windows exe，Windows 安装包必须在 Windows 11 或 GitHub Actions 的 Windows runner 上构建。
+> 未配置代码签名，首次安装时 Windows SmartScreen 可能提示“未知发布者”。
 
 ---
 

@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 import yaml
 
+from .paths import config_dir, data_dir, resource_dir
 from .watchlist import load as load_user_watchlist
 try:
     from dotenv import load_dotenv
@@ -17,8 +18,8 @@ except ImportError:  # pragma: no cover
 
 log = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
-CONFIG_DIR = ROOT / "config"
+ROOT = resource_dir()
+CONFIG_DIR = config_dir()
 
 # 各市场"新鲜度"阈值(ms)与配色
 MARKET_FRESHNESS_MS = {
@@ -290,7 +291,9 @@ def _load_us_perps() -> tuple[dict[str, DisplayItem], Optional[DisplayGroup]]:
 
 def load_config() -> AppConfig:
     if load_dotenv is not None:
-        load_dotenv(ROOT / ".env")
+        # 用户数据目录优先，其次打包/源码根目录。
+        load_dotenv(data_dir() / ".env", override=False)
+        load_dotenv(ROOT / ".env", override=False)
 
     watchlist = _load_yaml(CONFIG_DIR / "watchlist.yaml")
     raw_sources = _load_yaml(CONFIG_DIR / "sources.yaml")

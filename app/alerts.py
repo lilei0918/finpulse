@@ -22,9 +22,11 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 from uuid import uuid4
 
+from .paths import data_dir
+
 log = logging.getLogger(__name__)
 
-DEFAULT_PATH = Path.home() / ".config" / "tboard" / "alerts.json"
+DEFAULT_PATH = data_dir() / "alerts.json"
 _LOCK = threading.Lock()
 _EVENT_LIMIT = 200
 _HISTORY_LIMIT = 20

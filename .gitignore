@@ -11,6 +11,8 @@ __pycache__/
 venv/
 dist/
 build/
+!web/build/
+!web/build/**
 *.egg-info/
 
 # ===== Nix =====
@@ -27,6 +29,11 @@ tboard_news.db-*
 web/node_modules/
 web/dist/
 *.tsbuildinfo
+
+# ===== Windows packaging =====
+backend-dist/
+release/
+build/pyinstaller/
 
 # ===== Editor / OS =====
 .DS_Store

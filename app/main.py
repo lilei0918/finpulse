@@ -7,7 +7,6 @@ import re
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
-from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -21,6 +20,7 @@ from .config import DisplayItem, load_config
 from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
+from .paths import web_dist
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.binance_spot import BinanceSpotSource
@@ -37,7 +37,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("websockets").setLevel(logging.WARNING)
 log = logging.getLogger("tboard")
 
-WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+WEB_DIST = web_dist()
 BINANCE_FAPI = "https://fapi.binance.com"
 BINANCE_VISION = "https://data-api.binance.vision"
 KLINE_CACHE_TTL = 30

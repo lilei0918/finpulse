@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
+from ..paths import cache_dir, news_dir
 from .feeds import NewsItem
 from .symbols import match
 
@@ -23,8 +24,8 @@ log = logging.getLogger(__name__)
 
 RETENTION_DAYS = 400
 MATCHER_VERSION = "2026-11-26.2"
-DEFAULT_DIR = Path("/run/media/lilei/DATATB/TradingNews")
-LOCAL_FALLBACK_DIR = Path.home() / ".local" / "share" / "tboard" / "TradingNews"
+DEFAULT_DIR = news_dir()
+LOCAL_FALLBACK_DIR = cache_dir() / "TradingNews"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # 参考项目 newsboard 的历史缓存（只读导入；文件不存在时自动跳过）
 LEGACY_CACHES: tuple[Path, ...] = (

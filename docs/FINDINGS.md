@@ -652,3 +652,23 @@ systemctl --user start tboard-window.service
 - Tboard 后端快照广播从 `0.3s` 降为 `1.0s`：四图自身已是 1s tick 节流，列表无需 3Hz 重渲染。
 - 稳定后实测（8 核机器）：`tboard-window` 约 15%–20% 单核，`tboard-backend` 约 8%–10% 单核；窗口 RSS 约 500–520MB，后端约 200–230MB。
 - 连续采样 2 分钟，窗口内存稳定在 ~515MB，无持续增长；此前峰值来自启动阶段与测试实例叠加。
+
+### 9.25 Windows 11 打包（2026-11-28）
+
+- 新增 `app/paths.py`：统一 `resource_dir()` / `data_dir()` / `cache_dir()` / `news_dir()`。
+  Windows 使用 `%APPDATA%/Tboard` 与 `%LOCALAPPDATA%/Tboard`，Linux 保持原路径。
+- 新增 `run_backend.py` + `tboard-backend.spec`：PyInstaller onedir 打包 FastAPI，包含 `web/dist` 与 `config`。
+- Electron 主进程（`web/electron/main.cjs`）在打包版：
+  - 请求单实例锁；
+  - 先探测 `127.0.0.1:8765/healthz`，未启动则拉起 `resources/backend/tboard-backend.exe`；
+  - 后端 stdout/stderr 写入 `%APPDATA%/Tboard/logs/backend.log`；
+  - 退出时 Windows 用 `taskkill /T /F` 清理整个后端进程树。
+- 前端改用 `electron-builder` NSIS，产物 `release/Tboard-Setup-<version>.exe`。
+- 图标：`web/build/icon.ico` / `icon.png`（深色圆角底 + 青色 T）。
+- 构建脚本：`scripts/build-windows.ps1` / `.bat`；CI：`.github/workflows/build-windows.yml`（windows-latest）。
+- 已在本机用 Linux PyInstaller + electron-builder `--dir` 验证：
+  - 打包后的 Electron 能拉起独立后端；
+  - `/healthz` 正常；
+  - 关闭 Electron 后后端进程被清理；
+  - `web/dist`、`config` 从 PyInstaller 资源目录正确加载。
+- Windows exe/NSIS 最终构建仍需在 Windows 11 或 GitHub Actions Windows runner 上执行。

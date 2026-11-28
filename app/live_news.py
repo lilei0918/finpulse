@@ -14,19 +14,20 @@ import ssl
 import time
 from collections import deque
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
 import certifi
 import httpx
 import websockets
 
+from .paths import data_dir
+
 log = logging.getLogger(__name__)
 
 API_BASE = "https://api.1ms.news"
 WS_URL = "wss://api.1ms.news/v1/ws"
-KEY_FILE = Path.home() / ".config" / "tboard" / "1ms_key"
-STATE_FILE = Path.home() / ".config" / "tboard" / "1ms_last_id"
+KEY_FILE = data_dir() / "1ms_key"
+STATE_FILE = data_dir() / "1ms_last_id"
 EQN_API = "https://api.eqn.news/public/v1"
 EQN_WS = "wss://api.eqn.news/public/ws"
 

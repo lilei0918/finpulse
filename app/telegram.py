@@ -7,17 +7,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from pathlib import Path
 from typing import Any, Optional
 
 import httpx
 
 from .live_news import load_key
+from .paths import data_dir
 
 log = logging.getLogger(__name__)
 
-TOKEN_FILE = Path.home() / ".config" / "tboard" / "telegram_bot_token"
-CHAT_FILE = Path.home() / ".config" / "tboard" / "telegram_chat_id"
+TOKEN_FILE = data_dir() / "telegram_bot_token"
+CHAT_FILE = data_dir() / "telegram_chat_id"
 API_BASE = "https://api.telegram.org"
 NEWS_1MS_API = "https://api.1ms.news"
 SEND_INTERVAL = 1.1
