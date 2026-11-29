@@ -212,6 +212,10 @@ class SnapshotStore:
             self._ticks.pop(key, None)
             self._version += 1
 
+    def get_tick(self, key: str) -> Tick | None:
+        with self._lock:
+            return self._ticks.get(key)
+
     def has_symbol(self, source: str, symbol: str) -> bool:
         return any(
             it.source == source and it.symbol == symbol

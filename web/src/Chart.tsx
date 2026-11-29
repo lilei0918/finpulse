@@ -21,6 +21,28 @@ type Candle = {
   volume: number;
 };
 
+type Premium = {
+  available: boolean;
+  symbol?: string;
+  yahoo?: string;
+  currency?: string;
+  price_mode?: "local" | "usd";
+  stock_price?: number;
+  fx_rate?: number;
+  fx_pair?: string;
+  usdt_usd?: number;
+  stock_usdt?: number;
+  contract_price?: number;
+  mark_price?: number;
+  index_price?: number;
+  premium_pct?: number;
+  index_premium_pct?: number;
+  basis_pct?: number;
+  funding_rate?: number;
+  delay_note?: string;
+  reason?: string;
+};
+
 const MA_DEFS = [
   { key: "ma5", period: 5, color: "#ffb020" },
   { key: "ma10", period: 10, color: "#5ab8ff" },
@@ -93,6 +115,7 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
   const [error, setError] = useState<string | null>(null);
   const [feedSource, setFeedSource] = useState<string | null>(null);
   const [feedCache, setFeedCache] = useState<string | null>(null);
+  const [premium, setPremium] = useState<Premium | null>(null);
   const [latest, setLatest] = useState<Candle | null>(null);
   const [hovered, setHovered] = useState<Candle | null>(null);
   const [maEnabled, setMaEnabled] = useState<Record<MaKey, boolean>>({
@@ -270,6 +293,31 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
   }, [item.key, onQuickAlert]);
 
   useEffect(() => {
+    setPremium(null);
+    if (item.market !== "us_perp" || item.source !== "binance_tradifi") return;
+    let alive = true;
+    let timer = 0;
+    const load = async () => {
+      try {
+        const response = await fetch(
+          `/api/premium?key=${encodeURIComponent(item.key)}`,
+          { cache: "no-store" },
+        );
+        if (!response.ok) throw new Error(`premium ${response.status}`);
+        const data = await response.json() as Premium;
+        if (!alive) return;
+        setPremium(data.available ? data : null);
+        // 正股行情由后端缓存 60 秒；这里只刷新合约侧溢价，5 秒足够。
+        timer = window.setTimeout(load, data.available ? 5000 : 60000);
+      } catch {
+        if (alive) timer = window.setTimeout(load, 60000);
+      }
+    };
+    void load();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [item.key, item.market, item.source]);
+
+  useEffect(() => {
     const controller = new AbortController();
     let timer: number;
     let historySource = "";
@@ -434,6 +482,26 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
         <strong className="chart-sym">{displaySymbol(item)}</strong>
         <small>{interval}</small>
         <b className="quote-price">{fmtPrice(tick?.price)}</b>
+        {premium?.available && premium.premium_pct != null && (
+          <span
+            className={`quote-premium ${premium.premium_pct >= 0 ? "up" : "down"}`}
+            title={[
+              `正股 ${premium.yahoo} ${premium.stock_price ?? "—"} ${premium.currency ?? ""}`,
+              `汇率 ${premium.fx_pair || "USD"} ${premium.fx_rate ?? "—"}`,
+              premium.price_mode === "local"
+                ? `正股基准 ${fmtPrice(premium.stock_usdt)} ${premium.currency ?? ""}`
+                : `正股换算 ${fmtPrice(premium.stock_usdt)} USDT`,
+              `标记 ${fmtPrice(premium.mark_price)}`,
+              `指数 ${fmtPrice(premium.index_price)}`,
+              `指数溢价 ${fmtPct(premium.index_premium_pct)}`,
+              `合约基差 ${fmtPct(premium.basis_pct)}`,
+              `资金费率 ${premium.funding_rate != null ? `${(premium.funding_rate * 100).toFixed(4)}%` : "—"}`,
+              premium.delay_note || "",
+            ].filter(Boolean).join("\n")}
+          >
+            正股溢价 {fmtPct(premium.premium_pct)}
+          </span>
+        )}
         <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
         <div className="chart-menu-buttons">
           {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}

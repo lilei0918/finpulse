@@ -604,6 +604,7 @@ button { font-weight: 500; }
 .quote-head { flex: none; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; padding: 7px 9px; border-bottom: 1px solid var(--line); font: 11px var(--mono); font-variant-numeric: tabular-nums; user-select: none; }
 .quote-head small { color: var(--muted); }
 .quote-price { color: var(--text); font-size: calc(14px * var(--font-scale)); }
+.quote-premium { font-size: calc(9px * var(--font-scale)); padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; cursor: help; white-space: nowrap; }
 .chart-menu-buttons { margin-left: auto; }
 .chart-menu-buttons button { font-family: var(--ui); }
 .chart-status { display: flex; gap: 6px; align-items: center; min-height: 15px; padding: 1px 9px; color: var(--muted); font: 10px var(--mono); }

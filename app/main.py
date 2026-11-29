@@ -24,6 +24,7 @@ from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .paths import web_dist
+from .premium import premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import FuturesKlines
@@ -647,6 +648,23 @@ async def api_coin_info():
         "updated": getattr(app.state, "coin_info_ts", 0),
         "items": getattr(app.state, "coin_info", {}),
     })
+
+
+@app.get("/api/premium")
+async def api_premium(key: str):
+    """TradFi 永续相对 Yahoo 正股/汇率的溢价（参考指标，正股行情可能延迟）。"""
+    store: SnapshotStore = app.state.store
+    item = store.config.items.get(key)
+    if item is None:
+        return JSONResponse({"available": False, "reason": "unknown_key"}, status_code=404)
+    if item.market != "us_perp" or item.source != "binance_tradifi":
+        return JSONResponse({"available": False, "reason": "not_tradfi"})
+    try:
+        tick = store.get_tick(key)
+        return JSONResponse(await premium_for(item, tick))
+    except Exception as exc:  # noqa: BLE001 - 备用指标失败不影响行情
+        log.warning("溢价计算失败 %s: %r", key, exc)
+        return JSONResponse({"available": False, "reason": type(exc).__name__})
 
 
 @app.get("/api/logo/{base}")
