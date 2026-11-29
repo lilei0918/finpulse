@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -33,12 +34,38 @@ class NewsCollector:
         self.started_at = _now()
         self.archive_stats: dict[str, int] = {}
         self._last_prune = 0.0
+        self._init_done = threading.Event()
+        self._init_thread: threading.Thread | None = None
+        self._init_error: BaseException | None = None
 
     # ---------------------------------------------------------------- lifecycle
+    def _init_worker(self) -> None:
+        """归档导入 + 首次清理放到独立线程；shutdown 可等待它真正退出。"""
+        try:
+            self.archive_stats = self.store.import_archive()
+            self.store.prune()
+            self._last_prune = time.monotonic()
+        except BaseException as exc:  # noqa: BLE001 - 交给 start() 重新抛出
+            self._init_error = exc
+        finally:
+            self._init_done.set()
+
     async def start(self) -> None:
-        self.archive_stats = await asyncio.to_thread(self.store.import_archive)
-        await asyncio.to_thread(self.store.prune)
-        self._last_prune = time.monotonic()
+        self._init_done.clear()
+        self._init_thread = threading.Thread(
+            target=self._init_worker, name="tboard-news-init", daemon=True,
+        )
+        self._init_thread.start()
+        try:
+            while not self._init_done.is_set():
+                await asyncio.sleep(0.02)
+        except asyncio.CancelledError:
+            # asyncio.to_thread 的任务取消不会终止底层线程；等它读完归档，
+            # lifespan 才能安全关闭 SQLite 连接。
+            await asyncio.to_thread(self._init_done.wait)
+            raise
+        if self._init_error is not None:
+            raise self._init_error
         log.info("资讯归档导入完成: %s", self.archive_stats)
         self._task = asyncio.create_task(self._run(), name="tboard-news")
 
@@ -48,6 +75,8 @@ class NewsCollector:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task
+        if self._init_thread is not None and self._init_thread.is_alive():
+            await asyncio.to_thread(self._init_thread.join)
 
     # ------------------------------------------------------------------ loop
     async def _run(self) -> None:

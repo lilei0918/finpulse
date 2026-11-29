@@ -48,6 +48,145 @@ def test_five_minute_change_from_backend_history(monkeypatch):
     assert store.snapshot()["ticks"]["BTCUSDT.PERP"]["extra"]["change_5m"] == pytest.approx(10.0)
 
 
+def test_five_minute_same_millisecond_uses_last_base(monkeypatch):
+    now = [2_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=100.0))
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=105.0))
+    now[0] += 300_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=110.0))
+
+    # 同一毫秒的最后一笔才是五分钟基准，不能让前面 100 的样本抢先。
+    assert store._ticks[key].extra["change_5m"] == pytest.approx((110.0 / 105.0 - 1) * 100)
+
+
+@pytest.mark.parametrize("delta,expected", [
+    (300_000, 10.0),
+    (330_000, 10.0),
+    (330_001, None),
+])
+def test_five_minute_exact_window_boundaries(monkeypatch, delta, expected):
+    now = [3_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=100.0))
+    now[0] += delta
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=110.0))
+    value = store._ticks[key].extra.get("change_5m")
+    if expected is None:
+        assert value is None
+    else:
+        assert value == pytest.approx(expected)
+
+
+def test_five_minute_gap_and_metric_only_update(monkeypatch):
+    now = [4_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=100.0))
+
+    # 只有指标、没有价格：不应推进 5m 历史。
+    now[0] += 300_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", extra={"funding_rate": 0.0001}))
+    assert "change_5m" not in store._ticks[key].extra
+
+    now[0] += 1_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=110.0))
+    assert store._ticks[key].extra["change_5m"] == pytest.approx(10.0)
+
+    # 断流超过 6 分钟：旧样本已被淘汰，不产生新的 5m 值。
+    # 与旧实现一致，上一笔有效值保留到下一次有效更新，不主动删除。
+    now[0] += 400_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=120.0))
+    assert store._ticks[key].extra["change_5m"] == pytest.approx(10.0)
+
+
+def test_remove_and_readd_keeps_five_minute_history(monkeypatch):
+    now = [5_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=100.0))
+    store.remove_item(key)
+    now[0] += 300_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=110.0))
+    assert store._ticks[key].extra["change_5m"] == pytest.approx(10.0)
+
+
+def test_low_frequency_history_is_compacted(monkeypatch):
+    now = [6_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+    for i in range(1_000):
+        now[0] += 1_000
+        store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                               market="crypto", price=100.0 + i * 0.01))
+    # 6 分钟窗口约 360 个样本；压缩允许在 1–2 倍窗口之间摆动。
+    assert len(store._price_history[key]) <= 720
+
+
+def test_clock_rollback_matches_legacy_scan(monkeypatch):
+    """回拨后下一笔顺时更新不能跳过队首本应终止扫描的样本。"""
+    now = [1_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=100.0))
+    now[0] = 900_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=105.0))
+    now[0] = 1_200_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=110.0))
+    # 旧实现从队首 1,000,000 起第一个样本已 > five_ago(900,000)，因此无基准。
+    assert "change_5m" not in store._ticks[key].extra
+    assert store.snapshot()["ticks"][key]["extra"].get("change_5m") is None
+
+
+def test_clock_rollback_keeps_legacy_behavior_for_later_ticks(monkeypatch):
+    """回拨造成的乱序会一直保留，后续更新仍按旧实现的队首扫描。"""
+    now = [2_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+    expected = None
+    for ts, price, want in (
+        (2_000_000, 100.0, None),
+        (1_900_000, 101.0, None),
+        (2_300_000, 102.0, None),
+        (2_600_000, 103.0, pytest.approx((103.0 / 102.0 - 1) * 100)),
+        (2_900_000, 104.0, pytest.approx((104.0 / 103.0 - 1) * 100)),
+    ):
+        now[0] = ts
+        store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                               market="crypto", price=price))
+        if want is not None:
+            expected = want
+        value = store._ticks[key].extra.get("change_5m")
+        if expected is None:
+            assert value is None
+        else:
+            assert value == expected
+
+
 def test_stale_when_old():
     store = SnapshotStore(make_config())
     store.update_tick(Tick(key="BTCUSDT.PERP", source="binance_futures", symbol="BTCUSDT",

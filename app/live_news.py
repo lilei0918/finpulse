@@ -152,6 +152,9 @@ class OneMsNews:
             return
         self.baseline_ms = int(time.time() * 1000) - STARTUP_GRACE_MS
         await self._fetch_recent()
+        # 首拉期间已连接的窗口只拿到空快照；完成后补发一次完整历史。
+        # 快照类型不会被 Telegram 处理，历史消息也不会逐条重放。
+        await self.broadcast(self.snapshot())
         self._task = asyncio.create_task(self._run(), name="1ms-news")
         log.info("1ms.news 实时消息已启动")
 
@@ -352,6 +355,7 @@ class EqnNews:
     async def start(self) -> None:
         self.baseline_ms = int(time.time() * 1000) - STARTUP_GRACE_MS
         await self._fetch_recent()
+        await self.broadcast(self.snapshot())
         self._task = asyncio.create_task(self._run(), name="eqn-news-ws")
         self._poll_task = asyncio.create_task(self._poll(), name="eqn-news-poll")
         log.info("EquationNews 实时消息已启动")

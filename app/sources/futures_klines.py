@@ -5,6 +5,7 @@ import io
 import logging
 import time
 import zipfile
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -15,6 +16,10 @@ from .binance_ws import BinanceWSConnection, ConnState
 log = logging.getLogger(__name__)
 ARCHIVE = "https://data.binance.vision/data/futures/um"
 DAY = timedelta(days=1)
+# 进程内归档缓存：闲置 feed 退出后仍可复用，但总条目和单图历史都有上限。
+MAX_CACHE_ENTRIES = 64
+MAX_HISTORY_BARS = 20_000
+MISSING_RETRY_S = (60, 120, 300, 600)
 
 
 def period_start(timestamp: int, interval: str) -> int:
@@ -65,32 +70,169 @@ def archive_parts(interval: str, today: date):
     return parts
 
 
+class FeedCache:
+    """单个 (symbol, interval) 的归档缓存，可在 feed 闲置退出后复用。"""
+
+    def __init__(self) -> None:
+        self.loaded_parts: set[tuple[str, str, str]] = set()
+        # 404 只代表“此刻还没发布”，保留有限重试，而不是永久跳过。
+        self.missing: dict[tuple[str, str, str], tuple[int, float]] = {}
+        self.history: dict[int, list] = {}
+        self.last_used = time.monotonic()
+
+    def retry_allowed(self, part: tuple[str, str, str], now: float) -> bool:
+        entry = self.missing.get(part)
+        return entry is None or entry[1] <= now
+
+    def note_missing(self, part: tuple[str, str, str], now: float) -> None:
+        attempts = self.missing.get(part, (0, 0.0))[0] + 1
+        delay = MISSING_RETRY_S[min(attempts - 1, len(MISSING_RETRY_S) - 1)]
+        self.missing[part] = (attempts, now + delay)
+
+    def note_loaded(self, part: tuple[str, str, str]) -> None:
+        self.loaded_parts.add(part)
+        self.missing.pop(part, None)
+
+    def prune(self, parts: list[tuple[str, str, str]]) -> None:
+        """只保留当前窗口内的分片状态，避免日/月滚动后无限增长。"""
+        keep = set(parts)
+        self.loaded_parts.intersection_update(keep)
+        for part in list(self.missing):
+            if part not in keep:
+                del self.missing[part]
+
+
 class FuturesKlines:
     def __init__(self, client: httpx.AsyncClient):
         self.client = client
         self.feeds = {}
+        # 进程内复用：feed 因空闲回收后再次打开同一图不必重下全部分片。
+        self.cache: OrderedDict[tuple[str, str], FeedCache] = OrderedDict()
+        self.max_cache_entries = MAX_CACHE_ENTRIES
+        self.clock = time.monotonic
         self.downloads = asyncio.Semaphore(6)
+        # 轻量诊断累计值：便于 T3/T7 区分下载等待、ZIP/CSV 解析和请求数。
+        self.stats = {"requests": 0, "download_s": 0.0, "parse_s": 0.0,
+                      "missing": 0, "errors": 0}
+
+    def cache_for(self, symbol, interval) -> FeedCache:
+        key = (symbol, interval)
+        cache = self.cache.get(key)
+        if cache is not None:
+            cache.last_used = self.clock()
+            self.cache.move_to_end(key)
+            return cache
+        self._evict_inactive()
+        cache = FeedCache()
+        self.cache[key] = cache
+        return cache
+
+    def _evict_inactive(self) -> None:
+        """容量满时淘汰最久未用的非活跃图；活跃图永远保留。"""
+        if len(self.cache) < self.max_cache_entries:
+            return
+        active = set(self.feeds)
+        for key in list(self.cache):
+            if len(self.cache) < self.max_cache_entries:
+                break
+            if key not in active:
+                self.cache.pop(key, None)
+
+    @staticmethod
+    def trim_history(cache: FeedCache) -> None:
+        extra = len(cache.history) - MAX_HISTORY_BARS
+        if extra <= 0:
+            return
+        for key in sorted(cache.history)[:extra]:
+            del cache.history[key]
+
+    @staticmethod
+    def prune_cache(cache: FeedCache, interval: str,
+                    today: date | None = None) -> list[tuple[str, str, str]]:
+        """返回当前分片窗口，并淘汰窗口外的状态。
+
+        月初的月度 ZIP 可能尚未发布；此时保留上个月已加载的日文件，
+        避免刚跨月就丢掉整月历史。等月度分片成功后再正常淘汰。
+        """
+        today = today or datetime.now(timezone.utc).date()
+        parts = archive_parts(interval, today)
+        keep = set(parts)
+        prev = today.replace(day=1) - DAY
+        prev_stamp = prev.strftime("%Y-%m")
+        for part in cache.loaded_parts:
+            source, frequency, stamp = part
+            if frequency != "daily":
+                continue
+            try:
+                day = date.fromisoformat(stamp)
+            except ValueError:
+                continue
+            if (day.year, day.month) != (prev.year, prev.month):
+                continue
+            if (source, "monthly", prev_stamp) not in cache.loaded_parts:
+                keep.add(part)
+        cache.prune(list(keep))
+        return parts
+
+    @staticmethod
+    def _parse(content: bytes) -> list:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            with archive.open(archive.namelist()[0]) as f:
+                return [[int(r[0]), *map(float, r[1:6])] for r in csv.reader(io.TextIOWrapper(f))
+                        if len(r) >= 6 and r[0].isdigit()]
 
     async def _read(self, symbol, interval, frequency, stamp):
+        """返回 (rows, status)。status: ok / missing(404) / error(可重试)。"""
         url = f"{ARCHIVE}/{frequency}/klines/{symbol}/{interval}/{symbol}-{interval}-{stamp}.zip"
+        t0 = time.perf_counter()
+        self.stats["requests"] += 1
         try:
             async with self.downloads:
                 response = await self.client.get(url)
+            self.stats["download_s"] += time.perf_counter() - t0
             if response.status_code == 404:
-                return []
+                self.stats["missing"] += 1
+                return [], "missing"
             response.raise_for_status()
-            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-                with archive.open(archive.namelist()[0]) as f:
-                    return [[int(r[0]), *map(float, r[1:6])] for r in csv.reader(io.TextIOWrapper(f))
-                            if len(r) >= 6 and r[0].isdigit()]
-        except (httpx.HTTPError, OSError, ValueError, zipfile.BadZipFile) as exc:
-            log.debug("K线归档读取失败 %s: %s", url, exc)
-            return []
+            content = response.content
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            self.stats["download_s"] += time.perf_counter() - t0
+            self.stats["errors"] += 1
+            log.debug("K线归档下载失败 %s: %s", url, exc)
+            return [], "error"
+        t0 = time.perf_counter()
+        try:
+            # ZIP/CSV 解析放到线程池，避免 136 个分片同时解析时阻塞事件循环。
+            rows = await asyncio.to_thread(self._parse, content)
+            self.stats["parse_s"] += time.perf_counter() - t0
+            return rows, "ok"
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            self.stats["parse_s"] += time.perf_counter() - t0
+            self.stats["errors"] += 1
+            log.debug("K线归档解析失败 %s: %s", url, exc)
+            return [], "error"
 
-    async def history(self, symbol, interval):
-        parts = archive_parts(interval, datetime.now(timezone.utc).date())
-        files = await asyncio.gather(*(self._read(symbol, *part) for part in parts))
-        return {r[0]: r for rows in files for r in rows}
+    async def history(self, symbol, interval, cache: FeedCache | None = None,
+                      *, today: date | None = None):
+        cache = cache if cache is not None else FeedCache()
+        parts = archive_parts(interval, today or datetime.now(timezone.utc).date())
+        now = self.clock()
+        pending = [
+            part for part in parts
+            if part not in cache.loaded_parts and cache.retry_allowed(part, now)
+        ]
+        if not pending:
+            return {}
+        files = await asyncio.gather(*(self._read(symbol, *part) for part in pending))
+        rows: list = []
+        for part, (part_rows, status) in zip(pending, files):
+            if status == "ok":
+                cache.note_loaded(part)
+                rows.extend(part_rows)
+            elif status == "missing":
+                # 404 可能是上游尚未发布；按有限退避重试，成功分片仍零重复下载。
+                cache.note_missing(part, now)
+        return {r[0]: r for r in rows}
 
     async def bars(self, symbol, interval, limit):
         key = (symbol, interval)
@@ -115,7 +257,10 @@ class ContractFeed:
         self.owner = owner
         self.symbol = symbol
         self.interval = interval
-        self.history = {}
+        self.cache = owner.cache_for(symbol, interval) if owner is not None else FeedCache()
+        # 历史/已加载分片来自进程内缓存，feed 退出后仍可复用。
+        self.history = self.cache.history
+        self.loaded_parts = self.cache.loaded_parts
         self.live = {}
         self.last_use = time.monotonic()
         self.ready = asyncio.Event()
@@ -134,10 +279,20 @@ class ContractFeed:
     async def maintain(self):
         try:
             while True:
-                history = await self.owner.history(self.symbol, self.interval)
-                self.history.update(history)
+                self.cache.last_used = self.owner.clock()
+                history = await self.owner.history(
+                    self.symbol, self.interval, self.cache,
+                )
+                if history:
+                    self.cache.history.update(history)
+                self.owner.trim_history(self.cache)
+                # 日/月滚动后丢弃窗口外状态，容量始终有界。
+                parts = self.owner.prune_cache(self.cache, self.interval)
                 self.ready.set()
-                for _ in range(30 if history else 1):
+                has_pending = any(part not in self.loaded_parts for part in parts)
+                # 有新数据且没有待重试分片时，30 分钟内不必再扫归档；
+                # 404/失败分片保持每分钟巡检（实际请求由退避间隔控制）。
+                for _ in range(30 if history and not has_pending else 1):
                     await asyncio.sleep(60)
                     if time.monotonic() - self.last_use > 120:
                         return

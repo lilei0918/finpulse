@@ -7,8 +7,9 @@ import type { Alert, MetaItem } from "./types";
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
 export const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "24H", "1w": "1W", "1M": "1M", "1y": "1Y" };
-// 日内短周期默认只取 5000 根，长周期才拉全历史（上限 20000）。
-const INTRADAY_FAST = new Set(["1m", "3m", "5m"]);
+// 日内周期默认只取 5000 根，长周期才拉全历史（上限 20000）。
+// 15m 默认图也在此列：20k 根会让四图暖重载的传输/解析/绘制多花约 250ms。
+const INTRADAY_FAST = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h"]);
 const KLINE_LIMIT = 20000;
 const INTRADAY_LIMIT = 5000;
 type Candle = {
@@ -84,6 +85,8 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
   const candleMapRef = useRef<Map<number, Candle>>(new Map());
   const candleListRef = useRef<Candle[]>([]);
   const hoverTimeRef = useRef<number | null>(null);
+  const selectionRef = useRef("");
+  selectionRef.current = `${item.key}|${interval}`;
   const [retry, setRetry] = useState(0);
   const linesRef = useRef<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -380,6 +383,49 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
     ? `${(Number(funding) * 100).toFixed(4)}%`
     : "—";
 
+  const toggleShowAll = async () => {
+    if (showAll) {
+      chartRef.current?.timeScale().applyOptions({ barSpacing: 6, rightOffset: 5 });
+      chartRef.current?.timeScale().scrollToRealTime();
+      setShowAll(false);
+      return;
+    }
+    // 日内默认只取 5000 根；用户主动“全部”时再补一次完整历史。
+    const list = candleListRef.current;
+    if (INTRADAY_FAST.has(interval) && list.length && list.length < KLINE_LIMIT) {
+      const selection = `${item.key}|${interval}`;
+      setLoading(true);
+      try {
+        const result = await fetchKlines(item, interval, KLINE_LIMIT);
+        if (selectionRef.current !== selection) return;
+        const data: Candle[] = result.bars.map((r) => ({
+          time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2],
+          low: +r[3], close: +r[4], volume: +r[5],
+        }));
+        if (data.length > list.length && candleRef.current && volRef.current) {
+          const p = palette(useApp.getState().theme);
+          candleRef.current.setData(data as any);
+          volRef.current.setData(data.map((d) => ({
+            time: d.time as any, value: d.volume,
+            color: d.close >= d.open ? `${p.up}66` : `${p.down}66`,
+          })));
+          candleListRef.current = data;
+          candleMapRef.current = new Map(data.map((d) => [d.time, d]));
+          updateMaSeries(data);
+          setLatest(data[data.length - 1] || null);
+          setFeedSource(result.source);
+          setFeedCache(result.cache);
+        }
+      } catch {
+        // 完整历史补拉失败时仍展示已加载区间。
+      } finally {
+        setLoading(false);
+      }
+    }
+    chartRef.current?.timeScale().fitContent();
+    setShowAll(true);
+  };
+
   return (
     <div className="chart-panel">
       <div className="quote-head" onDoubleClick={e => {
@@ -403,16 +449,7 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
           >MA{def.period}</button>
         ))}
         <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
-        <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => {
-          if (!showAll) {
-            chartRef.current?.timeScale().fitContent();
-            setShowAll(true);
-          } else {
-            chartRef.current?.timeScale().applyOptions({ barSpacing: 6, rightOffset: 5 });
-            chartRef.current?.timeScale().scrollToRealTime();
-            setShowAll(false);
-          }
-        }}>全部</button>
+        <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
       </div>}
       {menu === "详情" && <div className="chart-stats chart-details">
         <span className="cs-item"><i>24h量</i><em>{turnover != null ? `$${fmtCompact(turnover)}` : "—"}</em></span>

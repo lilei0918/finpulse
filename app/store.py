@@ -11,8 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections import deque
-from typing import Any, Optional
+from typing import Any
 
 from .config import METRIC_FRESHNESS_MS, MARKET_FRESHNESS_MS, AppConfig
 from .models import (
@@ -38,7 +37,13 @@ class SnapshotStore:
         self._lock = threading.Lock()
         self._ticks: dict[str, Tick] = {}
         self._sources: dict[str, SourceStatus] = {}
-        self._price_history: dict[str, deque[tuple[int, float]]] = {}
+        # 五分钟历史用 list + 头/基准下标，而不是每笔都从队首扫描。
+        self._price_history: dict[str, list[tuple[int, float]]] = {}
+        self._price_head: dict[str, int] = {}
+        self._price_base_index: dict[str, int] = {}
+        self._price_last_ts: dict[str, int] = {}
+        # 时钟回拨会让历史不再按时间单调；此后必须和旧实现一样逐笔扫描。
+        self._price_unsorted: dict[str, bool] = {}
         self._version = 0
 
     # ---------------- 写入（线程安全）----------------
@@ -80,25 +85,65 @@ class SnapshotStore:
         """维护最近 6 分钟价格，算出稳定的 5m 涨跌幅。
 
         放到后端做，页面刷新/重启窗口后不必重新等 5 分钟。
+
+        历史按时间单调追加；头和五分钟基准各用一个下标单向推进，单笔更新
+        摊销 O(1)。一旦系统时钟回拨导致乱序，后续退回线性扫描，行为和旧实现一致。
         """
         price = tick.price
         if price is None or price <= 0:
             return
-        hist = self._price_history.setdefault(tick.key, deque())
+        hist = self._price_history.get(tick.key)
+        if hist is None:
+            hist = self._price_history[tick.key] = []
+        last_ts = self._price_last_ts.get(tick.key)
+        if last_ts is not None and ts < last_ts:
+            # 一次回拨之后队列不再有序，下标推进不再成立。
+            self._price_unsorted[tick.key] = True
         hist.append((ts, float(price)))
+
         # 保留 6 分钟，既够找 5 分钟基准，又不会无限增长。
         cutoff = ts - 360_000
-        while hist and hist[0][0] < cutoff:
-            hist.popleft()
+        head = self._price_head.get(tick.key, 0)
+        while head < len(hist) and hist[head][0] < cutoff:
+            head += 1
+
         five_ago = ts - 300_000
-        base: tuple[int, float] | None = None
-        for sample_ts, sample_price in hist:
-            if sample_ts <= five_ago:
-                base = (sample_ts, sample_price)
-            else:
-                break
-        if base is not None and 300_000 <= ts - base[0] <= 330_000 and base[1] > 0:
-            tick.extra["change_5m"] = (float(price) / base[1] - 1) * 100
+        base_i = self._price_base_index.get(tick.key, head)
+        if self._price_unsorted.get(tick.key):
+            # 与旧实现逐笔一致：从队首找到第一个 > five_ago 的样本即停止。
+            base_i = head
+            found = -1
+            i = head
+            while i < len(hist):
+                if hist[i][0] <= five_ago:
+                    found = i
+                else:
+                    break
+                i += 1
+            if found >= 0:
+                base_i = found
+        else:
+            if base_i < head:
+                base_i = head
+            if base_i >= len(hist):
+                base_i = len(hist) - 1
+            while base_i + 1 < len(hist) and hist[base_i + 1][0] <= five_ago:
+                base_i += 1
+        self._price_base_index[tick.key] = base_i
+        self._price_last_ts[tick.key] = ts
+
+        if base_i < len(hist):
+            base_ts, base_price = hist[base_i]
+            if base_ts <= five_ago and 300_000 <= ts - base_ts <= 330_000 and base_price > 0:
+                tick.extra["change_5m"] = (float(price) / base_price - 1) * 100
+
+        # 低频时 head 也可能缓慢增长；按已淘汰比例/剩余规模做摊销压缩。
+        if head > 256 and (head * 2 > len(hist) or len(hist) - head < 512):
+            del hist[:head]
+            base_i = max(0, base_i - head)
+            self._price_base_index[tick.key] = base_i
+            head = 0
+        self._price_head[tick.key] = head
 
     def update_status(self, status: SourceStatus) -> None:
         with self._lock:

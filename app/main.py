@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import re
+import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -106,6 +107,54 @@ def _schedule_news_reindex(news_store) -> None:
             log.warning("重建资讯索引失败: %s", exc)
 
     _reindex_task = asyncio.create_task(_run())
+
+
+async def _open_news_store():
+    """在线程中打开 SQLite；构造器会设置 PRAGMA/建索引，不能阻塞事件循环。
+
+    取消时等待线程真正结束；若连接已建成则先关闭，避免持锁库或 fd 泄漏。
+    """
+    outcome: dict = {}
+    done = threading.Event()
+
+    def worker() -> None:
+        try:
+            outcome["store"] = NewsStore()
+        except BaseException as exc:  # noqa: BLE001 - 交回 async 侧处理
+            outcome["error"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=worker, name="tboard-news-open", daemon=True).start()
+    try:
+        while not done.is_set():
+            await asyncio.sleep(0.02)
+    except asyncio.CancelledError:
+        await asyncio.to_thread(done.wait)
+        store = outcome.get("store")
+        if store is not None:
+            await asyncio.to_thread(store.close)
+        raise
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["store"]
+
+
+def _note_news_watchlist_change(state, news_store) -> None:
+    """自选变动后安排索引重建；资讯库未就绪时先记下待办。"""
+    if news_store is None:
+        return
+    if getattr(state, "news_ready", False):
+        _schedule_news_reindex(news_store)
+    else:
+        state.news_reindex_pending = True
+
+
+async def _drain_pending_news_reindex(state, news_store) -> None:
+    """资讯就绪前新增的自选，在同一次启动内补跑索引重建。"""
+    while getattr(state, "news_reindex_pending", False):
+        state.news_reindex_pending = False
+        await asyncio.to_thread(news_store.reindex_symbols)
 
 
 async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
@@ -232,15 +281,9 @@ async def lifespan(app: FastAPI):
     cfg = load_config()
     store = SnapshotStore(cfg)
     app.state.store = store
-    app.state.sources = build_sources(cfg, store)
 
-    for src in app.state.sources:
-        try:
-            await src.start(store.update_tick)
-        except Exception as e:  # noqa: BLE001
-            log.error("数据源 %s 启动失败（不影响其他源）: %s", src.name, e)
-
-    log.info("已启动 %d 个数据源", len(app.state.sources))
+    # 行情与 WebSocket 先就绪；资讯（1ms/EQN/归档/RSS）在后台初始化，
+    # 不阻塞 /healthz 和第一个行情快照。
     app.state.http = httpx.AsyncClient(timeout=15)
     app.state.contract_klines = FuturesKlines(app.state.http)
     app.state.contract_retry_at = 0
@@ -248,6 +291,15 @@ async def lifespan(app: FastAPI):
     app.state.binance_ban_until = 0
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
+
+    app.state.sources = build_sources(cfg, store)
+    for src in app.state.sources:
+        try:
+            await src.start(store.update_tick)
+        except Exception as e:  # noqa: BLE001
+            log.error("数据源 %s 启动失败（不影响其他源）: %s", src.name, e)
+
+    log.info("已启动 %d 个数据源", len(app.state.sources))
 
     app.state.telegram = TelegramNotifier(app.state.http)
     await app.state.telegram.start()
@@ -258,39 +310,64 @@ async def lifespan(app: FastAPI):
         if notifier is not None:
             notifier.handle(payload)
 
-    app.state.live_news = OneMsNews(app.state.http, push_news)
-    await app.state.live_news.start()
-    app.state.eqn_news = EqnNews(app.state.http, push_news)
-    await app.state.eqn_news.start()
+    app.state.live_news = None
+    app.state.eqn_news = None
+    app.state.news_store = None
+    app.state.news_collector = None
+    app.state.news_ready = False
+    app.state.news_ready_epoch = 0.0
+    app.state.news_reindex_pending = False
 
     app.state.alert_engine = AlertEngine(store, manager.broadcast)
     await app.state.alert_engine.start()
     log.info("提醒引擎已启动: %s", alert_store.path())
 
-    # 个股资讯：本地归档（TradingNews/archive）+ 实时 RSS/财联社
-    app.state.news_store = None
-    app.state.news_collector = None
-    news_store = None
-    try:
-        news_store = NewsStore()
-        collector = NewsCollector(news_store)
-        await collector.start()          # 内含归档导入 + 后台轮询任务
-        app.state.news_store = news_store
-        app.state.news_collector = collector
-        log.info("资讯服务已启动: %s", news_store.db_path)
-    except Exception as e:  # noqa: BLE001 - 资讯失败不影响行情
-        log.exception("资讯服务启动失败（行情不受影响）: %s", e)
-        if news_store is not None:
-            news_store.close()
-
     task = asyncio.create_task(_broadcaster(store), name="broadcaster")
     coin_task = asyncio.create_task(_coin_info_loop(app), name="coin-info")
+
+    async def init_news() -> None:
+        """并行初始化实时资讯与本地资讯库；任一部分失败都不影响行情。"""
+        live = OneMsNews(app.state.http, push_news)
+        eqn = EqnNews(app.state.http, push_news)
+        app.state.live_news = live
+        app.state.eqn_news = eqn
+
+        async def start_collector() -> None:
+            try:
+                # 构造 SQLite 也会建表/设 PRAGMA；放到可等待退出的线程里。
+                news_store = await _open_news_store()
+                collector = NewsCollector(news_store)
+                # 先挂到 state，关闭时才能停止/等待工作线程。
+                app.state.news_store = news_store
+                app.state.news_collector = collector
+                await collector.start()      # 归档导入 + prune + 后台轮询任务
+                # 启动窗口内新增的自选可能在归档导入之后才写入别名表；
+                # 这里同步补跑，保证同一次启动内历史文章即可查询。
+                await _drain_pending_news_reindex(app.state, news_store)
+                app.state.news_ready_epoch = time.time()
+                app.state.news_ready = True
+                if app.state.news_reindex_pending:
+                    _schedule_news_reindex(news_store)
+                log.info("资讯服务已启动: %s", news_store.db_path)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - 资讯失败不影响行情
+                log.exception("资讯服务启动失败（行情不受影响）: %s", e)
+
+        jobs = [("1ms", live.start()), ("eqn", eqn.start()), ("local", start_collector())]
+        results = await asyncio.gather(*(coro for _, coro in jobs), return_exceptions=True)
+        for (name, _), result in zip(jobs, results):
+            if isinstance(result, Exception) and not isinstance(result, asyncio.CancelledError):
+                log.warning("资讯子任务 %s 初始化异常: %s", name, result)
+
+    news_task = asyncio.create_task(init_news(), name="news-init")
     try:
         yield
     finally:
         task.cancel()
         coin_task.cancel()
-        await asyncio.gather(task, coin_task, return_exceptions=True)
+        news_task.cancel()
+        await asyncio.gather(task, coin_task, news_task, return_exceptions=True)
         if getattr(app.state, "alert_engine", None) is not None:
             await app.state.alert_engine.stop()
         if getattr(app.state, "live_news", None) is not None:
@@ -299,10 +376,13 @@ async def lifespan(app: FastAPI):
             await app.state.eqn_news.stop()
         if getattr(app.state, "telegram", None) is not None:
             await app.state.telegram.stop()
-        if app.state.news_collector is not None:
+        if getattr(app.state, "news_collector", None) is not None:
             await app.state.news_collector.stop()
-        if app.state.news_store is not None:
-            app.state.news_store.close()
+        if getattr(app.state, "news_store", None) is not None:
+            # close() 自带锁；放到线程里，确保归档导入等 SQLite 工作线程
+            # 退出后再关闭连接，也不阻塞事件循环。
+            await asyncio.to_thread(app.state.news_store.close)
+        app.state.news_ready = False
         await app.state.contract_klines.close()
         await app.state.http.aclose()
         for src in reversed(app.state.sources):
@@ -730,8 +810,7 @@ async def api_watchlist_add(payload: dict):
         ticker = item.symbol[:-4] if item.symbol.endswith("USDT") else item.symbol
         register_alias(ticker, item.label, str(payload.get("name") or ""))
         news_store = getattr(app.state, "news_store", None)
-        if news_store is not None:
-            _schedule_news_reindex(news_store)
+        _note_news_watchlist_change(app.state, news_store)
 
     await _broadcast_watchlist(store)
     return JSONResponse({"ok": True, "key": key, "in_watchlist": True,
@@ -884,7 +963,7 @@ async def api_news(symbol: str, days: int = 200, limit: int = 200,
                    offset: int = 0, q: str | None = None):
     """某只美股近 N 天资讯（来自本地 SQLite，只读）。"""
     store = getattr(app.state, "news_store", None)
-    if store is None:
+    if store is None or not getattr(app.state, "news_ready", False):
         return JSONResponse({"error": "news service unavailable", "items": []}, status_code=503)
     ticker = normalize_symbol(symbol)
     if not ticker:
@@ -903,7 +982,7 @@ async def api_news(symbol: str, days: int = 200, limit: int = 200,
 async def api_news_latest(limit: int = 50):
     """全局最新资讯（本地 RSS/SQLite），作为 1ms/EQN 推送不可用时的兜底。"""
     store = getattr(app.state, "news_store", None)
-    if store is None:
+    if store is None or not getattr(app.state, "news_ready", False):
         return JSONResponse({"items": []})
     try:
         rows = await asyncio.to_thread(store.recent, limit)
@@ -933,7 +1012,7 @@ async def api_news_latest(limit: int = 50):
 async def api_news_status():
     collector = getattr(app.state, "news_collector", None)
     store = getattr(app.state, "news_store", None)
-    if collector is None or store is None:
+    if collector is None or store is None or not getattr(app.state, "news_ready", False):
         return JSONResponse({"error": "news service unavailable"}, status_code=503)
     return JSONResponse(collector.status())
 
