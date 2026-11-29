@@ -467,6 +467,8 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
         {feedCache === "stale" && <strong>历史缓存</strong>}
         {feedSource === "binance-contract-stream" && <span className={feedCache === "stream" ? "" : "archive-status"}>{feedCache === "stream" ? "合约归档 + 实时流" : "合约历史 · 等待实时流"}</span>}
         {feedSource === "binance-spot" && <strong>现货备用</strong>}
+        {feedSource === "okx-swap" && <strong>OKX 备用</strong>}
+        {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
       </div>
       {shown && hovered && (
         <div className="chart-ohlc" title={hovered ? "光标所在 K 线" : "最新 K 线"}>

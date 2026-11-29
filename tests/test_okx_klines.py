@@ -1,0 +1,76 @@
+"""OKX 公共 K 线备用源。"""
+from __future__ import annotations
+
+import pytest
+
+from app.sources import okx_klines
+
+
+class Response:
+    def __init__(self, data):
+        self._data = data
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return {"code": "0", "data": self._data, "msg": ""}
+
+
+class FakeClient:
+    def __init__(self):
+        self.calls: list[tuple[str, dict]] = []
+
+    async def get(self, url, params=None, timeout=None):
+        params = params or {}
+        self.calls.append((url, dict(params)))
+        base = 1_800_000_000_000
+        step = 60_000
+        if url.endswith("/market/candles"):
+            count = int(params["limit"])
+            data = [[str(base - i * step), "1", "2", "0.5", "1.5", "10", "10", "15", "1"]
+                    for i in range(count)]
+            return Response(data)
+        after = int(params["after"])
+        count = int(params["limit"])
+        data = [[str(after - (i + 1) * step), "1", "2", "0.5", "1.5", "10", "10", "15", "1"]
+                for i in range(count)]
+        return Response(data)
+
+
+def test_inst_id_uses_swap_and_spot():
+    assert okx_klines.inst_id("BTCUSDT", True) == "BTC-USDT-SWAP"
+    assert okx_klines.inst_id("BTCUSDT", False) == "BTC-USDT"
+
+
+@pytest.mark.asyncio
+async def test_fetch_paginates_and_returns_ascending():
+    client = FakeClient()
+    rows = await okx_klines.fetch(client, "BTCUSDT", "1m", 350)
+    assert len(rows) == 350
+    assert [r[0] for r in rows] == sorted(r[0] for r in rows)
+    assert any(call[0].endswith("history-candles") for call in client.calls)
+
+
+@pytest.mark.asyncio
+async def test_fetch_caps_okx_history():
+    client = FakeClient()
+    rows = await okx_klines.fetch(client, "BTCUSDT", "1m", 20_000)
+    assert 0 < len(rows) <= okx_klines.MAX_BARS
+
+
+@pytest.mark.asyncio
+async def test_fetch_aggregates_unsupported_8h_from_4h():
+    client = FakeClient()
+    rows = await okx_klines.fetch(client, "BTCUSDT", "8h", 10)
+    # 4H 数据聚合成 8H 后数量减半。
+    assert 0 < len(rows) <= 5
+    assert rows[-1][0] % (8 * 3_600_000) == 0
+
+
+def test_parse_rows_uses_swap_base_volume():
+    row = okx_klines._parse_rows(
+        [["1800000000000", "1", "2", "0.5", "1.5", "99", "7", "10", "1"]],
+        "1m", True,
+    )[0]
+    assert row[:6] == [1800000000000, 1.0, 2.0, 0.5, 1.5, 7.0]

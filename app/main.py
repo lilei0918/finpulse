@@ -27,6 +27,7 @@ from .paths import web_dist
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import FuturesKlines
+from .sources.okx_klines import fetch as fetch_okx_klines
 from .sources.binance_spot import BinanceSpotSource
 from .store import SnapshotStore
 from .telegram import TelegramNotifier
@@ -166,8 +167,21 @@ async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
     return data if isinstance(data, list) else []
 
 
-async def _fallback_klines(item, symbol: str, interval: str, limit: int) -> tuple[list, str] | None:
+async def _fallback_klines(item, symbol: str, interval: str, limit: int,
+                           spot: bool = False) -> tuple[list, str] | None:
     if item is not None and item.market == "crypto":
+        # OKX 公共 K 线作为币安 REST 的跨交易所备用源。
+        try:
+            bars = await fetch_okx_klines(
+                app.state.http, symbol, interval, limit, swap=not spot)
+            if interval == "1y":
+                bars = _aggregate_yearly(bars)
+            if bars:
+                source = "okx-spot" if spot else "okx-swap"
+                log.info("OKX 备用 K 线 %s %s %s", symbol, interval, source)
+                return bars, source
+        except Exception as exc:  # noqa: BLE001
+            log.warning("OKX 备用 K 线失败 %s %s: %r", symbol, interval, exc)
         try:
             bars = await _fetch_spot_klines(symbol, "1M" if interval == "1y" else interval, limit)
             if interval == "1y":
@@ -470,6 +484,18 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     # data.binance.vision 合约归档 + fstream kline 流，保证显示合约价。
     contract_eligible = not spot and item is not None and item.source in ("binance_tradifi", "binance_futures")
     async def contract_fallback():
+        # 加密永续优先用 OKX swap：历史深度比 Binance 归档更好。
+        if item is not None and item.market == "crypto":
+            try:
+                okx_bars = await fetch_okx_klines(
+                    app.state.http, symbol, interval, limit, swap=True)
+                if interval == "1y":
+                    okx_bars = _aggregate_yearly(okx_bars)
+                if okx_bars:
+                    cache[key] = (now, okx_bars, "okx-swap")
+                    return _kline_response(okx_bars, "okx-swap", "okx")
+            except Exception as exc:  # noqa: BLE001
+                log.warning("OKX 合约备用 K 线失败 %s %s: %r", symbol, interval, exc)
         rows, live = await app.state.contract_klines.bars(symbol, interval, limit)
         if rows:
             return _kline_response(rows, "binance-contract-stream", "stream" if live else "archive")
@@ -554,7 +580,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         return await contract_fallback()
 
     # 上游失败或被限频：优先备用源
-    fallback = None if spot else await _fallback_klines(item, symbol, interval, limit)
+    fallback = await _fallback_klines(item, symbol, interval, limit, spot=spot)
     if fallback:
         fallback_bars, source = fallback
         cache[key] = (now, fallback_bars, source)
