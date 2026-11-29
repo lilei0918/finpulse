@@ -3,7 +3,7 @@ import { Bell, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Mo
 import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVALS, INTERVAL_LABEL } from "./Chart";
-import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
+import { DEFAULT_GROUP, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
 import { infoFor, TV_SLUG } from "./info";
@@ -774,10 +774,9 @@ const WatchRow = memo(function WatchRowImpl({ k, item, tick, fiveMinute, connect
 
 // 文档式列表视图：分组内以「合约 | 标的 | 价格 | 涨跌」的紧凑行展示，
 // 而不是卡片块（对应 ai-watchlist.md 的表格形态）。
-function GroupedList({ sections, pinned, selected, selectMode, assignments, watchSet, notes, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, dragEnabled = true }: {
+function GroupedList({ sections, pinned, selected, selectMode, watchSet, notes, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, dragEnabled = true }: {
   sections: WatchSection[];
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
-  assignments: Record<string, string>;
   watchSet: Set<string>;
   notes: Record<string, string>;
   hideSectionHeaders?: boolean;
@@ -845,7 +844,7 @@ function GroupedList({ sections, pinned, selected, selectMode, assignments, watc
                   selectMode={selectMode}
                   removable={removable}
                   dragEnabled={dragEnabled && !selectMode && !sort}
-                  isFav={inWatch && (assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP}
+                  isFav={inWatch}
                   inWatch={inWatch}
                   note={notes[k]}
                   onToggleFav={onToggleFav}
@@ -980,11 +979,10 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
   && a.note === b.note);
 
 // TradFi 目录：按 MD 板块分组，显示名称/简介/实时价格，并提供币安合约页直达。
-function TradFiList({ sections, notes, watchSet, assignments, onToggleFav, onToggleCollapse, onOpen, onEditNote }: {
+function TradFiList({ sections, notes, watchSet, onToggleFav, onToggleCollapse, onOpen, onEditNote }: {
   sections: WatchSection[];
   notes: Record<string, string>;
   watchSet: Set<string>;
-  assignments: Record<string, string>;
   onToggleFav: (key: string) => void;
   onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void;
@@ -1029,7 +1027,7 @@ function TradFiList({ sections, notes, watchSet, assignments, onToggleFav, onTog
                     sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
                     selected={selectedKey === k}
                     inWatch={watchSet.has(k)}
-                    isFav={watchSet.has(k) && (assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP}
+                    isFav={watchSet.has(k)}
                     note={notes[k]}
                     onToggleFav={onToggleFav}
                     onOpen={onOpen}
@@ -1077,17 +1075,20 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
       ...config,
       groups: config.groups.filter((g) => g.id !== id),
       assignments,
-      collapsed: config.collapsed.filter((gid) => gid !== id),
+      collapsed: config.collapsed.filter((gid) => gid !== id && gid !== `watch:${id}`),
     });
   };
   return (
     <div className="modal" onClick={onClose}>
       <div className="modal-panel group-manager" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><div><h3><Layers size={14} /> 自选分组</h3><span className="dim">{config.groups.length} 个分组</span></div><button className="icon-btn" onClick={onClose}><X size={14} /></button></div>
+        <div className="modal-head"><div><h3><Layers size={14} /> 收藏分组</h3><span className="dim">{config.groups.length} 个分组</span></div><button className="icon-btn" onClick={onClose}><X size={14} /></button></div>
         <div className="group-manager-actions">
           <button className="mini" onClick={() => setAdding("")}>＋ 新建分组</button>
           <button className={`mini ${config.groupView ? "on" : ""}`} onClick={() => setConfig({ ...config, groupView: !config.groupView })}>{config.groupView ? "分组视图：开" : "分组视图：关"}</button>
-          <span className="dim">批量模式下可移动标的、置顶或删除</span>
+          <span className="dim">分组只影响「收藏」页</span>
+        </div>
+        <div className="group-manager-note setting-note">
+          「收藏」是未归入自定义分组的标的。新建分组后，到收藏页点「批量」勾选标的并移动过去；删除分组时组内标的回到「收藏」。
         </div>
         <div className="group-manager-list">
           {adding !== null && (
@@ -1132,7 +1133,7 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
                 </>
               ) : (
                 <>
-                  <button className="mini" onClick={() => setRenaming({ id: g.id, name: g.name })}>重命名</button>
+                  <button className="mini" disabled={g.id === DEFAULT_GROUP} onClick={() => setRenaming({ id: g.id, name: g.name })}>重命名</button>
                   <button className="mini danger" disabled={g.id === DEFAULT_GROUP} onClick={() => remove(g.id, g.name)}>删除</button>
                 </>
               )}
@@ -1257,11 +1258,12 @@ export default function App() {
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
   const [groups, setGroups] = useState<GroupConfig>(readGroups);
-  // 「收藏」= 默认分组；「全部」= 整个自选列表（含收藏和其他分组）。
-  const favKeys = useMemo(
-    () => watchKeys.filter((k) => (groups.assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP && meta?.items[k]?.source !== "futu"),
-    [watchKeys, groups.assignments, meta],
+  // 「收藏」= 自选列表，用自定义分组展示；「全部」= 全部标的按市场/板块自动分类。
+  const watchVisibleKeys = useMemo(
+    () => watchKeys.filter((k) => meta?.items[k] && meta.items[k].source !== "futu"),
+    [watchKeys, meta],
   );
+  const watchVisibleSet = useMemo(() => new Set(watchVisibleKeys), [watchVisibleKeys]);
   const [coinInfo, setCoinInfo] = useState<Record<string, { name?: string; mcap?: number; rank?: number; vol24?: number }>>({});
   const [notes, setNotes] = useState<Record<string, string>>(() => {
     try {
@@ -1372,7 +1374,7 @@ export default function App() {
   }, [alertEvent]);
 
   const chartItems = chartKeys.map((k) => (k && meta ? meta.items[k] : undefined));
-  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => favKeys.includes(k))
+  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => watchVisibleSet.has(k))
     : tab === "all" ? allSystemKeys
     : tradfiKeys;
   const filtered = useMemo(() => {
@@ -1403,7 +1405,25 @@ export default function App() {
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
   const sections = useMemo<WatchSection[]>(() => {
     if (tab === "watch") {
-      return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
+      const ids = new Set(groups.groups.map((g) => g.id));
+      const buckets = new Map<string, string[]>(groups.groups.map((g) => [g.id, []]));
+      for (const k of filtered) {
+        const raw = groups.assignments[k];
+        const gid = raw && ids.has(raw) ? raw : DEFAULT_GROUP;
+        (buckets.get(gid) || buckets.get(DEFAULT_GROUP) || []).push(k);
+      }
+      const ordered = [...groups.groups].sort(
+        (a, b) => Number(b.id === DEFAULT_GROUP) - Number(a.id === DEFAULT_GROUP),
+      );
+      return ordered.map((g) => {
+        const id = `watch:${g.id}`;
+        return {
+          id,
+          name: g.id === DEFAULT_GROUP ? "收藏" : g.name,
+          keys: buckets.get(g.id) || [],
+          collapsed: collapsed.has(id),
+        };
+      }).filter((s) => s.keys.length > 0);
     }
     if (tab !== "all" || !meta) return [];
     const buckets = new Map<string, string[]>(ALL_CATEGORIES.map((c) => [c, []]));
@@ -1418,7 +1438,7 @@ export default function App() {
       keys.sort((a, b) => Number(ticks[b]?.extra?.turnover ?? -1) - Number(ticks[a]?.extra?.turnover ?? -1));
       return { id: `all:${name}`, name, keys, collapsed: collapsed.has(`all:${name}`) };
     }).filter((s) => s.keys.length > 0);
-  }, [tab, filtered, meta, ticks, collapsed]);
+  }, [tab, filtered, meta, ticks, collapsed, groups]);
   const flatKeys = useMemo(() => {
     if (tab !== "watch") return filtered;
     return [...filtered].sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
@@ -1457,11 +1477,11 @@ export default function App() {
     });
   }, []);
 
-  // 收藏切换：不在自选里的标的先加入自选，再按「收藏 = 默认分组」切换。
+  // 星标 = 是否在自选中。加入后默认归入「收藏」分组，分组只负责整理收藏页。
   const toggleFav = useCallback(async (key: string) => {
     const state = useApp.getState();
     if (!state.watchKeys.includes(key)) {
-      // 先乐观更新，星标和收藏数立即变化；失败再回滚。
+      // 新加入自选的标的默认进入「收藏」组。
       setGroups((prev) => {
         const assignments = { ...prev.assignments };
         delete assignments[key];
@@ -1482,19 +1502,22 @@ export default function App() {
       }
       return;
     }
-    setGroups((prev) => {
-      const assignments = { ...prev.assignments };
-      const cur = assignments[key] || DEFAULT_GROUP;
-      if (cur !== DEFAULT_GROUP) {
-        delete assignments[key];
-      } else {
-        const item = meta?.items[key];
-        const nat = item ? naturalGroupId(key, item.symbol, item.market) : null;
-        if (nat) assignments[key] = nat;
-      }
-      return { ...prev, assignments };
-    });
-  }, [meta]);
+    // 已在自选中：再点星标即移出自选。
+    useApp.setState((prev) => ({
+      watchKeys: prev.watchKeys.filter((k) => k !== key),
+      order: prev.order.filter((k) => k !== key),
+    }));
+    try {
+      await removeWatchlist(key);
+      await state.reloadWatchlist();
+      if (useApp.getState().selectedKey === key) selectKey(null);
+    } catch {
+      useApp.setState((prev) => ({
+        watchKeys: prev.watchKeys.includes(key) ? prev.watchKeys : [...prev.watchKeys, key],
+        order: prev.order.includes(key) ? prev.order : [...prev.order, key],
+      }));
+    }
+  }, [selectKey]);
 
   const toggleSelect = useCallback((key: string) => {
     setSelectedCards((prev) => {
@@ -1671,18 +1694,17 @@ export default function App() {
             </div>
             {tab === "watch" && (
               <div className="watch-tools">
-                <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
-                <button onClick={() => setGroupOpen(true)}>管理分组</button>
+                <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} title={groups.groupView ? "切换为平铺卡片" : "切换为分组列表"}><Layers size={11} /> {groups.groupView ? "分组" : "平铺"}</button>
+                <button onClick={() => setGroupOpen(true)} title="新建、重命名或删除收藏分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
-                <span className="dim">{favKeys.length} 个收藏 · 星标切换</span>
+                <span className="dim">{watchVisibleKeys.length} 个收藏 · {groups.groups.length} 个分组</span>
               </div>
             )}
             {tab === "all" && (
               <div className="watch-tools">
                 <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...ALL_CATEGORIES.map((c) => `all:${c}`)])] })}>全部折叠</button>
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>全部展开</button>
-                <button onClick={() => setGroupOpen(true)}>管理分组</button>
-                <span className="dim">{allSystemKeys.length} 个全部标的 · 按板块分类</span>
+                <span className="dim">{allSystemKeys.length} 个标的 · 按市场/板块自动分类</span>
               </div>
             )}
             {tab === "tradfi" && (
@@ -1714,10 +1736,8 @@ export default function App() {
                       pinned={pinned}
                       selected={selectedCards}
                       selectMode={bulkMode}
-                      assignments={groups.assignments}
                       watchSet={watchSet}
                       notes={notes}
-                      hideSectionHeaders
                       onToggleFav={toggleFav}
                       onEditNote={editNote}
                       onToggleSelect={toggleSelect}
@@ -1747,7 +1767,6 @@ export default function App() {
                     pinned={pinned}
                     selected={selectedCards}
                     selectMode={false}
-                    assignments={groups.assignments}
                     watchSet={watchSet}
                     notes={notes}
                     onToggleFav={toggleFav}
@@ -1764,7 +1783,6 @@ export default function App() {
                     sections={tradfiSections}
                     notes={notes}
                     watchSet={watchSet}
-                    assignments={groups.assignments}
                     onToggleFav={toggleFav}
                     onToggleCollapse={toggleTradfiCollapse}
                     onOpen={openCard}
