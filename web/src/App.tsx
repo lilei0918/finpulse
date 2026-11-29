@@ -7,7 +7,7 @@ import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, typ
 import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
 import { infoFor, TV_SLUG } from "./info";
-import { TRADFI_GROUPS, TRADFI_KEYS, tradfiItemFor } from "./tradfi";
+import { TRADFI_GROUPS, TRADFI_KEYS, tradfiGroupFor, tradfiItemFor } from "./tradfi";
 import {
   WATCH_GROUP_ORDER,
   displaySymbol,
@@ -41,8 +41,6 @@ const PRIMARY_TABS = [
   ["tradfi", "TradFi"],
 ] as const;
 
-const ALL_CATEGORIES = ["加密货币", "美股", "港股", "A股", "韩国", "盘前", "商品", "指数/外汇"];
-
 const KOREA_SYMBOLS = new Set([
   "SKHYNIX", "SAMSUNG", "SAMSUNGEM", "HANMI", "KODEX200",
   "EWY", "KORU", "CSOPSKHYNIX2L",
@@ -50,6 +48,24 @@ const KOREA_SYMBOLS = new Set([
 const COMMODITY_SYMBOLS = new Set([
   "XAU", "XAG", "COPPER", "CL", "BZ", "NATGAS", "GC", "SI", "HG", "NG", "OIL",
 ]);
+
+// 「全部」使用合并后的行业大类；TradFi 页仍保留原始细分板块。
+const TRADFI_ALL_BUCKETS: Record<string, string> = {
+  g0: "AI 硬件与半导体", g1: "AI 硬件与半导体", g2: "AI 硬件与半导体",
+  g3: "AI 硬件与半导体", g4: "AI 硬件与半导体",
+  g5: "AI 云与企业软件", g6: "AI 云与企业软件", g7: "AI 云与企业软件",
+  g8: "AI 云与企业软件",
+  g9: "互联网与消费", g12: "互联网与消费",
+  g10: "金融",
+  g11: "医疗健康",
+  g13: "工业、材料与能源", g15: "工业、材料与能源",
+  g14: "航天、国防与机器人",
+  g16: "ETF", g17: "ETF",
+};
+const TRADFI_ALL_ORDER = [
+  "AI 硬件与半导体", "AI 云与企业软件", "互联网与消费", "金融",
+  "医疗健康", "工业、材料与能源", "航天、国防与机器人", "ETF",
+];
 
 function allCategoryFor(item: MetaItem): string {
   const tag = item.tag || "";
@@ -1241,10 +1257,20 @@ export default function App() {
     () => (meta ? TRADFI_KEYS.filter((k) => meta.items[k]) : TRADFI_KEYS),
     [meta],
   );
-  const allSystemKeys = useMemo(
-    () => (meta ? Object.keys(meta.items).filter((k) => !meta.items[k].hidden && meta.items[k].source !== "futu") : []),
-    [meta],
-  );
+  const allSystemKeys = useMemo(() => {
+    if (!meta) return [];
+    const watched = new Set(watchKeys);
+    const score = (key: string) => (watched.has(key) ? 4 : 0)
+      + (key.endsWith(".PERP") ? 2 : key.endsWith(".WATCH") ? 1 : 0);
+    const bySymbol = new Map<string, string>();
+    for (const key of Object.keys(meta.items)) {
+      const item = meta.items[key];
+      if (!item || item.hidden || item.source === "futu") continue;
+      const current = bySymbol.get(item.symbol);
+      if (!current || score(key) > score(current)) bySymbol.set(item.symbol, key);
+    }
+    return [...bySymbol.values()];
+  }, [meta, watchKeys]);
   const watchSet = useMemo(() => new Set(watchKeys), [watchKeys]);
   const [initialUi] = useState(readUiPrefs);
   const [query, setQuery] = useState("");
@@ -1427,15 +1453,29 @@ export default function App() {
       };
     }).filter((s) => s.keys.length > 0);
     const grouped = new Set(groupSections.flatMap((s) => s.keys));
-    const buckets = new Map<string, string[]>(ALL_CATEGORIES.map((c) => [c, []]));
+    // TradFi 标的合并到「全部」的行业大类；TradFi tab 仍保留原始细分板块。
+    const buckets = new Map<string, string[]>();
+    const order = ["加密货币", ...TRADFI_ALL_ORDER];
     for (const k of filtered) {
       if (grouped.has(k)) continue;
       const item = meta.items[k];
       if (!item) continue;
-      const cat = allCategoryFor(item);
-      (buckets.get(cat) || buckets.get("美股"))!.push(k);
+      let name: string;
+      if (item.market === "crypto") {
+        name = "加密货币";
+      } else {
+        const industry = tradfiGroupFor(k) || tradfiGroupFor(`${item.symbol}.PERP`);
+        name = industry
+          ? (TRADFI_ALL_BUCKETS[industry.id] || industry.title)
+          : allCategoryFor(item);
+      }
+      if (!buckets.has(name)) {
+        buckets.set(name, []);
+        if (!order.includes(name)) order.push(name);
+      }
+      buckets.get(name)!.push(k);
     }
-    const autoSections = ALL_CATEGORIES.map((name) => {
+    const autoSections = order.map((name) => {
       const keys = buckets.get(name) || [];
       keys.sort((a, b) => Number(ticks[b]?.extra?.turnover ?? -1) - Number(ticks[a]?.extra?.turnover ?? -1));
       return { id: `all:${name}`, name, keys, collapsed: collapsed.has(`all:${name}`) };
@@ -1716,7 +1756,7 @@ export default function App() {
             )}
             {tab === "all" && (
               <div className="watch-tools">
-                <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...ALL_CATEGORIES.map((c) => `all:${c}`), ...groups.groups.filter((g) => g.id !== DEFAULT_GROUP).map((g) => `all:g:${g.id}`)])] })}>全部折叠</button>
+                <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}>全部折叠</button>
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>全部展开</button>
                 <button onClick={() => setGroupOpen(true)} title="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>

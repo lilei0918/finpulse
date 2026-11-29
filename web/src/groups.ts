@@ -24,6 +24,12 @@ const CATEGORY_GROUPS: CustomGroup[] = [
   { id: "cat-commodity", name: "商品" },
 ];
 
+// 这些是早期迁移生成的“伪自定义分组”，语义与「全部」的自动分类重复
+// （尤其「商品」）。保留其 assignments 以维持非收藏状态，但不再展示分组本身。
+export const LEGACY_AUTO_GROUPS = new Set([
+  "cat-crypto", "cat-us", "cat-etf", "cat-commodity",
+]);
+
 const FAV_MOVE: Record<string, string> = {
   "SOLUSDT.WATCH": "cat-crypto",
   "XRPUSDT.WATCH": "cat-crypto",
@@ -216,7 +222,12 @@ export function readGroups(): GroupConfig {
   } catch {
     cfg = defaults();
   }
-  return applyFavMigration(applySeed(cfg));
+  cfg = applyFavMigration(applySeed(cfg));
+  if (cfg.groups.some((g) => LEGACY_AUTO_GROUPS.has(g.id))) {
+    cfg = { ...cfg, groups: cfg.groups.filter((g) => !LEGACY_AUTO_GROUPS.has(g.id)) };
+    writeGroups(cfg);
+  }
+  return cfg;
 }
 
 export function writeGroups(config: GroupConfig) {
