@@ -277,6 +277,10 @@ button { font-weight: 500; }
 .watch-group-head b { font-size: calc(10px * var(--font-scale)); font-weight: 600; letter-spacing: .02em; }
 .watch-group-head span { color: var(--muted); font-family: var(--mono); font-size: calc(9px * var(--font-scale)); }
 .watch-group-head em { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--accent); font-style: normal; font-size: calc(8.5px * var(--font-scale)); }
+.watch-subgroup { margin-left: 7px; padding-left: 4px; border-left: 1px solid var(--line); }
+.watch-subgroup + .watch-subgroup { margin-top: 2px; }
+.watch-subgroup-head { height: 21px; color: var(--muted); }
+.watch-subgroup-head b { font-size: calc(9.5px * var(--font-scale)); font-weight: 500; }
 .watch-group-grid { display: grid; gap: 6px; margin-top: 5px; align-content: start; justify-content: start; }
 /* 列表：TradingView 风格（隐藏滚动条 + 列头 + 紧凑行）*/
 .watch-list { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }

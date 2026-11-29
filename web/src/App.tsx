@@ -3,11 +3,15 @@ import { Bell, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Mo
 import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVALS, INTERVAL_LABEL } from "./Chart";
+import {
+  CONCEPT_ORDER, MARKET_ORDER, PRIMARY_ORDER,
+  listingStatusOf, marketLabel, marketOf, primaryOf, subOf, tagsOf,
+} from "./classification";
 import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
 import { infoFor, TV_SLUG } from "./info";
-import { TRADFI_GROUPS, TRADFI_KEYS, tradfiGroupFor, tradfiItemFor } from "./tradfi";
+import { TRADFI_GROUPS, TRADFI_KEYS, tradfiItemFor } from "./tradfi";
 import {
   WATCH_GROUP_ORDER,
   displaySymbol,
@@ -40,52 +44,6 @@ const PRIMARY_TABS = [
   ["all", "全部"],
   ["tradfi", "TradFi"],
 ] as const;
-
-const KOREA_SYMBOLS = new Set([
-  "SKHYNIX", "SAMSUNG", "SAMSUNGEM", "HANMI", "KODEX200",
-  "EWY", "KORU", "CSOPSKHYNIX2L",
-]);
-const COMMODITY_SYMBOLS = new Set([
-  "XAU", "XAG", "COPPER", "CL", "BZ", "NATGAS", "GC", "SI", "HG", "NG", "OIL",
-]);
-
-// 「全部」使用合并后的行业大类；TradFi 页仍保留原始细分板块。
-const TRADFI_ALL_BUCKETS: Record<string, string> = {
-  g0: "AI 硬件与半导体", g1: "AI 硬件与半导体", g2: "AI 硬件与半导体",
-  g3: "AI 硬件与半导体", g4: "AI 硬件与半导体",
-  g5: "AI 云与企业软件", g6: "AI 云与企业软件", g7: "AI 云与企业软件",
-  g8: "AI 云与企业软件",
-  g9: "互联网与消费", g12: "互联网与消费",
-  g10: "金融",
-  g11: "医疗健康",
-  g13: "工业、材料与能源", g15: "工业、材料与能源",
-  g14: "航天、国防与机器人",
-  g16: "ETF", g17: "ETF",
-};
-const TRADFI_ALL_ORDER = [
-  "AI 硬件与半导体", "AI 云与企业软件", "互联网与消费", "金融",
-  "医疗健康", "工业、材料与能源", "航天、国防与机器人", "ETF",
-];
-
-function allCategoryFor(item: MetaItem): string {
-  const tag = item.tag || "";
-  const label = item.label || "";
-  const base = String(item.symbol || "").toUpperCase().replace(/USDT$/, "").replace(/USD1$/, "");
-  if (tag === "加密" || item.market === "crypto") return "加密货币";
-  if (tag === "港股" || tag === "A股" || tag === "韩国" || tag === "商品"
-    || tag === "盘前" || tag === "指数/外汇") return tag;
-  // 「全部」里的 TradFi 永续默认 tag=美股，用代码/名称补回更细的板块。
-  if (/^HK\d+/i.test(base) || /港股|H\s*股/.test(label)) return "港股";
-  if (KOREA_SYMBOLS.has(base) || /韩国|韩股/.test(label)) return "韩国";
-  if (COMMODITY_SYMBOLS.has(base)) return "商品";
-  if (/A股|沪深|上证|深证/.test(label)) return "A股";
-  if (/盘前|Pre-?Market/i.test(label)) return "盘前";
-  if (/指数|外汇|收益率/.test(label) || item.market === "macro") return "指数/外汇";
-  if (tag === "美股" || tag === "美国" || item.source === "futu") return "美股";
-  if (item.market === "hk") return "港股";
-  if (item.market === "cn") return "A股";
-  return "美股";
-}
 
 const GRID_GAP = 6;
 const CARD_MAX = { auto: 150, small: 100, medium: 130, large: 170 } as const;
@@ -516,11 +474,19 @@ function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true
   );
 }
 
+interface WatchSubsection {
+  id: string;
+  name: string;
+  keys: string[];
+  collapsed: boolean;
+}
+
 interface WatchSection {
   id: string;
   name: string;
   keys: string[];
   collapsed: boolean;
+  subsections?: WatchSubsection[];
 }
 
 function groupedGrid(width: number, height: number, sections: WatchSection[], maxSize: number): { cols: number; size: number } {
@@ -813,7 +779,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   const [sort, setSort] = useState<{ field: "5m" | "24h" | "price"; direction: number } | null>(null);
   const [frozen, setFrozen] = useState<Map<string, number> | null>(null);
   const value = (key: string) => sort?.field === "5m" ? fiveMinute[key] : sort?.field === "price" ? ticks[key]?.price : ticks[key]?.change_pct;
-  const ordered = (section: WatchSection) => [...section.keys].sort((a, b) => {
+  const ordered = (keys: string[]) => [...keys].sort((a, b) => {
     if (frozen && sort) return (frozen.get(a) ?? Infinity) - (frozen.get(b) ?? Infinity);
     const pin = Number(pinned.has(b)) - Number(pinned.has(a));
     if (pin || !sort) return pin;
@@ -822,10 +788,55 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
     return (x - y) * sort.direction;
   });
   if (!meta) return <div className="empty">等待元数据…</div>;
-  const visible = sections.filter(s => s.keys.length).map(section => ({ ...section, keys: ordered(section) }));
+  const visible = sections.filter((s) => s.keys.length).map((section) => ({
+    ...section,
+    subsections: section.subsections?.filter((sub) => sub.keys.length),
+  }));
   const freeze = () => {
-    if (sort && !frozen) setFrozen(new Map(visible.flatMap(section => section.keys.map((k, i) => [k, i] as const))));
+    if (sort && !frozen) {
+      setFrozen(new Map(visible.flatMap((section) => section.keys.map((k, i) => [k, i] as const))));
+    }
   };
+  const renderRows = (keys: string[]) => (
+    <div className="wl-rows" onMouseEnter={freeze}>
+      {ordered(keys).map((k) => {
+        const item = meta.items[k];
+        if (!item) return null;
+        const tick = ticks[k];
+        const inWatch = watchSet.has(k);
+        return (
+          <WatchRow
+            key={k}
+            k={k}
+            item={item}
+            tick={tick}
+            fiveMinute={fiveMinute[k]}
+            connected={connected}
+            sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
+            pinned={pinned.has(k)}
+            selected={selectMode ? selected.has(k) : selectedKey === k}
+            selectMode={selectMode}
+            removable={removable}
+            dragEnabled={dragEnabled && !selectMode && !sort}
+            isFav={favSet.has(k)}
+            inWatch={inWatch}
+            note={notes[k]}
+            onToggleFav={onToggleFav}
+            onEditNote={onEditNote}
+            onToggleSelect={onToggleSelect}
+            onOpen={onOpen}
+            onRemove={onRemove}
+            onDragStart={() => { drag.current = k; }}
+            onDrop={() => {
+              if (drag.current && drag.current !== k) onReorder(drag.current, k);
+              drag.current = null;
+            }}
+            onDragEnd={() => { drag.current = null; }}
+          />
+        );
+      })}
+    </div>
+  );
   return (
     <div className={`watch-groups watch-list quote-list ${selectMode ? "selecting" : ""}`} onMouseLeave={() => setFrozen(null)}>
       <div className="wl-cols">
@@ -838,60 +849,36 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
         ))}
       </div>
       {visible.map((section) => {
-        const keys = section.keys;
-        const pinCount = keys.filter((k) => pinned.has(k)).length;
-        const rows = (
-          <div className="wl-rows" onMouseEnter={freeze}>
-            {keys.map((k) => {
-              const item = meta.items[k];
-              if (!item) return null;
-              const tick = ticks[k];
-              const inWatch = watchSet.has(k);
-              return (
-                <WatchRow
-                  key={k}
-                  k={k}
-                  item={item}
-                  tick={tick}
-                  fiveMinute={fiveMinute[k]}
-                  connected={connected}
-                  sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
-                  pinned={pinned.has(k)}
-                  selected={selectMode ? selected.has(k) : selectedKey === k}
-                  selectMode={selectMode}
-                  removable={removable}
-                  dragEnabled={dragEnabled && !selectMode && !sort}
-                  isFav={favSet.has(k)}
-                  inWatch={inWatch}
-                  note={notes[k]}
-                  onToggleFav={onToggleFav}
-                  onEditNote={onEditNote}
-                  onToggleSelect={onToggleSelect}
-                  onOpen={onOpen}
-                  onRemove={onRemove}
-                  onDragStart={() => { drag.current = k; }}
-                  onDrop={() => {
-                    if (drag.current && drag.current !== k) onReorder(drag.current, k);
-                    drag.current = null;
-                  }}
-                  onDragEnd={() => { drag.current = null; }}
-                />
-              );
-            })}
-          </div>
-        );
+        const children = section.subsections;
+        const total = children?.length
+          ? children.reduce((n, sub) => n + sub.keys.length, 0)
+          : ordered(section.keys).length;
+        const pinCount = section.keys.filter((k) => pinned.has(k)).length;
         if (hideSectionHeaders) {
-          return <section className="watch-group" key={section.id}>{rows}</section>;
+          return <section className="watch-group" key={section.id}>{renderRows(section.keys)}</section>;
         }
         return (
           <section className="watch-group" key={section.id}>
             <button className="watch-group-head" onClick={() => onToggleCollapse(section.id)}>
               {section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
               <b>{section.name}</b>
-              <span>{keys.length}</span>
+              <span>{total}</span>
               {pinCount > 0 && <em><Pin size={9} /> {pinCount}</em>}
             </button>
-            {!section.collapsed && rows}
+            {!section.collapsed && (children?.length ? children.map((sub) => {
+              const subPins = sub.keys.filter((k) => pinned.has(k)).length;
+              return (
+                <div className="watch-subgroup" key={sub.id}>
+                  <button className="watch-group-head watch-subgroup-head" onClick={() => onToggleCollapse(sub.id)}>
+                    {sub.collapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                    <b>{sub.name}</b>
+                    <span>{ordered(sub.keys).length}</span>
+                    {subPins > 0 && <em><Pin size={9} /> {subPins}</em>}
+                  </button>
+                  {!sub.collapsed && renderRows(sub.keys)}
+                </div>
+              );
+            }) : renderRows(section.keys))}
           </section>
         );
       })}
@@ -1102,10 +1089,10 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
         <div className="modal-head"><div><h3><Layers size={14} /> 标的分组</h3><span className="dim">{config.groups.length} 个分组</span></div><button className="icon-btn" onClick={onClose}><X size={14} /></button></div>
         <div className="group-manager-actions">
           <button className="mini" onClick={() => setAdding("")}>＋ 新建分组</button>
-          <span className="dim">分组显示在「全部」页</span>
+          <span className="dim">分组显示在「全部 → 我的分组」</span>
         </div>
         <div className="group-manager-note setting-note">
-          「收藏」只显示未分组的手动收藏标的；新建分组后，到「全部」页点「批量」勾选标的并移动过去。删除分组时组内标的回到「收藏」。
+          「收藏」只显示未分组的手动收藏标的；新建分组后，到「全部 → 我的分组」或任意视图点「批量」勾选标的并移动过去。删除分组时组内标的回到「收藏」。
         </div>
         <div className="group-manager-list">
           {adding !== null && (
@@ -1284,7 +1271,30 @@ export default function App() {
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
-  const [groups, setGroups] = useState<GroupConfig>(readGroups);
+  const [groups, setGroups] = useState<GroupConfig>(() => {
+    const cfg = readGroups();
+    try {
+      if (!localStorage.getItem("tboard_sub_default_collapsed_v1")) {
+        localStorage.setItem("tboard_sub_default_collapsed_v1", "1");
+        const collapsed = new Set(cfg.collapsed);
+        for (const primary of PRIMARY_ORDER) {
+          for (const sub of primary.subs) collapsed.add(`all:sub:${primary.name}:${sub}`);
+        }
+        return { ...cfg, collapsed: [...collapsed] };
+      }
+    } catch { /* ignore */ }
+    return cfg;
+  });
+  const [allView, setAllView] = useState<"industry" | "concept" | "market" | "custom">(() => {
+    try {
+      const saved = localStorage.getItem("tboard_all_view_v1");
+      if (saved === "concept" || saved === "market" || saved === "custom") return saved;
+    } catch { /* ignore */ }
+    return "industry";
+  });
+  useEffect(() => {
+    try { localStorage.setItem("tboard_all_view_v1", allView); } catch { /* ignore */ }
+  }, [allView]);
   // 「收藏」= 手动收藏（未归入自定义分组）；「全部」= 全市场 + 我的分组 + 自动板块。
   const favKeys = useMemo(
     () => watchKeys.filter((k) => (groups.assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP && meta?.items[k]?.source !== "futu"),
@@ -1438,50 +1448,81 @@ export default function App() {
       return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
     }
     if (tab !== "all" || !meta) return [];
+    const sortByTurnover = (keys: string[]) => [...keys].sort(
+      (a, b) => Number(ticks[b]?.extra?.turnover ?? -1) - Number(ticks[a]?.extra?.turnover ?? -1),
+    );
+    const itemFor = (key: string) => meta.items[key];
     const validGroups = groups.groups.filter((g) => g.id !== DEFAULT_GROUP);
-    const groupIds = new Set(validGroups.map((g) => g.id));
-    const groupSections = validGroups.map((g) => {
-      const id = `all:g:${g.id}`;
+    if (allView === "custom") {
+      return validGroups.map((g) => {
+        const id = `all:g:${g.id}`;
+        return {
+          id,
+          name: g.name,
+          keys: sortByTurnover(filtered.filter((k) => groups.assignments[k] === g.id)),
+          collapsed: collapsed.has(id),
+        };
+      }).filter((s) => s.keys.length > 0);
+    }
+    if (allView === "concept") {
+      return CONCEPT_ORDER.map((tag) => {
+        const id = `all:concept:${tag}`;
+        const keys = filtered.filter((k) => {
+          const item = itemFor(k);
+          return item ? tagsOf(item.symbol).includes(tag) : false;
+        });
+        return { id, name: tag, keys: sortByTurnover(keys), collapsed: collapsed.has(id) };
+      }).filter((s) => s.keys.length > 0);
+    }
+    if (allView === "market") {
+      const ipoKeys = filtered.filter((k) => {
+        const item = itemFor(k);
+        return item ? listingStatusOf(item.symbol) === "pre_ipo" : false;
+      });
+      const ipoId = "all:market:pre_ipo";
+      const ipoSection = ipoKeys.length
+        ? [{ id: ipoId, name: "IPO前合约", keys: sortByTurnover(ipoKeys), collapsed: collapsed.has(ipoId) }]
+        : [];
+      const ipoSet = new Set(ipoKeys);
+      const marketSections = MARKET_ORDER.map((market) => {
+        const id = `all:market:${market}`;
+        const keys = filtered.filter((k) => {
+          if (ipoSet.has(k)) return false;
+          const item = itemFor(k);
+          return item ? marketOf(item.symbol) === market : false;
+        });
+        return { id, name: marketLabel(market), keys: sortByTurnover(keys), collapsed: collapsed.has(id) };
+      }).filter((s) => s.keys.length > 0);
+      return [...ipoSection, ...marketSections];
+    }
+    // 产业分类：一级分组 + 默认折叠的二级赛道。
+    return PRIMARY_ORDER.map((primary) => {
+      const id = `all:primary:${primary.name}`;
+      const keys = filtered.filter((k) => {
+        const item = itemFor(k);
+        return item ? primaryOf(item.symbol) === primary.name : false;
+      });
+      const subsections = primary.subs.map((sub) => {
+        const subId = `all:sub:${primary.name}:${sub}`;
+        return {
+          id: subId,
+          name: sub,
+          keys: sortByTurnover(keys.filter((k) => {
+            const item = itemFor(k);
+            return item ? subOf(item.symbol) === sub : false;
+          })),
+          collapsed: collapsed.has(subId),
+        };
+      }).filter((sub) => sub.keys.length > 0);
       return {
         id,
-        name: g.name,
-        keys: filtered.filter((k) => {
-          const assigned = groups.assignments[k];
-          return assigned === g.id && groupIds.has(assigned);
-        }),
+        name: primary.name,
+        keys: sortByTurnover(keys),
         collapsed: collapsed.has(id),
+        subsections,
       };
     }).filter((s) => s.keys.length > 0);
-    const grouped = new Set(groupSections.flatMap((s) => s.keys));
-    // TradFi 标的合并到「全部」的行业大类；TradFi tab 仍保留原始细分板块。
-    const buckets = new Map<string, string[]>();
-    const order = ["加密货币", ...TRADFI_ALL_ORDER];
-    for (const k of filtered) {
-      if (grouped.has(k)) continue;
-      const item = meta.items[k];
-      if (!item) continue;
-      let name: string;
-      if (item.market === "crypto") {
-        name = "加密货币";
-      } else {
-        const industry = tradfiGroupFor(k) || tradfiGroupFor(`${item.symbol}.PERP`);
-        name = industry
-          ? (TRADFI_ALL_BUCKETS[industry.id] || industry.title)
-          : allCategoryFor(item);
-      }
-      if (!buckets.has(name)) {
-        buckets.set(name, []);
-        if (!order.includes(name)) order.push(name);
-      }
-      buckets.get(name)!.push(k);
-    }
-    const autoSections = order.map((name) => {
-      const keys = buckets.get(name) || [];
-      keys.sort((a, b) => Number(ticks[b]?.extra?.turnover ?? -1) - Number(ticks[a]?.extra?.turnover ?? -1));
-      return { id: `all:${name}`, name, keys, collapsed: collapsed.has(`all:${name}`) };
-    }).filter((s) => s.keys.length > 0);
-    return [...groupSections, ...autoSections];
-  }, [tab, filtered, meta, ticks, collapsed, groups]);
+  }, [tab, filtered, meta, ticks, collapsed, groups, allView]);
   const flatKeys = useMemo(() => {
     if (tab !== "watch") return filtered;
     return [...filtered].sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
@@ -1756,11 +1797,15 @@ export default function App() {
             )}
             {tab === "all" && (
               <div className="watch-tools">
-                <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}>全部折叠</button>
-                <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>全部展开</button>
+                <button className={allView === "industry" ? "on" : ""} onClick={() => setAllView("industry")} title="按 11 个一级产业和二级赛道分组">产业</button>
+                <button className={allView === "concept" ? "on" : ""} onClick={() => setAllView("concept")} title="按跨板块概念标签分组">概念</button>
+                <button className={allView === "market" ? "on" : ""} onClick={() => setAllView("market")} title="按底层资产市场分组">市场</button>
+                <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} title="查看手动创建的分组">我的分组</button>
+                <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}>折叠</button>
+                <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
                 <button onClick={() => setGroupOpen(true)} title="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
-                <span className="dim">{allSystemKeys.length} 个标的 · 我的分组 + 市场分类</span>
+                <span className="dim">{allSystemKeys.length} 个标的</span>
               </div>
             )}
             {tab === "tradfi" && (
