@@ -93,12 +93,18 @@ function palette(theme: "dark" | "light") {
     : { bg: "#131d21", text: "#949e9c", border: "#232d31", up: "#ed7088", down: "#20a97f" };
 }
 
-export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert }: {
+export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void;
   height?: number; mcap?: number; onAlert?: (key: string) => void;
   onQuickAlert?: (price: number) => void;
+  note?: string;
+  onEditNote?: (key: string, text: string) => void;
 }) {
   const [menu, setMenu] = useState<"指标" | "详情" | null>(null);
+  const [noteEditing, setNoteEditing] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const noteCancelRef = useRef(false);
+  useEffect(() => { setNoteEditing(false); }, [item.key]);
   const host = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -481,6 +487,46 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
       }} title="双击图头放大或还原">
         <strong className="chart-sym">{displaySymbol(item)}</strong>
         <small>{interval}</small>
+        {noteEditing ? (
+          <input
+            className="chart-note-input"
+            autoFocus
+            value={noteDraft}
+            maxLength={60}
+            aria-label="合约备注"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onBlur={() => {
+              if (noteCancelRef.current) { noteCancelRef.current = false; return; }
+              onEditNote?.(item.key, noteDraft);
+              setNoteEditing(false);
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                noteCancelRef.current = true;
+                setNoteEditing(false);
+              }
+            }}
+          />
+        ) : (
+          <button
+            className={`chart-note ${note ? "has" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!onEditNote) return;
+              noteCancelRef.current = false;
+              setNoteDraft(note || "");
+              setNoteEditing(true);
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={note ? `${note}（点击编辑）` : "点击添加该合约的备注提醒"}
+          >
+            {note || "点击添加备注"}
+          </button>
+        )}
         <b className="quote-price">{fmtPrice(tick?.price)}</b>
         {premium?.available && premium.premium_pct != null && (
           <span

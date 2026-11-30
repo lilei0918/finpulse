@@ -1847,6 +1847,8 @@ export default function App() {
                       alerts={alerts}
                       interval={syncPeriods ? chartInterval : slotPeriods[idx]}
                       mcap={marketCapFor(item.key)}
+                      note={notes[item.key]}
+                      onEditNote={editNote}
                       onQuickAlert={(p) => quickAlert(item.key, p)}
                       onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }}
                     />
