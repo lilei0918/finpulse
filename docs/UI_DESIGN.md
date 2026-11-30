@@ -120,13 +120,15 @@ FinPulse | LIVE/数据状态 | 行情源 | 全局搜索 | 当前工作区 | 时�
 
 | 主题 | 画布 | 面板 | 边框 | 强调 | 备注 |
 |---|---|---|---|---|---|
-| `tradingview` | `#131722` | `#1e222d` | `#2a2e39` | `#2962ff` | 默认候选 |
+| `tradingview` | `#131722` | `#1e222d` | `#2a2e39` | `#2962ff` | **默认主题** |
+| `hyperliquid` | `#0d171c` | `#131d21` | `#232d31` | `#50d2c1` | 保留当前风格 |
 | `bloomberg` | `#000000` | `#111111` | `#2b2b2b` | `#ff9f0a` | 高对比、终端感 |
 | `gruvbox` | `#282828` | `#3c3836` | `#504945` | `#fabd2f` | 暖色低蓝光 |
 | `tokyo-night` | `#1a1b26` | `#24283b` | `#414868` | `#7aa2f7` | 冷色偏紫 |
 | `catppuccin` | `#1e1e2e` | `#313244` | `#45475a` | `#cba6f7` | 柔和 |
 | `nord` | `#2e3440` | `#3b4252` | `#4c566a` | `#88c0d0` | 冷灰 |
 | `linear` | `#0f1014` | `#17181c` | `#26272b` | `#5e6ad2` | 最克制 |
+| `light` | `#f9fdfc` | `#ffffff` | `#dce5e5` | `#22a293` | 浅色 |
 
 红绿方向：
 
@@ -173,24 +175,33 @@ html[data-updown="green-up"] { /* 自定义：绿涨红跌 */ }
 
 ### 状态
 
-统一四类：
+统一七类：
 
 ```text
-LIVE    实时      绿色/强调色
-DELAYED 延迟      amber
-CLOSED  休市      muted
-OFFLINE 断线      red
+LIVE    实时       绿色/强调色
+POLL    轮询行情   blue/中性
+DELAYED 延迟       amber
+CLOSED  休市       muted
+STALE   过期       orange
+OFFLINE 断线       red
+UNKNOWN 未知       dim
 ```
 
-行内展示 `最后更新`、`数据源`、`延迟秒数`，悬浮显示完整信息。
+行内展示 `交易所时间 / 后端接收时间 / 前端接收时间 / 最后渲染时间`；轮询频率不得直接等同于行情延迟，无法确认延迟时标记 `UNKNOWN`。连接状态与行情实时性分开判断。
 
 ### 涨跌强调
 
-- 普通涨跌只使用颜色。
-- `abs(change) >= 4%` 增加：
-  - 左侧 2px 色条，或
-  - 百分比 pill 的弱背景 + 加粗。
-- 不使用持续闪烁；价格变动用一次性 180–250ms 的轻微背景闪动，且只对可见行执行。
+默认分级（阈值写入配置，可按市场覆盖）：
+
+```text
+0–2%     普通颜色
+2–4%     百分比加粗
+4–7%     左侧色条 + 百分比弱背景
+7–10%    增强百分比背景
+>=10%    整行弱背景 + 百分比强调
+```
+
+不使用持续闪烁；价格变动用一次性 180–250ms 的轻微背景闪动，且只对可见行执行。
 
 ### Tooltip / 右键菜单
 
@@ -319,48 +330,66 @@ web/src/
 
 ## 8. 分阶段实施
 
-### 阶段 A：基础视觉系统
+已确认调整顺序：**先性能，后视觉**。
 
-- 新增语义 token 和主题文件。
-- 统一按钮、输入、菜单、Tooltip、状态 pill、滚动条、focus ring。
-- 红绿方向切换、4% 强调。
-- 验收：现有功能不变，视觉一致，构建通过。
+### A0：性能基线
 
-### 阶段 B：壳与布局
+- 在当前提交上用 `scripts/bench/a0_frontend.py` 记录 React commit、组件 render、DOM、长任务、滚动、构建产物和 1920×1080 / 2560×1600 截图。
+- 使用 `scripts/bench/t0.py` 记录后端/浏览器 CPU、RSS/PSS、事件循环延迟、WS 送达延迟和首图/四图时间。
+- 输出 `docs/PERFORMANCE_BASELINE.md`。
+- 不修改业务逻辑。
 
-- 拆分 Header/Toolbar/ChartGrid/WatchPanel。
-- 增加监控/分析模式。
-- 侧栏可拖动、工作区保存/恢复。
-- 验收：1920×1080、2560×1600 下无溢出，布局可恢复。
+### A1：行情性能
 
-### 阶段 C：行情性能
+- App 根组件移除全量 `ticks` 订阅。
+- 行情行按 key 使用精细 selector；Structural Sharing 保留未变化对象的引用。
+- ChartPanel memo，传入稳定 props；继续使用 `series.update()`。
+- 自选 / 全部 / TradFi / 资讯使用 `@tanstack/react-virtual`。
+- 分组列表扁平化为“分组头 + 二级头 + 行情行”的虚拟索引。
+- 行情更新与排序更新解耦：默认 4 秒推进排序时钟，可配置；交互时可冻结排序。
+- 保留分组折叠、批量、搜索、滚动位置和全部行情数据。
+- 输出 `docs/PERFORMANCE_OPTIMIZATION.md` 和前后对比。
 
-- 移除 App 全量 ticks 订阅。
-- 行组件按 key 订阅。
-- 虚拟滚动、分组扁平索引。
-- ChartPanel memo。
-- 验收：单标的更新不触发全页 commit；滚动 295 行保持流畅。
+### B：基础视觉系统
 
-### 阶段 D：图表与资讯
+- 九套主题：TradingView（默认）、Hyperliquid、Bloomberg、Gruvbox、Tokyo Night、Catppuccin、Nord、Linear、Light。
+- 语义 Token、按钮、输入、菜单、Tooltip、状态 pill、滚动条、focus ring。
+- 红涨绿跌默认，可切换绿涨红跌；涨跌色与连接状态色独立。
+- 分级波动强调。
+- 验收：现有功能不变，主题覆盖列表、K 线、网格、资讯、弹窗、Tooltip、菜单和 Electron 窗口。
+
+### C：工作区及布局
+
+- 监控模式和分析模式。
+- 侧栏尺寸、新闻高度、分组折叠、当前标的、周期、主题保存。
+- 版本化 localStorage schema，兼容旧 TBoard 配置，不覆盖自选、提醒、分组、备注。
+- 验收：1920×1080、2560×1600、高 DPI、恢复/切换。
+
+### D：图表及资讯优化
 
 - 图例、状态、备注、溢价信息统一。
-- 资讯列表虚拟化、状态与时间统一。
-- 可选：溢价历史图。
+- 资讯虚拟化、状态与时间统一。
+- 可选溢价历史图仍不使用 ECharts（本轮依赖约束）。
 
-### 阶段 E：回归与复测
+### E：回归与性能验收
 
 - `pytest -q`、`pnpm build`。
-- `scripts/bench/t0.py` 改造前后同场景对比。
-- 记录 CPU、RSS/PSS、事件循环延迟、WS 送达延迟、首图/四图时间。
-- 截图对比 1920×1080 与 2560×1600。
+- 同场景 A0/A1/B/C 前后对比。
+- 截图对比 1920×1080 和 2560×1600。
+- 记录 CPU、RSS/PSS、React commit、render 次数、DOM、滚动 FPS、WS/UI 延迟、首图/四图时间。
 
-## 9. 待确认
+## 9. 已确认决策
 
-1. 默认主题选 `tradingview` 还是保留当前 Hyperliquid 风格？
-2. 监控/分析双模式是否作为第一阶段必须项？
-3. 是否接受新增 `@tanstack/react-virtual` 一个小依赖？
-4. 4% 异常波动强调采用“左侧色条 + 百分比 pill”还是只加粗百分比？
-5. 工作区先存 localStorage，还是后续写入后端 SQLite？
-6. 红绿方向默认保持红涨绿跌，还是按用户习惯默认绿涨红跌？
+1. 默认主题：TradingView。
+2. 保留 Hyperliquid 与 Light，最终九套主题。
+3. 监控/分析模式放在性能与基础视觉之后。
+4. 允许新增 `@tanstack/react-virtual`；不引入 Dockview / Grid Layout / ECharts / TanStack Table / Tailwind / shadcn 全套。
+5. 4% 波动采用左侧色条 + 百分比 pill，并支持分级与市场阈值。
+6. 工作区使用版本化 localStorage，暂不改后端数据库。
+7. 默认红涨绿跌，可全局切换绿涨红跌。
+8. 先执行 A0/A1，未完成验收前不进入 B。
 
-确认以上 1–6 后，按阶段 A 开始实施。
+## 10. A0/A1 观测指标
+
+App、WatchRow、ChartPanel、GroupedList、LiveNews 的 render 次数；React commit；DOM 节点；长任务；滚动 FPS；全量快照变更对象数；K 线/提醒数据完整性。
+
