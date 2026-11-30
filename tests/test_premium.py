@@ -16,6 +16,9 @@ def test_yahoo_mapping_for_us_hk_kr_and_synthetic():
     assert premium.yahoo_for("NVDAUSDT") == ("NVDA", "USD")
     assert premium.yahoo_for("HK0700USDT") == ("0700.HK", "HKD")
     assert premium.yahoo_for("SKHYNIXUSDT") == ("000660.KS", "KRW")
+    assert premium.yahoo_for("ANTUSDT") == ("ANT", "USD")
+    assert premium.yahoo_for("ANTHROPICUSDT") == ("ANT", "USD")
+    assert premium.yahoo_for("ZHONGJIUSDT") == ("300308.SZ", "CNY")
     assert premium.yahoo_for("OPENAIUSDT") is None
     assert premium.yahoo_for("XAUUSDT") is None
 
