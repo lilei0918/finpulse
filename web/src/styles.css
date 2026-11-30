@@ -1,3 +1,5 @@
+@import "lxgw-wenkai-webfont/lxgwwenkai-regular.css";
+@import "lxgw-wenkai-webfont/lxgwwenkai-bold.css";
 :root {
   color-scheme: dark;
   /* Hyperliquid dark palette (slate / teal / paper) */
@@ -495,11 +497,11 @@ button { font-weight: 500; }
 .chart-ohlc .up { color: var(--up-red); }
 .chart-ohlc .down { color: var(--down-green); }
 .chart-sym { font-size: calc(13px * var(--font-scale)); font-weight: 600; }
-.chart-note { width: auto; flex: 0 0 auto; max-width: min(520px, 55vw); overflow: hidden; text-overflow: clip; white-space: nowrap; text-align: left; border: 1px dashed var(--line); border-radius: 4px; background: transparent; color: var(--muted); font-family: var(--ui); font-size: calc(13px * var(--font-scale)); font-weight: 600; line-height: 1.35; padding: 1px 6px; cursor: text; }
+.chart-note { width: auto; flex: 0 0 auto; max-width: min(520px, 55vw); overflow: hidden; text-overflow: clip; white-space: nowrap; text-align: left; border: 1px dashed var(--line); border-radius: 4px; background: transparent; color: var(--muted); font-family: "LXGW WenKai", var(--ui); font-size: calc(12px * var(--font-scale)); font-weight: 700; line-height: 1.35; padding: 1px 6px; cursor: text; }
 .chart-note:not(.has) { min-width: 10em; }
 .chart-note.has { color: var(--amber); border-color: rgba(255,176,32,.42); background: rgba(255,176,32,.08); }
 .chart-note:hover { border-color: var(--amber); color: var(--amber); }
-.chart-note-input { width: auto; flex: 0 0 auto; max-width: min(520px, 55vw); border: 1px solid var(--amber); border-radius: 4px; background: var(--bg); color: var(--amber); font-family: var(--ui); font-size: calc(13px * var(--font-scale)); font-weight: 600; line-height: 1.35; padding: 1px 6px; outline: none; }
+.chart-note-input { width: auto; flex: 0 0 auto; max-width: min(520px, 55vw); border: 1px solid var(--amber); border-radius: 4px; background: var(--bg); color: var(--amber); font-family: "LXGW WenKai", var(--ui); font-size: calc(12px * var(--font-scale)); font-weight: 700; line-height: 1.35; padding: 1px 6px; outline: none; }
 .intervals { display: flex; gap: 1px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
 .intervals button { border: 0; background: transparent; color: var(--muted); padding: 2px 5px; font-size: calc(9px * var(--font-scale)); }
 .intervals button.on { background: rgba(var(--accent-rgb),.12); color: var(--accent); }
@@ -617,7 +619,7 @@ button { font-weight: 500; }
 .quote-premium { font-size: calc(9px * var(--font-scale)); padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; cursor: help; white-space: nowrap; }
 .chart-menu-buttons { margin-left: auto; }
 .chart-menu-buttons button { font-family: var(--ui); }
-.chart-status { display: flex; gap: 6px; align-items: center; min-height: 15px; padding: 1px 9px; color: var(--muted); font: 10px var(--mono); }
+.chart-status { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; min-height: 15px; padding: 1px 9px; color: var(--muted); font: 10px var(--mono); }
 .chart-status time { opacity: .78; }
 .chart-status strong, .chart-status .archive-status { color: var(--amber); }
 .chart-details { height: auto; min-height: 26px; flex-wrap: wrap; padding-block: 4px; }

@@ -437,7 +437,7 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
     ? `${(Number(funding) * 100).toFixed(4)}%`
     : "—";
   // 备注框宽度随文字伸缩；过长时逐步缩小字号，避免把图头撑开。
-  const noteSize = Math.max(8.5, 13 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
+  const noteSize = Math.max(8, 12 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
 
   const toggleShowAll = async () => {
     if (showAll) {
@@ -511,6 +511,34 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
           </span>
         )}
         <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
+        <div className="chart-menu-buttons">
+          {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
+        </div>
+      </div>
+      {menu === "指标" && <div className="chart-indicators">
+        {MA_DEFS.map((def) => (
+          <button
+            key={def.key}
+            className={maEnabled[def.key] ? "on" : ""}
+            style={maEnabled[def.key] ? { color: def.color } : undefined}
+            onClick={() => setMaEnabled((prev) => ({ ...prev, [def.key]: !prev[def.key] }))}
+          >MA{def.period}</button>
+        ))}
+        <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
+        <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
+      </div>}
+      {menu === "详情" && <div className="chart-stats chart-details">
+        <span className="cs-item"><i>24h量</i><em>{turnover != null ? `$${fmtCompact(turnover)}` : "—"}</em></span>
+        <span className="cs-item"><i>OI</i><em>{oiNotional != null ? `$${fmtCompact(oiNotional)}` : "—"}</em></span>
+        <span className="cs-item"><i>费率</i><em>{fundingText}</em></span>
+        <span className="cs-item"><i>市值</i><em>{mcap != null ? `$${fmtCompact(mcap)}` : "—"}</em></span>
+        {binanceUrl && <a className="mini" href={binanceUrl} target="_blank" rel="noopener">币安</a>}
+        <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>
+        {onAlert && <button className="mini" onClick={() => onAlert(item.key)}>设提醒</button>}
+      </div>}
+      <div className="chart-status">
+        {loading && <RefreshCw size={11} className="spin" aria-label="加载中" />}
+        <time>{quoteTime ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false }) : ""}</time>
         {noteEditing ? (
           <input
             className="chart-note-input"
@@ -554,34 +582,6 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
             {note || "点击添加备注"}
           </button>
         )}
-        <div className="chart-menu-buttons">
-          {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
-        </div>
-      </div>
-      {menu === "指标" && <div className="chart-indicators">
-        {MA_DEFS.map((def) => (
-          <button
-            key={def.key}
-            className={maEnabled[def.key] ? "on" : ""}
-            style={maEnabled[def.key] ? { color: def.color } : undefined}
-            onClick={() => setMaEnabled((prev) => ({ ...prev, [def.key]: !prev[def.key] }))}
-          >MA{def.period}</button>
-        ))}
-        <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
-        <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
-      </div>}
-      {menu === "详情" && <div className="chart-stats chart-details">
-        <span className="cs-item"><i>24h量</i><em>{turnover != null ? `$${fmtCompact(turnover)}` : "—"}</em></span>
-        <span className="cs-item"><i>OI</i><em>{oiNotional != null ? `$${fmtCompact(oiNotional)}` : "—"}</em></span>
-        <span className="cs-item"><i>费率</i><em>{fundingText}</em></span>
-        <span className="cs-item"><i>市值</i><em>{mcap != null ? `$${fmtCompact(mcap)}` : "—"}</em></span>
-        {binanceUrl && <a className="mini" href={binanceUrl} target="_blank" rel="noopener">币安</a>}
-        <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>
-        {onAlert && <button className="mini" onClick={() => onAlert(item.key)}>设提醒</button>}
-      </div>}
-      <div className="chart-status">
-        {loading && <RefreshCw size={11} className="spin" aria-label="加载中" />}
-        <time>{quoteTime ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false }) : ""}</time>
         {quoteStatus && <strong>{quoteStatus}</strong>}
         {feedCache === "stale" && <strong>历史缓存</strong>}
         {feedSource === "binance-contract-stream" && <span className={feedCache === "stream" ? "" : "archive-status"}>{feedCache === "stream" ? "合约归档 + 实时流" : "合约历史 · 等待实时流"}</span>}

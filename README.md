@@ -113,7 +113,7 @@ nix profile install nixpkgs#lxgw-wenkai-screen
 - 可独立开关 MA5 / MA10 / MA20 / MA60 均线，默认关闭。
 - 支持对数坐标切换、适配可视范围、右键快速提醒。
 - K 线优先使用 Binance 合约接口；遇到 418/429/451 限频时，加密永续先用 **OKX v5 公共 K 线**（`BTC-USDT-SWAP`，最多 5000 根）备用；OKX 失败后 TradFi 和加密才回退到 `data.binance.vision` 合约归档 + `fstream` 实时流。工具栏会标出「OKX 备用」或「合约归档 + 实时流」。
-- K 线图头在 24h 涨跌幅后面提供醒目的合约备注区：默认字号与合约名相同，宽度随文字伸缩；文字过长时自动缩小字号。点击即可输入提醒，例如「12月15日有大额解禁」；备注保存在 `localStorage: tboard_notes_v1`，与自选列表备注共用。
+- K 线图内的时间后面提供醒目的合约备注区，使用 LXGW WenKai（霞鹜文楷），字号比合约名小一号（12px）：宽度随文字伸缩，文字过长时继续自动缩小。点击即可输入提醒，例如「12月15日有大额解禁」；备注保存在 `localStorage: tboard_notes_v1`，与自选列表备注共用。
 - 顶栏提供 **切到 OKX / 切回 Binance** 按钮：手动切换时，加密永续/现货停止 Binance WS，改用 OKX REST 批量 tickers（2 秒刷新），K 线也优先走 OKX；`binance_us_perps` 的 TradFi 行情不受影响。
 - TradFi 图表顶栏在最新价后显示 **正股溢价**：后端 `/api/premium` 用 yfinance 获取正股和汇率，与 Binance 合约最新价、指数价、标记价和资金费率一起计算。yfinance 正股行情有延迟（韩股/台股约 20 分钟），只作为参考指标；当前 USDT/USD 按 1:1 简化。HK0700/HK0992/HK1810 这类 `HKxxxx` 合约按港币本币价格比较，TENCENT/MEITUAN 等按 USDT 换算价比较。
 - 每张图工具栏都有「币安」快捷入口，直达对应合约交易页。

@@ -67,5 +67,8 @@
       "shortcutName": "Tboard",
       "deleteAppDataOnUninstall": false
     }
+  },
+  "dependencies": {
+    "lxgw-wenkai-webfont": "1.7.0"
   }
 }
