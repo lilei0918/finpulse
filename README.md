@@ -23,6 +23,15 @@
 
 数据源：**Binance**（加密 / 美股永续 / 现货）、**OKX v5**（备用加密行情与 K 线）、**腾讯财经**（A股/美股/港股现货报价与 A股 K 线）、**Yahoo Finance**（美股/港股 K 线、yfinance 正股与汇率）。
 
+## 技术栈
+
+- 前端：TypeScript + React 19 + Vite 7 + Zustand + lightweight-charts + lucide-react。
+- 桌面壳：Electron 38，加载本地 FastAPI 托管的页面。
+- 后端：Python 3.12 + FastAPI + Uvicorn + asyncio + httpx + websockets。
+- 数据与存储：Binance/OKX/腾讯/Yahoo API，SQLite（资讯），JSON（自选/提醒），localStorage（界面/备注）。
+- 打包：PyInstaller onedir + electron-builder NSIS + GitHub Actions（windows-latest）。
+- 测试与基准：pytest / pytest-asyncio，`scripts/bench/` 回放脚本。
+
 ---
 
 ## 安全
