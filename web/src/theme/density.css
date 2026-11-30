@@ -1,0 +1,8 @@
+:root {
+  --density-row: 34px;
+  --density-row-compact: 28px;
+  --density-header: 24px;
+  --density-subheader: 21px;
+  --density-toolbar: 32px;
+  --density-topbar: 40px;
+}

@@ -1,0 +1,11 @@
+:root {
+  --ui: "Inter", "Noto Sans CJK SC", "Noto Sans", "Source Han Sans SC", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --font-ui: var(--ui);
+  --font-mono: var(--mono);
+  --font-note: "LXGW WenKai", var(--ui);
+}
+html[data-font="pro"] { --ui: "Inter", "Noto Sans CJK SC", "Noto Sans", "Source Han Sans SC", "Segoe UI", system-ui, sans-serif; }
+html[data-font="wenkai"] { --ui: "LXGW WenKai Screen", "LXGW WenKai", "Noto Sans CJK SC", "Microsoft YaHei UI", system-ui, sans-serif; }
+html[data-font="system"] { --ui: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+html[data-font="sans"] { --ui: "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei UI", sans-serif; }

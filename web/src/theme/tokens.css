@@ -1,0 +1,47 @@
+/* FinPulse semantic tokens. Existing --bg/--panel names stay as compatibility aliases. */
+:root {
+  --surface-canvas: var(--bg);
+  --surface-panel: var(--panel);
+  --surface-raised: var(--panel-2);
+  --surface-hover: var(--panel-3);
+  --surface-active: var(--panel-3);
+  --border-subtle: var(--line);
+  --border-default: var(--line);
+  --border-strong: var(--line-2);
+  --focus-ring: var(--accent);
+  --text-primary: var(--text);
+  --text-secondary: var(--text-2);
+  --text-tertiary: var(--muted);
+  --text-inverse: var(--accent-on);
+  --accent-muted: var(--accent-soft);
+  --price-up: var(--up-red);
+  --price-down: var(--down-green);
+  --positive: var(--price-up);
+  --negative: var(--price-down);
+  --success: var(--down-green);
+  --warning: var(--amber);
+  --error: var(--up-red);
+  --info: var(--blue);
+  --font-ui: var(--ui);
+  --font-mono: var(--mono);
+  --font-note: "LXGW WenKai", var(--ui);
+  --text-xs: calc(9px * var(--font-scale));
+  --text-sm: calc(10px * var(--font-scale));
+  --text-md: calc(11px * var(--font-scale));
+  --text-lg: calc(13px * var(--font-scale));
+  --text-xl: calc(15px * var(--font-scale));
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --chart-grid: var(--line);
+  --chart-crosshair: var(--muted);
+  --chart-up: var(--positive);
+  --chart-down: var(--negative);
+  --chart-volume-up: color-mix(in srgb, var(--positive) 40%, transparent);
+  --chart-volume-down: color-mix(in srgb, var(--negative) 40%, transparent);
+}

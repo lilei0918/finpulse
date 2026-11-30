@@ -26,6 +26,7 @@ import {
   useFiveMinute,
   useSourceConnected,
   useTick,
+  useTickQuality,
   useWatchTick,
 } from "./store";
 import type { Alert, MetaItem, SearchItem, Tick } from "./types";
@@ -369,6 +370,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   removable?: boolean; dragEnabled?: boolean;
 }) {
   const tick = useTick(item.key);
+  const quality = useTickQuality(item.key);
   const connected = useApp((s) => s.connected);
   const sourceConnected = useSourceConnected(item.key);
   const tag = item.tag || "永续";
@@ -379,15 +381,15 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   const pct = tick?.change_pct;
   const volume = tick?.extra?.turnover;
   const funding = tick?.extra?.funding_rate;
-  const sess = tick?.session ? SESSION_LABEL[tick.session] || tick.session : "";
-  const dataStatus = tick?.data_status;
+  const sess = quality?.session ? SESSION_LABEL[quality.session] || quality.session : "";
+  const dataStatus = quality?.data_status;
   const offline = !connected
     || !tick
     || tick.price == null
     || dataStatus === "source_offline"
     || dataStatus === "no_data"
-    || (!dataStatus && (!!tick.stale || !sourceConnected));
-  const delayed = !offline && (dataStatus === "delayed" || !!tick?.stale);
+    || (!dataStatus && (!!quality?.stale || !sourceConnected));
+  const delayed = !offline && (dataStatus === "delayed" || !!quality?.stale);
   const closed = !offline && dataStatus === "closed";
   const statusText = !connected
     ? "界面离线"
@@ -396,7 +398,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
       : dataStatus === "no_data"
         ? "无数据"
         : delayed
-          ? tick?.stale_secs ? `延迟 ${Math.round(tick.stale_secs)}s` : "延迟"
+          ? quality?.stale_secs ? `延迟 ${Math.round(quality.stale_secs)}s` : "延迟"
           : closed ? "休市" : "";
   const prevPrice = useRef<number | null>(null);
   const priceRef = useRef<HTMLSpanElement | null>(null);

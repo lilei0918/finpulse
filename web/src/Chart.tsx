@@ -2,7 +2,8 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
-import { displaySymbol, fmtCompact, fmtPct, fmtPrice, useApp } from "./store";
+import { displaySymbol, fmtCompact, fmtPct, fmtPrice, useApp, useTickQuality } from "./store";
+import { classificationFor, marketLabel } from "./classification";
 import { useRenderCount } from "./perf";
 import type { Alert, MetaItem } from "./types";
 
@@ -94,6 +95,49 @@ function palette(theme: "dark" | "light") {
     : { bg: "#131d21", text: "#949e9c", border: "#232d31", up: "#ed7088", down: "#20a97f" };
 }
 
+const MARKET_SESSIONS: Record<string, { tz: string; ranges: [number, number][] }> = {
+  US: { tz: "America/New_York", ranges: [[9 * 60 + 30, 16 * 60]] },
+  HK: { tz: "Asia/Hong_Kong", ranges: [[9 * 60 + 30, 12 * 60], [13 * 60, 16 * 60]] },
+  CN: { tz: "Asia/Shanghai", ranges: [[9 * 60 + 30, 11 * 60 + 30], [13 * 60, 15 * 60]] },
+  KR: { tz: "Asia/Seoul", ranges: [[9 * 60, 15 * 60 + 30]] },
+  TW: { tz: "Asia/Taipei", ranges: [[9 * 60, 13 * 60 + 30]] },
+  JP: { tz: "Asia/Tokyo", ranges: [[9 * 60, 11 * 60 + 30], [12 * 60 + 30, 15 * 60 + 30]] },
+};
+
+function marketInfo(item: MetaItem) {
+  const underlying = classificationFor(item.symbol)?.underlying_market
+    || (item.market === "crypto" ? "CRYPTO" : item.market.toUpperCase());
+  const name = underlying === "CRYPTO" ? "加密" : marketLabel(underlying);
+  const cfg = MARKET_SESSIONS[underlying];
+  if (!cfg) return { name, state: underlying === "CRYPTO" ? "24/7" : "—", open: underlying === "CRYPTO" };
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: cfg.tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((part) => part.type === type)?.value || "";
+  const weekday = get("weekday");
+  const minutes = Number(get("hour")) * 60 + Number(get("minute"));
+  const weekdayOpen = !["Sat", "Sun"].includes(weekday);
+  const open = weekdayOpen && cfg.ranges.some(([start, end]) => minutes >= start && minutes < end);
+  return { name, state: open ? "交易中" : "休市", open };
+}
+
+function klineSourceLabel(source: string | null, cache: string | null, tickSource?: string): string {
+  if (source === "binance") return "Binance";
+  if (source === "binance-contract-stream") return cache === "archive" ? "Binance 归档" : "Binance 流";
+  if (source === "binance-spot") return "Binance 现货";
+  if (source === "okx-swap") return "OKX";
+  if (source === "okx-spot") return "OKX 现货";
+  if (source === "cn-tencent") return "腾讯";
+  if (source === "global-yahoo") return "Yahoo";
+  if (tickSource === "binance_futures") return "Binance";
+  if (tickSource === "binance_tradifi") return "Binance";
+  if (tickSource === "binance_spot") return "Binance 现货";
+  if (tickSource === "okx") return "OKX";
+  if (tickSource === "cn_stock") return "腾讯";
+  if (tickSource === "global_stock") return "腾讯";
+  return source || "—";
+}
+
 function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void;
   height?: number; mcap?: number; onAlert?: (key: string) => void;
@@ -135,8 +179,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const connected = useApp(s => s.connected);
   const tick = useApp((s) => s.ticks[item.key]);
 
-  const quoteTime = tick?.ts_exchange ?? tick?.ts_recv;
-  const quoteStatus = !connected || tick?.data_status === "source_offline" ? "离线" : tick?.data_status === "delayed" ? `延迟 ${Math.round((tick.age_ms ?? 0) / 1000)} 秒` : tick?.data_status === "closed" ? "休市" : "";
+  const quality = useTickQuality(item.key);
+  const market = marketInfo(item);
+  const sourceLabel = klineSourceLabel(feedSource, feedCache, tick?.source);
+  const quoteTime = quality?.ts_exchange ?? quality?.ts_recv ?? tick?.ts_exchange ?? tick?.ts_recv;
+  const quoteStatus = !connected || quality?.data_status === "source_offline" ? "离线" : quality?.data_status === "delayed" ? `延迟 ${Math.round((quality.age_ms ?? 0) / 1000)} 秒` : quality?.data_status === "closed" ? "休市" : "";
 
   const priceAlerts = useMemo(() => alerts.filter((a) => a.key === item.key && a.kind === "price"), [alerts, item.key]);
 
@@ -491,6 +538,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       }} title="双击图头放大或还原">
         <strong className="chart-sym">{displaySymbol(item)}</strong>
         <small>{interval}</small>
+        <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
+        <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} · {market.state}</span>
         <b className="quote-price">{fmtPrice(tick?.price)}</b>
         {premium?.available && premium.premium_pct != null && (
           <span

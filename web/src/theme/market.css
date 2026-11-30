@@ -1,0 +1,20 @@
+/* Price direction is independent from connectivity/status colors. */
+html:not([data-updown]),
+html[data-updown="red-up"] {
+  --positive: var(--price-up);
+  --negative: var(--price-down);
+  --up-red: var(--price-up);
+  --down-green: var(--price-down);
+}
+html[data-updown="green-up"] {
+  --positive: var(--price-down);
+  --negative: var(--price-up);
+  --up-red: var(--price-down);
+  --down-green: var(--price-up);
+}
+html[data-updown="red-up"] .up,
+html:not([data-updown]) .up { color: var(--price-up) !important; }
+html[data-updown="red-up"] .down,
+html:not([data-updown]) .down { color: var(--price-down) !important; }
+html[data-updown="green-up"] .up { color: var(--price-down) !important; }
+html[data-updown="green-up"] .down { color: var(--price-up) !important; }
