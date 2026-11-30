@@ -436,6 +436,8 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
   const fundingText = funding != null && Number.isFinite(Number(funding))
     ? `${(Number(funding) * 100).toFixed(4)}%`
     : "—";
+  // 备注框宽度随文字伸缩；过长时逐步缩小字号，避免把图头撑开。
+  const noteSize = Math.max(8.5, 13 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
 
   const toggleShowAll = async () => {
     if (showAll) {
@@ -487,46 +489,6 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
       }} title="双击图头放大或还原">
         <strong className="chart-sym">{displaySymbol(item)}</strong>
         <small>{interval}</small>
-        {noteEditing ? (
-          <input
-            className="chart-note-input"
-            autoFocus
-            value={noteDraft}
-            maxLength={60}
-            aria-label="合约备注"
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            onBlur={() => {
-              if (noteCancelRef.current) { noteCancelRef.current = false; return; }
-              onEditNote?.(item.key, noteDraft);
-              setNoteEditing(false);
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") {
-                noteCancelRef.current = true;
-                setNoteEditing(false);
-              }
-            }}
-          />
-        ) : (
-          <button
-            className={`chart-note ${note ? "has" : ""}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!onEditNote) return;
-              noteCancelRef.current = false;
-              setNoteDraft(note || "");
-              setNoteEditing(true);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            title={note ? `${note}（点击编辑）` : "点击添加该合约的备注提醒"}
-          >
-            {note || "点击添加备注"}
-          </button>
-        )}
         <b className="quote-price">{fmtPrice(tick?.price)}</b>
         {premium?.available && premium.premium_pct != null && (
           <span
@@ -549,6 +511,49 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
           </span>
         )}
         <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
+        {noteEditing ? (
+          <input
+            className="chart-note-input"
+            autoFocus
+            value={noteDraft}
+            maxLength={60}
+            size={Math.min(48, Math.max(10, noteDraft.length + 2))}
+            aria-label="合约备注"
+            style={{ fontSize: `calc(${noteSize.toFixed(2)}px * var(--font-scale))` }}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onBlur={() => {
+              if (noteCancelRef.current) { noteCancelRef.current = false; return; }
+              onEditNote?.(item.key, noteDraft);
+              setNoteEditing(false);
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                noteCancelRef.current = true;
+                setNoteEditing(false);
+              }
+            }}
+          />
+        ) : (
+          <button
+            className={`chart-note ${note ? "has" : ""}`}
+            style={{ fontSize: `calc(${noteSize.toFixed(2)}px * var(--font-scale))` }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!onEditNote) return;
+              noteCancelRef.current = false;
+              setNoteDraft(note || "");
+              setNoteEditing(true);
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title={note ? `${note}（点击编辑）` : "点击添加该合约的备注提醒"}
+          >
+            {note || "点击添加备注"}
+          </button>
+        )}
         <div className="chart-menu-buttons">
           {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
         </div>
