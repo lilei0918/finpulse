@@ -158,6 +158,54 @@ function SpotTicker() {
   );
 }
 
+function MarketModeSwitch() {
+  const sources = useApp((s) => s.sources);
+  const [mode, setMode] = useState<"binance" | "okx">("binance");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/market-mode", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => { if (alive && (d.mode === "okx" || d.mode === "binance")) setMode(d.mode); })
+      .catch(() => { /* ignore */ });
+    return () => { alive = false; };
+  }, []);
+  const toggle = async () => {
+    if (busy) return;
+    const next = mode === "okx" ? "binance" : "okx";
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/market-mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: next }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      setMode(data.mode === "okx" ? "okx" : "binance");
+    } catch (exc) {
+      setError(String(exc));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const okx = sources.okx;
+  return (
+    <button
+      className={`source-switch ${mode === "okx" ? "okx" : ""} ${okx?.connected ? "on" : ""}`}
+      onClick={() => { void toggle(); }}
+      disabled={busy}
+      title={error || (mode === "okx"
+        ? "当前加密行情使用 OKX；点击切回 Binance"
+        : "当前加密行情使用 Binance；点击切换到 OKX 备用源")}
+    >
+      {busy ? "切换中…" : mode === "okx" ? "切回 Binance" : "切到 OKX"}
+    </button>
+  );
+}
+
 function Header() {
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
@@ -177,6 +225,7 @@ function Header() {
       <div className="brand"><span>TBOARD</span><em>v2</em></div>
       <div className={`live ${online ? "on" : "off"}`}><i />{online ? "LIVE" : "离线"}</div>
       <BinanceLink />
+      <MarketModeSwitch />
       <div className="clock-row">
         {CLOCKS.map(([label, tz]) => (
           <span className="clock" key={label}><b>{label}</b><span>{clockText(tz)}</span></span>

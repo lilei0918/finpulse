@@ -124,6 +124,11 @@ button { font-weight: 500; }
 .binance-links.unknown { color: var(--amber); border-color: rgba(255,176,32,.38); background: rgba(255,176,32,.07); }
 .binance-links.unknown .bl-label { color: var(--amber); }
 .binance-links.unknown .bl-count { color: var(--amber); background: rgba(255,176,32,.12); }
+.source-switch { height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--muted); font-family: var(--mono); font-size: calc(9px * var(--font-scale)); cursor: pointer; white-space: nowrap; }
+.source-switch:hover { color: var(--text); border-color: var(--dim); }
+.source-switch.on { color: var(--down-green); border-color: rgba(var(--down-rgb),.55); background: rgba(var(--down-rgb),.10); }
+.source-switch.okx { color: var(--amber); border-color: rgba(255,176,32,.55); background: rgba(255,176,32,.10); }
+.source-switch:disabled { opacity: .6; cursor: wait; }
 .clock-row { margin-left: auto; display: flex; align-items: center; gap: 12px; font-family: var(--mono); white-space: nowrap; }
 .clock { display: flex; gap: 4px; align-items: baseline; }
 .clock b { color: var(--muted); font-size: calc(9px * var(--font-scale)); font-weight: 500; }

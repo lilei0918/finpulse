@@ -23,12 +23,14 @@ from .config import DisplayItem, load_config
 from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
+from .models import SourceStatus
 from .paths import web_dist
 from .premium import premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import FuturesKlines
 from .sources.okx_klines import fetch as fetch_okx_klines
+from .sources.okx_market import OkxMarketSource
 from .sources.binance_spot import BinanceSpotSource
 from .store import SnapshotStore
 from .telegram import TelegramNotifier
@@ -212,7 +214,44 @@ def build_sources(cfg, store: SnapshotStore):
     futures = BinanceFuturesSource(items, store.update_status)
     spot = BinanceSpotSource(items, store.update_status)
     us_perps = BinanceUsPerpsSource(items, store.update_status)
-    return [futures, spot, us_perps]
+    okx = OkxMarketSource(items, store.update_status)
+    return [futures, spot, us_perps, okx]
+
+
+async def _apply_market_mode(mode: str) -> None:
+    """在 Binance/OKX 之间切换加密行情源；TradFi 始终留在 Binance。"""
+    state = app.state
+    lock = getattr(state, "market_mode_lock", None)
+    if lock is not None:
+        async with lock:
+            await _apply_market_mode_locked(mode)
+    else:
+        await _apply_market_mode_locked(mode)
+
+
+async def _apply_market_mode_locked(mode: str) -> None:
+    state = app.state
+    if getattr(state, "market_mode", "binance") == mode:
+        return
+    store: SnapshotStore = state.store
+    if mode == "okx":
+        for src in state.binance_crypto_sources:
+            await src.stop()
+            store.update_status(SourceStatus(
+                name=src.name, connected=False, detail="已切换到 OKX 备用行情",
+            ))
+        if state.okx_source is not None:
+            await state.okx_source.start(store.update_tick)
+    else:
+        if state.okx_source is not None:
+            await state.okx_source.stop()
+        for src in state.binance_crypto_sources:
+            try:
+                await src.start(store.update_tick)
+            except Exception as exc:  # noqa: BLE001
+                log.error("切回 Binance 时 %s 启动失败: %s", src.name, exc)
+    state.market_mode = mode
+    log.info("加密行情源切换为 %s", mode)
 
 
 async def _broadcaster(store: SnapshotStore) -> None:
@@ -308,13 +347,21 @@ async def lifespan(app: FastAPI):
     app.state.coin_info_ts = 0
 
     app.state.sources = build_sources(cfg, store)
+    app.state.okx_source = next((s for s in app.state.sources if s.name == "okx"), None)
+    app.state.binance_crypto_sources = [
+        s for s in app.state.sources if s.name in ("binance_futures", "binance_spot")
+    ]
+    app.state.market_mode = "binance"
+    app.state.market_mode_lock = asyncio.Lock()
     for src in app.state.sources:
+        if getattr(src, "manual_only", False):
+            continue
         try:
             await src.start(store.update_tick)
         except Exception as e:  # noqa: BLE001
             log.error("数据源 %s 启动失败（不影响其他源）: %s", src.name, e)
 
-    log.info("已启动 %d 个数据源", len(app.state.sources))
+    log.info("已启动 %d 个数据源", len(app.state.sources) - 1)
 
     app.state.telegram = TelegramNotifier(app.state.http)
     await app.state.telegram.start()
@@ -478,8 +525,25 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     cache = app.state.kline_cache
     key = (symbol, interval, limit, spot)
     hit = cache.get(key)
-    if hit and now - hit[0] < (5 if limit <= 24 else KLINE_CACHE_TTL):
+    ttl = 5 if limit <= 24 else KLINE_CACHE_TTL
+    okx_mode = (
+        getattr(app.state, "market_mode", "binance") == "okx"
+        and item is not None and item.market == "crypto"
+    )
+    if hit and now - hit[0] < ttl and (not okx_mode or str(hit[2]).startswith("okx")):
         return _kline_response(hit[1], hit[2], "hit")
+    if okx_mode:
+        try:
+            okx_bars = await fetch_okx_klines(
+                app.state.http, symbol, interval, limit, swap=not spot)
+            if interval == "1y":
+                okx_bars = _aggregate_yearly(okx_bars)
+            if okx_bars:
+                source = "okx-spot" if spot else "okx-swap"
+                cache[key] = (now, okx_bars, source)
+                return _kline_response(okx_bars, source, "okx")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("OKX 模式 K 线失败 %s %s: %r", symbol, interval, exc)
 
     # 币安合约 REST 在部分网络会被 451；TradFi 和加密永续都改用
     # data.binance.vision 合约归档 + fstream kline 流，保证显示合约价。
@@ -648,6 +712,20 @@ async def api_coin_info():
         "updated": getattr(app.state, "coin_info_ts", 0),
         "items": getattr(app.state, "coin_info", {}),
     })
+
+
+@app.get("/api/market-mode")
+async def api_market_mode():
+    return JSONResponse({"mode": getattr(app.state, "market_mode", "binance")})
+
+
+@app.post("/api/market-mode")
+async def api_set_market_mode(payload: dict):
+    mode = str(payload.get("mode") or "").strip().lower()
+    if mode not in ("binance", "okx"):
+        return JSONResponse({"error": "mode must be binance or okx"}, status_code=400)
+    await _apply_market_mode(mode)
+    return JSONResponse({"mode": mode})
 
 
 @app.get("/api/premium")
