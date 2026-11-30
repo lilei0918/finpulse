@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { markSnapshot } from "./perf";
+import { mergeSources, mergeTicks, type TickQuality } from "./snapshotMerge";
 import { bulkAlerts as bulkAlertsApi, createAlert, deleteAlert, fetchAlerts, patchAlert } from "./api";
 import { readUiPrefs } from "./prefs";
 import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem } from "./types";
@@ -43,6 +44,7 @@ export function groupLabel(g: string): string {
 interface AppState {
   meta: Meta | null;
   ticks: Record<string, Tick>;
+  tickQuality: Record<string, TickQuality>;
   fiveMinute: Record<string, number>;
   sources: Record<string, SourceStatus>;
   connected: boolean;
@@ -122,38 +124,6 @@ let pendingSnapshot: Snapshot | null = null;
 let snapshotTimer: number | undefined;
 let lastSortAt = 0;
 
-function sameExtra(a: Record<string, any> = {}, b: Record<string, any> = {}): boolean {
-  const ak = Object.keys(a), bk = Object.keys(b);
-  if (ak.length !== bk.length) return false;
-  for (const key of ak) {
-    if (!(key in b)) return false;
-    if (!Object.is(a[key], b[key])) return false;
-  }
-  return true;
-}
-
-function sameTick(a: Tick | undefined, b: Tick): boolean {
-  if (!a) return false;
-  return a.key === b.key
-    && a.source === b.source
-    && a.symbol === b.symbol
-    && a.market === b.market
-    && a.price === b.price
-    && a.change_pct === b.change_pct
-    && a.session === b.session
-    && a.quality === b.quality
-    && a.stale === b.stale
-    && a.data_status === b.data_status
-    // 时间/age 字段每轮都会变化；只要价格、状态和 extra 未变，保留旧对象引用，
-    // 避免一次快照让所有 selector 同时失效。真正跨越 stale 阈值时 data_status/stale 会变。
-    && sameExtra(a.extra, b.extra);
-}
-
-function sameSource(a: SourceStatus | undefined, b: SourceStatus): boolean {
-  if (!a) return false;
-  return a.name === b.name && a.connected === b.connected && a.detail === b.detail;
-}
-
 // Sample the displayed live quotes every five seconds, using server time.
 const samples: { time: number; prices: Map<string, number> }[] = [];
 function fiveMinuteChanges(snapshot: Snapshot): Record<string, number> {
@@ -180,6 +150,7 @@ function fiveMinuteChanges(snapshot: Snapshot): Record<string, number> {
 export const useApp = create<AppState>((set, get) => ({
   meta: null,
   ticks: {},
+  tickQuality: {},
   fiveMinute: {},
   sources: {},
   connected: false,
@@ -316,28 +287,11 @@ export const useApp = create<AppState>((set, get) => ({
       if (next) {
         const current = useApp.getState();
         const incoming = next.ticks || {};
-        let ticks = current.ticks;
-        let changed = 0;
-        for (const [key, tick] of Object.entries(incoming)) {
-          if (sameTick(ticks[key], tick)) continue;
-          if (ticks === current.ticks) ticks = { ...ticks };
-          ticks[key] = tick;
-          changed += 1;
-        }
-        for (const key of Object.keys(ticks)) {
-          if (key in incoming) continue;
-          if (ticks === current.ticks) ticks = { ...ticks };
-          delete ticks[key];
-          changed += 1;
-        }
-
-        let sources = current.sources;
-        const incomingSources = next.sources || {};
-        for (const [name, status] of Object.entries(incomingSources)) {
-          if (sameSource(sources[name], status)) continue;
-          if (sources === current.sources) sources = { ...sources };
-          sources[name] = status;
-        }
+        const merged = mergeTicks(current.ticks, current.tickQuality, incoming);
+        const ticks = merged.ticks;
+        const tickQuality = merged.quality;
+        const changed = merged.changed;
+        const sources = mergeSources(current.sources, next.sources || {});
 
         const fromServer: Record<string, number> = {};
         for (const [key, tick] of Object.entries(incoming)) {
@@ -352,8 +306,9 @@ export const useApp = create<AppState>((set, get) => ({
           lastSortAt = now;
         }
         markSnapshot(Number(next.server_ts || 0), Object.keys(incoming).length, changed);
-        if (changed || sources !== current.sources || quoteClock !== current.quoteClock) {
-          useApp.setState({ ticks, fiveMinute, sources, quoteClock });
+        if (changed || tickQuality !== current.tickQuality || sources !== current.sources
+          || quoteClock !== current.quoteClock) {
+          useApp.setState({ ticks, tickQuality, fiveMinute, sources, quoteClock });
         }
       }
     });
@@ -510,6 +465,10 @@ export function useFiveMinute(key: string): number | undefined {
   return useApp((s) => s.fiveMinute[key]);
 }
 
+export function useTickQuality(key: string): TickQuality | undefined {
+  return useApp((s) => s.tickQuality[key]);
+}
+
 export function useSourceConnected(key: string): boolean {
   return useApp((s) => {
     const tick = s.ticks[key];
@@ -530,16 +489,19 @@ export type WatchTick = {
 export function useWatchTick(key: string): WatchTick | undefined {
   return useApp(useShallow((s) => {
     const tick = s.ticks[key];
+    const quality = s.tickQuality[key];
     if (!tick) return undefined;
-    const showAge = tick.data_status === "delayed" || tick.stale;
+    const dataStatus = quality?.data_status ?? tick.data_status;
+    const stale = quality?.stale ?? tick.stale;
+    const showAge = dataStatus === "delayed" || stale;
     return {
       price: tick.price,
       change_pct: tick.change_pct,
-      data_status: tick.data_status,
-      stale: tick.stale,
-      source: tick.source,
-      stale_secs: showAge ? tick.stale_secs : undefined,
-      age_ms: showAge ? tick.age_ms : undefined,
+      data_status: dataStatus,
+      stale,
+      source: quality?.source ?? tick.source,
+      stale_secs: showAge ? (quality?.stale_secs ?? tick.stale_secs) : undefined,
+      age_ms: showAge ? (quality?.age_ms ?? tick.age_ms) : undefined,
     };
   }));
 }
