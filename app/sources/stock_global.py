@@ -1,0 +1,248 @@
+"""美股 / 港股行情源：腾讯实时报价 + Yahoo K 线。
+
+规则参考 simonlin1212/global-stock-data（Apache-2.0）的腾讯 / Yahoo 端点。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from typing import Optional
+
+import httpx
+
+from ..models import QUALITY_REALTIME, SourceStatus, Tick
+from .base import DataSource, EmitFn, now_ms
+
+log = logging.getLogger(__name__)
+
+QUOTE_URL = "https://qt.gtimg.cn/q="
+YAHOO_CHART = "https://query2.finance.yahoo.com/v8/finance/chart"
+MINUTE_MS = {
+    "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000,
+    "30m": 1_800_000, "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000,
+    "6h": 21_600_000, "8h": 28_800_000, "12h": 43_200_000,
+}
+
+
+def _num(value) -> Optional[float]:
+    try:
+        number = float(value)
+        return number if number == number else None
+    except (TypeError, ValueError):
+        return None
+
+
+def yahoo_symbol(item) -> str:
+    symbol = str(item.symbol or "").upper()
+    if item.market == "hk":
+        code = re.sub(r"\D", "", symbol).lstrip("0").zfill(4)
+        return f"{code}.HK"
+    return symbol
+
+
+def _query_symbol(item) -> str:
+    symbol = str(item.symbol or "").upper()
+    if item.market == "hk":
+        return "r_hk" + re.sub(r"\D", "", symbol).zfill(5)
+    return "us" + symbol
+
+
+def _quote_key(item) -> str:
+    if item.market == "hk":
+        return "hk:" + re.sub(r"\D", "", str(item.symbol or "")).zfill(5)
+    return "us:" + str(item.symbol or "").upper()
+
+
+def parse_quotes(text: str) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for line in text.strip().split(";"):
+        if "=" not in line or '"' not in line:
+            continue
+        key = line.split("=")[0].split("_")[-1]
+        fields = line.split('"')[1].split("~")
+        if len(fields) < 53:
+            continue
+        price = _num(fields[3])
+        if price is None:
+            continue
+        market = "hk" if key.startswith("hk") else "us"
+        code = key[2:] if market == "us" else key[2:].zfill(5)
+        volume = _num(fields[6]) or 0.0
+        amount = _num(fields[37]) or 0.0
+        out[f"{market}:{code}"] = {
+            "name": fields[1],
+            "price": price,
+            "prev_close": _num(fields[4]),
+            "change_pct": _num(fields[32]),
+            "high": _num(fields[33]),
+            "low": _num(fields[34]),
+            "volume": volume,
+            "amount": amount if market == "hk" else volume * price,
+            "mcap": (_num(fields[45]) or 0) * 100_000_000,
+            "pe": _num(fields[39]),
+            "pb": _num(fields[58] if market == "hk" else fields[51]),
+        }
+    return out
+
+
+async def fetch_quotes(client: httpx.AsyncClient, items: list) -> dict[str, dict]:
+    if not items:
+        return {}
+    url = QUOTE_URL + ",".join(_query_symbol(it) for it in items)
+    response = await client.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+    response.raise_for_status()
+    return parse_quotes(response.content.decode("gbk", errors="replace"))
+
+
+def _interval(interval: str) -> tuple[str, str, int | None]:
+    if interval in ("1m", "5m", "15m", "30m", "1h", "1d", "1w", "1M"):
+        y = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m",
+             "1h": "60m", "1d": "1d", "1w": "1wk", "1M": "1mo"}[interval]
+        range_ = {
+            "1m": "5d", "5m": "1mo", "15m": "3mo", "30m": "3mo",
+            "1h": "2y", "1d": "max", "1w": "max", "1M": "max",
+        }[interval]
+        return y, range_, None
+    if interval == "3m":
+        return "1m", "5d", 3 * 60_000
+    mapping = {"2h": "60m", "4h": "60m", "6h": "60m", "8h": "60m", "12h": "60m"}
+    if interval in mapping:
+        return mapping[interval], "2y", MINUTE_MS[interval]
+    if interval == "3d":
+        return "1d", "max", 3 * 86_400_000
+    if interval == "1y":
+        return "1mo", "max", 365 * 86_400_000
+    return "1d", "max", None
+
+
+def _group(rows: list, target_ms: int) -> list:
+    out: list = []
+    for row in sorted(rows, key=lambda x: x[0]):
+        start = row[0] // target_ms * target_ms
+        if not out or out[-1][0] != start:
+            out.append([start, row[1], row[2], row[3], row[4], row[5], start + target_ms - 1, 0, 0, 0, 0, 0])
+        else:
+            bar = out[-1]
+            bar[2] = max(bar[2], row[2])
+            bar[3] = min(bar[3], row[3])
+            bar[4] = row[4]
+            bar[5] += row[5]
+    return out
+
+
+async def fetch_klines(client: httpx.AsyncClient, item, interval: str, limit: int) -> list:
+    y_interval, range_, target_ms = _interval(interval)
+    symbol = yahoo_symbol(item)
+    try:
+        response = await client.get(
+            f"{YAHOO_CHART}/{symbol}",
+            params={"interval": y_interval, "range": range_},
+            headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
+            timeout=20,
+        )
+        response.raise_for_status()
+        chart = ((response.json().get("chart") or {}).get("result") or [None])[0] or {}
+        timestamps = chart.get("timestamp") or []
+        quote = (((chart.get("indicators") or {}).get("quote") or [{}])[0])
+        rows = []
+        for i, ts in enumerate(timestamps):
+            close = _num((quote.get("close") or [None] * len(timestamps))[i])
+            if close is None:
+                continue
+            open_ = _num((quote.get("open") or [None] * len(timestamps))[i])
+            high = _num((quote.get("high") or [None] * len(timestamps))[i])
+            low = _num((quote.get("low") or [None] * len(timestamps))[i])
+            volume = _num((quote.get("volume") or [0] * len(timestamps))[i]) or 0.0
+            if None in (open_, high, low):
+                continue
+            ms = int(ts) * 1000
+            rows.append([ms, open_, high, low, close, volume, ms + 60_000, 0, 0, 0, 0, 0])
+        if target_ms:
+            rows = _group(rows, target_ms)
+        return rows[-int(limit):]
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        log.debug("Yahoo K线失败 %s %s: %s", symbol, interval, exc)
+        return []
+
+
+class GlobalStockSource(DataSource):
+    name = "global_stock"
+
+    def __init__(self, items, status_cb):
+        self.items = [it for it in items if it.source == "global_stock"]
+        self.status_cb = status_cb
+        self._emit: Optional[EmitFn] = None
+        self._client: Optional[httpx.AsyncClient] = None
+        self._task: Optional[asyncio.Task] = None
+        self._connected = False
+        self._last_msg: Optional[int] = None
+        self._errors = 0
+
+    def status(self) -> SourceStatus:
+        return SourceStatus(
+            name=self.name, connected=self._connected, last_msg_ts=self._last_msg,
+            error_count=self._errors, detail=f"symbols:{len(self.items)}",
+        )
+
+    def _push(self) -> None:
+        self.status_cb(self.status())
+
+    async def start(self, emit: EmitFn) -> None:
+        if not self.items:
+            return
+        self._emit = emit
+        self._client = httpx.AsyncClient(timeout=12)
+        self._task = asyncio.create_task(self._run(), name="global-stock")
+        log.info("[global_stock] 启动：%d 个美股/港股", len(self.items))
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+        if self._client:
+            await self._client.aclose()
+            self._client = None
+        self._connected = False
+        self._push()
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                assert self._client is not None
+                quotes = await fetch_quotes(self._client, self.items)
+                now = now_ms()
+                emitted = 0
+                for item in self.items:
+                    quote = quotes.get(_quote_key(item))
+                    if quote is None or self._emit is None:
+                        continue
+                    self._emit(Tick(
+                        key=item.key, source=self.name, symbol=item.symbol,
+                        market=item.market, price=quote["price"],
+                        change_pct=quote.get("change_pct"),
+                        volume=quote.get("volume"),
+                        quality=QUALITY_REALTIME, session="regular",
+                        ts_exchange=now,
+                        extra={
+                            "prev_close": quote.get("prev_close"),
+                            "high": quote.get("high"), "low": quote.get("low"),
+                            "turnover": quote.get("amount"),
+                            "market_cap": quote.get("mcap"),
+                            "pe_ttm": quote.get("pe"), "pb": quote.get("pb"),
+                        },
+                    ))
+                    emitted += 1
+                self._connected = emitted > 0
+                self._last_msg = now
+                self._push()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self._connected = False
+                self._errors += 1
+                self._push()
+                log.warning("[global_stock] 行情失败: %s", exc)
+            await asyncio.sleep(3)

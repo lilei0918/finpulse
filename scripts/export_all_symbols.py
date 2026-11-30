@@ -115,15 +115,15 @@ async def main() -> None:
         r["symbol"],
     ))
 
-    csv_path = out / "tboard-all-symbols.csv"
+    csv_path = out / "finpulse-all-symbols.csv"
     with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
-    md_path = out / "tboard-all-symbols.md"
+    md_path = out / "finpulse-all-symbols.md"
     lines = [
-        "# Tboard「全部」标的分组输入",
+        "# FinPulse「全部」标的分组输入",
         "",
         f"共 **{len(rows)}** 个去重后的标的；已按 11 个一级产业和二级赛道分类。",
         "",

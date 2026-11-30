@@ -1,4 +1,4 @@
-# Tboard · 只读行情看板
+# FinPulse · 跨市场交易终端
 
 在 NixOS（Wayland，flakes）上运行的桌面行情看板。**只读**：不实现、不调用、不暴露任何下单 / 撤单 / 划转函数。
 
@@ -6,7 +6,7 @@
 - 技术栈：React 19 + TypeScript + Vite + Zustand + TradingView Lightweight Charts；桌面壳 Electron 38。
 - 主区域：2×2 四个独立 K 线图；默认载入 `BTCUSDT / ANTUSDT / NVDAUSDT / XAUUSDT`，周期 `15m`。
 - 最右侧：自选（收藏 / 全部 / TradFi），下方是实时资讯；富途入口及个股已从界面移除。
-- 支持 Binance 永续、TradFi、自选、提醒、拖拽排序、dark/light 主题、官方搜索。
+- 支持 Binance 永续、TradFi、A股/美股/港股现货、自选、提醒、拖拽排序、dark/light 主题、官方搜索。
 - 顶栏显示币安三路数据源状态（永续 / 现货 / 美股）；价格变动闪烁，按离线/延迟/休市细分状态。
 - 「自选行情」工具栏正中显示 7 个现货基准胶囊：Bitcoin / Ethereum / USDT / BNB Chain / USDC / Solana / Hyperliquid，左侧为本地图标，右侧为实时价格，无文字标签。
 - 四图头部横向显示：价格、24h 涨跌幅、24h 成交量、未平仓量、资金费率、市值。
@@ -21,7 +21,7 @@
 - 1ms + EquationNews 的全部新消息可实时转发到 Telegram 私聊/群/频道。
 - 桌面启动：独立 Electron 窗口（不是 Chrome 窗口），默认在外接显示器居中启动，记住尺寸/最大化。
 
-数据源：**Binance**（加密 / 美股永续 / 现货）。
+数据源：**Binance**（加密 / 美股永续 / 现货）、**OKX v5**（备用加密行情与 K 线）、**腾讯财经**（A股/美股/港股现货报价与 A股 K 线）、**Yahoo Finance**（美股/港股 K 线、yfinance 正股与汇率）。
 
 ---
 
@@ -174,7 +174,7 @@ curl -X DELETE "http://127.0.0.1:8765/api/watchlist?key=ACNUSDT.WATCH"
 - **价格提醒**：价格 ≥ / ≤ 指定值。
 - **区间涨跌幅**：2 / 5 / 15 / 30 / 60 分钟涨幅 ≥ 或跌幅 ≤ 指定百分比。
 - **重复触发**：可选冷却 1 分钟 / 5 分钟 / 15 分钟 / 30 分钟 / 1 小时；不选则触发一次后暂停。
-- 触发后：后端写入触发历史；Tboard 窗口打开时页面弹窗 + 声音 + 浏览器桌面通知。
+- 触发后：后端写入触发历史；FinPulse 窗口打开时页面弹窗 + 声音 + 浏览器桌面通知。
 - **K 线图上会画出价格提醒水平线**：启用中为黄色虚线，已触发为灰色点线。
 - 顶栏铃铛徽标显示提醒总数；管理页可查看最近触发历史。
 
@@ -241,7 +241,7 @@ curl -X DELETE http://127.0.0.1:8765/api/alerts/<id>
 curl -X POST http://127.0.0.1:8765/api/telegram/test
 ```
 
-如果收到「Tboard Telegram 推送测试」，说明链路正常。
+如果收到「FinPulse Telegram 推送测试」，说明链路正常。
 
 ### 个股资讯（当前 v2 已隐藏）
 
@@ -304,7 +304,7 @@ systemctl --user restart tboard-backend.service
 ```bash
 cd ~/Documents/Tboard
 .venv/bin/python -m scripts.build_classification   # 生成 web/src/classification.generated.json
-.venv/bin/python -m scripts.export_all_symbols     # 导出 exports/tboard-all-symbols.{csv,md}
+.venv/bin/python -m scripts.export_all_symbols     # 导出 exports/finpulse-all-symbols.{csv,md}
 cd web && pnpm build
 ```
 
@@ -341,10 +341,10 @@ pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 876
 - 后端：`PyInstaller` onedir 生成 `tboard-backend.exe`
 - Electron 主进程在打包版启动时自动拉起后端，退出时关闭后端
 - 后端资源（`web/dist`、`config`）随 PyInstaller 一起打包
-- 用户配置 / 密钥 / 自选 / 提醒：`%APPDATA%\Tboard`
-- 资讯库 / 缓存：`%LOCALAPPDATA%\Tboard`
-- 后端日志：`%APPDATA%\Tboard\logs\backend.log`
-- `.env`、`1ms_key`、`telegram_bot_token` 等可放在 `%APPDATA%\Tboard`
+- 用户配置 / 密钥 / 自选 / 提醒：`%APPDATA%\FinPulse`
+- 资讯库 / 缓存：`%LOCALAPPDATA%\FinPulse`
+- 后端日志：`%APPDATA%\FinPulse\logs\backend.log`
+- `.env`、`1ms_key`、`telegram_bot_token` 等可放在 `%APPDATA%\FinPulse`
 
 在 Windows 11 上构建：
 
@@ -358,7 +358,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 产物：
 
 ```text
-release\Tboard-Setup-2.0.0.exe
+release\FinPulse-Setup-2.0.0.exe
 ```
 
 也可以通过 GitHub Actions 构建：`.github/workflows/build-windows.yml` 会在 `windows-latest` 上生成安装包并上传 artifact。

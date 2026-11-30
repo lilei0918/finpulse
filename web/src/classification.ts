@@ -43,7 +43,12 @@ export function baseOfSymbol(symbol: string): string {
 }
 
 export function classificationFor(symbol: string): SymbolClassification | undefined {
-  return data.symbols[baseOfSymbol(symbol)];
+  const base = baseOfSymbol(symbol);
+  const direct = data.symbols[base];
+  if (direct) return direct;
+  // 港股行情用 00700，分类表用 0700/9988 这类四位代码。
+  if (/^\d{5}$/.test(base)) return data.symbols[base.slice(1)];
+  return undefined;
 }
 
 export function primaryOf(symbol: string): string {

@@ -31,6 +31,8 @@ from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import FuturesKlines
 from .sources.okx_klines import fetch as fetch_okx_klines
 from .sources.okx_market import OkxMarketSource
+from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
+from .sources.stock_global import GlobalStockSource, fetch_klines as fetch_global_klines
 from .sources.binance_spot import BinanceSpotSource
 from .store import SnapshotStore
 from .telegram import TelegramNotifier
@@ -215,7 +217,9 @@ def build_sources(cfg, store: SnapshotStore):
     spot = BinanceSpotSource(items, store.update_status)
     us_perps = BinanceUsPerpsSource(items, store.update_status)
     okx = OkxMarketSource(items, store.update_status)
-    return [futures, spot, us_perps, okx]
+    cn_stock = CnStockSource(items, store.update_status)
+    global_stock = GlobalStockSource(items, store.update_status)
+    return [futures, spot, us_perps, okx, cn_stock, global_stock]
 
 
 async def _apply_market_mode(mode: str) -> None:
@@ -454,7 +458,7 @@ async def lifespan(app: FastAPI):
                 log.debug("停止 %s 失败: %s", src.name, e)
 
 
-app = FastAPI(title="Tboard", lifespan=lifespan)
+app = FastAPI(title="FinPulse", lifespan=lifespan)
 
 _WEB_ASSETS = WEB_DIST / "assets"
 if _WEB_ASSETS.exists():
@@ -544,6 +548,19 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                 return _kline_response(okx_bars, source, "okx")
         except Exception as exc:  # noqa: BLE001
             log.warning("OKX 模式 K 线失败 %s %s: %r", symbol, interval, exc)
+
+    if item is not None and item.source == "cn_stock":
+        bars = await fetch_cn_klines(app.state.http, item.symbol, interval, limit)
+        if bars:
+            cache[key] = (now, bars, "cn-tencent")
+            return _kline_response(bars, "cn-tencent", "tencent")
+        return JSONResponse({"error": "A股 K 线暂不可用"}, status_code=503)
+    if item is not None and item.source == "global_stock":
+        bars = await fetch_global_klines(app.state.http, item, interval, limit)
+        if bars:
+            cache[key] = (now, bars, "global-yahoo")
+            return _kline_response(bars, "global-yahoo", "yahoo")
+        return JSONResponse({"error": "美股/港股 K 线暂不可用"}, status_code=503)
 
     # 币安合约 REST 在部分网络会被 451；TradFi 和加密永续都改用
     # data.binance.vision 合约归档 + fstream kline 流，保证显示合约价。

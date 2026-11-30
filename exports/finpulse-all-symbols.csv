@@ -5,6 +5,7 @@ AI芯片与半导体,GPU、CPU、ASIC与芯片设计,CPO与光通信,美国市�
 AI芯片与半导体,GPU、CPU、ASIC与芯片设计,,美国市场,已上市,stock,,,classified,CBRSUSDT.PERP,CBRSUSDT,Cerebras,全球唯一商业化出货晶圆级芯片（WSE）的公司，在低延迟 AI 推理场景与 GPU 差异化竞争,否,1.1 GPU / CPU / ASIC / 代工 / 存储
 AI芯片与半导体,GPU、CPU、ASIC与芯片设计,,美国市场,已上市,stock,,,classified,INTCUSDT.PERP,INTCUSDT,英特尔,美国老牌半导体 IDM，CPU 基本盘承压，正在推进晶圆代工转型，资本开支和制程进度是核心变量,是,1.1 GPU / CPU / ASIC / 代工 / 存储
 AI芯片与半导体,GPU、CPU、ASIC与芯片设计,CPO与光通信,美国市场,已上市,stock,,,classified,MRVLUSDT.PERP,MRVLUSDT,迈威尔,数据中心定制 ASIC、光互联 DSP 和存储控制器重要供应商，AI 网络层关键受益者之一,否,1.1 GPU / CPU / ASIC / 代工 / 存储
+AI芯片与半导体,GPU、CPU、ASIC与芯片设计,GPU租赁与算力价格、机器人与具身智能,美国市场,已上市,stock,,,classified,NVDA.US,NVDA,英伟达,英伟达,否,
 AI芯片与半导体,GPU、CPU、ASIC与芯片设计,GPU租赁与算力价格、机器人与具身智能,美国市场,已上市,stock,,,classified,NVDAUSDT.PERP,NVDAUSDT,英伟达,全球 AI GPU 事实标准，数据中心业务占营收近九成,是,1.1 GPU / CPU / ASIC / 代工 / 存储
 AI芯片与半导体,GPU、CPU、ASIC与芯片设计,,美国市场,已上市,stock,,,classified,QCOMUSDT.PERP,QCOMUSDT,高通,智能手机 SoC 和基带芯片龙头，向汽车、PC 和边缘 AI 扩展,否,1.1 GPU / CPU / ASIC / 代工 / 存储
 AI芯片与半导体,GPU、CPU、ASIC与芯片设计,,美国市场,已上市,stock,,,classified,TXNUSDT.PERP,TXNUSDT,德州仪器,模拟芯片和嵌入式处理器老牌龙头，产品生命周期长、客户分散，具有“半导体中的消费必需品”属性,否,1.1 GPU / CPU / ASIC / 代工 / 存储
@@ -27,6 +28,7 @@ AI芯片与半导体,半导体设备与测试,机器人与具身智能,美国市
 AI芯片与半导体,半导体材料与电子元件,,美国市场,已上市,stock,,,classified,AXTIUSDT.PERP,AXTIUSDT,AXT,半导体材料公司，主要产品包括砷化镓、磷化铟等化合物半导体衬底,否,1.2 半导体设备 / 材料 / EDA / 测试
 AI芯片与半导体,半导体材料与电子元件,韩国半导体联动,韩国市场,已上市,stock,,,classified,SAMSUNGEMUSDT.PERP,SAMSUNGEMUSDT,三星电机,韩国电子元件厂商，MLCC 和半导体封装基板是核心产品，属于 AI 服务器/消费电子上游元件环节,否,1.1 GPU / CPU / ASIC / 代工 / 存储
 AI芯片与半导体,EDA与设计工具,,美国市场,已上市,stock,,,classified,SNPSUSDT.PERP,SNPSUSDT,Synopsys（新思科技）,EDA 双寡头之一，芯片设计工具事实标准，同时拥有 IP 业务,否,1.2 半导体设备 / 材料 / EDA / 测试
+AI硬件与数据中心,光通信与CPO,,中国内地,已上市,stock,,,classified,300308.SZ,300308,中际旭创,中际旭创,否,
 AI硬件与数据中心,光通信与CPO,CPO与光通信,美国市场,已上市,stock,,,classified,AAOIUSDT.WATCH,AAOIUSDT,Applied Optoelectronics,光通信收发器厂商，体量较小，但在数据中心光模块细分中有存在感,是,1.3 光通信 / 网络 / 高速连接
 AI硬件与数据中心,光通信与CPO,CPO与光通信,美国市场,已上市,stock,,,classified,CIENUSDT.PERP,CIENUSDT,Ciena,光网络设备和相干光传输龙头，运营商和数据中心互联需求是长期驱动力,否,1.3 光通信 / 网络 / 高速连接
 AI硬件与数据中心,光通信与CPO,CPO与光通信,美国市场,已上市,stock,,,classified,COHRUSDT.PERP,COHRUSDT,Coherent,光通信器件和激光龙头，AI 数据中心光模块的上游核心供应商,否,1.3 光通信 / 网络 / 高速连接
@@ -49,6 +51,7 @@ AI硬件与数据中心,数据中心建设与托管,AI电力瓶颈、液冷与�
 AI算力云、模型与软件,大型云计算与AI平台,,美国市场,已上市,stock,,,classified,AMZNUSDT.PERP,AMZNUSDT,亚马逊,电商 + AWS 云 + 广告三引擎，AWS 是企业 AI 基础设施的核心平台之一,是,4. 互联网平台、媒体、广告、游戏与消费互联网
 AI算力云、模型与软件,大型云计算与AI平台,AI大模型竞争,美国市场,已上市,stock,,,classified,GOOGLUSDT.PERP,GOOGLUSDT,谷歌,搜索/广告现金牛 + Google Cloud + TPU 自研 AI 芯片，是英伟达 GPU 之外最重要的自研算力路线之一,是,4. 互联网平台、媒体、广告、游戏与消费互联网
 AI算力云、模型与软件,大型云计算与AI平台,AI大模型竞争,美国市场,已上市,stock,,,classified,METAUSDT.PERP,METAUSDT,Meta,全球最大社交媒体广告平台之一，Facebook/Instagram/WhatsApp 生态，AI 推荐和自研芯片影响成本结构,是,4. 互联网平台、媒体、广告、游戏与消费互联网
+AI算力云、模型与软件,大型云计算与AI平台,AI大模型竞争,美国市场,已上市,stock,,,classified,MSFT.US,MSFT,微软,微软,否,
 AI算力云、模型与软件,大型云计算与AI平台,AI大模型竞争,美国市场,已上市,stock,,,classified,MSFTUSDT.PERP,MSFTUSDT,微软,企业软件 + Azure 云 + LinkedIn + 游戏的多元化巨头，Azure 是企业 AI 工作负载最重要云平台之一,是,3.2 云计算 / 企业软件 / SaaS / 数据平台
 AI算力云、模型与软件,大型云计算与AI平台,,美国市场,已上市,stock,,,classified,ORCLUSDT.PERP,ORCLUSDT,甲骨文,企业数据库和云基础设施（OCI）厂商，AI 训练/推理订单使云业务重新获得增长叙事,是,3.2 云计算 / 企业软件 / SaaS / 数据平台
 AI算力云、模型与软件,独立GPU算力云（NeoCloud）,GPU租赁与算力价格,美国市场,IPO前,stock,,,classified,AGPUUSDT.PERP,AGPUUSDT,Axe Compute,计算基础设施标的，公开信息有限，属于辨识度较低的小市值/主题性标的,否,2. AI 云、数据中心、电力与能源基础设施
@@ -148,6 +151,7 @@ AI算力云、模型与软件,网络安全与边缘计算,,美国市场,已上�
 互联网与消费,游戏、传媒与娱乐,,美国市场,已上市,stock,,,classified,NFLXUSDT.PERP,NFLXUSDT,奈飞,全球流媒体订阅龙头，已从纯订阅转向“订阅 + 广告”双模式,否,4. 互联网平台、媒体、广告、游戏与消费互联网
 互联网与消费,游戏、传媒与娱乐,,日本市场,已上市,stock,,,classified,SONYUSDT.PERP,SONYUSDT,索尼,日本娱乐与电子巨头，覆盖游戏 PlayStation、音乐、影视、图像传感器,否,4. 互联网平台、媒体、广告、游戏与消费互联网
 互联网与消费,游戏、传媒与娱乐,,美国市场,已上市,stock,,,classified,TTWOUSDT.PERP,TTWOUSDT,Take-Two,游戏发行商，GTA、NBA 2K 等 IP，GTA 系列发布周期对业绩影响极大,否,4. 互联网平台、媒体、广告、游戏与消费互联网
+互联网与消费,消费电子,,美国市场,已上市,stock,,,classified,AAPL.US,AAPL,苹果,苹果,否,
 互联网与消费,消费电子,,美国市场,已上市,stock,,,classified,AAPLUSDT.PERP,AAPLUSDT,苹果,全球消费电子巨头，iPhone 生态 + 服务收入是利润核心，Apple Intelligence 落地节奏是近年主要叙事,是,7. 消费零售、食品饮料、服装、汽车与消费电子
 互联网与消费,消费电子,,美国市场,已上市,stock,,,classified,GPROUSDT.PERP,GPROUSDT,GoPro,运动相机品牌，硬件公司，增长有限且竞争激烈,否,7. 消费零售、食品饮料、服装、汽车与消费电子
 互联网与消费,消费电子,,中国香港,已上市,stock,,,classified,HK1810USDT.PERP,HK1810USDT,小米（港股）,智能手机 + IoT + 互联网服务，新增电动车 SU7/YU7 业务，成为估值重要变量,否,7. 消费零售、食品饮料、服装、汽车与消费电子
@@ -162,9 +166,11 @@ AI算力云、模型与软件,网络安全与边缘计算,,美国市场,已上�
 互联网与消费,零售与消费品牌,,美国市场,已上市,stock,,,classified,NKEUSDT.PERP,NKEUSDT,耐克,全球运动服饰龙头，品牌势能和 DTC 转型是近年焦点,否,7. 消费零售、食品饮料、服装、汽车与消费电子
 互联网与消费,零售与消费品牌,,美国市场,已上市,stock,,,classified,POPMARTUSDT.PERP,POPMARTUSDT,泡泡玛特,中国潮流玩具/IP 运营龙头，以盲盒和自有/独家 IP 为核心，海外扩张是近年增长点,否,7. 消费零售、食品饮料、服装、汽车与消费电子
 互联网与消费,零售与消费品牌,,美国市场,已上市,stock,,,classified,WMTUSDT.PERP,WMTUSDT,沃尔玛,全球最大实体零售商，正在发展电商和广告业务以对抗亚马逊,否,7. 消费零售、食品饮料、服装、汽车与消费电子
+互联网与消费,食品饮料与餐饮,,中国内地,已上市,stock,,,classified,600519.SH,600519,贵州茅台,贵州茅台,否,
 互联网与消费,食品饮料与餐饮,,美国市场,已上市,stock,,,classified,KOUSDT.PERP,KOUSDT,可口可乐,全球饮料龙头，品牌护城河和全球分销网络是核心壁垒,否,7. 消费零售、食品饮料、服装、汽车与消费电子
 互联网与消费,食品饮料与餐饮,,美国市场,已上市,stock,,,classified,MCDUSDT.PERP,MCDUSDT,麦当劳,全球快餐连锁龙头，地产 + 特许经营模式使现金流稳定、抗周期,否,7. 消费零售、食品饮料、服装、汽车与消费电子
 互联网与消费,食品饮料与餐饮,,美国市场,已上市,stock,,,classified,WENUSDT.PERP,WENUSDT,Wendy's,美国快餐连锁（汉堡），体量小于麦当劳，同店销售和加盟商盈利能力是主要观察指标,否,7. 消费零售、食品饮料、服装、汽车与消费电子
+金融与加密金融,银行、投行与资管,,中国内地,已上市,stock,,,classified,000001.SZ,000001,平安银行,平安银行,否,
 金融与加密金融,银行、投行与资管,,美国市场,已上市,stock,,,classified,BRKBUSDT.PERP,BRKBUSDT,伯克希尔哈撒韦 B 股,巴菲特旗下多元化控股平台，保险浮存金 + 铁路 + 能源 + 股票组合，常被视为美股防御性替代,否,5. 金融、支付、银行、资管与加密金融
 金融与加密金融,银行、投行与资管,,美国市场,已上市,stock,,,classified,BXUSDT.PERP,BXUSDT,黑石,全球最大另类资产管理公司之一，PE、房地产、信贷多线布局，管理规模是核心指标,否,5. 金融、支付、银行、资管与加密金融
 金融与加密金融,银行、投行与资管,,美国市场,已上市,stock,,,classified,GSUSDT.PERP,GSUSDT,高盛,全球顶级投行，投行/交易/资产管理业务，对资本市场活跃度高度敏感,否,5. 金融、支付、银行、资管与加密金融
@@ -209,6 +215,7 @@ AI算力云、模型与软件,网络安全与边缘计算,,美国市场,已上�
 指数、ETF与杠杆产品,美国宽基ETF,,美国市场,已上市,etf,,,classified,IWMUSDT.PERP,IWMUSDT,罗素 2000 ETF,美国小盘股宽基，对利率和经济周期更敏感,否,11. 宽基与区域 ETF（非杠杆）
 指数、ETF与杠杆产品,美国宽基ETF,宏观风险偏好,美国市场,已上市,etf,,,classified,QQQUSDT.WATCH,QQQUSDT,纳斯达克 100 ETF,科技/成长股集中度极高，是 AI 交易最直接的宽基表达之一,是,11. 宽基与区域 ETF（非杠杆）
 指数、ETF与杠杆产品,美国宽基ETF,宏观风险偏好,美国市场,已上市,etf,,,classified,SPYUSDT.PERP,SPYUSDT,标普 500 ETF,美股大盘核心宽基，覆盖美国大型股整体表现,否,11. 宽基与区域 ETF（非杠杆）
+指数、ETF与杠杆产品,亚洲市场ETF,,中国内地,已上市,etf,,,classified,510300.SH,510300,沪深300ETF,沪深300ETF,否,
 指数、ETF与杠杆产品,亚洲市场ETF,,日本市场,已上市,etf,,,classified,EWJUSDT.PERP,EWJUSDT,日本 ETF,覆盖日本大型股，出口和金融板块权重较高,否,11. 宽基与区域 ETF（非杠杆）
 指数、ETF与杠杆产品,亚洲市场ETF,,美国市场,已上市,etf,,,classified,EWTUSDT.PERP,EWTUSDT,台湾 ETF,高度集中于台积电等台湾半导体/科技权重股,否,11. 宽基与区域 ETF（非杠杆）
 指数、ETF与杠杆产品,亚洲市场ETF,韩国半导体联动,韩国市场,已上市,etf,,,classified,EWYUSDT.PERP,EWYUSDT,韩国 ETF,主要暴露于三星电子、SK 海力士等韩国大型科技/半导体公司,否,11. 宽基与区域 ETF（非杠杆）
@@ -255,3 +262,5 @@ AI算力云、模型与软件,网络安全与边缘计算,,美国市场,已上�
 大宗商品与外汇,原油与天然气,,欧洲及其他,已上市,commodity,,,classified,CLUSDT.WATCH,CLUSDT,WTI 原油,美国基准原油，对 OPEC+ 供给政策、美国页岩油产量和全球需求周期高度敏感,是,10. 能源与商品
 大宗商品与外汇,原油与天然气,AI电力瓶颈,欧洲及其他,已上市,commodity,,,needs_review,NATGASUSDT.PERP,NATGASUSDT,天然气,受季节、LNG 出口能力和库存水平驱动，AI 数据中心现场发电需求是新增量叙事之一,否,10. 能源与商品
 大宗商品与外汇,外汇,,欧洲及其他,已上市,fx,,,needs_review,USDBRLUSDT.PERP,USDBRLUSDT,美元/巴西雷亚尔,外汇合约，不属于股票/ETF/商品列表，底层是汇率而非公司或商品，风险来源是巴西利率、通胀和资本流动,否,5. 金融、支付、银行、资管与加密金融
+其他,其他,,,已上市,,,,,0700.HK,00700,腾讯控股,,否,
+其他,其他,,,已上市,,,,,9988.HK,09988,阿里巴巴,,否,

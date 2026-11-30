@@ -222,7 +222,7 @@ function Header() {
   const online = connected && Object.values(sources).some((x) => x.connected);
   return (
     <header className="topbar">
-      <div className="brand"><span>TBOARD</span><em>v2</em></div>
+      <div className="brand"><span>FINPULSE</span><em>v2</em></div>
       <div className={`live ${online ? "on" : "off"}`}><i />{online ? "LIVE" : "离线"}</div>
       <BinanceLink />
       <MarketModeSwitch />
@@ -1487,7 +1487,7 @@ export default function App() {
     playAlertSound();
     try {
       if ("Notification" in window && Notification.permission === "granted") {
-        new Notification(`Tboard 提醒 · ${alert.symbol}`, {
+        new Notification(`FinPulse 提醒 · ${alert.symbol}`, {
           body: alert.kind === "price"
             ? `${alert.dir === "above" ? "≥" : "≤"} ${fmtPrice(alert.threshold)}，现价 ${fmtPrice(value)}`
             : `${alert.windowMin} 分钟${alert.dir === "above" ? "涨幅 ≥" : "跌幅 ≤"} ${alert.threshold}%，当前 ${fmtPct(value)}`,

@@ -27,7 +27,7 @@ GROUPS: dict[str, dict[str, list[str]]] = {
         "EDA与设计工具": "SNPS".split(),
     },
     "AI硬件与数据中心": {
-        "光通信与CPO": "AAOI LITE COHR CIEN GLW ZHONGJI".split(),
+        "光通信与CPO": "AAOI LITE COHR CIEN GLW ZHONGJI 300308".split(),
         "高速互连与网络设备": "ALAB CRDO ANET CSCO NOK".split(),
         "服务器与整机制造": "DELL SMCI HPE FLEX PENG HK0992".split(),
         "液冷与数据中心供电": "VRT".split(),
@@ -63,17 +63,17 @@ GROUPS: dict[str, dict[str, list[str]]] = {
         "工业制造与工程机械": "CAT".split(),
     },
     "互联网与消费": {
-        "中国互联网与电商": "BABA PDD MEITUAN HK0700 TENCENT KUAISHOU".split(),
+        "中国互联网与电商": "BABA PDD MEITUAN HK0700 TENCENT KUAISHOU 0700 9988".split(),
         "海外互联网与服务平台": "EBAY UBER NAVER HK0625".split(),
         "社交媒体与广告": "APP RDDT DJT RUM".split(),
         "游戏、传媒与娱乐": "SONY NFLX DIS TTWO AMC DKNG GME".split(),
         "消费电子": "AAPL HK1810 LGELECTRONICS GPRO".split(),
         "汽车与新能源汽车": "TSLA BYD RIVN HYUNDAI CVNA".split(),
         "零售与消费品牌": "WMT COST HD NKE POPMART".split(),
-        "食品饮料与餐饮": "KO MCD WEN".split(),
+        "食品饮料与餐饮": "KO MCD WEN 600519".split(),
     },
     "金融与加密金融": {
-        "银行、投行与资管": "JPM GS BX BRKB".split(),
+        "银行、投行与资管": "JPM GS BX BRKB 000001".split(),
         "支付与金融科技": "V PYPL PAYP SOFI".split(),
         "加密交易所与券商": "COIN HOOD".split(),
         "稳定币与RWA": "CRCL SECZ USDEX".split(),
@@ -96,7 +96,7 @@ GROUPS: dict[str, dict[str, list[str]]] = {
     },
     "指数、ETF与杠杆产品": {
         "美国宽基ETF": "SPY QQQ IWM".split(),
-        "亚洲市场ETF": "EWJ EWT EWY KODEX200 KSTR".split(),
+        "亚洲市场ETF": "EWJ EWT EWY KODEX200 KSTR 510300".split(),
         "其他区域ETF": "EWZ".split(),
         "半导体与AI行业ETF": "SMH DRAM LYTE".split(),
         "其他行业ETF": "XBI GDX URNM XLE BWET".split(),
@@ -131,11 +131,15 @@ CONCEPTS: dict[str, list[str]] = {
     "宏观风险偏好": "BTC ETH SOL QQQ SPY TQQQ SQQQ UVXY XAU TMF TBT".split(),
 }
 CONCEPT_ORDER = list(CONCEPTS)
+EXTRA_LABELS = {
+    "600519": "贵州茅台", "300308": "中际旭创", "000001": "平安银行",
+    "510300": "沪深300ETF", "0700": "腾讯控股", "9988": "阿里巴巴",
+}
 
 KR = set("SKHYNIX SKHY SAMSUNG SAMSUNGEM HANMI EWY KODEX200 KORU SKUU SKDD "
          "CSOPSAMSUNG2L CSOPSKHYNIX2L NAVER HYUNDAI LGELECTRONICS".split())
-HK = set("HK0700 HK1810 HK0625 HK0992".split())
-CN = set("BABA PDD MEITUAN TENCENT KUAISHOU BYD".split())
+HK = set("HK0700 HK1810 HK0625 HK0992 0700 9988".split())
+CN = set("BABA PDD MEITUAN TENCENT KUAISHOU BYD 600519 300308 000001 510300".split())
 TW = {"TSM"}
 JP = set("EWJ SONY".split())
 OTHER = set("ASML NOK EWZ USDBRL".split())
@@ -207,12 +211,12 @@ def main() -> None:
                     raise SystemExit(f"重复分类: {base} -> {assigned[base]} / {(primary, sub)}")
                 assigned[base] = (primary, sub)
     missing = sorted(actual - set(assigned))
-    extra = sorted(set(assigned) - actual)
-    if missing or extra:
-        raise SystemExit(f"分类不完整 missing={missing} extra={extra}")
+    if missing:
+        raise SystemExit(f"分类不完整 missing={missing}")
 
     catalog = load_catalog()
     labels = {base_of(row["symbol"]): row["名称"] for row in rows}
+    labels.update(EXTRA_LABELS)
     tags_by_base: dict[str, list[str]] = {base: [] for base in actual}
     for concept, symbols in CONCEPTS.items():
         for base in symbols:
@@ -221,6 +225,8 @@ def main() -> None:
 
     symbols: dict[str, dict] = {}
     for base, (primary, sub) in assigned.items():
+        if base not in actual and base not in EXTRA_LABELS:
+            continue
         market = market_of(base, primary)
         info = catalog.get(base, {})
         asset_type = (

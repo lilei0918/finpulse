@@ -37,3 +37,45 @@ crypto:
     source: binance_spot
     symbol: USDCUSDT
     hidden: true
+
+# ---- A股：腾讯财经（参考 a-stock-data）----
+cn_stock:
+  600519.SH:
+    source: cn_stock
+    symbol: "600519"
+    tag: A股
+  300308.SZ:
+    source: cn_stock
+    symbol: "300308"
+    tag: A股
+  000001.SZ:
+    source: cn_stock
+    symbol: "000001"
+    tag: A股
+  510300.SH:
+    source: cn_stock
+    symbol: "510300"
+    tag: A股
+
+# ---- 美股 / 港股现货：腾讯报价 + Yahoo K线（参考 global-stock-data）----
+global_stock:
+  AAPL.US:
+    source: global_stock
+    symbol: "AAPL"
+    tag: 美股
+  MSFT.US:
+    source: global_stock
+    symbol: "MSFT"
+    tag: 美股
+  NVDA.US:
+    source: global_stock
+    symbol: "NVDA"
+    tag: 美股
+  0700.HK:
+    source: global_stock
+    symbol: "00700"
+    tag: 港股
+  9988.HK:
+    source: global_stock
+    symbol: "09988"
+    tag: 港股

@@ -8,7 +8,7 @@ const PORT = Number(process.env.TBOARD_PORT || 8765);
 const APP_URL = process.env.TBOARD_URL || `http://127.0.0.1:${PORT}/`;
 
 // 打包版使用 %APPDATA%/Tboard；开发版保持原来的 Electron 默认 userData。
-if (app.isPackaged) app.setName("Tboard");
+if (app.isPackaged) app.setName("FinPulse");
 
 if (process.env.WAYLAND_DISPLAY) {
   app.commandLine.appendSwitch("ozone-platform", "wayland");
@@ -201,7 +201,7 @@ function createWindow() {
     y,
     minWidth: 1200,
     minHeight: 760,
-    title: "Tboard",
+    title: "FinPulse",
     backgroundColor: "#eef2f7",
     autoHideMenuBar: true,
     webPreferences: {

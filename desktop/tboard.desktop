@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Tboard 行情看板
-Name[en]=Tboard Market Dashboard
+Name=FinPulse 跨市场终端
+Name[en]=FinPulse Cross-Market Terminal
 Comment=只读行情看板（加密 + 美股 + A股）
 Exec=/home/lilei/Documents/Tboard/scripts/run.sh
 Path=/home/lilei/Documents/Tboard
@@ -11,4 +11,4 @@ Terminal=false
 StartupNotify=true
 Categories=Finance;Office;
 Keywords=market;finance;crypto;stocks;
-StartupWMClass=Tboard
+StartupWMClass=FinPulse

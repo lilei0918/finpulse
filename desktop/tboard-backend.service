@@ -1,5 +1,5 @@
 [Unit]
-Description=Tboard 行情看板后端
+Description=FinPulse 跨市场终端后端
 After=network-online.target
 Wants=network-online.target
 

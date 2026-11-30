@@ -11,3 +11,39 @@ crypto:
   - key: ETHUSDT.PERP
     label: 以太坊
     market: crypto
+
+# ---- 美股 / 港股现货（直接行情，和币安 TradFi 永续分开）----
+us:
+  - group: 美股/港股现货
+    items:
+      - key: AAPL.US
+        label: 苹果
+        market: us
+      - key: MSFT.US
+        label: 微软
+        market: us
+      - key: NVDA.US
+        label: 英伟达
+        market: us
+      - key: 0700.HK
+        label: 腾讯控股
+        market: hk
+      - key: 9988.HK
+        label: 阿里巴巴
+        market: hk
+
+# ---- A股现货 ----
+cn:
+  items:
+    - key: 600519.SH
+      label: 贵州茅台
+      market: cn
+    - key: 300308.SZ
+      label: 中际旭创
+      market: cn
+    - key: 000001.SZ
+      label: 平安银行
+      market: cn
+    - key: 510300.SH
+      label: 沪深300ETF
+      market: cn

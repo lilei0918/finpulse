@@ -588,6 +588,8 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
         {feedSource === "binance-spot" && <strong>现货备用</strong>}
         {feedSource === "okx-swap" && <strong>OKX 备用</strong>}
         {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
+        {feedSource === "cn-tencent" && <strong>腾讯 A股</strong>}
+        {feedSource === "global-yahoo" && <strong>Yahoo 股票</strong>}
       </div>
       {shown && hovered && (
         <div className="chart-ohlc" title={hovered ? "光标所在 K 线" : "最新 K 线"}>
