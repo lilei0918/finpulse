@@ -936,10 +936,11 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   );
 }
 
-const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, connected, sourceConnected, selected, inWatch, isFav, note, onToggleFav, onOpen, onEditNote }: {
+const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, connected, sourceConnected, selected, inWatch, isFav, premiumPct, note, onToggleFav, onOpen, onEditNote }: {
   k: string; item: MetaItem; name: string; brief: string;
   tick?: Tick; connected: boolean; sourceConnected: boolean; selected: boolean;
   inWatch: boolean; isFav: boolean;
+  premiumPct: number | null;
   note?: string;
   onToggleFav: (k: string) => void;
   onOpen: (k: string) => void; onEditNote: (k: string, text: string) => void;
@@ -955,7 +956,6 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
     || dataStatus === "source_offline"
     || dataStatus === "no_data"
     || (!dataStatus && (!!tick.stale || !sourceConnected));
-  const pct = tick?.change_pct;
   const text = note || brief;
   const url = `https://www.binance.com/zh-CN/futures/${item.symbol}`;
   return (
@@ -976,7 +976,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
         <span className="wl-sym">{item.symbol}</span>
         <span className="wl-name" title={name}>{name}</span>
         <span className="wl-price">{fmtPrice(tick?.price)}</span>
-        <span className={`wl-pct ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""}`}>{fmtPct(pct)}</span>
+        <span className={`wl-pct ${premiumPct != null && premiumPct >= 0 ? "up" : premiumPct != null ? "down" : ""}`} title={premiumPct == null ? "正股溢价不可用" : "相对正股溢价/折价"}>{premiumPct == null ? "—" : fmtPct(premiumPct)}</span>
         <a
           className="wl-link"
           href={url}
@@ -1029,6 +1029,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
   && a.selected === b.selected
   && a.inWatch === b.inWatch
   && a.isFav === b.isFav
+  && a.premiumPct === b.premiumPct
   && a.note === b.note);
 
 // TradFi 目录：按 MD 板块分组，显示名称/简介/实时价格，并提供币安合约页直达。
@@ -1047,13 +1048,45 @@ function TradFiList({ sections, notes, watchSet, favSet, onToggleFav, onToggleCo
   const connected = useApp((s) => s.connected);
   const sources = useApp((s) => s.sources);
   const selectedKey = useApp((s) => s.selectedKey);
+  const [premiums, setPremiums] = useState<Record<string, number | null>>({});
+  const signature = sections.flatMap((s) => s.keys).join(",");
+  useEffect(() => {
+    if (!signature) { setPremiums({}); return; }
+    let alive = true;
+    let timer = 0;
+    const keys = signature.split(",");
+    const load = async () => {
+      let hasData = false;
+      try {
+        const response = await fetch("/api/premium-batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keys }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        const next: Record<string, number | null> = {};
+        for (const [key, row] of Object.entries(data.items || {})) {
+          const pct = (row as { premium_pct?: number }).premium_pct;
+          if (typeof pct === "number") next[key] = pct;
+        }
+        if (alive) {
+          setPremiums(next);
+          hasData = Object.keys(next).length > 0;
+        }
+      } catch { /* keep previous values */ }
+      if (alive) timer = window.setTimeout(load, hasData ? 15000 : 4000);
+    };
+    void load();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [signature]);
   if (!meta) return <div className="empty">等待元数据…</div>;
   const visible = sections.filter((s) => s.keys.length > 0);
   const total = visible.reduce((n, s) => n + s.keys.length, 0);
   return (
     <div className="watch-groups watch-list">
       <div className="tf-hint">
-        {total} 个合约 · 点击加载 K 线 · <ExternalLink size={9} /> 直达币安 · 双击简介编辑
+        {total} 个合约 · 右侧为相对正股溢价/折价 · 点击加载 K 线 · <ExternalLink size={9} /> 直达币安
       </div>
       {visible.map((section) => (
         <section className="watch-group" key={section.id}>
@@ -1082,6 +1115,7 @@ function TradFiList({ sections, notes, watchSet, favSet, onToggleFav, onToggleCo
                     selected={selectedKey === k}
                     inWatch={watchSet.has(k)}
                     isFav={favSet.has(k)}
+                    premiumPct={premiums[k] ?? null}
                     note={notes[k]}
                     onToggleFav={onToggleFav}
                     onOpen={onOpen}

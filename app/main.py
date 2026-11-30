@@ -25,7 +25,7 @@ from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .models import SourceStatus
 from .paths import web_dist
-from .premium import premium_for
+from .premium import premium_batch, premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import FuturesKlines
@@ -712,6 +712,29 @@ async def api_coin_info():
         "updated": getattr(app.state, "coin_info_ts", 0),
         "items": getattr(app.state, "coin_info", {}),
     })
+
+
+@app.post("/api/premium-batch")
+async def api_premium_batch(payload: dict):
+    """批量返回 TradFi 正股溢价；首次可能返回 warming，后台预热后再取。"""
+    store: SnapshotStore = app.state.store
+    keys = payload.get("keys") or []
+    if not isinstance(keys, list):
+        return JSONResponse({"items": {}})
+    items = []
+    ticks = {}
+    for key in keys[:400]:
+        key = str(key)
+        item = store.config.items.get(key)
+        if item is None or item.market != "us_perp" or item.source != "binance_tradifi":
+            continue
+        items.append(item)
+        ticks[key] = store.get_tick(key)
+    try:
+        return JSONResponse({"items": await premium_batch(items, ticks)})
+    except Exception as exc:  # noqa: BLE001
+        log.warning("批量溢价计算失败: %r", exc)
+        return JSONResponse({"items": {}})
 
 
 @app.get("/api/market-mode")

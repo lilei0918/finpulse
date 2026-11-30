@@ -86,3 +86,18 @@ async def test_hk_quanto_contract_compares_in_local_currency(monkeypatch):
     assert result["price_mode"] == "local"
     assert result["stock_usdt"] == pytest.approx(352.0)
     assert result["premium_pct"] == pytest.approx((356.0 / 352.0 - 1) * 100)
+
+
+@pytest.mark.asyncio
+async def test_batch_premium_uses_cached_stock_price(monkeypatch):
+    async def fx(*_args):
+        return 1.0, ""
+
+    monkeypatch.setattr(premium, "_ensure_batch", lambda _tickers: None)
+    monkeypatch.setattr(premium, "_fx_quote", fx)
+    item = _item("NVDAUSDT")
+    tick = SimpleNamespace(price=110.0, extra={"index_price": 105.0})
+    premium._batch_cache["NVDA"] = (__import__("time").time(), 100.0, "USD")
+    result = await premium.premium_batch([item], {item.key: tick})
+    assert result[item.key]["available"] is True
+    assert result[item.key]["premium_pct"] == pytest.approx(10.0)
