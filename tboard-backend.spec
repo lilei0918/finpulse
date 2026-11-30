@@ -8,7 +8,7 @@ Build (Windows):
 import os
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 ROOT = Path(os.path.abspath(SPECPATH))
 
@@ -16,17 +16,25 @@ datas = [
     (str(ROOT / "web" / "dist"), "web/dist"),
     (str(ROOT / "config"), "config"),
 ]
-
+binaries = []
 hiddenimports = (
     collect_submodules("uvicorn")
     + collect_submodules("websockets")
     + collect_submodules("anyio")
 )
 
+# yfinance / curl_cffi 有动态导入和原生库，显式收集，避免 Windows 打包后
+# 首次打开 TradFi 溢价时报 ModuleNotFoundError。
+for package in ("yfinance", "curl_cffi"):
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+
 a = Analysis(
     ["run_backend.py"],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

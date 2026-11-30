@@ -6,9 +6,17 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 45
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
@@ -33,7 +41,7 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Install Python dependencies
-        run: uv sync --group dev
+        run: uv sync --frozen --group dev
 
       - name: Build web
         working-directory: web
@@ -46,11 +54,19 @@ jobs:
           uv run pyinstaller tboard-backend.spec --noconfirm --clean
           --distpath backend-dist --workpath build/pyinstaller
 
+      - name: Verify backend executable
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "backend-dist/tboard-backend/tboard-backend.exe")) {
+            throw "backend-dist/tboard-backend/tboard-backend.exe not found"
+          }
+
       - name: Build NSIS installer
         working-directory: web
         run: pnpm exec electron-builder --win nsis
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
         with:
           name: tboard-windows
           path: release/*.exe
