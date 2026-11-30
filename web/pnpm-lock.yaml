@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@tanstack/react-virtual':
+        specifier: ^3.14.29
+        version: 3.14.29(react-dom@19.1.1(react@19.1.1))(react@19.1.1)
       lxgw-wenkai-webfont:
         specifier: 1.7.0
         version: 1.7.0
@@ -530,6 +533,15 @@ packages:
   '@szmarczak/http-timer@4.0.6':
     resolution: {integrity: sha512-4BAffykYOgO+5nzBWYwE3W90sBgLJoUPRWWcL8wlyiM8IB8ipJz3UMJ9KXQd1RKQXpKp8Tutn80HZtWsu2u76w==}
     engines: {node: '>=10'}
+
+  '@tanstack/react-virtual@3.14.29':
+    resolution: {integrity: sha512-NxuAWagvxdpEYh/7+VWEIKDorOMRYD2SfkD7y3JAIm40Tl3yYPrL1dHpHOdSb2Z4qlCKRKWRDcy/6s/qDbqpWg==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
+  '@tanstack/virtual-core@3.19.14':
+    resolution: {integrity: sha512-3z6q1IVEwPqkXJCOGkfpGKrGCFUDgQFHFlKCOxHJZ59+fuHOBfEgY6RDD+1RrqWRrhKnKTafby6r9QoH8AWaNA==}
 
   '@types/babel__core@7.20.5':
     resolution: {integrity: sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==}
@@ -2105,6 +2117,14 @@ snapshots:
   '@szmarczak/http-timer@4.0.6':
     dependencies:
       defer-to-connect: 2.0.1
+
+  '@tanstack/react-virtual@3.14.29(react-dom@19.1.1(react@19.1.1))(react@19.1.1)':
+    dependencies:
+      '@tanstack/virtual-core': 3.19.14
+      react: 19.1.1
+      react-dom: 19.1.1(react@19.1.1)
+
+  '@tanstack/virtual-core@3.19.14': {}
 
   '@types/babel__core@7.20.5':
     dependencies:

@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Radio } from "lucide-react";
 import { useApp } from "./store";
+import { useRenderCount } from "./perf";
 import type { LiveNewsItem } from "./types";
 
 type Filter = "all" | "up" | "down";
@@ -20,6 +22,7 @@ function itemTime(ts: number, time: string): string {
 }
 
 export function LiveNews() {
+  useRenderCount("LiveNews");
   const one = useApp((s) => s.news1ms);
   const eqn = useApp((s) => s.newsEqn);
   const oneConnected = useApp((s) => s.news1msConnected);
@@ -28,6 +31,7 @@ export function LiveNews() {
   const eqnError = useApp((s) => s.newsEqnError);
   const [filter, setFilter] = useState<Filter>("all");
   const [latest, setLatest] = useState<LiveNewsItem[]>([]);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   // 1ms / EQN 推送不可用时，用后端本地 RSS/SQLite 最新资讯兜底。
   useEffect(() => {
@@ -64,6 +68,16 @@ export function LiveNews() {
   }, [items, filter]);
   const connected = oneConnected || eqnConnected;
   const error = [oneError, eqnError].filter(Boolean).join(" · ");
+  const virtualizer = useVirtualizer({
+    count: shown.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 86,
+    overscan: 8,
+    getItemKey: (index) => {
+      const item = shown[index];
+      return item ? `${item.provider || "news"}:${item.id}` : index;
+    },
+  });
 
   return (
     <aside className="live-news">
@@ -79,37 +93,52 @@ export function LiveNews() {
           <button key={v} className={filter === v ? "on" : ""} onClick={() => setFilter(v)}>{label}</button>
         ))}
       </div>
-      <div className="live-news-list">
+      <div className="live-news-list" ref={listRef}>
         {shown.length === 0 && (
           <div className="live-news-empty">
             {connected ? "等待新消息…" : "实时消息未连接"}
             {error && <em>{error}</em>}
           </div>
         )}
-        {shown.map((n) => (
-          <a
-            className={`live-news-item ${n.sentiment}`}
-            key={`${n.provider || "news"}:${n.id}`}
-            href={n.url || "#"}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <div className="ln-meta">
-              <span className="ln-time">{itemTime(n.ts, n.time)}</span>
-              <span className={`ln-provider ${n.provider || "1ms"}`}>{n.provider === "eqn" ? "EQN" : n.provider === "rss" ? "RSS" : "1MS"}</span>
-              <span className={`ln-sentiment ${n.sentiment}`}>{SENTIMENT[n.sentiment] || "中性"}</span>
-              {n.importance != null && n.importance >= 2 && <span className="ln-important">重要</span>}
-              <span className="ln-source">{n.source?.name || ""}</span>
-            </div>
-            <div className="ln-title">{n.title}</div>
-            {n.summary && <div className="ln-summary">{n.summary}</div>}
-            {!!n.symbols?.length && (
-              <div className="ln-symbols">
-                {n.symbols.slice(0, 4).map((s) => <span key={s}>{s.replace(/USDT$/, "")}</span>)}
-              </div>
-            )}
-          </a>
-        ))}
+        {shown.length > 0 && (
+          <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+            {virtualizer.getVirtualItems().map((virtual) => {
+              const n = shown[virtual.index];
+              if (!n) return null;
+              return (
+                <div
+                  key={virtual.key}
+                  data-index={virtual.index}
+                  ref={virtualizer.measureElement}
+                  className="virtual-news-row"
+                  style={{ transform: `translateY(${virtual.start}px)` }}
+                >
+                  <a
+                    className={`live-news-item ${n.sentiment}`}
+                    href={n.url || "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <div className="ln-meta">
+                      <span className="ln-time">{itemTime(n.ts, n.time)}</span>
+                      <span className={`ln-provider ${n.provider || "1ms"}`}>{n.provider === "eqn" ? "EQN" : n.provider === "rss" ? "RSS" : "1MS"}</span>
+                      <span className={`ln-sentiment ${n.sentiment}`}>{SENTIMENT[n.sentiment] || "中性"}</span>
+                      {n.importance != null && n.importance >= 2 && <span className="ln-important">重要</span>}
+                      <span className="ln-source">{n.source?.name || ""}</span>
+                    </div>
+                    <div className="ln-title">{n.title}</div>
+                    {n.summary && <div className="ln-summary">{n.summary}</div>}
+                    {!!n.symbols?.length && (
+                      <div className="ln-symbols">
+                        {n.symbols.slice(0, 4).map((s) => <span key={s}>{s.replace(/USDT$/, "")}</span>)}
+                      </div>
+                    )}
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </aside>
   );

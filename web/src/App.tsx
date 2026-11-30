@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Bell, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Moon, Pin, Search, Settings, Star, Sun, X } from "lucide-react";
 import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
@@ -10,6 +11,7 @@ import {
 import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
+import { useRenderCount } from "./perf";
 import { infoFor, TV_SLUG } from "./info";
 import { TRADFI_GROUPS, TRADFI_KEYS, tradfiItemFor } from "./tradfi";
 import {
@@ -21,6 +23,10 @@ import {
   groupFor,
   sortedWatchKeys,
   useApp,
+  useFiveMinute,
+  useSourceConnected,
+  useTick,
+  useWatchTick,
 } from "./store";
 import type { Alert, MetaItem, SearchItem, Tick } from "./types";
 import { SESSION_LABEL } from "./types";
@@ -355,13 +361,16 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   );
 }
 
-function CardImpl({ item, tick, size, connected, sourceConnected, pinned = false, selected = false, selectMode = false, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true }: {
-  item: MetaItem; tick?: Tick; size: number; connected: boolean; sourceConnected: boolean;
+function CardImpl({ item, size, pinned = false, selected = false, selectMode = false, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true }: {
+  item: MetaItem; size: number;
   pinned?: boolean; selected?: boolean; selectMode?: boolean; onToggleSelect?: (key: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void;
   removable?: boolean; dragEnabled?: boolean;
 }) {
+  const tick = useTick(item.key);
+  const connected = useApp((s) => s.connected);
+  const sourceConnected = useSourceConnected(item.key);
   const tag = item.tag || "永续";
   const compact = size < 108;
   const tiny = size < 78;
@@ -436,39 +445,23 @@ function CardImpl({ item, tick, size, connected, sourceConnected, pinned = false
   );
 }
 
-const Card = memo(CardImpl, (a, b) => {
-  const ta = a.tick;
-  const tb = b.tick;
-  return a.item.key === b.item.key
+const Card = memo(CardImpl, (a, b) =>
+  a.item.key === b.item.key
     && a.item.label === b.item.label
     && a.item.tag === b.item.tag
     && a.size === b.size
-    && a.connected === b.connected
-    && a.sourceConnected === b.sourceConnected
     && a.pinned === b.pinned
     && a.selected === b.selected
     && a.selectMode === b.selectMode
     && a.removable === b.removable
-    && a.dragEnabled === b.dragEnabled
-    && ta?.price === tb?.price
-    && ta?.change_pct === tb?.change_pct
-    && ta?.stale === tb?.stale
-    && ta?.data_status === tb?.data_status
-    && ta?.stale_secs === tb?.stale_secs
-    && ta?.ts_recv === tb?.ts_recv
-    && ta?.session === tb?.session
-    && ta?.extra?.turnover === tb?.extra?.turnover
-    && ta?.extra?.funding_rate === tb?.extra?.funding_rate;
-});
+    && a.dragEnabled === b.dragEnabled,
+);
 
 function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true, dragEnabled = true }: {
   keys: string[]; maxSize: number; onOpen: (k: string) => void; onRemove: (k: string) => void; onReorder: (from: string, to: string) => void;
   removable?: boolean; dragEnabled?: boolean;
 }) {
   const meta = useApp((s) => s.meta);
-  const ticks = useApp((s) => s.ticks);
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
   const host = useRef<HTMLDivElement | null>(null);
   const [layout, setLayout] = useState<{ cols: number; size: number } | null>(null);
   const drag = useRef<string | null>(null);
@@ -504,10 +497,7 @@ function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true
           <Card
             key={k}
             item={item}
-            tick={ticks[k]}
             size={size}
-            connected={connected}
-            sourceConnected={ticks[k]?.source ? sources[ticks[k].source]?.connected !== false : true}
             onOpen={onOpen}
             onRemove={onRemove}
             onDragStart={() => { drag.current = k; }}
@@ -570,9 +560,6 @@ function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectM
   removable?: boolean; dragEnabled?: boolean;
 }) {
   const meta = useApp((s) => s.meta);
-  const ticks = useApp((s) => s.ticks);
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
   const host = useRef<HTMLDivElement | null>(null);
   const drag = useRef<string | null>(null);
   const [layout, setLayout] = useState<{ cols: number; size: number } | null>(null);
@@ -602,15 +589,11 @@ function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectM
   const renderCard = (k: string) => {
     const item = meta.items[k];
     if (!item) return null;
-    const tick = ticks[k];
     return (
       <Card
         key={k}
         item={item}
-        tick={tick}
         size={size}
-        connected={connected}
-        sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
         pinned={pinned.has(k)}
         selected={selected.has(k)}
         selectMode={selectMode}
@@ -687,14 +670,19 @@ function AssetLogo({ item }: { item: MetaItem }) {
   );
 }
 
-const WatchRow = memo(function WatchRowImpl({ k, item, tick, fiveMinute, connected, sourceConnected, pinned, selected, selectMode, removable, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd }: {
-  k: string; item: MetaItem; tick?: Tick; fiveMinute?: number; connected: boolean; sourceConnected: boolean;
+const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd }: {
+  k: string; item: MetaItem;
   pinned: boolean; selected: boolean; selectMode: boolean; removable: boolean; dragEnabled: boolean;
   isFav: boolean; inWatch: boolean; note?: string;
   onToggleFav: (k: string) => void; onEditNote: (k: string, text: string) => void;
   onToggleSelect: (k: string) => void; onOpen: (k: string) => void; onRemove: (k: string) => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void;
 }) {
+  useRenderCount("WatchRow");
+  const tick = useWatchTick(k);
+  const fiveMinute = useFiveMinute(k);
+  const connected = useApp((s) => s.connected);
+  const sourceConnected = useSourceConnected(k);
   const priceRef = useRef<HTMLSpanElement | null>(null);
   const prevPrice = useRef<number | null>(null);
   const [editing, setEditing] = useState(false);
@@ -784,16 +772,9 @@ const WatchRow = memo(function WatchRowImpl({ k, item, tick, fiveMinute, connect
     </div>
   );
 }, (a, b) =>
-  a.k === b.k && a.fiveMinute === b.fiveMinute
+  a.k === b.k
   && a.item.label === b.item.label
   && a.item.symbol === b.item.symbol
-  && a.tick?.price === b.tick?.price
-  && a.tick?.change_pct === b.tick?.change_pct
-  && a.tick?.data_status === b.tick?.data_status
-  && a.tick?.stale_secs === b.tick?.stale_secs
-  && a.tick?.stale === b.tick?.stale
-  && a.connected === b.connected
-  && a.sourceConnected === b.sourceConnected
   && a.pinned === b.pinned
   && a.selected === b.selected
   && a.selectMode === b.selectMode
@@ -805,12 +786,18 @@ const WatchRow = memo(function WatchRowImpl({ k, item, tick, fiveMinute, connect
 
 // 文档式列表视图：分组内以「合约 | 标的 | 价格 | 涨跌」的紧凑行展示，
 // 而不是卡片块（对应 ai-watchlist.md 的表格形态）。
-function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, dragEnabled = true }: {
+type VirtualListRow =
+  | { kind: "section"; section: WatchSection; count: number; pins: number }
+  | { kind: "sub"; sub: WatchSubsection; pins: number }
+  | { kind: "row"; key: string; sectionId: string };
+
+function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, dragEnabled = true }: {
   sections: WatchSection[];
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
   watchSet: Set<string>;
   favSet: Set<string>;
   notes: Record<string, string>;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
   hideSectionHeaders?: boolean;
   onToggleSelect: (key: string) => void; onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void; onReorder: (from: string, to: string) => void;
@@ -818,76 +805,111 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   onEditNote: (key: string, text: string) => void;
   removable?: boolean; dragEnabled?: boolean;
 }) {
+  useRenderCount("GroupedList");
   const meta = useApp((s) => s.meta);
-  const ticks = useApp((s) => s.ticks);
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
+  const quoteClock = useApp((s) => s.quoteClock);
+  const setSortFrozen = useApp((s) => s.setSortFrozen);
   const drag = useRef<string | null>(null);
-  const selectedKey = useApp(s => s.selectedKey);
-  const fiveMinute = useApp(s => s.fiveMinute);
+  const selectedKey = useApp((s) => s.selectedKey);
   const [sort, setSort] = useState<{ field: "5m" | "24h" | "price"; direction: number } | null>(null);
   const [frozen, setFrozen] = useState<Map<string, number> | null>(null);
-  const value = (key: string) => sort?.field === "5m" ? fiveMinute[key] : sort?.field === "price" ? ticks[key]?.price : ticks[key]?.change_pct;
-  const ordered = (keys: string[]) => [...keys].sort((a, b) => {
+  const tickMap = useApp.getState().ticks;
+  const fiveMinute = useApp.getState().fiveMinute;
+  void quoteClock;
+  const value = (key: string) => sort?.field === "5m" ? fiveMinute[key] : sort?.field === "price" ? tickMap[key]?.price : tickMap[key]?.change_pct;
+  const ordered = useCallback((keys: string[]) => [...keys].sort((a, b) => {
     if (frozen && sort) return (frozen.get(a) ?? Infinity) - (frozen.get(b) ?? Infinity);
     const pin = Number(pinned.has(b)) - Number(pinned.has(a));
     if (pin || !sort) return pin;
     const x = value(a), y = value(b);
     if (x == null || y == null) return Number(x == null) - Number(y == null);
     return (x - y) * sort.direction;
-  });
-  if (!meta) return <div className="empty">等待元数据…</div>;
-  const visible = sections.filter((s) => s.keys.length).map((section) => ({
+  }), [frozen, sort, pinned, tickMap, fiveMinute]);
+
+  const visible = useMemo(() => sections.filter((s) => s.keys.length).map((section) => ({
     ...section,
     subsections: section.subsections?.filter((sub) => sub.keys.length),
-  }));
+  })), [sections]);
+
+  const flatItems = useMemo<VirtualListRow[]>(() => {
+    const out: VirtualListRow[] = [];
+    for (const section of visible) {
+      const pins = section.keys.filter((k) => pinned.has(k)).length;
+      const total = section.subsections?.length
+        ? section.subsections.reduce((n, sub) => n + sub.keys.length, 0)
+        : section.keys.length;
+      if (!hideSectionHeaders) out.push({ kind: "section", section, count: total, pins });
+      if (section.collapsed) continue;
+      if (section.subsections?.length) {
+        for (const sub of section.subsections) {
+          out.push({ kind: "sub", sub, pins: sub.keys.filter((k) => pinned.has(k)).length });
+          if (!sub.collapsed) for (const key of ordered(sub.keys)) out.push({ kind: "row", key, sectionId: sub.id });
+        }
+      } else {
+        for (const key of ordered(section.keys)) out.push({ kind: "row", key, sectionId: section.id });
+      }
+    }
+    return out;
+  }, [visible, hideSectionHeaders, ordered, pinned]);
+
+  const virtualizer = useVirtualizer({
+    count: flatItems.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) => {
+      const item = flatItems[index];
+      return item?.kind === "row" ? 34 : item?.kind === "sub" ? 21 : 24;
+    },
+    overscan: 12,
+    getItemKey: (index) => {
+      const item = flatItems[index];
+      if (!item) return index;
+      if (item.kind === "row") return `r:${item.sectionId}:${item.key}`;
+      if (item.kind === "sub") return `s:${item.sub.id}`;
+      return `g:${item.section.id}`;
+    },
+  });
+
   const freeze = () => {
+    setSortFrozen(true);
     if (sort && !frozen) {
       setFrozen(new Map(visible.flatMap((section) => section.keys.map((k, i) => [k, i] as const))));
     }
   };
-  const renderRows = (keys: string[]) => (
-    <div className="wl-rows" onMouseEnter={freeze}>
-      {ordered(keys).map((k) => {
-        const item = meta.items[k];
-        if (!item) return null;
-        const tick = ticks[k];
-        const inWatch = watchSet.has(k);
-        return (
-          <WatchRow
-            key={k}
-            k={k}
-            item={item}
-            tick={tick}
-            fiveMinute={fiveMinute[k]}
-            connected={connected}
-            sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
-            pinned={pinned.has(k)}
-            selected={selectMode ? selected.has(k) : selectedKey === k}
-            selectMode={selectMode}
-            removable={removable}
-            dragEnabled={dragEnabled && !selectMode && !sort}
-            isFav={favSet.has(k)}
-            inWatch={inWatch}
-            note={notes[k]}
-            onToggleFav={onToggleFav}
-            onEditNote={onEditNote}
-            onToggleSelect={onToggleSelect}
-            onOpen={onOpen}
-            onRemove={onRemove}
-            onDragStart={() => { drag.current = k; }}
-            onDrop={() => {
-              if (drag.current && drag.current !== k) onReorder(drag.current, k);
-              drag.current = null;
-            }}
-            onDragEnd={() => { drag.current = null; }}
-          />
-        );
-      })}
-    </div>
-  );
+
+  if (!meta) return <div className="empty">等待元数据…</div>;
+  const renderRow = (k: string) => {
+    const item = meta.items[k];
+    if (!item) return null;
+    return (
+      <WatchRow
+        key={k}
+        k={k}
+        item={item}
+        pinned={pinned.has(k)}
+        selected={selectMode ? selected.has(k) : selectedKey === k}
+        selectMode={selectMode}
+        removable={removable}
+        dragEnabled={dragEnabled && !selectMode && !sort}
+        isFav={favSet.has(k)}
+        inWatch={watchSet.has(k)}
+        note={notes[k]}
+        onToggleFav={onToggleFav}
+        onEditNote={onEditNote}
+        onToggleSelect={onToggleSelect}
+        onOpen={onOpen}
+        onRemove={onRemove}
+        onDragStart={() => { drag.current = k; }}
+        onDrop={() => {
+          if (drag.current && drag.current !== k) onReorder(drag.current, k);
+          drag.current = null;
+        }}
+        onDragEnd={() => { drag.current = null; }}
+      />
+    );
+  };
+
   return (
-    <div className={`watch-groups watch-list quote-list ${selectMode ? "selecting" : ""}`} onMouseLeave={() => setFrozen(null)}>
+    <div className={`watch-groups watch-list quote-list ${selectMode ? "selecting" : ""}`} onMouseLeave={() => { setFrozen(null); setSortFrozen(false); }}>
       <div className="wl-cols">
         <span className="quote-caption">币对</span>
         {([["price", "最新价"], ["5m", "5m"], ["24h", "24h"]] as const).map(([field, label]) => (
@@ -897,54 +919,56 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
           </button>
         ))}
       </div>
-      {visible.map((section) => {
-        const children = section.subsections;
-        const total = children?.length
-          ? children.reduce((n, sub) => n + sub.keys.length, 0)
-          : ordered(section.keys).length;
-        const pinCount = section.keys.filter((k) => pinned.has(k)).length;
-        if (hideSectionHeaders) {
-          return <section className="watch-group" key={section.id}>{renderRows(section.keys)}</section>;
-        }
-        return (
-          <section className="watch-group" key={section.id}>
-            <button className="watch-group-head" onClick={() => onToggleCollapse(section.id)}>
-              {section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-              <b>{section.name}</b>
-              <span>{total}</span>
-              {pinCount > 0 && <em><Pin size={9} /> {pinCount}</em>}
-            </button>
-            {!section.collapsed && (children?.length ? children.map((sub) => {
-              const subPins = sub.keys.filter((k) => pinned.has(k)).length;
-              return (
-                <div className="watch-subgroup" key={sub.id}>
-                  <button className="watch-group-head watch-subgroup-head" onClick={() => onToggleCollapse(sub.id)}>
-                    {sub.collapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
-                    <b>{sub.name}</b>
-                    <span>{ordered(sub.keys).length}</span>
-                    {subPins > 0 && <em><Pin size={9} /> {subPins}</em>}
-                  </button>
-                  {!sub.collapsed && renderRows(sub.keys)}
-                </div>
-              );
-            }) : renderRows(section.keys))}
-          </section>
-        );
-      })}
-      {visible.length === 0 && <div className="empty">没有匹配的标的</div>}
+      <div className="virtual-list" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((virtual) => {
+          const item = flatItems[virtual.index];
+          if (!item) return null;
+          return (
+            <div
+              key={virtual.key}
+              className={`virtual-row ${item.kind}`}
+              style={{ height: virtual.size, transform: `translateY(${virtual.start}px)` }}
+              onMouseEnter={item.kind === "row" ? freeze : undefined}
+            >
+              {item.kind === "section" && (
+                <button className="watch-group-head" onClick={() => onToggleCollapse(item.section.id)}>
+                  {item.section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                  <b>{item.section.name}</b>
+                  <span>{item.count}</span>
+                  {item.pins > 0 && <em><Pin size={9} /> {item.pins}</em>}
+                </button>
+              )}
+              {item.kind === "sub" && (
+                <button className="watch-group-head watch-subgroup-head" onClick={() => onToggleCollapse(item.sub.id)}>
+                  {item.sub.collapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                  <b>{item.sub.name}</b>
+                  <span>{item.sub.keys.length}</span>
+                  {item.pins > 0 && <em><Pin size={9} /> {item.pins}</em>}
+                </button>
+              )}
+              {item.kind === "row" && renderRow(item.key)}
+            </div>
+          );
+        })}
+      </div>
+      {flatItems.length === 0 && <div className="empty">没有匹配的标的</div>}
     </div>
   );
 }
 
-const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, connected, sourceConnected, selected, inWatch, isFav, premiumPct, note, onToggleFav, onOpen, onEditNote }: {
+const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, inWatch, isFav, premiumPct, note, onToggleFav, onOpen, onEditNote }: {
   k: string; item: MetaItem; name: string; brief: string;
-  tick?: Tick; connected: boolean; sourceConnected: boolean; selected: boolean;
+  selected: boolean;
   inWatch: boolean; isFav: boolean;
   premiumPct: number | null;
   note?: string;
   onToggleFav: (k: string) => void;
   onOpen: (k: string) => void; onEditNote: (k: string, text: string) => void;
 }) {
+  useRenderCount("TradFiRow");
+  const tick = useWatchTick(k);
+  const connected = useApp((s) => s.connected);
+  const sourceConnected = useSourceConnected(k);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [starred, setStarred] = useState(isFav);
@@ -1020,12 +1044,6 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
   && a.item.symbol === b.item.symbol
   && a.name === b.name
   && a.brief === b.brief
-  && a.tick?.price === b.tick?.price
-  && a.tick?.change_pct === b.tick?.change_pct
-  && a.tick?.data_status === b.tick?.data_status
-  && a.tick?.stale === b.tick?.stale
-  && a.connected === b.connected
-  && a.sourceConnected === b.sourceConnected
   && a.selected === b.selected
   && a.inWatch === b.inWatch
   && a.isFav === b.isFav
@@ -1033,20 +1051,18 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, tick, conn
   && a.note === b.note);
 
 // TradFi 目录：按 MD 板块分组，显示名称/简介/实时价格，并提供币安合约页直达。
-function TradFiList({ sections, notes, watchSet, favSet, onToggleFav, onToggleCollapse, onOpen, onEditNote }: {
+function TradFiList({ sections, notes, watchSet, favSet, scrollRef, onToggleFav, onToggleCollapse, onOpen, onEditNote }: {
   sections: WatchSection[];
   notes: Record<string, string>;
   watchSet: Set<string>;
   favSet: Set<string>;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
   onToggleFav: (key: string) => void;
   onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void;
   onEditNote: (key: string, text: string) => void;
 }) {
   const meta = useApp((s) => s.meta);
-  const ticks = useApp((s) => s.ticks);
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
   const selectedKey = useApp((s) => s.selectedKey);
   const [premiums, setPremiums] = useState<Record<string, number | null>>({});
   const signature = sections.flatMap((s) => s.keys).join(",");
@@ -1080,54 +1096,75 @@ function TradFiList({ sections, notes, watchSet, favSet, onToggleFav, onToggleCo
     void load();
     return () => { alive = false; window.clearTimeout(timer); };
   }, [signature]);
-  if (!meta) return <div className="empty">等待元数据…</div>;
-  const visible = sections.filter((s) => s.keys.length > 0);
+
+  const visible = useMemo(() => sections.filter((s) => s.keys.length > 0), [sections]);
   const total = visible.reduce((n, s) => n + s.keys.length, 0);
+  const flat = useMemo(() => {
+    const out: ({ kind: "section"; section: WatchSection } | { kind: "row"; key: string })[] = [];
+    for (const section of visible) {
+      out.push({ kind: "section", section });
+      if (section.collapsed) continue;
+      for (const key of section.keys) out.push({ kind: "row", key });
+    }
+    return out;
+  }, [visible]);
+  const virtualizer = useVirtualizer({
+    count: flat.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) => flat[index]?.kind === "row" ? 34 : 24,
+    overscan: 12,
+    getItemKey: (index) => {
+      const item = flat[index];
+      return item ? (item.kind === "row" ? `r:${item.key}` : `g:${item.section.id}`) : index;
+    },
+  });
+
+  if (!meta) return <div className="empty">等待元数据…</div>;
   return (
     <div className="watch-groups watch-list">
       <div className="tf-hint">
         {total} 个合约 · 右侧为相对正股溢价/折价 · 点击加载 K 线 · <ExternalLink size={9} /> 直达币安
       </div>
-      {visible.map((section) => (
-        <section className="watch-group" key={section.id}>
-          <button className="watch-group-head" onClick={() => onToggleCollapse(section.id)}>
-            {section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-            <b>{section.name}</b>
-            <span>{section.keys.length}</span>
-          </button>
-          {!section.collapsed && (
-            <div className="wl-rows">
-              {section.keys.map((k) => {
-                const item = meta.items[k];
-                if (!item) return null;
-                const catalog = tradfiItemFor(k);
-                const tick = ticks[k];
-                return (
-                  <TradFiRow
-                    key={k}
-                    k={k}
-                    item={item}
-                    name={catalog?.name || item.label}
-                    brief={catalog?.brief || ""}
-                    tick={tick}
-                    connected={connected}
-                    sourceConnected={tick?.source ? sources[tick.source]?.connected !== false : true}
-                    selected={selectedKey === k}
-                    inWatch={watchSet.has(k)}
-                    isFav={favSet.has(k)}
-                    premiumPct={premiums[k] ?? null}
-                    note={notes[k]}
-                    onToggleFav={onToggleFav}
-                    onOpen={onOpen}
-                    onEditNote={onEditNote}
-                  />
-                );
-              })}
+      <div className="virtual-list" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((virtual) => {
+          const item = flat[virtual.index];
+          if (!item) return null;
+          if (item.kind === "section") {
+            return (
+              <div key={virtual.key} className="virtual-row section" style={{ height: virtual.size, transform: `translateY(${virtual.start}px)` }}>
+                <button className="watch-group-head" onClick={() => onToggleCollapse(item.section.id)}>
+                  {item.section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                  <b>{item.section.name}</b>
+                  <span>{item.section.keys.length}</span>
+                </button>
+              </div>
+            );
+          }
+          const key = item.key;
+          const metaItem = meta.items[key];
+          if (!metaItem) return null;
+          const catalog = tradfiItemFor(key);
+          return (
+            <div key={virtual.key} className="virtual-row row" style={{ height: virtual.size, transform: `translateY(${virtual.start}px)` }}>
+              <TradFiRow
+                k={key}
+                item={metaItem}
+                name={catalog?.name || metaItem.label}
+                brief={catalog?.brief || ""}
+                selected={selectedKey === key}
+                inWatch={watchSet.has(key)}
+                isFav={favSet.has(key)}
+                premiumPct={premiums[key] ?? null}
+                note={notes[key]}
+                onToggleFav={onToggleFav}
+                onOpen={onOpen}
+                onEditNote={onEditNote}
+              />
             </div>
-          )}
-        </section>
-      ))}
-      {visible.length === 0 && <div className="empty">没有匹配的标的</div>}
+          );
+        })}
+      </div>
+      {flat.length === 0 && <div className="empty">没有匹配的标的</div>}
     </div>
   );
 }
@@ -1309,9 +1346,10 @@ function Toast({ alert, value, onClose }: { alert: Alert; value: number; onClose
 }
 
 export default function App() {
+  useRenderCount("App");
   const init = useApp((s) => s.init);
   const meta = useApp((s) => s.meta);
-  const ticks = useApp((s) => s.ticks);
+  const quoteClock = useApp((s) => s.quoteClock);
   const theme = useApp((s) => s.theme);
   const tab = useApp((s) => s.tab);
   const setTab = useApp((s) => s.setTab);
@@ -1408,6 +1446,7 @@ export default function App() {
   const [bulkGroup, setBulkGroup] = useState(DEFAULT_GROUP);
   const [toasts, setToasts] = useState<{ alert: Alert; value: number }[]>([]);
   const activeChartRef = useRef(activeChart);
+  const watchScrollRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { activeChartRef.current = activeChart; }, [activeChart]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
@@ -1456,6 +1495,7 @@ export default function App() {
   }, [bulkMode]);
   useEffect(() => {
     setSelectedCards(new Set());
+    useApp.getState().setSortFrozen(false);
   }, [tab]);
 
   useEffect(() => {
@@ -1510,17 +1550,18 @@ export default function App() {
       });
     }
     if (tab === "watch" && !manual) {
+      const tickMap = useApp.getState().ticks;
       const rank = new Map(WATCH_GROUP_ORDER.map((g, i) => [g, i]));
       keys = [...keys].sort((a, b) => {
         const ia = meta?.items[a], ib = meta?.items[b];
         if (!ia || !ib) return 0;
         const ga = rank.get(groupFor(ia)) ?? 99, gb = rank.get(groupFor(ib)) ?? 99;
         if (ga !== gb) return ga - gb;
-        return Number(ticks[b]?.extra?.turnover ?? -1) - Number(ticks[a]?.extra?.turnover ?? -1);
+        return Number(tickMap[b]?.extra?.turnover ?? -1) - Number(tickMap[a]?.extra?.turnover ?? -1);
       });
     }
     return keys;
-  }, [sourceKeys, query, tab, manual, meta, ticks]);
+  }, [sourceKeys, query, tab, manual, meta, quoteClock]);
 
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
@@ -1531,8 +1572,9 @@ export default function App() {
       return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
     }
     if (tab !== "all" || !meta) return [];
+    const tickMap = useApp.getState().ticks;
     const sortByTurnover = (keys: string[]) => [...keys].sort(
-      (a, b) => Number(ticks[b]?.extra?.turnover ?? -1) - Number(ticks[a]?.extra?.turnover ?? -1),
+      (a, b) => Number(tickMap[b]?.extra?.turnover ?? -1) - Number(tickMap[a]?.extra?.turnover ?? -1),
     );
     const itemFor = (key: string) => meta.items[key];
     const validGroups = groups.groups.filter((g) => g.id !== DEFAULT_GROUP);
@@ -1605,7 +1647,7 @@ export default function App() {
         subsections,
       };
     }).filter((s) => s.keys.length > 0);
-  }, [tab, filtered, meta, ticks, collapsed, groups, allView]);
+  }, [tab, filtered, meta, quoteClock, collapsed, groups, allView]);
   const flatKeys = useMemo(() => {
     if (tab !== "watch") return filtered;
     return [...filtered].sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
@@ -1767,7 +1809,7 @@ export default function App() {
   }, [selectKey]);
 
   const quickAlert = (key: string, price: number) => {
-    const current = ticks[key]?.price;
+    const current = useApp.getState().ticks[key]?.price;
     const dir = current == null || price >= Number(current) ? "above" : "below";
     const abs = Math.abs(price);
     const digits = abs >= 100 ? 2 : abs >= 1 ? 3 : abs >= 0.01 ? 5 : 8;
@@ -1919,12 +1961,13 @@ export default function App() {
               </div>
             )}
             {tab === "watch" && deleteResult && <div className="bulk-result" role="status">{deleteResult}<button className="mini" onClick={() => setDeleteResult("")}>关闭</button></div>}
-            <div className="watch-scroll">
+            <div className="watch-scroll" ref={watchScrollRef}>
               {tab === "watch" ? (
                   groups.groupView ? (
                     <GroupedList
                       sections={sections}
                       pinned={pinned}
+                      scrollRef={watchScrollRef}
                       selected={selectedCards}
                       selectMode={bulkMode}
                       watchSet={watchSet}
@@ -1958,6 +2001,7 @@ export default function App() {
                   <GroupedList
                     sections={sections}
                     pinned={pinned}
+                    scrollRef={watchScrollRef}
                     selected={selectedCards}
                     selectMode={bulkMode}
                     watchSet={watchSet}
@@ -1975,6 +2019,7 @@ export default function App() {
                 ) : (
                   <TradFiList
                     sections={tradfiSections}
+                    scrollRef={watchScrollRef}
                     notes={notes}
                     watchSet={watchSet}
                     favSet={favSet}

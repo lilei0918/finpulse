@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, useApp } from "./store";
+import { useRenderCount } from "./perf";
 import type { Alert, MetaItem } from "./types";
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
@@ -93,13 +94,14 @@ function palette(theme: "dark" | "light") {
     : { bg: "#131d21", text: "#949e9c", border: "#232d31", up: "#ed7088", down: "#20a97f" };
 }
 
-export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void;
   height?: number; mcap?: number; onAlert?: (key: string) => void;
   onQuickAlert?: (price: number) => void;
   note?: string;
   onEditNote?: (key: string, text: string) => void;
 }) {
+  useRenderCount("ChartPanel");
   const [menu, setMenu] = useState<"指标" | "详情" | null>(null);
   const [noteEditing, setNoteEditing] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -612,3 +614,14 @@ export function ChartPanel({ item, alerts, interval, onZoom, height, mcap, onAle
     </div>
   );
 }
+
+export const ChartPanel = memo(ChartPanelImpl, (prev, next) =>
+  prev.item.key === next.item.key
+  && prev.item.symbol === next.item.symbol
+  && prev.item.label === next.item.label
+  && prev.interval === next.interval
+  && prev.height === next.height
+  && prev.mcap === next.mcap
+  && prev.note === next.note
+  && prev.alerts === next.alerts,
+);

@@ -69,6 +69,7 @@
     }
   },
   "dependencies": {
+    "@tanstack/react-virtual": "^3.14.29",
     "lxgw-wenkai-webfont": "1.7.0"
   }
 }

@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
+import { markSnapshot } from "./perf";
 import { bulkAlerts as bulkAlertsApi, createAlert, deleteAlert, fetchAlerts, patchAlert } from "./api";
 import { readUiPrefs } from "./prefs";
 import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem } from "./types";
@@ -44,6 +46,10 @@ interface AppState {
   fiveMinute: Record<string, number>;
   sources: Record<string, SourceStatus>;
   connected: boolean;
+  /** 行情排序/派生列表的低频时钟，默认每 4 秒推进一次。 */
+  quoteClock: number;
+  sortEveryMs: number;
+  sortFrozen: boolean;
   watchKeys: string[];
   futuKeys: string[];
   order: string[];
@@ -73,6 +79,8 @@ interface AppState {
   selectKey: (key: string | null) => void;
   setTheme: (theme: "dark" | "light") => void;
   setManualOrder: (order: string[]) => void;
+  setSortEveryMs: (ms: number) => void;
+  setSortFrozen: (frozen: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   setAlertOpen: (open: boolean) => void;
   setAlertsOpen: (open: boolean) => void;
@@ -112,6 +120,39 @@ const initialUi = readUiPrefs();
 
 let pendingSnapshot: Snapshot | null = null;
 let snapshotTimer: number | undefined;
+let lastSortAt = 0;
+
+function sameExtra(a: Record<string, any> = {}, b: Record<string, any> = {}): boolean {
+  const ak = Object.keys(a), bk = Object.keys(b);
+  if (ak.length !== bk.length) return false;
+  for (const key of ak) {
+    if (!(key in b)) return false;
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function sameTick(a: Tick | undefined, b: Tick): boolean {
+  if (!a) return false;
+  return a.key === b.key
+    && a.source === b.source
+    && a.symbol === b.symbol
+    && a.market === b.market
+    && a.price === b.price
+    && a.change_pct === b.change_pct
+    && a.session === b.session
+    && a.quality === b.quality
+    && a.stale === b.stale
+    && a.data_status === b.data_status
+    // 时间/age 字段每轮都会变化；只要价格、状态和 extra 未变，保留旧对象引用，
+    // 避免一次快照让所有 selector 同时失效。真正跨越 stale 阈值时 data_status/stale 会变。
+    && sameExtra(a.extra, b.extra);
+}
+
+function sameSource(a: SourceStatus | undefined, b: SourceStatus): boolean {
+  if (!a) return false;
+  return a.name === b.name && a.connected === b.connected && a.detail === b.detail;
+}
 
 // Sample the displayed live quotes every five seconds, using server time.
 const samples: { time: number; prices: Map<string, number> }[] = [];
@@ -144,6 +185,9 @@ export const useApp = create<AppState>((set, get) => ({
   connected: false,
   watchKeys: [],
   futuKeys: [],
+  quoteClock: 0,
+  sortEveryMs: 4000,
+  sortFrozen: false,
   order: [],
   manual: readManual().length > 0,
   tab: initialUi.tab,
@@ -270,16 +314,47 @@ export const useApp = create<AppState>((set, get) => ({
       pendingSnapshot = null;
       snapshotTimer = undefined;
       if (next) {
+        const current = useApp.getState();
+        const incoming = next.ticks || {};
+        let ticks = current.ticks;
+        let changed = 0;
+        for (const [key, tick] of Object.entries(incoming)) {
+          if (sameTick(ticks[key], tick)) continue;
+          if (ticks === current.ticks) ticks = { ...ticks };
+          ticks[key] = tick;
+          changed += 1;
+        }
+        for (const key of Object.keys(ticks)) {
+          if (key in incoming) continue;
+          if (ticks === current.ticks) ticks = { ...ticks };
+          delete ticks[key];
+          changed += 1;
+        }
+
+        let sources = current.sources;
+        const incomingSources = next.sources || {};
+        for (const [name, status] of Object.entries(incomingSources)) {
+          if (sameSource(sources[name], status)) continue;
+          if (sources === current.sources) sources = { ...sources };
+          sources[name] = status;
+        }
+
         const fromServer: Record<string, number> = {};
-        for (const [key, tick] of Object.entries(next.ticks || {})) {
+        for (const [key, tick] of Object.entries(incoming)) {
           const value = (tick as any).extra?.change_5m;
           if (value != null && Number.isFinite(Number(value))) fromServer[key] = Number(value);
         }
-        useApp.setState({
-          ticks: next.ticks || {},
-          fiveMinute: { ...fiveMinuteChanges(next), ...fromServer },
-          sources: next.sources || {},
-        });
+        const fiveMinute = { ...fiveMinuteChanges(next), ...fromServer };
+        const now = Date.now();
+        let quoteClock = current.quoteClock;
+        if (!current.sortFrozen && now - lastSortAt >= current.sortEveryMs) {
+          quoteClock += 1;
+          lastSortAt = now;
+        }
+        markSnapshot(Number(next.server_ts || 0), Object.keys(incoming).length, changed);
+        if (changed || sources !== current.sources || quoteClock !== current.quoteClock) {
+          useApp.setState({ ticks, fiveMinute, sources, quoteClock });
+        }
       }
     });
   },
@@ -296,6 +371,11 @@ export const useApp = create<AppState>((set, get) => ({
     localStorage.setItem(MANUAL_KEY, JSON.stringify(order));
     set({ order, manual: true });
   },
+  setSortEveryMs: (ms) => {
+    const value = Math.max(1000, Math.min(60_000, Number(ms) || 4000));
+    set({ sortEveryMs: value });
+  },
+  setSortFrozen: (sortFrozen) => set({ sortFrozen }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setAlertOpen: (alertOpen) => set({ alertOpen }),
   setAlertsOpen: (alertsOpen) => set({ alertsOpen }),
@@ -420,4 +500,46 @@ export function fmtCompact(x: number | null | undefined): string {
   if (a >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
   if (a >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
   return n.toFixed(0);
+}
+
+export function useTick(key: string): Tick | undefined {
+  return useApp((s) => s.ticks[key]);
+}
+
+export function useFiveMinute(key: string): number | undefined {
+  return useApp((s) => s.fiveMinute[key]);
+}
+
+export function useSourceConnected(key: string): boolean {
+  return useApp((s) => {
+    const tick = s.ticks[key];
+    return tick?.source ? s.sources[tick.source]?.connected !== false : true;
+  });
+}
+
+export type WatchTick = {
+  price: number | null;
+  change_pct: number | null;
+  data_status?: Tick["data_status"];
+  stale: boolean;
+  source?: string;
+  stale_secs?: number;
+  age_ms?: number | null;
+};
+
+export function useWatchTick(key: string): WatchTick | undefined {
+  return useApp(useShallow((s) => {
+    const tick = s.ticks[key];
+    if (!tick) return undefined;
+    const showAge = tick.data_status === "delayed" || tick.stale;
+    return {
+      price: tick.price,
+      change_pct: tick.change_pct,
+      data_status: tick.data_status,
+      stale: tick.stale,
+      source: tick.source,
+      stale_secs: showAge ? tick.stale_secs : undefined,
+      age_ms: showAge ? tick.age_ms : undefined,
+    };
+  }));
 }
