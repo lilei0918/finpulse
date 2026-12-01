@@ -62,9 +62,12 @@ export const REGISTRY: Record<string, RegistryEntry> = {
     name: "rsi",
     label: "RSI",
     category: "momentum",
-    params: [{ name: "period", label: "周期", type: "int", default: 14, min: 2, max: 500 }],
+    params: [
+      { name: "period", label: "周期", type: "int", default: 14, min: 2, max: 500 },
+      { name: "flatMode", label: "横盘处理", type: "choice", default: "finpulse", options: ["finpulse", "talib"] },
+    ],
     implemented: true,
-    build: (p, i) => new RSI(Number(p.period ?? 14), i),
+    build: (p, i) => new RSI(p, i),
   },
   atr: {
     name: "atr",

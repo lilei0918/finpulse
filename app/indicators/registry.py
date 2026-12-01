@@ -137,8 +137,11 @@ REGISTRY: dict[str, RegistryEntry] = {
         label="RSI",
         category="momentum",
         factory=RSI,
-        params=(ParamSpec("period", "周期", "int", 14, 2, 500),),
-        description="相对强弱指标（Wilder）",
+        params=(
+            ParamSpec("period", "周期", "int", 14, 2, 500),
+            ParamSpec("flat_mode", "横盘处理", "choice", "finpulse", None, None, ["finpulse", "talib"]),
+        ),
+        description="相对强弱指标（Wilder）；finpulse 横盘=50，talib 横盘=0",
     ),
     "atr": RegistryEntry(
         name="atr",

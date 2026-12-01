@@ -7,6 +7,8 @@ import { classificationFor, marketLabel } from "./classification";
 import { useRenderCount } from "./perf";
 import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
 import { ChartIndicatorLayer } from "./indicators/chartIndicators";
+import { RVOL } from "./indicators/compute/volume";
+import { ATR } from "./indicators/compute/volatility";
 import {
   loadConfig, saveConfig, PRESETS, clone, overlayLabel, paneLabel, MAX_PANES,
   type ChartIndicatorConfig,
@@ -603,6 +605,29 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const fundingText = funding != null && Number.isFinite(Number(funding))
     ? `${(Number(funding) * 100).toFixed(4)}%`
     : "—";
+
+  const statusMetrics = useMemo(() => {
+    const last = candleListRef.current;
+    if (!last.length) return null;
+    const indCandles = last.map((c) => ({
+      ts: c.time * 1000,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume,
+      quoteVolume: c.quoteVolume,
+      takerBuyBase: c.takerBuyBase,
+      takerBuyQuote: undefined,
+    }));
+    const rvol = new RVOL(20).warmup(indCandles).slice(-1)[0];
+    const atr = new ATR(14).warmup(indCandles).slice(-1)[0];
+    const price = tick?.price ?? last[last.length - 1].close;
+    const mark = tick?.extra?.mark_price;
+    const premium = mark ? (price - mark) / mark : null;
+    return { rvol, atr, premium };
+  }, [latest, tick?.price, tick?.extra?.mark_price, interval]);
+
   const positionSummary = useMemo(() => {
     const relevant = paperPositions.filter((p) => p.symbol === item.symbol && p.qty);
     if (!relevant.length) return null;
@@ -796,6 +821,26 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         {feedSource === "cn-tencent" && <strong>腾讯 A股</strong>}
         {feedSource === "global-yahoo" && <strong>Yahoo 股票</strong>}
         {positionSummary && <span className="chart-position-summary" title="模拟持仓">{positionSummary}</span>}
+        {statusMetrics?.rvol != null && (
+          <span className={`cs-item ${statusMetrics.rvol >= 2 ? "up" : ""}`} title="相对成交量（20周期）">
+            <i>RVOL20</i><em>{statusMetrics.rvol.toFixed(2)}</em>
+          </span>
+        )}
+        {statusMetrics?.atr != null && (
+          <span className="cs-item" title="真实波幅（14周期）">
+            <i>ATR14</i><em>{fmtPrice(statusMetrics.atr)}</em>
+          </span>
+        )}
+        {funding != null && fundingText !== "—" && (
+          <span className={`cs-item ${funding > 0 ? "up" : funding < 0 ? "down" : ""}`} title="资金费率">
+            <i>Funding</i><em>{fundingText}</em>
+          </span>
+        )}
+        {statusMetrics?.premium != null && (
+          <span className={`cs-item ${statusMetrics.premium >= 0 ? "up" : "down"}`} title="合约标记价格溢价">
+            <i>Premium</i><em>{`${(statusMetrics.premium * 100).toFixed(3)}%`}</em>
+          </span>
+        )}
       </div>
       {shown && hovered && (
         <div className="chart-ohlc" title={hovered ? "光标所在 K 线" : "最新 K 线"}>

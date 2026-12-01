@@ -3,8 +3,8 @@
 import { Indicator } from "../base";
 import type { Candle } from "../types";
 
-export function rsiFromAverages(avgGain: number, avgLoss: number): number {
-  if (avgLoss === 0 && avgGain === 0) return 50;
+export function rsiFromAverages(avgGain: number, avgLoss: number, flatMode: string = "finpulse"): number {
+  if (avgLoss === 0 && avgGain === 0) return flatMode === "talib" ? 0 : 50;
   if (avgLoss === 0) return 100;
   if (avgGain === 0) return 0;
   return 100 - 100 / (1 + avgGain / avgLoss);
@@ -14,13 +14,19 @@ type RsiState = [number, number | null, number, number, number, number, number, 
 
 export class RSI extends Indicator {
   readonly name = "rsi";
-  readonly version = 1;
+  readonly version = 2;
   readonly period: number;
+  readonly flatMode: string;
 
-  constructor(period = 14, intervalMs?: number) {
-    super({ period }, intervalMs);
+  constructor(periodOrParams: number | Record<string, unknown> = 14, intervalMs?: number) {
+    const params = typeof periodOrParams === "number" ? { period: periodOrParams } : periodOrParams;
+    super(params, intervalMs);
+    const period = Number(params.period ?? 14);
     if (!Number.isInteger(period) || period < 1) throw new Error("RSI period 必须 >= 1");
+    const flatMode = String(params.flatMode ?? params.flat_mode ?? "finpulse");
+    if (flatMode !== "finpulse" && flatMode !== "talib") throw new Error("flatMode 必须是 finpulse 或 talib");
     this.period = period;
+    this.flatMode = flatMode;
   }
 
   get minBars(): number {
@@ -49,7 +55,7 @@ export class RSI extends Indicator {
         const avgGain = accGain / this.period;
         const avgLoss = accLoss / this.period;
         return [[n, candle.close, avgGain, avgLoss, accGain, accLoss, deltas, true],
-          rsiFromAverages(avgGain, avgLoss)];
+          rsiFromAverages(avgGain, avgLoss, this.flatMode)];
       }
       return [[n, candle.close, avgGain0, avgLoss0, accGain, accLoss, deltas, false], null];
     }
@@ -57,6 +63,6 @@ export class RSI extends Indicator {
     const avgGain = (avgGain0 * (this.period - 1) + gain) / this.period;
     const avgLoss = (avgLoss0 * (this.period - 1) + loss) / this.period;
     return [[n, candle.close, avgGain, avgLoss, accGain0, accLoss0, deltas0, true],
-      rsiFromAverages(avgGain, avgLoss)];
+      rsiFromAverages(avgGain, avgLoss, this.flatMode)];
   }
 }
