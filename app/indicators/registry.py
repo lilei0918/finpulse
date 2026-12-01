@@ -29,6 +29,7 @@ from .types import (
     CAP_SUPPORTED,
     CAP_UNSUPPORTED,
 )
+from .structure import BOS, CHoCH, FVG, SwingHigh, SwingLow
 from .volatility import ATR, ATRPercent
 from .volume import RVOL, VolumeMA
 from .vwap import VWAP
@@ -169,6 +170,58 @@ REGISTRY: dict[str, RegistryEntry] = {
         factory=RVOL,
         params=(ParamSpec("period", "周期", "int", 20, 2, 500),),
         description="相对成交量，均值不含当前 K 线",
+    ),
+    "swing_high": RegistryEntry(
+        name="swing_high",
+        label="Swing High",
+        category="structure",
+        factory=SwingHigh,
+        params=(
+            ParamSpec("left", "左侧窗口", "int", 5, 1, 50),
+            ParamSpec("right", "右侧确认", "int", 5, 1, 50),
+        ),
+        description="已确认的摆动高点（右侧确认后才输出）",
+    ),
+    "swing_low": RegistryEntry(
+        name="swing_low",
+        label="Swing Low",
+        category="structure",
+        factory=SwingLow,
+        params=(
+            ParamSpec("left", "左侧窗口", "int", 5, 1, 50),
+            ParamSpec("right", "右侧确认", "int", 5, 1, 50),
+        ),
+        description="已确认的摆动低点",
+    ),
+    "bos": RegistryEntry(
+        name="bos",
+        label="BOS",
+        category="structure",
+        factory=BOS,
+        params=(
+            ParamSpec("left", "左侧窗口", "int", 5, 1, 50),
+            ParamSpec("right", "右侧确认", "int", 5, 1, 50),
+        ),
+        description="结构突破（收盘价确认，1=多 / -1=空）",
+    ),
+    "choch": RegistryEntry(
+        name="choch",
+        label="CHoCH",
+        category="structure",
+        factory=CHoCH,
+        params=(
+            ParamSpec("left", "左侧窗口", "int", 5, 1, 50),
+            ParamSpec("right", "右侧确认", "int", 5, 1, 50),
+        ),
+        description="结构转变（收盘价确认）",
+    ),
+    "fvg": RegistryEntry(
+        name="fvg",
+        label="FVG",
+        category="structure",
+        factory=FVG,
+        params=(),
+        description="公允价值缺口，值=缺口大小（多头正 / 空头负）",
     ),
 }
 

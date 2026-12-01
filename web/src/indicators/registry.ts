@@ -5,6 +5,7 @@ import { RSI } from "./compute/momentum";
 import { ATR, ATRPercent } from "./compute/volatility";
 import { RVOL, VolumeMA } from "./compute/volume";
 import { VWAP, type VwapOptions } from "./compute/vwap";
+import { BOS, CHoCH, FVG, SwingHigh, SwingLow } from "./compute/structure";
 import type { Indicator } from "./base";
 
 export type Capability =
@@ -95,6 +96,58 @@ export const REGISTRY: Record<string, RegistryEntry> = {
     params: [{ name: "period", label: "周期", type: "int", default: 20, min: 2, max: 500 }],
     implemented: true,
     build: (p, i) => new RVOL(Number(p.period ?? 20), i),
+  },
+  swing_high: {
+    name: "swing_high",
+    label: "Swing High",
+    category: "structure",
+    params: [
+      { name: "left", label: "左侧窗口", type: "int", default: 5, min: 1, max: 50 },
+      { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
+    ],
+    implemented: true,
+    build: (p, i) => new SwingHigh(Number(p.left ?? 5), Number(p.right ?? 5), i),
+  },
+  swing_low: {
+    name: "swing_low",
+    label: "Swing Low",
+    category: "structure",
+    params: [
+      { name: "left", label: "左侧窗口", type: "int", default: 5, min: 1, max: 50 },
+      { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
+    ],
+    implemented: true,
+    build: (p, i) => new SwingLow(Number(p.left ?? 5), Number(p.right ?? 5), i),
+  },
+  bos: {
+    name: "bos",
+    label: "BOS",
+    category: "structure",
+    params: [
+      { name: "left", label: "左侧窗口", type: "int", default: 5, min: 1, max: 50 },
+      { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
+    ],
+    implemented: true,
+    build: (p, i) => new BOS(Number(p.left ?? 5), Number(p.right ?? 5), i),
+  },
+  choch: {
+    name: "choch",
+    label: "CHoCH",
+    category: "structure",
+    params: [
+      { name: "left", label: "左侧窗口", type: "int", default: 5, min: 1, max: 50 },
+      { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
+    ],
+    implemented: true,
+    build: (p, i) => new CHoCH(Number(p.left ?? 5), Number(p.right ?? 5), i),
+  },
+  fvg: {
+    name: "fvg",
+    label: "FVG",
+    category: "structure",
+    params: [],
+    implemented: true,
+    build: (_p, i) => new FVG(i),
   },
   vwap: {
     name: "vwap",
