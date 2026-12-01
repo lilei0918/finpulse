@@ -29,6 +29,7 @@ tboard_news.db-*
 .workbuddy/
 web/node_modules/
 web/dist/
+web/.tmp-indicator-tests/
 *.tsbuildinfo
 
 # ===== Windows packaging =====

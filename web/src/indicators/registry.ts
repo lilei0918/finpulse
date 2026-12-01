@@ -1,0 +1,152 @@
+/** 指标注册表与能力判定（与 app/indicators/registry.py 对齐）。 */
+
+import { EMA, SMA } from "./compute/trend";
+import { RSI } from "./compute/momentum";
+import { ATR, ATRPercent } from "./compute/volatility";
+import { RVOL, VolumeMA } from "./compute/volume";
+import { VWAP, type VwapOptions } from "./compute/vwap";
+import type { Indicator } from "./base";
+
+export type Capability =
+  | "SUPPORTED"
+  | "NOT_IMPLEMENTED"
+  | "UNSUPPORTED"
+  | "INSUFFICIENT"
+  | "PARTIAL"
+  | "STALE"
+  | "ERROR";
+
+export interface ParamSpec {
+  name: string;
+  label: string;
+  type: "int" | "enum";
+  default: number | string;
+  min?: number;
+  max?: number;
+  options?: string[];
+}
+
+export interface RegistryEntry {
+  name: string;
+  label: string;
+  category: "trend" | "momentum" | "volume" | "volatility" | "derivatives" | "structure";
+  params: ParamSpec[];
+  implemented: boolean;
+  build: (params: Record<string, unknown>, intervalMs?: number) => Indicator;
+}
+
+function buildSMA(params: Record<string, unknown>, intervalMs?: number): Indicator {
+  return new SMA(Number(params.period ?? 20), intervalMs);
+}
+
+export const REGISTRY: Record<string, RegistryEntry> = {
+  sma: {
+    name: "sma",
+    label: "SMA",
+    category: "trend",
+    params: [{ name: "period", label: "周期", type: "int", default: 20, min: 1, max: 5000 }],
+    implemented: true,
+    build: buildSMA,
+  },
+  ema: {
+    name: "ema",
+    label: "EMA",
+    category: "trend",
+    params: [{ name: "period", label: "周期", type: "int", default: 21, min: 1, max: 5000 }],
+    implemented: true,
+    build: (p, i) => new EMA(Number(p.period ?? 21), i),
+  },
+  rsi: {
+    name: "rsi",
+    label: "RSI",
+    category: "momentum",
+    params: [{ name: "period", label: "周期", type: "int", default: 14, min: 2, max: 500 }],
+    implemented: true,
+    build: (p, i) => new RSI(Number(p.period ?? 14), i),
+  },
+  atr: {
+    name: "atr",
+    label: "ATR",
+    category: "volatility",
+    params: [{ name: "period", label: "周期", type: "int", default: 14, min: 1, max: 500 }],
+    implemented: true,
+    build: (p, i) => new ATR(Number(p.period ?? 14), i),
+  },
+  atr_pct: {
+    name: "atr_pct",
+    label: "ATR %",
+    category: "volatility",
+    params: [{ name: "period", label: "周期", type: "int", default: 14, min: 1, max: 500 }],
+    implemented: true,
+    build: (p, i) => new ATRPercent(Number(p.period ?? 14), i),
+  },
+  volume_ma: {
+    name: "volume_ma",
+    label: "Volume MA",
+    category: "volume",
+    params: [{ name: "period", label: "周期", type: "int", default: 20, min: 1, max: 500 }],
+    implemented: true,
+    build: (p, i) => new VolumeMA(Number(p.period ?? 20), i),
+  },
+  rvol: {
+    name: "rvol",
+    label: "RVOL",
+    category: "volume",
+    params: [{ name: "period", label: "周期", type: "int", default: 20, min: 2, max: 500 }],
+    implemented: true,
+    build: (p, i) => new RVOL(Number(p.period ?? 20), i),
+  },
+  vwap: {
+    name: "vwap",
+    label: "VWAP",
+    category: "volume",
+    params: [
+      {
+        name: "mode",
+        label: "锚定方式",
+        type: "enum",
+        default: "day_utc",
+        options: ["day_utc", "day_local", "week_utc", "anchored", "session"],
+      },
+    ],
+    implemented: true,
+    build: (p, i) => new VWAP({ mode: (p.mode as VwapOptions["mode"]) ?? "day_utc" }, i),
+  },
+};
+
+/** 官方支持但 I1 未实现（I3 接入）。 */
+export const PLANNED = new Set(["oi", "cvd", "liquidation", "funding"]);
+
+export function capability(
+  indicator: string,
+  marketType: string,
+  dataSource: string,
+  availableBars?: number,
+  minBars?: number,
+): { status: Capability; reason: string } {
+  if (dataSource === "okx-swap" || dataSource === "okx-spot") {
+    if (indicator === "cvd") {
+      return { status: "UNSUPPORTED", reason: "OKX K 线不提供主动买卖量" };
+    }
+  }
+  if (PLANNED.has(indicator)) {
+    if (marketType !== "crypto_perp") {
+      return { status: "UNSUPPORTED", reason: "该指标仅适用于永续合约" };
+    }
+    return { status: "NOT_IMPLEMENTED", reason: "官方支持，项目尚未接入（I3）" };
+  }
+  if (!REGISTRY[indicator]) return { status: "UNSUPPORTED", reason: "未知指标" };
+  if (dataSource === "yahoo" && ["vwap", "rvol", "volume_ma"].includes(indicator)) {
+    return { status: "PARTIAL", reason: "Yahoo 成交量可能缺失或延迟" };
+  }
+  if (["cn_stock", "us_stock", "hk_stock"].includes(marketType) && ["vwap", "rvol"].includes(indicator)) {
+    return { status: "PARTIAL", reason: "需要正确的交易时段与成交量口径" };
+  }
+  if (marketType === "tradfi_perp" && indicator === "vwap") {
+    return { status: "PARTIAL", reason: "正股交易时段与 24/7 合约不同" };
+  }
+  if (availableBars !== undefined && minBars !== undefined && availableBars < minBars) {
+    return { status: "INSUFFICIENT", reason: `历史不足：${availableBars} < ${minBars}` };
+  }
+  return { status: "SUPPORTED", reason: "" };
+}

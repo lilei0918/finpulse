@@ -1,0 +1,190 @@
+# 指标公式规范（I1）
+
+版本：1
+适用代码：`app/indicators/`（Python）、`web/src/indicators/`（TypeScript）
+校验数据：`tests/fixtures/indicator_golden.json`（由 `scripts/gen_indicator_fixture.py` 的独立参考实现生成）
+
+> 本文件是双实现的唯一口径来源。任何公式改动必须同时：更新本文件 → 两侧代码 → 指标 `version` +1 → 重新生成 fixture。
+
+---
+
+## 0. 通用约定
+
+| 项目 | 规定 |
+|---|---|
+| 输入字段 | 每根 K 线 `ts, open, high, low, close, volume`，`ts` 为开盘时间（毫秒 UTC） |
+| 时间对齐 | 所有输出与输入 K 线**按下标一一对应**，长度相同 |
+| 缺失值 | 一律 `null` / `None`；**禁止用 0 填充** |
+| 预热不足 | 输出 `null`，并由引擎标记 `quality = insufficient` |
+| 零值处理 | 分母为 0 时返回 `null`（RSI 的横盘特例见 3） |
+| 浮点精度 | 全部 float64 / double，不做中间舍入；仅 fixture 落盘时保留 10 位小数 |
+| 比较容差 | `abs(a-b) <= atol + rtol*abs(b)`，`atol=1e-8`，`rtol=1e-9`（跨语言交叉校验实测最大偏差 2.27e-13） |
+| 序列输出 | `{times: number[], values: (number|null)[]}` |
+| 公式版本 | 每个指标 `version` 字段，参与缓存 key |
+
+**预热长度 vs 稳定长度**：`min_bars` 只表示"能算出第一个值"，不代表与拥有更长历史的平台数值一致。EMA/RSI/ATR 都是递归指标，初始种子会长期残留影响；跨平台对比必须说明历史长度。本规范选择"从序列起点开始算"，不做人为截断。
+
+---
+
+## 1. SMA（Simple Moving Average）
+
+- **公式**：`SMA_t = (close_{t-n+1} + ... + close_t) / n`
+- **输入**：`close`
+- **参数**：`period ∈ [1, 5000]`，默认 20；内置预设 5/10/20/50/60/200
+- **初始值**：第 `n` 根（下标 `n-1`）首次输出
+- **预热长度**：`n`
+- **批量**：滑窗求和，O(N)
+- **增量**：保存最近 `n` 个收盘价，新值 = 窗口均值；未收盘只产生临时值
+- **缺失/零值**：无除法，不涉及
+- **输出**：单序列
+- **版本**：1
+
+---
+
+## 2. EMA（Exponential Moving Average）
+
+- **公式**：
+  - 种子：`EMA_{n-1} = mean(close_0 ... close_{n-1})`
+  - 递推：`EMA_t = close_t * k + EMA_{t-1} * (1-k)`，`k = 2/(n+1)`
+- **输入**：`close`
+- **参数**：`period ∈ [1, 5000]`，默认 21；内置 9/21/50
+- **初始值**：SMA 种子（与 TA-Lib 的 `EMA` 一致），不是第一根收盘价
+- **预热长度**：`n`
+- **批量**：顺序递推；参考实现用闭式加权和独立校验
+- **增量**：状态 `(n, seed_sum, ema)`；未收盘从已确认状态派生，不写回
+- **缺失/零值**：无
+- **输出**：单序列
+- **版本**：1
+
+---
+
+## 3. RSI（Relative Strength Index，Wilder）
+
+- **公式**：
+  - `delta_t = close_t - close_{t-1}`
+  - `gain_t = max(delta_t, 0)`，`loss_t = max(-delta_t, 0)`
+  - 首个均值（第 `n` 个 delta，即下标 `n`）：`avg_gain = mean(gain_1..gain_n)`，`avg_loss = mean(loss_1..loss_n)`
+  - 之后：`avg = (avg_prev*(n-1) + current) / n`
+  - `RSI = 100 - 100/(1 + avg_gain/avg_loss)`
+- **边界**（显式定义，避免平台差异）：
+  - `avg_loss = 0 且 avg_gain > 0` → `100`
+  - `avg_gain = 0 且 avg_loss > 0` → `0`
+  - 两者都为 0（完全横盘）→ `50`
+- **输入**：`close`
+- **参数**：`period ∈ [2, 500]`，默认 14；参考线 30/50/70 仅用于渲染，不参与计算
+- **初始值**：下标 `n` 首次输出
+- **预热长度**：`n + 1` 根
+- **批量/增量**：状态 `(n, prev_close, avg_gain, avg_loss, acc_gain, acc_loss, deltas, seeded)`
+- **缺失/零值**：`avg_loss = 0` 走边界，不产生 inf
+- **输出**：单序列
+- **版本**：1
+- **测试**：连续上涨（→100）、连续下跌（→0）、完全横盘（→50）均有 fixture 用例
+
+---
+
+## 4. ATR（Average True Range，Wilder）
+
+- **公式**：
+  - `TR_0 = high_0 - low_0`
+  - `TR_t = max(high-low, |high - close_{t-1}|, |low - close_{t-1}|)`
+  - 首个 `ATR_{n-1} = mean(TR_0..TR_{n-1})`
+  - 之后 `ATR_t = (ATR_{t-1}*(n-1) + TR_t) / n`
+- **ATR %**：`ATR_t / close_t * 100`；`close = 0` 时返回 `null`
+- **输入**：`high, low, close`
+- **参数**：`period ∈ [1, 500]`，默认 14
+- **初始值**：下标 `n-1` 首次输出
+- **预热长度**：`n`
+- **批量/增量**：状态 `(n, prev_close, atr, tr_sum, count, seeded)`
+- **缺失/零值**：`high/low` 缺失视为数据错误，不静默补 0（由数据层保证）
+- **输出**：`atr`、`atr_pct` 两个独立指标
+- **版本**：1
+- **测试**：跳空行情（gap 用例）显著抬高 ATR
+
+---
+
+## 5. Volume MA
+
+- **公式**：`VMA_t = mean(volume_{t-n+1} ... volume_t)`
+- **输入**：`volume`（口径由数据源声明：base / quote，不得混用）
+- **参数**：`period ∈ [1, 500]`，默认 20
+- **初始值 / 预热**：下标 `n-1` / `n`
+- **批量/增量**：与 SMA 同构，作用于 `volume`
+- **缺失/零值**：成交量 0 是合法值，参与均值
+- **输出**：单序列
+- **版本**：1
+
+---
+
+## 6. VWAP
+
+- **公式**：
+  - `HLC3 = (high + low + close) / 3`
+  - `VWAP_t = Σ_{i∈session} HLC3_i * V_i / Σ_{i∈session} V_i`
+- **口径声明**：基于 K 线的近似 VWAP，**不等于**逐笔成交口径
+- **锚定方式**：
+  | mode | Session 起点 |
+  |---|---|
+  | `day_utc` | UTC 00:00（加密默认） |
+  | `day_local` | 本地 00:00（按 `tz_offset_minutes` 偏移） |
+  | `week_utc` | UTC 周一 00:00 |
+  | `anchored` | 固定 `anchor_ts`，之前返回 `null` |
+  | `session` | 传入交易时段表匹配；缺表回退 `day_utc` 并标记 partial |
+- **参数**：`mode`、`tz_offset_minutes ∈ [-720, 840]`
+- **初始值**：Session 内首根有成交量的 K 线
+- **预热长度**：1（但 Session 初期数值不稳定）
+- **零成交量**：`cum_volume = 0` 时返回 `null`；成交量为 0 的 K 线不改变累计值
+- **跨 Session**：`session_start` 变化即重置累计量
+- **夏令时 / 节假日**：`day_local` 依赖调用方传入正确偏移；`session` 模式依赖外部时段表，本阶段未内置交易所日历（已知限制）
+- **输出**：单序列（标准差带留待后续版本，`cum_pv2` 已在状态中保留）
+- **版本**：1
+
+---
+
+## 7. RVOL（Relative Volume）
+
+- **公式**：`RVOL_t = V_t / mean(V_{t-n} ... V_{t-1})`
+- **关键点**：历史均值**不包含当前 K 线**
+- **参数**：`period ∈ [2, 500]`，默认 20
+- **初始值**：下标 `n` 首次输出
+- **预热长度**：`n + 1`
+- **未收盘值**：`update(closed=false)` 得到的是临时 RVOL，调用方必须标记；不得与收盘值直接比较
+- **零值**：均值 `<= 0` 时返回 `null`，不返回 inf
+- **参考分级**（仅 UI 文案，不参与计算）：`<0.5 明显缩量 / 0.5–1 缩量 / 1–2 正常 / 2–3 明显放量 / 3–5 异常放量 / >=5 极端放量`
+- **输出**：单序列
+- **版本**：1
+
+---
+
+## 8. 状态机（所有递归指标共用）
+
+```
+状态：
+  confirmed_state       上一根已确认 K 线之后的状态
+  confirmed_ts          已确认 K 线的时间戳
+  provisional_value     当前未收盘 K 线的临时值（不写回状态）
+  checkpoints[]         每 256 根保存 (index, confirmed_state)
+  revision              修正计数
+```
+
+| 事件 | 处理 |
+|---|---|
+| 未收盘更新 | 从 `confirmed_state` 计算临时值；不追加序列、不推进 `confirmed_ts`；重复调用结果恒定 |
+| 收盘提交 | 从 `confirmed_state` 用最终 OHLCV 计算；追加序列；推进 `confirmed_ts` |
+| 同一根重复收盘 | OHLCV 相同 → 幂等，返回 `committed=false` |
+| 同一根收盘但 OHLCV 不同 | 从"上一根状态"重算该根（`_state_prev`），不重新初始化 |
+| 未收到临时值直接收盘 | 直接从 `confirmed_state` 计算，结果正确 |
+| 新 K 线先于收盘确认到达 | 不自动提交上一根，返回 `unconfirmed_gap=true`，由调用方补齐 |
+| 跳根（时间间隔 > 1 根） | 照常提交，返回 `needs_backfill=true` |
+| 乱序（早于 `confirmed_ts`） | 抛 `OutOfOrderCandle`，调用方整体重算 |
+| 深层历史修正 | `apply_correction(candles, index)`：找 `index-1` 之前最近的 checkpoint，从该状态重放；无 checkpoint 则从序列起点重放 |
+
+**禁止**：在修正点重新初始化 EMA/RSI/ATR（会因种子变化导致数值漂移）。
+
+---
+
+## 9. 双实现一致性
+
+- 两侧实现逐行同构，状态变量顺序一致。
+- 交叉校验：19,571 个数据点，最大绝对偏差 `2.27e-13`（`volatile/sma:20`），属于 float64 求和顺序差异。
+- fixture 由独立参考实现生成：SMA/VolumeMA/RVOL 用 numpy 滑窗；EMA 用闭式加权和；RSI/ATR 用 O(n²) 从头重算；VWAP 用分组 cumsum。**不使用待测实现生成期望值**。
+- 未安装 TA-Lib（无 C 依赖），因此未做 TA-Lib 逐点比对；EMA 的 SMA 种子规则与 TA-Lib 一致，RSI 横盘取 50 为显式约定（TA-Lib 此处返回 0），已在第 3 节标注。

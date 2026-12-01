@@ -1,0 +1,222 @@
+/**
+ * TypeScript 指标实现测试。
+ *
+ * 没有引入 vitest / @types/node，因此用 node:test 驱动 tsc 编译产物：
+ *   web/node_modules/.bin/tsc -p web/tsconfig.indicator-tests.json
+ *   node --test web/scripts/indicator-tests.cjs
+ *
+ * 与 Python 侧共用同一份 tests/fixtures/indicator_golden.json。
+ */
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ind = require("../.tmp-indicator-tests/index.js");
+
+const FIXTURE = path.join(__dirname, "..", "..", "tests", "fixtures", "indicator_golden.json");
+const payload = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+const { atol, rtol } = payload.tolerance;
+
+function candlesOf(caseData) {
+  return caseData.candles.map((r) => ({
+    ts: r[0],
+    open: r[1],
+    high: r[2],
+    low: r[3],
+    close: r[4],
+    volume: r[5],
+  }));
+}
+
+function build(key) {
+  const [name, arg] = key.split(":");
+  switch (name) {
+    case "sma":
+      return new ind.SMA(Number(arg));
+    case "ema":
+      return new ind.EMA(Number(arg));
+    case "rsi":
+      return new ind.RSI(Number(arg));
+    case "atr":
+      return new ind.ATR(Number(arg));
+    case "atr_pct":
+      return new ind.ATRPercent(Number(arg));
+    case "volume_ma":
+      return new ind.VolumeMA(Number(arg));
+    case "rvol":
+      return new ind.RVOL(Number(arg));
+    case "vwap":
+      return new ind.VWAP({ mode: arg });
+    default:
+      throw new Error(`unknown indicator ${key}`);
+  }
+}
+
+function assertClose(actual, expected, where) {
+  if (expected === null) {
+    assert.equal(actual, null, `${where}: 期望 null，实际 ${actual}`);
+    return;
+  }
+  assert.notEqual(actual, null, `${where}: 期望 ${expected}，实际 null`);
+  assert.ok(Number.isFinite(actual), `${where}: 非有限值`);
+  const diff = Math.abs(actual - expected);
+  assert.ok(
+    diff <= atol + rtol * Math.abs(expected),
+    `${where}: ${actual} vs ${expected}（差 ${diff.toExponential(3)}）`,
+  );
+}
+
+const CASES = payload.cases.map((c) => c.name);
+
+for (const caseName of CASES) {
+  test(`accuracy: ${caseName}`, () => {
+    const caseData = payload.cases.find((c) => c.name === caseName);
+    const candles = candlesOf(caseData);
+    for (const [key, expected] of Object.entries(caseData.expected)) {
+      const indicator = build(key);
+      const actual = indicator.warmup(candles);
+      assert.equal(actual.length, candles.length, `${caseName}/${key}: 长度不一致`);
+      for (let i = 0; i < actual.length; i += 1) {
+        assertClose(actual[i], expected[i], `${caseName}/${key}[${i}]`);
+      }
+    }
+  });
+}
+
+const FACTORIES = {
+  sma20: () => new ind.SMA(20, 900000),
+  ema9: () => new ind.EMA(9, 900000),
+  ema50: () => new ind.EMA(50, 900000),
+  rsi14: () => new ind.RSI(14, 900000),
+  atr14: () => new ind.ATR(14, 900000),
+  volume_ma20: () => new ind.VolumeMA(20, 900000),
+  rvol20: () => new ind.RVOL(20, 900000),
+  vwap_day: () => new ind.VWAP({ mode: "day_utc" }, 900000),
+};
+
+test("batch equals incremental (all indicators)", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  for (const [key, factory] of Object.entries(FACTORIES)) {
+    const batch = factory().warmup(candles);
+    const incremental = factory();
+    const values = candles.map((c) => incremental.update(c, true).value);
+    assert.equal(values.length, batch.length, key);
+    for (let i = 0; i < values.length; i += 1) {
+      assertClose(values[i], batch[i], `${key}[${i}]`);
+    }
+  }
+});
+
+test("provisional updates do not accumulate", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const indicator = new ind.EMA(21);
+  candles.slice(0, -1).forEach((c) => indicator.update(c, true));
+  const lengthBefore = indicator.getSeries().length;
+  const confirmedBefore = indicator.confirmedTimestamp;
+  const forming = candles[candles.length - 1];
+  const values = [];
+  for (let i = 0; i < 100; i += 1) values.push(indicator.update(forming, false).value);
+  assert.equal(indicator.getSeries().length, lengthBefore);
+  assert.equal(indicator.confirmedTimestamp, confirmedBefore);
+  assert.ok(values.every((v) => v === values[0]));
+});
+
+test("repeated close is idempotent", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const indicator = new ind.EMA(21);
+  candles.forEach((c) => indicator.update(c, true));
+  const before = indicator.getSeries();
+  const result = indicator.update(candles[candles.length - 1], true);
+  assert.equal(result.committed, false);
+  assert.deepEqual(indicator.getSeries(), before);
+});
+
+test("last bar correction recomputes without reinit", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const indicator = new ind.EMA(21);
+  indicator.warmup(candles);
+  const last = candles[candles.length - 1];
+  const fixed = { ...last, close: last.close + 2.5, high: last.high + 3 };
+  const result = indicator.update(fixed, true);
+  assert.equal(result.corrected, true);
+
+  const expected = new ind.EMA(21).warmup([...candles.slice(0, -1), fixed]);
+  const actual = indicator.getSeries();
+  assertClose(actual[actual.length - 1], expected[expected.length - 1], "corrected last");
+});
+
+test("deep correction replays from checkpoint", () => {
+  const base = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const long = [];
+  for (let round = 0; round < 3; round += 1) {
+    base.forEach((c, i) => long.push({ ...c, ts: base[0].ts + (round * base.length + i) * 900000 }));
+  }
+  const indicator = new ind.EMA(21);
+  indicator.warmup(long);
+  assert.ok(indicator.checkpointCount > 0, "长序列应产生 checkpoint");
+
+  const modified = long.slice();
+  modified[400] = { ...modified[400], close: modified[400].close * 1.05 };
+  indicator.applyCorrection(modified, 400);
+
+  const expected = new ind.EMA(21).warmup(modified);
+  const actual = indicator.getSeries();
+  for (let i = 0; i < actual.length; i += 1) assertClose(actual[i], expected[i], `deep[${i}]`);
+});
+
+test("out of order candle throws", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const indicator = new ind.EMA(9);
+  candles.slice(0, 10).forEach((c) => indicator.update(c, true));
+  assert.throws(() => indicator.update(candles[3], true), ind.OutOfOrderCandle);
+});
+
+test("gap flags needsBackfill", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const indicator = new ind.EMA(9, 900000);
+  indicator.update(candles[0], true);
+  indicator.update(candles[1], true);
+  const result = indicator.update(candles[5], true);
+  assert.equal(result.needsBackfill, true);
+});
+
+test("new bar without close is flagged", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const indicator = new ind.EMA(9, 900000);
+  candles.slice(0, 5).forEach((c) => indicator.update(c, true));
+  indicator.update(candles[5], false);
+  const result = indicator.update(candles[6], false);
+  assert.equal(result.unconfirmedGap, true);
+  assert.equal(indicator.confirmedTimestamp, candles[4].ts);
+});
+
+test("engine caches per identity and data version", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const engine = new ind.IndicatorEngine();
+  const identity = {
+    exchange: "binance",
+    marketType: "crypto_perp",
+    instrumentId: "BTCUSDT",
+    timeframe: "15m",
+    dataSource: "binance-contract",
+  };
+  const specs = [{ name: "ema", params: { period: 9 } }];
+  const first = engine.series(identity, specs, candles);
+  const second = engine.series(identity, specs, candles);
+  assert.equal(engine.stats().hits, 1);
+  assert.deepEqual(first["ema:9"].values, second["ema:9"].values);
+
+  engine.series({ ...identity, dataSource: "okx-swap" }, specs, candles);
+  assert.equal(engine.stats().misses, 2, "不同数据源不得共用缓存");
+});
+
+test("capability matrix matches Python", () => {
+  assert.equal(ind.capability("sma", "crypto_perp", "binance-contract").status, "SUPPORTED");
+  assert.equal(ind.capability("oi", "crypto_perp", "binance-contract").status, "NOT_IMPLEMENTED");
+  assert.equal(ind.capability("oi", "us_stock", "yahoo").status, "UNSUPPORTED");
+  assert.equal(ind.capability("cvd", "crypto_perp", "okx-swap").status, "UNSUPPORTED");
+  assert.equal(ind.capability("vwap", "us_stock", "yahoo").status, "PARTIAL");
+  assert.equal(ind.capability("sma", "crypto_perp", "binance-contract", 10, 20).status, "INSUFFICIENT");
+});
