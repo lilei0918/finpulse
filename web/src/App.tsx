@@ -11,6 +11,8 @@ import {
 import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
+import { THEMES, type ThemeId, type Updown } from "./theme";
+import { tierFor } from "./thresholds";
 import { useRenderCount } from "./perf";
 import { infoFor, TV_SLUG } from "./info";
 import { TRADFI_GROUPS, TRADFI_KEYS, tradfiItemFor } from "./tradfi";
@@ -242,8 +244,8 @@ function Header() {
         <Bell size={15} />
         {alerts.length > 0 && <span className="icon-badge">{alerts.length}</span>}
       </button>
-      <button className="icon-btn" title="切换主题" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-        {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+      <button className="icon-btn" title={theme === "light" ? "切换到深色主题" : "切换到浅色主题"} onClick={() => setTheme(theme === "light" ? "tradingview" : "light")}>
+        {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
       </button>
     </header>
   );
@@ -379,6 +381,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   const group = groupFor(item);
   const price = tick?.price;
   const pct = tick?.change_pct;
+  const tier = tierFor(pct, item.market);
   const volume = tick?.extra?.turnover;
   const funding = tick?.extra?.funding_rate;
   const sess = quality?.session ? SESSION_LABEL[quality.session] || quality.session : "";
@@ -699,6 +702,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
     || dataStatus === "no_data"
     || (!dataStatus && (!!tick.stale || !sourceConnected));
   const pct = tick?.change_pct;
+  const tier = tierFor(pct, item.market);
   const info = infoFor(item.symbol);
   const brief = note || info?.brief;
 
@@ -723,7 +727,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
 
   return (
     <div
-      className={`wl-row ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${offline ? "offline" : ""}`}
+      className={`wl-row ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${pct != null && pct >= 0 ? "tier-up" : "tier-down"}` : ""}`}
       draggable={dragEnabled && !selectMode}
       onClick={() => (selectMode ? onToggleSelect(k) : onOpen(k))}
       onDragStart={() => { if (dragEnabled && !selectMode) onDragStart(); }}
@@ -765,7 +769,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         </small>}
       </span>
       <span className={`wl-pct ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
-      <span className={`wl-pct ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""}`}>{fmtPct(pct)}</span>
+      <span className={`wl-pct ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}>{fmtPct(pct)}</span>
       {removable && inWatch && !selectMode && (
         <button className="wl-remove" title="移除" onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
           <X size={11} />
@@ -983,9 +987,10 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
     || dataStatus === "no_data"
     || (!dataStatus && (!!tick.stale || !sourceConnected));
   const text = note || brief;
+  const tier = tierFor(premiumPct, item.market);
   const url = `https://www.binance.com/zh-CN/futures/${item.symbol}`;
   return (
-    <div className={`tf-row ${selected ? "selected" : ""} ${offline ? "offline" : ""}`} onClick={() => onOpen(k)}>
+    <div className={`tf-row ${selected ? "selected" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${premiumPct != null && premiumPct >= 0 ? "tier-up" : "tier-down"}` : ""}`} onClick={() => onOpen(k)}>
       <div className="tf-main">
         <button
           className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
@@ -1002,7 +1007,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
         <span className="wl-sym">{item.symbol}</span>
         <span className="wl-name" title={name}>{name}</span>
         <span className="wl-price">{fmtPrice(tick?.price)}</span>
-        <span className={`wl-pct ${premiumPct != null && premiumPct >= 0 ? "up" : premiumPct != null ? "down" : ""}`} title={premiumPct == null ? "正股溢价不可用" : "相对正股溢价/折价"}>{premiumPct == null ? "—" : fmtPct(premiumPct)}</span>
+        <span className={`wl-pct ${premiumPct != null && premiumPct >= 0 ? "up" : premiumPct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`} title={premiumPct == null ? "正股溢价不可用" : "相对正股溢价/折价"}>{premiumPct == null ? "—" : fmtPct(premiumPct)}</span>
         <a
           className="wl-link"
           href={url}
@@ -1280,13 +1285,22 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
   const setOpen = useApp((s) => s.setSettingsOpen);
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
+  const updown = useApp((s) => s.updown);
+  const setUpdown = useApp((s) => s.setUpdown);
   if (!open) return null;
   return (
     <div className="modal" onClick={() => setOpen(false)}>
       <div className="modal-panel small" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head"><h3>设置</h3><button className="icon-btn" onClick={() => setOpen(false)}><X size={14} /></button></div>
         <div className="settings-body">
-          <div className="setting-row"><span>主题</span><div className="seg"><button className={theme === "dark" ? "on" : ""} onClick={() => setTheme("dark")}>深色</button><button className={theme === "light" ? "on" : ""} onClick={() => setTheme("light")}>浅色</button></div></div>
+          <div className="setting-row"><span>主题</span><select className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as ThemeId)}>
+            {THEMES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></div>
+          <div className="setting-row"><span>涨跌颜色</span><div className="seg">
+            {([["red-up", "红涨绿跌"], ["green-up", "绿涨红跌"]] as [Updown, string][]).map(([value, label]) => (
+              <button key={value} className={updown === value ? "on" : ""} onClick={() => setUpdown(value)}>{label}</button>
+            ))}
+          </div></div>
           <div className="setting-row"><span>界面字体</span><div className="seg">
             {([["pro", "专业"], ["wenkai", "文楷"], ["system", "系统"], ["sans", "黑体"]] as [FontFamily, string][]).map(([v, label]) => (
               <button key={v} className={fontFamily === v ? "on" : ""} onClick={() => setFontFamily(v)}>{label}</button>
@@ -1303,7 +1317,7 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
             ))}
           </div></div>
           <div className="setting-row"><span>默认 K 线</span><b className="mono">3m · 无 MA</b></div>
-          <div className="setting-note">默认「专业」使用 Inter + Noto Sans CJK，接近 TradingView 的界面风格；文楷需系统安装 LXGW WenKai Screen。主自选「全部」视图会自动占满，卡片尺寸上限用于分类/分组/富途等细分视图。</div>
+          <div className="setting-note">默认 TradingView 主题；Hyperliquid 与 Light 均保留。涨跌颜色与连接/警告状态颜色相互独立。备注统一使用已打包的 LXGW WenKai。</div>
         </div>
       </div>
     </div>
@@ -1353,6 +1367,7 @@ export default function App() {
   const meta = useApp((s) => s.meta);
   const quoteClock = useApp((s) => s.quoteClock);
   const theme = useApp((s) => s.theme);
+  const updown = useApp((s) => s.updown);
   const tab = useApp((s) => s.tab);
   const setTab = useApp((s) => s.setTab);
   const selectKey = useApp((s) => s.selectKey);
@@ -1452,6 +1467,7 @@ export default function App() {
   useEffect(() => { activeChartRef.current = activeChart; }, [activeChart]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
   useEffect(() => init(), [init]);
   useEffect(() => {
     try {

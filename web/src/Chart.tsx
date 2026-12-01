@@ -89,10 +89,16 @@ function localTimeText(time: Time): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function palette(theme: "dark" | "light") {
-  return theme === "light"
-    ? { bg: "#ffffff", text: "#697270", border: "#dce5e5", up: "#d75c75", down: "#199670" }
-    : { bg: "#131d21", text: "#949e9c", border: "#232d31", up: "#ed7088", down: "#20a97f" };
+function palette(_theme: string) {
+  const style = getComputedStyle(document.documentElement);
+  const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  return {
+    bg: read("--panel", "#1e222d"),
+    text: read("--muted", "#8a93a6"),
+    border: read("--line", "#2a2e39"),
+    up: read("--up-red", "#f6465d"),
+    down: read("--down-green", "#0ecb81"),
+  };
 }
 
 const MARKET_SESSIONS: Record<string, { tz: string; ranges: [number, number][] }> = {

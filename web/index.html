@@ -7,8 +7,10 @@
     <title>FinPulse · 跨市场终端</title>
     <script>
       try {
-        document.documentElement.dataset.theme =
-          localStorage.getItem("tboard_theme_v3") === "light" ? "light" : "dark";
+        const savedTheme = localStorage.getItem("finpulse_theme_v1");
+        const legacyTheme = localStorage.getItem("tboard_theme_v3");
+        document.documentElement.dataset.theme = savedTheme || (legacyTheme === "light" ? "light" : "tradingview");
+        document.documentElement.dataset.updown = localStorage.getItem("finpulse_updown_v1") || "red-up";
         const ui = JSON.parse(localStorage.getItem("tboard_ui_v1") || "{}");
         const migrateFont = !localStorage.getItem("tboard_font_default_v2");
         if (migrateFont) localStorage.setItem("tboard_font_default_v2", "1");

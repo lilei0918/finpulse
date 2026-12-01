@@ -6,7 +6,7 @@
 - 技术栈：React 19 + TypeScript + Vite + Zustand + TradingView Lightweight Charts；桌面壳 Electron 38。
 - 主区域：2×2 四个独立 K 线图；默认载入 `BTCUSDT / ANTUSDT / NVDAUSDT / XAUUSDT`，周期 `15m`。
 - 最右侧：自选（收藏 / 全部 / TradFi），下方是实时资讯；富途入口及个股已从界面移除。
-- 支持 Binance 永续、TradFi、A股/美股/港股现货、自选、提醒、拖拽排序、dark/light 主题、官方搜索。
+- 支持 Binance 永续、TradFi、A股/美股/港股现货、自选、提醒、拖拽排序、九套主题与红/绿涨跌切换、官方搜索。
 - 顶栏显示币安三路数据源状态（永续 / 现货 / 美股）；价格变动闪烁，按离线/延迟/休市细分状态。
 - 「自选行情」工具栏正中显示 7 个现货基准胶囊：Bitcoin / Ethereum / USDT / BNB Chain / USDC / Solana / Hyperliquid，左侧为本地图标，右侧为实时价格，无文字标签。
 - 四图头部横向显示：价格、24h 涨跌幅、24h 成交量、未平仓量、资金费率、市值。
@@ -114,7 +114,7 @@ nix profile install nixpkgs#lxgw-wenkai-screen
 ### K 线与主题
 
 - 默认 K 线周期 **15 分钟**，默认**不开启任何 MA**；在任一张图切换周期，四张图自动同步为同一周期。
-- 默认 **light（浅色）**；右上角 ☀️/🌙 按钮切换 **dark / light**，选择保存在本机浏览器（`tboard_theme_v2`）。
+- 默认 **TradingView**；设置面板可选择 TradingView / Hyperliquid / Light / Bloomberg / Gruvbox / Tokyo Night / Catppuccin / Nord / Linear 九套主题，选择保存在 `finpulse_theme_v1`。
 - 2×2 四个独立 K 线图；右侧卡片点击后加载到当前选中的图 1–4。
 - 四张 K 线的十字光标、缩放和拖动各自独立；在任一张图切换周期时，四张同步为同一周期。
 - 每张图头部横向显示：价格、24h 涨跌幅、24h 成交量、未平仓量、资金费率、市值。
@@ -505,7 +505,7 @@ tests/               单元测试
 - 提醒：后端常驻监控价格与 2/5/15/30/60 分钟涨跌幅，支持重复触发/冷却、触发历史；窗口打开时弹窗 + 声音 + 浏览器通知。
 - 时钟：顶栏本地/美东/UTC，按系统时间每秒换算（含夏令时）。
 - 资讯：API/SQLite 保留；React v2 页面在自选下方显示实时资讯。
-- 主题：默认浅色，右上角 ☀️/🌙 切换 dark/light，持久化到本机浏览器。
+- 主题：默认 TradingView，设置面板可切换九套主题；涨跌方向支持红涨绿跌/绿涨红跌，均持久化到本机浏览器。
 - K 线：默认 **15 分钟**、默认**不开启任何 MA**；四图只联动周期，十字光标/缩放各自独立。
 - 顶栏：币安永续/现货/美股三路连接状态，断线时显示红色。
 - 自选卡片：价格变化时红/绿闪烁；数据源断开/无数据/界面离线时整卡灰化，延迟显示黄色状态，休市轻微变淡。

@@ -2,11 +2,11 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { markSnapshot } from "./perf";
 import { mergeSources, mergeTicks, type TickQuality } from "./snapshotMerge";
+import { readTheme, readUpdown, writeTheme, writeUpdown, type ThemeId, type Updown } from "./theme";
 import { bulkAlerts as bulkAlertsApi, createAlert, deleteAlert, fetchAlerts, patchAlert } from "./api";
 import { readUiPrefs } from "./prefs";
 import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem } from "./types";
 
-const THEME_KEY = "tboard_theme_v3";
 const MANUAL_KEY = "tboard_watch_order";
 const ALERT_KEY = "tboard_alerts_v1";
 
@@ -59,7 +59,8 @@ interface AppState {
   tab: "watch" | "all" | "tradfi";
   category: string;
   selectedKey: string | null;
-  theme: "dark" | "light";
+  theme: ThemeId;
+  updown: Updown;
   alerts: Alert[];
   alertEvents: AlertEvent[];
   alertEvent: { alert: Alert; event: AlertEvent } | null;
@@ -79,7 +80,8 @@ interface AppState {
   setTab: (tab: "watch" | "all" | "tradfi") => void;
   setCategory: (cat: string) => void;
   selectKey: (key: string | null) => void;
-  setTheme: (theme: "dark" | "light") => void;
+  setTheme: (theme: ThemeId) => void;
+  setUpdown: (updown: Updown) => void;
   setManualOrder: (order: string[]) => void;
   setSortEveryMs: (ms: number) => void;
   setSortFrozen: (frozen: boolean) => void;
@@ -111,11 +113,6 @@ function readAlerts(): Alert[] {
   } catch {
     return [];
   }
-}
-
-function readTheme(): "dark" | "light" {
-  // 默认跟随 Hyperliquid 深色主题；用户手动切到浅色后才保持浅色。
-  return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
 }
 
 const initialUi = readUiPrefs();
@@ -165,6 +162,7 @@ export const useApp = create<AppState>((set, get) => ({
   category: initialUi.category,
   selectedKey: null,
   theme: readTheme(),
+  updown: readUpdown(),
   alerts: [],
   alertEvents: [],
   alertEvent: null,
@@ -318,9 +316,14 @@ export const useApp = create<AppState>((set, get) => ({
   setCategory: (category) => set({ category }),
   selectKey: (selectedKey) => set({ selectedKey }),
   setTheme: (theme) => {
-    localStorage.setItem(THEME_KEY, theme);
+    writeTheme(theme);
     document.documentElement.dataset.theme = theme;
     set({ theme });
+  },
+  setUpdown: (updown) => {
+    writeUpdown(updown);
+    document.documentElement.dataset.updown = updown;
+    set({ updown });
   },
   setManualOrder: (order) => {
     localStorage.setItem(MANUAL_KEY, JSON.stringify(order));
