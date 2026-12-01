@@ -13,6 +13,7 @@ import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
 import { THEMES, type ThemeId, type Updown } from "./theme";
 import { tierFor } from "./thresholds";
+import { readWorkspace, writeWorkspace, type WorkspaceMode } from "./workspace";
 import { useRenderCount } from "./perf";
 import { infoFor, TV_SLUG } from "./info";
 import { TRADFI_GROUPS, TRADFI_KEYS, tradfiItemFor } from "./tradfi";
@@ -1398,6 +1399,10 @@ export default function App() {
   }, [meta, watchKeys]);
   const watchSet = useMemo(() => new Set(watchKeys), [watchKeys]);
   const [initialUi] = useState(readUiPrefs);
+  const [initialWorkspace] = useState(readWorkspace);
+  const [mode, setMode] = useState<WorkspaceMode>(initialWorkspace.mode);
+  const [sidebarWidth, setSidebarWidth] = useState(initialWorkspace.sidebarWidth);
+  const [newsHeight, setNewsHeight] = useState(initialWorkspace.newsHeight);
   const [query, setQuery] = useState("");
   const [chartKeys, setChartKeys] = useState<string[]>(initialUi.chartKeys);
   const [chartInterval, setChartInterval] = useState(initialUi.chartInterval);
@@ -1464,10 +1469,56 @@ export default function App() {
   const [toasts, setToasts] = useState<{ alert: Alert; value: number }[]>([]);
   const activeChartRef = useRef(activeChart);
   const watchScrollRef = useRef<HTMLDivElement | null>(null);
+  const filterRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => { activeChartRef.current = activeChart; }, [activeChart]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [mode, sidebarWidth, newsHeight]);
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (event.key === "/") {
+        event.preventDefault();
+        filterRef.current?.focus();
+      } else if (["1", "2", "3", "4"].includes(event.key)) {
+        setActiveChart(Number(event.key) - 1);
+      } else if (event.key.toLowerCase() === "f") {
+        setFocusMode((value) => !value);
+      } else if (event.key === "Escape") {
+        setQuery("");
+        setFocusMode(false);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+  const resize = (kind: "sidebar" | "news") => (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startSidebar = sidebarWidth;
+    const startNews = newsHeight;
+    const move = (e: PointerEvent) => {
+      if (kind === "sidebar") {
+        setSidebarWidth(Math.max(320, Math.min(600, startSidebar - (e.clientX - startX))));
+      } else {
+        setNewsHeight(Math.max(140, Math.min(620, startNews - (e.clientY - startY))));
+      }
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, { once: true });
+  };
   useEffect(() => init(), [init]);
   useEffect(() => {
     try {
@@ -1866,6 +1917,10 @@ export default function App() {
       <div className="page">
         <div className="toolbar">
           <div className="chart-controls">
+            <div className="workspace-mode seg">
+              <button className={mode === "monitor" ? "on" : ""} onClick={() => setMode("monitor")}>监控</button>
+              <button className={mode === "analysis" ? "on" : ""} onClick={() => setMode("analysis")}>分析</button>
+            </div>
             <select aria-label="图表布局" value={singleChart ? "one" : "four"} onChange={e => setSingleChart(e.target.value === "one")}>
               <option value="four">四图</option><option value="one">单图</option>
             </select>
@@ -1881,14 +1936,14 @@ export default function App() {
           </div>
           <SpotTicker />
           <div className="toolbar-right">
-            <input type="search" aria-label="过滤当前列表" className={query ? "filter-input has-query" : "filter-input"} placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={filterRef} type="search" aria-label="过滤当前列表" className={query ? "filter-input has-query" : "filter-input"} placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
             <SearchBox onPick={() => setQuery("")} />
             <button className="icon-btn" title="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
         </div>
 
         <div className="terminal-layout">
-          <div className={`chart-grid ${singleChart ? "single-chart" : ""}`}>
+          <div className={`chart-grid ${singleChart ? "single-chart" : ""} ${mode === "analysis" ? "analysis" : ""}`}>
             {chartKeys.map((key, idx) => {
               const item = chartItems[idx];
               return (
@@ -1917,8 +1972,9 @@ export default function App() {
               );
             })}
           </div>
+          <div className="side-resizer" onPointerDown={resize("sidebar")} title="拖动调整侧栏宽度" />
 
-          <aside className="watch-side">
+          <aside className="watch-side" style={{ "--watch-width": `${sidebarWidth}px`, "--news-height": `${newsHeight}px` } as React.CSSProperties}>
             <div className="watch-head">
               <div className="watch-tabs">
                 {PRIMARY_TABS.map(([id, label]) => (
@@ -2048,6 +2104,7 @@ export default function App() {
                   />
                 )}
             </div>
+            <div className="news-resizer" onPointerDown={resize("news")} title="拖动调整资讯高度" />
             <LiveNews />
           </aside>
         </div>

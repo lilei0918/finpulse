@@ -122,6 +122,7 @@ nix profile install nixpkgs#lxgw-wenkai-screen
 - 可独立开关 MA5 / MA10 / MA20 / MA60 均线，默认关闭。
 - 支持对数坐标切换、适配可视范围、右键快速提醒。
 - K 线优先使用 Binance 合约接口；遇到 418/429/451 限频时，加密永续先用 **OKX v5 公共 K 线**（`BTC-USDT-SWAP`，最多 5000 根）备用；OKX 失败后 TradFi 和加密才回退到 `data.binance.vision` 合约归档 + `fstream` 实时流。工具栏会标出「OKX 备用」或「合约归档 + 实时流」。
+- 工作区支持监控 / 分析模式；分析模式为单张大图，侧栏宽度和资讯高度可拖动并保存到 `finpulse_workspace_v1`。`/` 聚焦过滤、`1–4` 切换当前图、`F` 专注、`Esc` 清空过滤。
 - K 线图顶栏显示当前 K 线数据源（Binance / OKX / 腾讯 / Yahoo）和标的所在市场的常规交易状态；市场状态按交易所时区计算，不包含节假日日历。
 - K 线图内的时间后面提供醒目的合约备注区，使用 LXGW WenKai（霞鹜文楷），字号比合约名小一号（12px）：宽度随文字伸缩，文字过长时继续自动缩小。点击即可输入提醒，例如「12月15日有大额解禁」；备注保存在 `localStorage: tboard_notes_v1`，与自选列表备注共用。
 - 顶栏提供 **切到 OKX / 切回 Binance** 按钮：手动切换时，加密永续/现货停止 Binance WS，改用 OKX REST 批量 tickers（2 秒刷新），K 线也优先走 OKX；`binance_us_perps` 的 TradFi 行情不受影响。
