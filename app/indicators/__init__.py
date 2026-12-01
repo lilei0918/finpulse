@@ -6,6 +6,7 @@
 from .base import Indicator, UpdateResult
 from .cache import IndicatorPool
 from .engine import IndicatorEngine, IndicatorSpec, build_indicator, params_hash
+from .events import EventEngine, snapshot_state
 from .registry import REGISTRY, capability, registry_payload
 from .types import (
     CAP_ERROR,
@@ -38,6 +39,8 @@ __all__ = [
     "IndicatorSpec",
     "build_indicator",
     "params_hash",
+    "EventEngine",
+    "snapshot_state",
     "REGISTRY",
     "capability",
     "registry_payload",

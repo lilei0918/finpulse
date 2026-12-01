@@ -24,7 +24,14 @@ from .binance_client import BinanceAPIError, BinanceClient, BinanceRealTradingDi
 from .config import DisplayItem, load_config
 from .derivatives import DerivativeCollector, DerivativeStore
 from .failover import CryptoFailover
-from .indicators import IndicatorEngine, IndicatorSpec, SeriesIdentity, registry_payload
+from .indicators import (
+    EventEngine,
+    IndicatorEngine,
+    IndicatorSpec,
+    SeriesIdentity,
+    registry_payload,
+    snapshot_state,
+)
 from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
 from .live_news import EqnNews, OneMsNews
@@ -387,6 +394,7 @@ async def lifespan(app: FastAPI):
     # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。
     app.state.derivative_store = DerivativeStore()
     app.state.indicator_engine = IndicatorEngine()
+    app.state.event_engine = EventEngine()
     app.state.derivatives = None
     if os.environ.get("TBOARD_DERIVATIVES", "1") not in ("0", "false", "no"):
         perp_symbols = sorted({
@@ -836,15 +844,33 @@ async def api_indicator_series(
     })
 
 
+def _derivative_data(symbol: str) -> dict:
+    """为事件引擎组装当前衍生品数据（不阻塞事件循环时由调用方包 to_thread）。"""
+    store: DerivativeStore = app.state.derivative_store
+    now = int(time.time() * 1000)
+    oi_rows = store.oi_series(symbol, now - 3_600_000, 12)
+    funding_rows = store.funding_series(symbol, 1)
+    liq_stats = store.liquidation_stats(symbol, now - 3_600_000, 300_000)
+    return {
+        "oi_points": oi_rows,
+        "funding": funding_rows[-1]["rate"] if funding_rows else None,
+        "liquidation": liq_stats,
+    }
+
+
 @app.get("/api/indicators/snapshot")
 async def api_indicator_snapshot(
-    symbols: str, interval: str = "15m", names: str = "ema:9,21|rsi:14|atr:14|rvol:20", limit: int = 300
+    symbols: str,
+    interval: str = "15m",
+    names: str = "ema:9,21|rsi:14|atr:14|rvol:20",
+    limit: int = 300,
 ):
     wanted = [s.strip() for s in symbols.split(",") if s.strip()][:50]
     if not wanted:
         return JSONResponse({"error": "symbols 不能为空"}, status_code=400)
     specs = parse_indicator_names(names)
     engine: IndicatorEngine = app.state.indicator_engine
+    event_engine: EventEngine = app.state.event_engine
     out = []
     for symbol in wanted:
         bars, source, error = await _load_bars(symbol, interval, limit, False)
@@ -853,12 +879,67 @@ async def api_indicator_snapshot(
             continue
         candles = [IndicatorCandle.from_binance_row(row) for row in bars]
         identity = _series_identity(symbol, interval, source, False)
-        snap = await asyncio.to_thread(
-            engine.snapshot, identity, specs, candles, INTERVAL_MS.get(interval)
+        series = await asyncio.to_thread(
+            engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
         )
-        snap["symbol"] = symbol
+        derivatives = await asyncio.to_thread(_derivative_data, symbol)
+        events = event_engine.detect(symbol, interval, candles, series, derivatives, INTERVAL_MS.get(interval, 0))
+        snap = {
+            "identity": {
+                "exchange": identity.exchange,
+                "market_type": identity.market_type,
+                "instrument_id": identity.instrument_id,
+                "timeframe": identity.timeframe,
+                "data_source": identity.data_source,
+            },
+            "symbol": symbol,
+            "ts": candles[-1].ts if candles else None,
+            "values": {
+                label: {
+                    "value": result.values[-1] if result.values else None,
+                    "quality": result.quality,
+                    "version": result.version,
+                }
+                for label, result in series.items()
+            },
+            "state": snapshot_state(series, candles, derivatives),
+            "events": [e.to_dict() for e in events],
+            "derivatives": {
+                "oi_count": len(derivatives["oi_points"]),
+                "funding": derivatives["funding"],
+                "liquidation_total": derivatives["liquidation"].get("total_notional"),
+            },
+        }
         out.append(snap)
     return JSONResponse({"interval": interval, "items": out})
+
+
+@app.get("/api/indicators/events")
+async def api_indicator_events(
+    symbol: str,
+    interval: str = "15m",
+    names: str = "ema:9,21|rsi:14|vwap:day_utc|bos|choch|fvg|rvol:20|atr:14",
+    limit: int = 300,
+):
+    specs = parse_indicator_names(names)
+    bars, source, error = await _load_bars(symbol, interval, limit, False)
+    if error is not None:
+        return error
+    candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+    identity = _series_identity(symbol, interval, source, False)
+    engine: IndicatorEngine = app.state.indicator_engine
+    event_engine: EventEngine = app.state.event_engine
+    series = await asyncio.to_thread(
+        engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
+    )
+    derivatives = await asyncio.to_thread(_derivative_data, symbol)
+    events = event_engine.detect(symbol, interval, candles, series, derivatives, INTERVAL_MS.get(interval, 0))
+    return JSONResponse({
+        "symbol": symbol,
+        "interval": interval,
+        "count": len(events),
+        "events": [e.to_dict() for e in events],
+    })
 
 
 @app.get("/api/derivatives/status")

@@ -38,6 +38,9 @@ class IndicatorSpec:
             return self.name
         if set(self.params) == {"period"}:
             return f"{self.name}:{self.params['period']}"
+        if len(self.params) == 1:
+            key, value = next(iter(self.params.items()))
+            return f"{self.name}:{value}"
         body = ",".join(f"{k}={v}" for k, v in sorted(self.params.items()))
         return f"{self.name}:{body}"
 
