@@ -1198,3 +1198,41 @@ html[data-motion="off"] .wl-row { transition: none !important; }
   .dock-resizer { display: none; }
   .trading-dock { flex-basis: auto; min-height: 180px; }
 }
+
+/* ===== 指标管理弹层 ===== */
+.ind-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  display: grid; place-items: center;
+}
+.ind-picker {
+  width: min(560px, 92vw); max-height: 80vh; overflow: auto;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 14px 16px; display: grid; gap: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+.ind-picker header { display: flex; align-items: center; gap: 10px; }
+.ind-picker header strong { font-size: calc(13px * var(--font-scale)); }
+.ind-picker header .mini { margin-left: auto; }
+.ind-hint { color: var(--dim); font-size: calc(10px * var(--font-scale)); }
+.ind-picker h4 { margin: 0 0 6px; font-size: calc(11px * var(--font-scale)); color: var(--dim); font-weight: 600; }
+.ind-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ind-chips button {
+  border: 1px solid var(--line); background: transparent; color: var(--text);
+  border-radius: 4px; padding: 3px 8px; cursor: pointer;
+  font-size: calc(11px * var(--font-scale));
+}
+.ind-chips button:hover { border-color: var(--accent); color: var(--accent); }
+.ind-chips button:disabled { opacity: 0.35; cursor: default; }
+.ind-adds button { color: var(--dim); }
+.ind-chip { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.ind-chip.on { border-color: var(--accent); }
+.ind-chip-name { border: 0 !important; background: transparent; }
+.ind-chip-remove {
+  border: 0 !important; border-left: 1px solid var(--line) !important;
+  background: transparent; color: var(--dim); cursor: pointer; padding: 0 6px;
+}
+.ind-chip-remove:hover { color: var(--down); }
+.ind-empty { color: var(--dim); font-size: calc(11px * var(--font-scale)); }
+.ind-picker footer { display: flex; justify-content: flex-end; }

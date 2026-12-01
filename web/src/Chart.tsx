@@ -6,9 +6,21 @@ import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useTickQua
 import { classificationFor, marketLabel } from "./classification";
 import { useRenderCount } from "./perf";
 import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
+import { ChartIndicatorLayer } from "./indicators/chartIndicators";
+import {
+  loadConfig, saveConfig, PRESETS, clone, overlayLabel, paneLabel, MAX_PANES,
+  type ChartIndicatorConfig,
+} from "./indicators/config";
+import { IndicatorPicker } from "./components/IndicatorPicker";
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
 export const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "24H", "1w": "1W", "1M": "1M", "1y": "1Y" };
+const INTERVAL_MS: Record<string, number> = {
+  "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000,
+  "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000, "6h": 21_600_000, "8h": 28_800_000,
+  "12h": 43_200_000, "1d": 86_400_000, "3d": 259_200_000, "1w": 604_800_000,
+  "1M": 2_592_000_000, "1y": 31_536_000_000,
+};
 // 日内周期默认只取 5000 根，长周期才拉全历史（上限 20000）。
 // 15m 默认图也在此列：20k 根会让四图暖重载的传输/解析/绘制多花约 250ms。
 const INTRADAY_FAST = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h"]);
@@ -32,6 +44,8 @@ type Candle = {
   low: number;
   close: number;
   volume: number;
+  quoteVolume?: number | null;
+  takerBuyBase?: number | null;
 };
 
 type Premium = {
@@ -74,14 +88,6 @@ function estLiquidationPrice(p: PaperPosition, equity: number, positions: PaperP
   return null;
 }
 
-const MA_DEFS = [
-  { key: "ma5", period: 5, color: "#ffb020" },
-  { key: "ma10", period: 10, color: "#5ab8ff" },
-  { key: "ma20", period: 20, color: "#8f6bff" },
-  { key: "ma60", period: 60, color: "#50d2c1" },
-] as const;
-
-type MaKey = (typeof MA_DEFS)[number]["key"];
 
 function candleTimeText(time: number, interval: string): string {
   const d = new Date(time * 1000);
@@ -173,12 +179,14 @@ function klineSourceLabel(source: string | null, cache: string | null, tickSourc
   return source || "—";
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote, slot, mode }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void;
   height?: number; mcap?: number; onAlert?: (key: string) => void;
   onQuickAlert?: (price: number) => void;
   note?: string;
   onEditNote?: (key: string, text: string) => void;
+  slot: number;
+  mode: "monitor" | "analysis";
 }) {
   useRenderCount("ChartPanel");
   const [menu, setMenu] = useState<"指标" | "详情" | null>(null);
@@ -190,7 +198,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volRef = useRef<ISeriesApi<"Histogram"> | null>(null);
-  const maRef = useRef<Partial<Record<MaKey, ISeriesApi<"Line">>>>({});
+  const layerRef = useRef<ChartIndicatorLayer | null>(null);
+  const configRef = useRef<ChartIndicatorConfig>({ overlays: [], panes: [] });
   const candleMapRef = useRef<Map<number, Candle>>(new Map());
   const candleListRef = useRef<Candle[]>([]);
   const hoverTimeRef = useRef<number | null>(null);
@@ -206,9 +215,39 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const [premium, setPremium] = useState<Premium | null>(null);
   const [latest, setLatest] = useState<Candle | null>(null);
   const [hovered, setHovered] = useState<Candle | null>(null);
-  const [maEnabled, setMaEnabled] = useState<Record<MaKey, boolean>>({
-    ma5: false, ma10: false, ma20: false, ma60: false,
-  });
+  const [indicatorConfig, setIndicatorConfig] = useState<ChartIndicatorConfig>(
+    () => loadConfig(slot, item.key, mode),
+  );
+  const [indicatorValues, setIndicatorValues] = useState<Record<string, number | null>>({});
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  configRef.current = indicatorConfig;
+
+  useEffect(() => {
+    layerRef.current?.setIntervalMs(INTERVAL_MS[interval]);
+    layerRef.current?.applyConfig(indicatorConfig);
+    setIndicatorValues(layerRef.current?.latest() ?? {});
+  }, [indicatorConfig, interval]);
+
+  useEffect(() => {
+    saveConfig(slot, item.key, indicatorConfig);
+  }, [slot, item.key, indicatorConfig]);
+
+  const hasOiPane = indicatorConfig.panes.some((pane) => pane.name === "oi");
+  useEffect(() => {
+    if (!hasOiPane) return;
+    let alive = true;
+    fetch(`/api/derivatives/oi?symbol=${encodeURIComponent(item.symbol)}&hours=48`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!alive || !data?.points) return;
+        layerRef.current?.setOiPoints(
+          data.points.map((point: { ts: number; oi: number }) => ({ ts: point.ts, oi: point.oi })),
+        );
+      })
+      .catch(() => { /* 无 OI 数据时保持空白，不伪造 */ });
+    return () => { alive = false; };
+  }, [hasOiPane, item.symbol]);
   const [logScale, setLogScale] = useState(false);
   const [showAll, setShowAll] = useState(false);
   // 自动跟随最新 K 线；用户向左滚动后暂停跟随，回到最右侧时恢复。
@@ -226,35 +265,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const quoteStatus = !connected || quality?.data_status === "source_offline" ? "离线" : quality?.data_status === "delayed" ? `延迟 ${Math.round((quality.age_ms ?? 0) / 1000)} 秒` : quality?.data_status === "closed" ? "休市" : "";
 
   const priceAlerts = useMemo(() => alerts.filter((a) => a.key === item.key && a.kind === "price"), [alerts, item.key]);
-
-  const updateMaSeries = (data: Candle[]) => {
-    for (const def of MA_DEFS) {
-      const series = maRef.current[def.key];
-      if (!series) continue;
-      const values: { time: any; value: number }[] = [];
-      let sum = 0;
-      for (let i = 0; i < data.length; i++) {
-        sum += data[i].close;
-        if (i >= def.period) sum -= data[i - def.period].close;
-        if (i >= def.period - 1) {
-          values.push({ time: data[i].time as any, value: sum / def.period });
-        }
-      }
-      series.setData(values);
-    }
-  };
-
-  const updateLastMa = (data: Candle[]) => {
-    if (!data.length) return;
-    const last = data[data.length - 1];
-    for (const def of MA_DEFS) {
-      const series = maRef.current[def.key];
-      if (!series || data.length < def.period) continue;
-      let sum = 0;
-      for (let i = data.length - def.period; i < data.length; i++) sum += data[i].close;
-      series.update({ time: last.time as any, value: sum / def.period });
-    }
-  };
 
   useEffect(() => {
     const el = host.current;
@@ -298,21 +308,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       autoScale: true,
       scaleMargins: { top: VOLUME_TOP_MARGIN, bottom: VOLUME_BOTTOM_MARGIN },
     });
-    const maSeries: Partial<Record<MaKey, ISeriesApi<"Line">>> = {};
-    for (const def of MA_DEFS) {
-      maSeries[def.key] = chart.addLineSeries({
-        color: def.color,
-        lineWidth: 1,
-        priceLineVisible: false,
-        lastValueVisible: false,
-        crosshairMarkerVisible: false,
-        visible: false,
-      });
-    }
     chartRef.current = chart;
     candleRef.current = candles;
     volRef.current = vol;
-    maRef.current = maSeries;
+    const layer = new ChartIndicatorLayer(chart, INTERVAL_MS[interval]);
+    layerRef.current = layer;
+    layer.applyConfig(configRef.current);
     followLatestRef.current = true;
     const ts = chart.timeScale();
     const onVisibleRange = () => {
@@ -328,11 +329,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     return () => {
       ro.disconnect();
       ts.unsubscribeVisibleLogicalRangeChange(onVisibleRange);
+      layerRef.current?.destroy();
+      layerRef.current = null;
       chart.remove();
       chartRef.current = null;
       candleRef.current = null;
       volRef.current = null;
-      maRef.current = {};
       candleMapRef.current = new Map();
       candleListRef.current = [];
       linesRef.current = [];
@@ -366,11 +368,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     return () => window.removeEventListener("tboard-font", apply);
   }, []);
 
-  useEffect(() => {
-    for (const def of MA_DEFS) {
-      maRef.current[def.key]?.applyOptions({ visible: !!maEnabled[def.key] });
-    }
-  }, [maEnabled, item.key, interval]);
 
   useEffect(() => {
     chartRef.current?.priceScale("right").applyOptions({
@@ -452,7 +449,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     candleListRef.current = [];
     candleRef.current?.setData([]);
     volRef.current?.setData([]);
-    updateMaSeries([]);
+    layerRef.current?.setData([]);
 
     const refresh = async (history: boolean) => {
       try {
@@ -463,6 +460,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         const data: Candle[] = result.bars.map((r) => ({
           time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2],
           low: +r[3], close: +r[4], volume: +r[5],
+          quoteVolume: r[7] == null ? null : Number(r[7]),
+          takerBuyBase: r[9] == null ? null : Number(r[9]),
         }));
         const list = candleListRef.current;
         const previous = list[list.length - 1];
@@ -479,7 +478,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           volRef.current.setData(data.map(volumeBar));
           candleListRef.current = data;
           candleMapRef.current = new Map(data.map(d => [d.time, d]));
-          updateMaSeries(data);
+          layerRef.current?.setData(data);
+          setIndicatorValues(layerRef.current?.latest() ?? {});
           const width = host.current?.clientWidth || 700;
           const visibleBars = Math.max(
             MIN_VISIBLE_BARS,
@@ -499,7 +499,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
             candleMapRef.current.set(d.time, d);
             candleRef.current.update(d as any);
             volRef.current.update(volumeBar(d));
-            updateLastMa(list);
+            layerRef.current?.update(d);
+            setIndicatorValues(layerRef.current?.latest() ?? {});
           }
           if (followLatestRef.current && chartRef.current) {
             chartRef.current.timeScale().scrollToRealTime();
@@ -635,6 +636,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         const data: Candle[] = result.bars.map((r) => ({
           time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2],
           low: +r[3], close: +r[4], volume: +r[5],
+          quoteVolume: r[7] == null ? null : Number(r[7]),
+          takerBuyBase: r[9] == null ? null : Number(r[9]),
         }));
         if (data.length > list.length && candleRef.current && volRef.current) {
           const p = palette(useApp.getState().theme);
@@ -645,7 +648,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           })));
           candleListRef.current = data;
           candleMapRef.current = new Map(data.map((d) => [d.time, d]));
-          updateMaSeries(data);
+          layerRef.current?.setData(data);
+          setIndicatorValues(layerRef.current?.latest() ?? {});
           setLatest(data[data.length - 1] || null);
           setFeedSource(result.source);
           setFeedCache(result.cache);
@@ -700,14 +704,31 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         </div>
       </div>
       {menu === "指标" && <div className="chart-indicators">
-        {MA_DEFS.map((def) => (
+        {indicatorConfig.overlays.map((overlay) => (
           <button
-            key={def.key}
-            className={maEnabled[def.key] ? "on" : ""}
-            style={maEnabled[def.key] ? { color: def.color } : undefined}
-            onClick={() => setMaEnabled((prev) => ({ ...prev, [def.key]: !prev[def.key] }))}
-          >MA{def.period}</button>
+            key={overlay.id}
+            className={overlay.visible ? "on" : ""}
+            style={overlay.visible ? { color: overlay.color } : undefined}
+            title={`${overlayLabel(overlay)} · ${indicatorValues[overlay.id] != null ? fmtPrice(indicatorValues[overlay.id]) : "—"}`}
+            onClick={() => setIndicatorConfig((prev) => ({
+              ...prev,
+              overlays: prev.overlays.map((entry) => entry.id === overlay.id ? { ...entry, visible: !entry.visible } : entry),
+            }))}
+          >{overlayLabel(overlay)}</button>
         ))}
+        {indicatorConfig.panes.map((pane) => (
+          <button
+            key={pane.id}
+            className={pane.visible ? "on" : ""}
+            style={pane.visible ? { color: pane.color } : undefined}
+            title={`${paneLabel(pane)} · ${indicatorValues[pane.id] != null ? Number(indicatorValues[pane.id]).toFixed(2) : "—"}`}
+            onClick={() => setIndicatorConfig((prev) => ({
+              ...prev,
+              panes: prev.panes.map((entry) => entry.id === pane.id ? { ...entry, visible: !entry.visible } : entry),
+            }))}
+          >{paneLabel(pane)}</button>
+        ))}
+        <button className="ci-log" title="添加或管理指标" onClick={() => setPickerOpen(true)}>＋ 指标</button>
         <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
         <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
       </div>}
@@ -794,6 +815,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       )}
       {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       <div className="chart-host" ref={host} style={height ? { height } : undefined} />
+      {pickerOpen && (
+        <IndicatorPicker
+          config={indicatorConfig}
+          onChange={setIndicatorConfig}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -806,5 +834,7 @@ export const ChartPanel = memo(ChartPanelImpl, (prev, next) =>
   && prev.height === next.height
   && prev.mcap === next.mcap
   && prev.note === next.note
-  && prev.alerts === next.alerts,
+  && prev.alerts === next.alerts
+  && prev.slot === next.slot
+  && prev.mode === next.mode,
 );

@@ -1830,6 +1830,8 @@ export default function App() {
                         onEditNote={editNote}
                         onQuickAlert={(p) => quickAlert(item.key, p)}
                         onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }}
+                        slot={idx}
+                        mode={mode}
                       />
                     </ErrorBoundary>
                   ) : (

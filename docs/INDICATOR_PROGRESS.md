@@ -1,6 +1,6 @@
 # 指标系统开发进度
 
-最后更新：2026-12-02 06:20
+最后更新：2026-12-02 07:05
 当前阶段：I2（指标 UI 与图表集成）
 工作模式：Autonomous Development Mode（见 `AGENTS.md`）
 
@@ -19,8 +19,8 @@
 | ✅ | I0 源码审计与设计 | `docs/INDICATOR_AUDIT.md`、`docs/INDICATOR_DESIGN.md`（已按审核修订） |
 | ✅ | I1 基础指标引擎 | SMA/EMA/RSI/ATR/VolumeMA/VWAP/RVOL 双实现 + fixture + 测试 |
 | 🔄 | I1 遗留修复 | 归档 taker 列截断、VWAP 交易日历与标准差带、RSI 兼容模式 |
-| ⬜ | v5 spike | lightweight-charts 5.x 验证，决定是否迁移 |
-| ⬜ | I2 指标 UI | 选择器、图例、副图、参数、预设、持久化、多周期配置 |
+| ⛔ | v5 spike | 环境无浏览器/Electron 截图，无法做可视化验证 → 保留 v4，采用方案 A（已记录） |
+| 🟡 | I2 指标 UI | 选择器、图例、副图、预设、持久化已完成；参数编辑与多周期配置待做 |
 | ⬜ | I3 衍生品 | OI / CVD / Liquidation / Funding / Premium + SQLite 采集 |
 | ⬜ | I4 SMC | Swing / BOS / CHoCH / FVG（防未来数据） |
 | ⬜ | I5 Snapshot + Event | `/api/indicators/snapshot`、事件去重与冷却 |
@@ -71,8 +71,8 @@
 
 | 问题 | 状态 |
 |---|---|
-| `futures_klines.py` 归档解析 `r[1:6]` 截断 taker 列 | 待修（I1 遗留，CVD 前置） |
-| 前端 `Candle` 映射只取 0–5 列 | 待修（CVD 前置） |
+| ~~归档解析截断 taker 列~~ | ✅ 已修复（保留 12 列，缺失补 None） |
+| ~~前端 Candle 映射只取 0–5 列~~ | ✅ 已修复（带出 quoteVolume / takerBuyBase） |
 | VWAP `session` 模式无交易日历 | 待修（I1 遗留） |
 | VWAP 标准差带未输出 | 待修 |
 | 无 TA-Lib | 不阻塞，用独立参考实现 |
@@ -105,6 +105,16 @@
 
 ## 9. 下一项任务
 
-1. 修复归档与前端 Candle 的 taker 列截断（CVD 前置）。
-2. v5 spike：确认能否安装 5.x；能则验证，不能则记录并采用方案 A。
-3. 指标 UI（选择器 + 图例 + 副图 + 持久化）。
+1. SMC：Swing / BOS / CHoCH / FVG（Python + TS，防未来数据）。
+2. Indicator Event Engine（事件去重 + 冷却）与 Snapshot 完善。
+3. 指标参数编辑 UI、多周期独立配置。
+4. 后端 CVD 快照（K 线口径）。
+
+## 10. 本轮新增
+
+- `app/derivatives.py`：OI / Funding / 强平采集 + SQLite（WAL、保留期、覆盖率）。
+- `app/main.py`：`/api/indicators/{meta,series,snapshot}`、`/api/derivatives/{status,oi,funding,liquidation}`。
+- `app/sources/futures_klines.py`：归档解析保留 12 列（taker 列不再丢失）。
+- 前端：`indicators/config.ts`（默认值/预设/持久化/旧 MA 迁移）、`chartIndicators.ts`（覆盖线 + 2 个副图分区）、`compute/cvd.ts`、`components/IndicatorPicker.tsx`；`Chart.tsx` 接入指标层并移除硬编码 MA。
+- 系统服务：`~/.config/systemd/user/tboard-backend.service` 重建，指向 `Documents/finpulse` 并 enable。
+- 实测：`/api/indicators/series?symbol=BTCUSDT` 返回 ema/rsi/vwap；OI 回补 17,000 行，Funding 68 行，强平实时采集。
