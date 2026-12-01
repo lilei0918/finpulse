@@ -29,6 +29,7 @@ from .types import (
     CAP_SUPPORTED,
     CAP_UNSUPPORTED,
 )
+from .cvd import CVD
 from .structure import BOS, CHoCH, FVG, SwingHigh, SwingLow
 from .volatility import ATR, ATRPercent
 from .volume import RVOL, VolumeMA
@@ -170,6 +171,14 @@ REGISTRY: dict[str, RegistryEntry] = {
         factory=RVOL,
         params=(ParamSpec("period", "周期", "int", 20, 2, 500),),
         description="相对成交量，均值不含当前 K 线",
+    ),
+    "cvd": RegistryEntry(
+        name="cvd",
+        label="CVD",
+        category="derivatives",
+        factory=CVD,
+        params=(ParamSpec("basis", "口径", "choice", "base", None, None, ["base", "quote"]),),
+        description="累计主动成交量差（K 线口径），basis=base/quote",
     ),
     "swing_high": RegistryEntry(
         name="swing_high",
