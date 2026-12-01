@@ -125,7 +125,9 @@ nix profile install nixpkgs#lxgw-wenkai-screen
 - 工作区支持监控 / 分析模式；分析模式为单张大图，侧栏宽度和资讯高度可拖动并保存到 `finpulse_workspace_v1`。`/` 聚焦过滤、`1–4` 切换当前图、`F` 专注、`Esc` 清空过滤。
 - K 线图顶栏显示当前 K 线数据源（Binance / OKX / 腾讯 / Yahoo）和标的所在市场的常规交易状态；市场状态按交易所时区计算，不包含节假日日历。
 - K 线图内的时间后面提供醒目的合约备注区，使用 LXGW WenKai（霞鹜文楷），字号比合约名小一号（12px）：宽度随文字伸缩，文字过长时继续自动缩小。点击即可输入提醒，例如「12月15日有大额解禁」；备注保存在 `localStorage: tboard_notes_v1`，与自选列表备注共用。
-- 顶栏提供 **切到 OKX / 切回 Binance** 按钮：手动切换时，加密永续/现货停止 Binance WS，改用 OKX REST 批量 tickers（2 秒刷新），K 线也优先走 OKX；`binance_us_perps` 的 TradFi 行情不受影响。
+- 顶栏提供**加密行情源**按钮，默认「自动 · 币安」：币安 WS 断开或静默（`/market` 流 10 秒无推送）超过 3 秒后自动切到 OKX REST 批量 tickers（2 秒刷新），K 线同时优先走 OKX；**币安连接始终保留**，恢复并稳定 5 秒后自动切回币安。切换期间两个源短暂并存，快照层按优先级仲裁，币安一有数据立即接管，不会逐笔互相覆盖。
+- 按钮点击可循环「自动 → 手动 OKX → 手动币安 → 自动」；手动固定时不看健康状态。`binance_us_perps` 的 TradFi 行情始终走币安，不参与切换。
+- 启动后 20 秒为观察期，不触发切换（给币安完成 700+ 条流订阅的时间）。
 - TradFi 图表顶栏在最新价后显示 **正股溢价**：后端 `/api/premium` 用 yfinance 获取正股和汇率，与 Binance 合约最新价、指数价、标记价和资金费率一起计算。yfinance 正股行情有延迟（韩股/台股约 20 分钟），只作为参考指标；当前 USDT/USD 按 1:1 简化。HK0700/HK0992/HK1810 这类 `HKxxxx` 合约按港币本币价格比较，TENCENT/MEITUAN 等按 USDT 换算价比较。
 - 每张图工具栏都有「币安」快捷入口，直达对应合约交易页。
 - 「全部」按钮第一次显示全部已加载历史，第二次恢复按当前窗口宽度自适应。
@@ -279,7 +281,7 @@ curl -X POST http://127.0.0.1:8765/api/telegram/test
 ## 快速开始
 
 ```bash
-cd ~/Documents/Tboard
+cd ~/Documents/finpulse
 
 nix develop            # python312 / uv / chromium / curl / jq
 uv sync                # 安装依赖
@@ -301,19 +303,19 @@ nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
 生产构建（FastAPI 直接托管 `web/dist`）：
 
 ```bash
-cd ~/Documents/Tboard/web
+cd ~/Documents/finpulse/web
 pnpm install
 pnpm build                 # 生成 web/dist
 # 或：bash scripts/build-web.sh
 cd ..
-systemctl --user restart tboard-backend.service
+systemctl --user restart finpulse-backend.service
 # 打开窗口 / 刷新页面即可
 ```
 
 分类元数据与导出：
 
 ```bash
-cd ~/Documents/Tboard
+cd ~/Documents/finpulse
 .venv/bin/python -m scripts.build_classification   # 生成 web/src/classification.generated.json
 .venv/bin/python -m scripts.export_all_symbols     # 导出 exports/finpulse-all-symbols.{csv,md}
 cd web && pnpm build
@@ -323,11 +325,11 @@ cd web && pnpm build
 
 ```bash
 # 终端 1：后端
-cd ~/Documents/Tboard
+cd ~/Documents/finpulse
 nix develop -c uv run uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 # 终端 2：前端
-cd ~/Documents/Tboard/web
+cd ~/Documents/finpulse/web
 pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 8765
 ```
 
@@ -339,10 +341,10 @@ pnpm dev                    # http://127.0.0.1:5173，/api 与 /ws 代理到 876
 当前采用 **React 静态前端 + FastAPI + Electron 独立窗口 + systemd**，不需要 Tauri 安装包：
 
 1. `cd web && pnpm install && pnpm build`
-2. `systemctl --user restart tboard-backend.service`
-3. 后端托管 `web/dist`；`tboard-window.service` 登录后启动 **Electron 独立窗口**并加载 `http://127.0.0.1:8765/`
+2. `systemctl --user restart finpulse-backend.service`
+3. 后端托管 `web/dist`；`finpulse-window.service` 登录后启动 **Electron 独立窗口**并加载 `http://127.0.0.1:8765/`
 4. 开机自启由 systemd linger 保证
-5. 手动打开窗口：`systemctl --user start tboard-window.service` 或 `cd web && pnpm desktop`
+5. 手动打开窗口：`systemctl --user start finpulse-window.service` 或 `cd web && pnpm desktop`
 
 ### Windows 11 安装包
 
@@ -382,30 +384,30 @@ release\FinPulse-Setup-2.0.0.exe
 ## 开机自启（systemd 用户服务）
 
 已配置并启用：
-- `tboard-backend.service`：后端（`127.0.0.1:8765`），`enabled` + linger → **开机即启动**（无需登录）。
-- `tboard-window.service`：登录图形会话（niri）后自动打开**独立 Electron 窗口**（加载 `http://127.0.0.1:8765/`）。
+- `finpulse-backend.service`：后端（`127.0.0.1:8765`），`enabled` + linger → **开机即启动**（无需登录）。
+- `finpulse-window.service`：登录图形会话（niri）后自动打开**独立 Electron 窗口**（加载 `http://127.0.0.1:8765/`）。
 
 重新安装 / 查看：
 
 ```bash
-cp desktop/tboard-backend.service desktop/tboard-window.service ~/.config/systemd/user/
+cp desktop/finpulse-backend.service desktop/finpulse-window.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now tboard-backend.service
-systemctl --user enable tboard-window.service
+systemctl --user enable --now finpulse-backend.service
+systemctl --user enable finpulse-window.service
 loginctl enable-linger "$USER"      # 后端开机启动（窗口仍需登录图形会话）
 ```
 
 ```bash
-systemctl --user status tboard-backend.service
-systemctl --user status tboard-window.service
-journalctl --user -u tboard-backend.service -f
+systemctl --user status finpulse-backend.service
+systemctl --user status finpulse-window.service
+journalctl --user -u finpulse-backend.service -f
 ```
 
 关闭自启：
 
 ```bash
-systemctl --user disable --now tboard-backend.service
-systemctl --user disable tboard-window.service
+systemctl --user disable --now finpulse-backend.service
+systemctl --user disable finpulse-window.service
 ```
 
 ---
@@ -479,7 +481,7 @@ app/
     binance_spot.py     现货（算基差）
 config/              watchlist.yaml / sources.yaml / us_perps.yaml
 scripts/             probe_binance.py / news_query.py / build-web.sh / run.sh / open-window.sh
-desktop/             tboard-backend.service / tboard-window.service / tboard.desktop
+desktop/             finpulse-backend.service / finpulse-window.service / finpulse.desktop
 docs/FINDINGS.md     探测与实测结论
 tests/               单元测试
 ```
@@ -493,7 +495,7 @@ tests/               单元测试
 | 页面全灰、显示"界面离线/数据源断线" | 检查后端 `healthz`、WebSocket 和代理；查看 `logs/server.log` |
 | 搜索无币安结果 | 当前代理节点被 Binance 限制（HTTP 451）或节点超时；换非美国节点（日本/新加坡/香港） |
 | 图表/期货 Ticker Tape 空白 | 无外网或 TradingView 不可达；8 秒后显示提示，其余面板不受影响 |
-| Wayland 窗口异常 / 只有外框空白 | 默认已使用核显，避免 Niri + NVIDIA render-node 合成空白；如仍异常重启 `tboard-window.service` |
+| Wayland 窗口异常 / 只有外框空白 | 默认已使用核显，避免 Niri + NVIDIA render-node 合成空白；如仍异常重启 `finpulse-window.service` |
 | 想尝试独显低 CPU 模式 | `TBOARD_GPU=nvidia scripts/open-window.sh`；部分 Niri/Wayland 组合会出现空白，此时改回默认核显 |
 
 ---
@@ -509,6 +511,7 @@ tests/               单元测试
 - 主题：默认 TradingView，设置面板可切换九套主题；涨跌方向支持红涨绿跌/绿涨红跌，均持久化到本机浏览器。
 - K 线：默认 **15 分钟**、默认**不开启任何 MA**；四图只联动周期，十字光标/缩放各自独立。
 - 顶栏：币安永续/现货/美股三路连接状态，断线时显示红色。
+- 加密行情源：默认自动——币安断开自动切 OKX、恢复自动切回，切换期间价格不断档、K 线同步换源；手动模式可固定任一源。
 - 自选卡片：价格变化时红/绿闪烁；数据源断开/无数据/界面离线时整卡灰化，延迟显示黄色状态，休市轻微变淡。
 - K 线周期联动（十字光标/缩放独立）、右键快速提醒、自定义分组/折叠/置顶/批量操作、卡片尺寸偏好、Electron 窗口位置尺寸记忆。
 - 布局：2×2 四 K 线 + 右侧收藏/全部/TradFi + 下方实时资讯；已移除富途与顶部统计栏。

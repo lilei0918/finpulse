@@ -1,12 +1,12 @@
 [Unit]
 Description=FinPulse 跨市场终端窗口
-After=tboard-backend.service niri.service graphical-session.target
-Wants=tboard-backend.service
+After=finpulse-backend.service niri.service graphical-session.target
+Wants=finpulse-backend.service
 PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/home/lilei/Documents/Tboard/scripts/open-window.sh
+ExecStart=/home/lilei/Documents/finpulse/scripts/open-window.sh
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=5

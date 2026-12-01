@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Bell, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Moon, Pin, Search, Settings, Star, Sun, X } from "lucide-react";
+import { ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVALS, INTERVAL_LABEL } from "./Chart";
@@ -11,10 +11,17 @@ import {
 import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
-import { THEMES, type ThemeId, type Updown } from "./theme";
+import { THEMES, readLastDark, themeLabel, type ThemeId, type Updown } from "./theme";
 import { tierFor } from "./thresholds";
-import { readWorkspace, writeWorkspace, type WorkspaceMode } from "./workspace";
+import { DOCK_MAX, DOCK_MIN, readWorkspace, writeWorkspace, type WorkspaceMode } from "./workspace";
 import { useRenderCount } from "./perf";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { EmptyState } from "./components/EmptyState";
+import { ScannerModal } from "./components/ScannerModal";
+import { HealthDashboard } from "./components/HealthDashboard";
+import { TradingDock } from "./components/TradingDock";
+import { STORAGE_KEYS, readFlag, readJson, readText, writeFlag, writeJson, writeText } from "./storage";
+import { Header } from "./components/Header";
 import { infoFor, TV_SLUG } from "./info";
 import { TRADFI_GROUPS, TRADFI_KEYS, tradfiItemFor } from "./tradfi";
 import {
@@ -43,12 +50,6 @@ import solIcon from "./assets/tokens/sol.png";
 import hypeIcon from "./assets/tokens/hype.png";
 import "./styles.css";
 
-const CLOCKS: [string, string | null][] = [
-  ["本地", null],
-  ["美东", "America/New_York"],
-  ["UTC", "UTC"],
-];
-
 const PRIMARY_TABS = [
   ["watch", "收藏"],
   ["all", "全部"],
@@ -70,46 +71,6 @@ function squareGrid(width: number, height: number, count: number, maxSize = 150)
     if (size >= best.size) best = { cols, size };
   }
   return { cols: best.cols, size: Math.max(CARD_MIN, Math.floor(best.size)) };
-}
-
-function clockText(tz: string | null): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz || undefined,
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).format(new Date());
-}
-
-const BINANCE_SOURCES: [string, string][] = [
-  ["binance_futures", "永续"],
-  ["binance_spot", "现货"],
-  ["binance_us_perps", "美股"],
-];
-
-function BinanceLink() {
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
-  const items = BINANCE_SOURCES.map(([id, label]) => ({ id, label, status: sources[id] }));
-  const online = items.filter((x) => connected && x.status?.connected).length;
-  const known = items.filter((x) => x.status).length;
-  const state = !connected || (known > 0 && online === 0) ? "off" : online === items.length ? "on" : known === 0 ? "unknown" : "warn";
-  return (
-    <div className={`binance-links ${state}`} title={connected ? "币安数据源连接状态" : "WebSocket 已断开"}>
-      <span className="bl-label">币安</span>
-      {items.map(({ id, label, status }) => {
-        const on = connected && status?.connected;
-        const cls = !connected || (status && !status.connected) ? "off" : on ? "on" : "unknown";
-        return (
-          <span className={`bl-item ${cls}`} key={id} title={`${label}：${on ? "已连接" : status?.detail || (connected ? "未连接" : "界面离线")}`}>
-            <i />{label}
-          </span>
-        );
-      })}
-      <b className="bl-count">{connected ? `${online}/${items.length}` : "离线"}</b>
-    </div>
-  );
 }
 
 type SpotAsset = {
@@ -151,142 +112,22 @@ function spotPrice(asset: SpotAsset, raw: number | null | undefined): string {
   return fmtPrice(value);
 }
 
+function SpotPill({ asset }: { asset: SpotAsset }) {
+  // 每个现货只订阅自己的 key，避免任意一个 tick 都重渲染整组。
+  const tick = useApp((s) => s.ticks[asset.key]);
+  return (
+    <span className={`spot-pill ${tick?.stale ? "offline" : ""}`} title={`${asset.label} 现货`}>
+      <SpotIcon asset={asset} />
+      <b>{spotPrice(asset, tick?.price)}</b>
+    </span>
+  );
+}
+
 function SpotTicker() {
-  const ticks = useApp((s) => s.ticks);
   return (
     <div className="spot-ticker">
-      {SPOT_ASSETS.map((asset) => {
-        const tick = ticks[asset.key];
-        return (
-          <span className={`spot-pill ${tick?.stale ? "offline" : ""}`} key={asset.id} title={`${asset.label} 现货`}>
-            <SpotIcon asset={asset} />
-            <b>{spotPrice(asset, tick?.price)}</b>
-          </span>
-        );
-      })}
+      {SPOT_ASSETS.map((asset) => <SpotPill asset={asset} key={asset.id} />)}
     </div>
-  );
-}
-
-function MarketModeSwitch() {
-  const sources = useApp((s) => s.sources);
-  const [mode, setMode] = useState<"binance" | "okx">("binance");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/market-mode", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => { if (alive && (d.mode === "okx" || d.mode === "binance")) setMode(d.mode); })
-      .catch(() => { /* ignore */ });
-    return () => { alive = false; };
-  }, []);
-  const toggle = async () => {
-    if (busy) return;
-    const next = mode === "okx" ? "binance" : "okx";
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/market-mode", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: next }),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      setMode(data.mode === "okx" ? "okx" : "binance");
-    } catch (exc) {
-      setError(String(exc));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const okx = sources.okx;
-  return (
-    <button
-      className={`source-switch ${mode === "okx" ? "okx" : ""} ${okx?.connected ? "on" : ""}`}
-      onClick={() => { void toggle(); }}
-      disabled={busy}
-      title={error || (mode === "okx"
-        ? "当前加密行情使用 OKX；点击切回 Binance"
-        : "当前加密行情使用 Binance；点击切换到 OKX 备用源")}
-    >
-      {busy ? "切换中…" : mode === "okx" ? "切回 Binance" : "切到 OKX"}
-    </button>
-  );
-}
-
-function Header() {
-  const theme = useApp((s) => s.theme);
-  const setTheme = useApp((s) => s.setTheme);
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
-  const alerts = useApp((s) => s.alerts);
-  const setAlertsOpen = useApp((s) => s.setAlertsOpen);
-  const [, tick] = useState(0);
-  const enabledAlerts = alerts.filter((a) => a.enabled).length;
-  useEffect(() => {
-    const timer = window.setInterval(() => tick((x) => x + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const online = connected && Object.values(sources).some((x) => x.connected);
-  return (
-    <header className="topbar">
-      <div className="brand"><span>FINPULSE</span><em>v2</em></div>
-      <div className={`live ${online ? "on" : "off"}`}><i />{online ? "LIVE" : "离线"}</div>
-      <BinanceLink />
-      <MarketModeSwitch />
-      <div className="clock-row">
-        {CLOCKS.map(([label, tz]) => (
-          <span className="clock" key={label}><b>{label}</b><span>{clockText(tz)}</span></span>
-        ))}
-      </div>
-      <button className={`icon-btn alert-manage-btn ${alerts.length ? "has" : ""}`} title={`提醒管理（${alerts.length} 条，${enabledAlerts} 条监控中）`} onClick={() => setAlertsOpen(true)}>
-        <Bell size={15} />
-        {alerts.length > 0 && <span className="icon-badge">{alerts.length}</span>}
-      </button>
-      <button className="icon-btn" title={theme === "light" ? "切换到深色主题" : "切换到浅色主题"} onClick={() => setTheme(theme === "light" ? "tradingview" : "light")}>
-        {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
-      </button>
-    </header>
-  );
-}
-
-function Radar({ keys }: { keys: string[] }) {
-  const ticks = useApp((s) => s.ticks);
-  const meta = useApp((s) => s.meta);
-  const stats = useMemo(() => {
-    let up = 0, down = 0, flat = 0, volume = 0, sum = 0, n = 0;
-    let gainer: [string, Tick] | null = null;
-    let loser: [string, Tick] | null = null;
-    for (const k of keys) {
-      const t = ticks[k];
-      if (!t || t.price == null) continue;
-      n++;
-      if ((t.change_pct ?? 0) > 0) up++;
-      else if ((t.change_pct ?? 0) < 0) down++;
-      else flat++;
-      volume += Number(t.extra?.turnover || 0);
-      sum += Number(t.change_pct || 0);
-      if (!gainer || Number(t.change_pct) > Number(gainer[1].change_pct)) gainer = [k, t];
-      if (!loser || Number(t.change_pct) < Number(loser[1].change_pct)) loser = [k, t];
-    }
-    return { up, down, flat, volume, avg: n ? sum / n : 0, gainer, loser, n };
-  }, [keys, ticks]);
-  const total = Math.max(1, stats.up + stats.down + stats.flat);
-  return (
-    <section className="radar">
-      <div className="radar-cell breadth">
-        <span className="radar-label">涨跌分布</span>
-        <span className="radar-main"><b className="up">▲ {stats.up}</b><b className="flat">▬ {stats.flat}</b><b className="down">▼ {stats.down}</b></span>
-        <span className="bar"><i className="up" style={{ width: `${(stats.up / total) * 100}%` }} /><i className="flat" style={{ width: `${(stats.flat / total) * 100}%` }} /><i className="down" style={{ width: `${(stats.down / total) * 100}%` }} /></span>
-      </div>
-      <div className="radar-cell"><span className="radar-label">24H 成交额</span><span className="radar-value">${fmtCompact(stats.volume)}</span></div>
-      <div className="radar-cell"><span className="radar-label">平均涨跌</span><span className={`radar-value ${stats.avg >= 0 ? "up" : "down"}`}>{fmtPct(stats.avg)}</span></div>
-      <div className="radar-cell"><span className="radar-label">领涨</span>{stats.gainer ? <button className="pick up" onClick={() => useApp.getState().selectKey(stats.gainer![0])}>{displaySymbol(meta!.items[stats.gainer[0]])}<b>{fmtPct(stats.gainer[1].change_pct)}</b></button> : <span className="dim">--</span>}</div>
-      <div className="radar-cell"><span className="radar-label">领跌</span>{stats.loser ? <button className="pick down" onClick={() => useApp.getState().selectKey(stats.loser![0])}>{displaySymbol(meta!.items[stats.loser[0]])}<b>{fmtPct(stats.loser[1].change_pct)}</b></button> : <span className="dim">--</span>}</div>
-      <div className="radar-cell"><span className="radar-label">行情覆盖</span><span className="radar-value"><b>{stats.n}</b><em>/{keys.length}</em></span></div>
-    </section>
   );
 }
 
@@ -345,7 +186,13 @@ function SearchBox({ onPick }: { onPick: () => void }) {
       {q && <button className="search-clear" onClick={() => { setQ(""); setOpen(false); }}><X size={12} /></button>}
       {open && (
         <div className="search-pop">
-          {items.length === 0 && <div className="pop-empty">没有找到结果 {errors.length ? `· ${errors.join(" ")}` : ""}</div>}
+          {items.length === 0 && (
+            <EmptyState
+              compact
+              title={errors.length ? "搜索源暂时不可用" : "没有找到结果"}
+              hint={errors.length ? errors.join("，") : `币安官方库里没有匹配「${q}」的合约`}
+            />
+          )}
           {items.map((it) => (
             <div className="pop-item" key={`${it.source}:${it.symbol}`}>
               <span className="pop-sym">{it.symbol}</span>
@@ -432,8 +279,11 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>
         {statusText && <span className={`state-dot ${offline ? "offline" : delayed ? "delayed" : "closed"}`} title={statusText} />}
-        {dragEnabled && <span className="drag" title="拖动排序"><GripVertical size={12} /></span>}
-        {removable && <button className="remove" title="移除" onClick={(e) => { e.stopPropagation(); onRemove(item.key); }}><X size={11} /></button>}
+        {dragEnabled && <span className="drag" data-tip="拖动排序"><GripVertical size={12} /></span>}
+        {removable && <button className="remove" data-tip="移除" onClick={(e) => { e.stopPropagation(); onRemove(item.key); }}><X size={11} /></button>}
+        <button className="card-trade" data-tip="交易" onClick={(e) => { e.stopPropagation(); useApp.getState().openTradingDock(item.symbol, "buy"); }}>
+          <DollarSign size={10} />
+        </button>
         {selected && <span className="select-mark">✓</span>}
       </div>
       <div className="name" title={item.label}>{item.label}</div>
@@ -743,7 +593,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       {selectMode && <span className="wl-check">{selected ? "✓" : ""}</span>}
       <button
         className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
-        title={starred ? "取消收藏" : "设为收藏"}
+        data-tip={starred ? "取消收藏" : "设为收藏"}
         onClick={(e) => {
           e.stopPropagation();
           setStarred((v) => !v);
@@ -762,7 +612,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
             if (e.key === "Escape") setEditing(false);
             if (e.key === "Enter") e.currentTarget.blur();
           }} /> :
-          <button className="quote-note" title={brief || "编辑备注"} onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}>{note || item.label}</button>}
+          <button className="quote-note" data-tip={brief || "编辑备注"} onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}>{note || item.label}</button>}
       </div>
       <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}
         {(!connected || dataStatus === "source_offline" || dataStatus === "delayed") && <small className="quote-warning">
@@ -771,8 +621,13 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       </span>
       <span className={`wl-pct ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
       <span className={`wl-pct ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}>{fmtPct(pct)}</span>
+      {!selectMode && (
+        <button className="wl-trade" data-tip="交易" onClick={(e) => { e.stopPropagation(); useApp.getState().openTradingDock(item.symbol, "buy"); }}>
+          <DollarSign size={10} />
+        </button>
+      )}
       {removable && inWatch && !selectMode && (
-        <button className="wl-remove" title="移除" onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
+        <button className="wl-remove" data-tip="移除" onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
           <X size={11} />
         </button>
       )}
@@ -820,18 +675,26 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   const selectedKey = useApp((s) => s.selectedKey);
   const [sort, setSort] = useState<{ field: "5m" | "24h" | "price"; direction: number } | null>(null);
   const [frozen, setFrozen] = useState<Map<string, number> | null>(null);
-  const tickMap = useApp.getState().ticks;
-  const fiveMinute = useApp.getState().fiveMinute;
-  void quoteClock;
-  const value = (key: string) => sort?.field === "5m" ? fiveMinute[key] : sort?.field === "price" ? tickMap[key]?.price : tickMap[key]?.change_pct;
-  const ordered = useCallback((keys: string[]) => [...keys].sort((a, b) => {
-    if (frozen && sort) return (frozen.get(a) ?? Infinity) - (frozen.get(b) ?? Infinity);
-    const pin = Number(pinned.has(b)) - Number(pinned.has(a));
-    if (pin || !sort) return pin;
-    const x = value(a), y = value(b);
-    if (x == null || y == null) return Number(x == null) - Number(y == null);
-    return (x - y) * sort.direction;
-  }), [frozen, sort, pinned, tickMap, fiveMinute]);
+  // 分组内排序：只在 quoteClock（默认 4s）或用户切换排序时重算，避免每个 tick 都重建 flatItems。
+  const ordered = useCallback((keys: string[]) => {
+    const state = useApp.getState();
+    const tickMap = state.ticks;
+    const fiveMinute = state.fiveMinute;
+    const value = (key: string) => {
+      if (!sort) return null;
+      return sort.field === "5m" ? fiveMinute[key]
+        : sort.field === "price" ? tickMap[key]?.price
+        : tickMap[key]?.change_pct;
+    };
+    return [...keys].sort((a, b) => {
+      if (frozen && sort) return (frozen.get(a) ?? Infinity) - (frozen.get(b) ?? Infinity);
+      const pin = Number(pinned.has(b)) - Number(pinned.has(a));
+      if (pin || !sort) return pin;
+      const x = value(a), y = value(b);
+      if (x == null || y == null) return Number(x == null) - Number(y == null);
+      return (x - y) * sort.direction;
+    });
+  }, [frozen, sort, pinned, quoteClock]);
 
   const visible = useMemo(() => sections.filter((s) => s.keys.length).map((section) => ({
     ...section,
@@ -920,7 +783,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
       <div className="wl-cols">
         <span className="quote-caption">币对</span>
         {([["price", "最新价"], ["5m", "5m"], ["24h", "24h"]] as const).map(([field, label]) => (
-          <button key={field} className={sort?.field === field ? "sorted" : ""} title={field === "5m" ? "最近五分钟涨跌幅，积累足够行情后显示" : label}
+          <button key={field} className={sort?.field === field ? "sorted" : ""} data-tip={field === "5m" ? "最近五分钟涨跌幅，积累足够行情后显示" : label}
             onClick={() => { setFrozen(null); setSort(sort?.field !== field ? { field, direction: -1 } : sort.direction === -1 ? { field, direction: 1 } : null); }}>
             {label}{sort?.field === field ? sort.direction < 0 ? " ↓" : " ↑" : ""}
           </button>
@@ -963,14 +826,15 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   );
 }
 
-const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, inWatch, isFav, premiumPct, note, onToggleFav, onOpen, onEditNote }: {
+const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, inWatch, isFav, premiumPct, note, removable, onToggleFav, onOpen, onEditNote, onRemove }: {
   k: string; item: MetaItem; name: string; brief: string;
   selected: boolean;
   inWatch: boolean; isFav: boolean;
   premiumPct: number | null;
   note?: string;
+  removable?: boolean;
   onToggleFav: (k: string) => void;
-  onOpen: (k: string) => void; onEditNote: (k: string, text: string) => void;
+  onOpen: (k: string) => void; onEditNote: (k: string, text: string) => void; onRemove: (k: string) => void;
 }) {
   useRenderCount("TradFiRow");
   const tick = useWatchTick(k);
@@ -995,7 +859,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
       <div className="tf-main">
         <button
           className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
-          title={starred ? "取消收藏" : "设为收藏"}
+          data-tip={starred ? "取消收藏" : "设为收藏"}
           onClick={(e) => {
             e.stopPropagation();
             setStarred((v) => !v);
@@ -1004,6 +868,11 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
         >
           <Star size={11} fill={starred ? "currentColor" : "none"} />
         </button>
+        {removable && inWatch && (
+          <button className="wl-remove" data-tip="从自选移除" onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
+            <X size={11} />
+          </button>
+        )}
         <AssetLogo item={item} />
         <span className="wl-sym">{item.symbol}</span>
         <span className="wl-name" title={name}>{name}</span>
@@ -1014,7 +883,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
           href={url}
           target="_blank"
           rel="noreferrer"
-          title="打开币安合约交易页面"
+          data-tip="打开币安合约交易页面"
           onClick={(e) => e.stopPropagation()}
         >
           <ExternalLink size={11} />
@@ -1038,7 +907,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
       ) : (
         <div
           className="tf-brief"
-          title={text ? `${text}（双击编辑）` : "双击添加备注"}
+          data-tip={text ? `${text}（双击编辑）` : "双击添加备注"}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}
         >
@@ -1055,11 +924,12 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
   && a.selected === b.selected
   && a.inWatch === b.inWatch
   && a.isFav === b.isFav
+  && a.removable === b.removable
   && a.premiumPct === b.premiumPct
   && a.note === b.note);
 
 // TradFi 目录：按 MD 板块分组，显示名称/简介/实时价格，并提供币安合约页直达。
-function TradFiList({ sections, notes, watchSet, favSet, scrollRef, onToggleFav, onToggleCollapse, onOpen, onEditNote }: {
+function TradFiList({ sections, notes, watchSet, favSet, scrollRef, onToggleFav, onToggleCollapse, onOpen, onEditNote, onRemove }: {
   sections: WatchSection[];
   notes: Record<string, string>;
   watchSet: Set<string>;
@@ -1069,6 +939,7 @@ function TradFiList({ sections, notes, watchSet, favSet, scrollRef, onToggleFav,
   onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void;
   onEditNote: (key: string, text: string) => void;
+  onRemove: (key: string) => void;
 }) {
   const meta = useApp((s) => s.meta);
   const selectedKey = useApp((s) => s.selectedKey);
@@ -1164,9 +1035,11 @@ function TradFiList({ sections, notes, watchSet, favSet, scrollRef, onToggleFav,
                 isFav={favSet.has(key)}
                 premiumPct={premiums[key] ?? null}
                 note={notes[key]}
+                removable
                 onToggleFav={onToggleFav}
                 onOpen={onOpen}
                 onEditNote={onEditNote}
+                onRemove={onRemove}
               />
             </div>
           );
@@ -1277,10 +1150,11 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   );
 }
 
-function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale }: {
+function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion }: {
   cardSize: CardSize; setCardSize: (size: CardSize) => void;
   fontFamily: FontFamily; setFontFamily: (font: FontFamily) => void;
   fontScale: FontScale; setFontScale: (scale: FontScale) => void;
+  motion: boolean; setMotion: (on: boolean) => void;
 }) {
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
@@ -1317,7 +1191,11 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
               <button key={v} className={cardSize === v ? "on" : ""} onClick={() => setCardSize(v)}>{label}</button>
             ))}
           </div></div>
-          <div className="setting-row"><span>默认 K 线</span><b className="mono">3m · 无 MA</b></div>
+          <div className="setting-row"><span>价格动效</span><div className="seg">
+            <button className={motion ? "on" : ""} onClick={() => setMotion(true)}>闪烁</button>
+            <button className={!motion ? "on" : ""} onClick={() => setMotion(false)}>关闭</button>
+          </div></div>
+          <div className="setting-row"><span>默认 K 线</span><b className="mono">15m · 无 MA</b></div>
           <div className="setting-note">默认 TradingView 主题；Hyperliquid 与 Light 均保留。涨跌颜色与连接/警告状态颜色相互独立。备注统一使用已打包的 LXGW WenKai。</div>
         </div>
       </div>
@@ -1366,9 +1244,10 @@ export default function App() {
   useRenderCount("App");
   const init = useApp((s) => s.init);
   const meta = useApp((s) => s.meta);
-  const quoteClock = useApp((s) => s.quoteClock);
+  const turnover = useApp((s) => s.turnover);
   const theme = useApp((s) => s.theme);
   const updown = useApp((s) => s.updown);
+  const tradingDockOpen = useApp((s) => s.tradingDockOpen);
   const tab = useApp((s) => s.tab);
   const setTab = useApp((s) => s.setTab);
   const selectKey = useApp((s) => s.selectKey);
@@ -1403,6 +1282,7 @@ export default function App() {
   const [mode, setMode] = useState<WorkspaceMode>(initialWorkspace.mode);
   const [sidebarWidth, setSidebarWidth] = useState(initialWorkspace.sidebarWidth);
   const [newsHeight, setNewsHeight] = useState(initialWorkspace.newsHeight);
+  const [dockHeight, setDockHeight] = useState(initialWorkspace.dockHeight);
   const [query, setQuery] = useState("");
   const [chartKeys, setChartKeys] = useState<string[]>(initialUi.chartKeys);
   const [chartInterval, setChartInterval] = useState(initialUi.chartInterval);
@@ -1414,11 +1294,12 @@ export default function App() {
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
+  const [motion, setMotion] = useState<boolean>(initialUi.motion);
   const [groups, setGroups] = useState<GroupConfig>(() => {
     const cfg = readGroups();
     try {
-      if (!localStorage.getItem("tboard_sub_default_collapsed_v1")) {
-        localStorage.setItem("tboard_sub_default_collapsed_v1", "1");
+      if (!readFlag(STORAGE_KEYS.subCollapsedMigrated)) {
+        writeFlag(STORAGE_KEYS.subCollapsedMigrated);
         const collapsed = new Set(cfg.collapsed);
         for (const primary of PRIMARY_ORDER) {
           for (const sub of primary.subs) collapsed.add(`all:sub:${primary.name}:${sub}`);
@@ -1429,15 +1310,11 @@ export default function App() {
     return cfg;
   });
   const [allView, setAllView] = useState<"industry" | "concept" | "market" | "custom">(() => {
-    try {
-      const saved = localStorage.getItem("tboard_all_view_v1");
-      if (saved === "concept" || saved === "market" || saved === "custom") return saved;
-    } catch { /* ignore */ }
+    const saved = readText(STORAGE_KEYS.allView, "");
+    if (saved === "concept" || saved === "market" || saved === "custom") return saved;
     return "industry";
   });
-  useEffect(() => {
-    try { localStorage.setItem("tboard_all_view_v1", allView); } catch { /* ignore */ }
-  }, [allView]);
+  useEffect(() => { writeText(STORAGE_KEYS.allView, allView); }, [allView]);
   // 「收藏」= 手动收藏（未归入自定义分组）；「全部」= 全市场 + 我的分组 + 自动板块。
   const favKeys = useMemo(
     () => watchKeys.filter((k) => (groups.assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP && meta?.items[k]?.source !== "futu"),
@@ -1445,21 +1322,14 @@ export default function App() {
   );
   const favSet = useMemo(() => new Set(favKeys), [favKeys]);
   const [coinInfo, setCoinInfo] = useState<Record<string, { name?: string; mcap?: number; rank?: number; vol24?: number }>>({});
-  const [notes, setNotes] = useState<Record<string, string>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("tboard_notes_v1") || "{}");
-    } catch {
-      return {};
-    }
-  });
+  const [notes, setNotes] = useState<Record<string, string>>(
+    () => readJson<Record<string, string>>(STORAGE_KEYS.notes, {}),
+  );
   const [groupOpen, setGroupOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [tradfiCollapsed, setTradfiCollapsed] = useState<Set<string>>(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem("tboard_tradfi_collapsed_v1") || "[]");
-      return new Set(Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : []);
-    } catch {
-      return new Set();
-    }
+    const raw = readJson<unknown>(STORAGE_KEYS.tradfiCollapsed, []);
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
   });
   const [deleting, setDeleting] = useState(false);
   const [deleteResult, setDeleteResult] = useState("");
@@ -1476,10 +1346,10 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight });
+      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight, dockHeight });
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [mode, sidebarWidth, newsHeight]);
+  }, [mode, sidebarWidth, newsHeight, dockHeight]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -1499,17 +1369,20 @@ export default function App() {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
-  const resize = (kind: "sidebar" | "news") => (event: React.PointerEvent<HTMLDivElement>) => {
+  const resize = (kind: "sidebar" | "news" | "dock") => (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const startX = event.clientX;
     const startY = event.clientY;
     const startSidebar = sidebarWidth;
     const startNews = newsHeight;
+    const startDock = dockHeight;
     const move = (e: PointerEvent) => {
       if (kind === "sidebar") {
         setSidebarWidth(Math.max(320, Math.min(600, startSidebar - (e.clientX - startX))));
-      } else {
+      } else if (kind === "news") {
         setNewsHeight(Math.max(140, Math.min(620, startNews - (e.clientY - startY))));
+      } else {
+        setDockHeight(Math.max(DOCK_MIN, Math.min(DOCK_MAX, startDock - (e.clientY - startY))));
       }
     };
     const up = () => {
@@ -1520,20 +1393,8 @@ export default function App() {
     window.addEventListener("pointerup", up, { once: true });
   };
   useEffect(() => init(), [init]);
-  useEffect(() => {
-    try {
-      localStorage.setItem("tboard_notes_v1", JSON.stringify(notes));
-    } catch {
-      /* ignore */
-    }
-  }, [notes]);
-  useEffect(() => {
-    try {
-      localStorage.setItem("tboard_tradfi_collapsed_v1", JSON.stringify([...tradfiCollapsed]));
-    } catch {
-      /* ignore */
-    }
-  }, [tradfiCollapsed]);
+  useEffect(() => { writeJson(STORAGE_KEYS.notes, notes); }, [notes]);
+  useEffect(() => { writeJson(STORAGE_KEYS.tradfiCollapsed, [...tradfiCollapsed]); }, [tradfiCollapsed]);
   useEffect(() => {
     let alive = true;
     const load = async () => {
@@ -1551,13 +1412,16 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
-    writeUiPrefs({ chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale });
-  }, [chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale]);
+    writeUiPrefs({ chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion });
+  }, [chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion]);
   useEffect(() => {
     document.documentElement.dataset.font = fontFamily;
     document.documentElement.style.setProperty("--font-scale", String(fontScale));
     window.dispatchEvent(new Event("tboard-font"));
   }, [fontFamily, fontScale]);
+  useEffect(() => {
+    document.documentElement.dataset.motion = motion ? "on" : "off";
+  }, [motion]);
   useEffect(() => { writeGroups(groups); }, [groups]);
   useEffect(() => {
     if (!bulkMode) setSelectedCards(new Set());
@@ -1619,18 +1483,17 @@ export default function App() {
       });
     }
     if (tab === "watch" && !manual) {
-      const tickMap = useApp.getState().ticks;
       const rank = new Map(WATCH_GROUP_ORDER.map((g, i) => [g, i]));
       keys = [...keys].sort((a, b) => {
         const ia = meta?.items[a], ib = meta?.items[b];
         if (!ia || !ib) return 0;
         const ga = rank.get(groupFor(ia)) ?? 99, gb = rank.get(groupFor(ib)) ?? 99;
         if (ga !== gb) return ga - gb;
-        return Number(tickMap[b]?.extra?.turnover ?? -1) - Number(tickMap[a]?.extra?.turnover ?? -1);
+        return Number(turnover[b] ?? -1) - Number(turnover[a] ?? -1);
       });
     }
     return keys;
-  }, [sourceKeys, query, tab, manual, meta, quoteClock]);
+  }, [sourceKeys, query, tab, manual, meta, turnover]);
 
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
@@ -1641,9 +1504,8 @@ export default function App() {
       return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
     }
     if (tab !== "all" || !meta) return [];
-    const tickMap = useApp.getState().ticks;
     const sortByTurnover = (keys: string[]) => [...keys].sort(
-      (a, b) => Number(tickMap[b]?.extra?.turnover ?? -1) - Number(tickMap[a]?.extra?.turnover ?? -1),
+      (a, b) => Number(turnover[b] ?? -1) - Number(turnover[a] ?? -1),
     );
     const itemFor = (key: string) => meta.items[key];
     const validGroups = groups.groups.filter((g) => g.id !== DEFAULT_GROUP);
@@ -1716,7 +1578,7 @@ export default function App() {
         subsections,
       };
     }).filter((s) => s.keys.length > 0);
-  }, [tab, filtered, meta, quoteClock, collapsed, groups, allView]);
+  }, [tab, filtered, meta, turnover, collapsed, groups, allView]);
   const flatKeys = useMemo(() => {
     if (tab !== "watch") return filtered;
     return [...filtered].sort((a, b) => Number(pinned.has(b)) - Number(pinned.has(a)));
@@ -1928,17 +1790,18 @@ export default function App() {
               if (syncPeriods) setSlotPeriods(Array(4).fill(chartInterval));
               else setChartInterval(currentPeriod);
               setSyncPeriods(!syncPeriods);
-            }}>{syncPeriods ? "周期联动" : "独立周期"}</button>
+            }}data-tip="四张图共用同一个周期；关闭后各自独立">周期联动</button>
             <select aria-label={syncPeriods ? "四图周期" : "当前图周期"} value={currentPeriod} onChange={e => changeInterval(e.target.value)}>
               {INTERVALS.map(iv => <option key={iv} value={iv}>{INTERVAL_LABEL[iv] || iv}</option>)}
             </select>
-            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)}>{focusMode ? "退出专注" : "专注"}</button>
+            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)}data-tip="隐藏右侧栏，只留图表（快捷键 F）">专注</button>
           </div>
           <SpotTicker />
           <div className="toolbar-right">
             <input ref={filterRef} type="search" aria-label="过滤当前列表" className={query ? "filter-input has-query" : "filter-input"} placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
             <SearchBox onPick={() => setQuery("")} />
-            <button className="icon-btn" title="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
+            <button className="icon-btn" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
+            <button className="icon-btn" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
         </div>
 
@@ -1956,25 +1819,29 @@ export default function App() {
                   }}
                 >
                   {item ? (
-                    <ChartPanel
-                      onZoom={() => { setActiveChart(idx); setSingleChart(v => !v); }}
-                      item={item}
-                      alerts={alerts}
-                      interval={syncPeriods ? chartInterval : slotPeriods[idx]}
-                      mcap={marketCapFor(item.key)}
-                      note={notes[item.key]}
-                      onEditNote={editNote}
-                      onQuickAlert={(p) => quickAlert(item.key, p)}
-                      onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }}
-                    />
-                  ) : <div className="slot-empty">选择标的</div>}
+                    <ErrorBoundary scope={item.symbol} compact>
+                      <ChartPanel
+                        onZoom={() => { setActiveChart(idx); setSingleChart(v => !v); }}
+                        item={item}
+                        alerts={alerts}
+                        interval={syncPeriods ? chartInterval : slotPeriods[idx]}
+                        mcap={marketCapFor(item.key)}
+                        note={notes[item.key]}
+                        onEditNote={editNote}
+                        onQuickAlert={(p) => quickAlert(item.key, p)}
+                        onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }}
+                      />
+                    </ErrorBoundary>
+                  ) : (
+                    <EmptyState compact title="未加载标的" hint="点击右侧自选卡片，或按 1–4 选择目标图" />
+                  )}
                 </div>
               );
             })}
           </div>
           <div className="side-resizer" onPointerDown={resize("sidebar")} title="拖动调整侧栏宽度" />
 
-          <aside className="watch-side" style={{ "--watch-width": `${sidebarWidth}px`, "--news-height": `${newsHeight}px` } as React.CSSProperties}>
+          <aside className="watch-side" style={{ "--watch-width": `${sidebarWidth}px`, "--news-height": `${newsHeight}px`, "--dock-height": `${dockHeight}px` } as React.CSSProperties}>
             <div className="watch-head">
               <div className="watch-tabs">
                 {PRIMARY_TABS.map(([id, label]) => (
@@ -1991,20 +1858,20 @@ export default function App() {
             </div>
             {tab === "watch" && (
               <div className="watch-tools">
-                <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} title={groups.groupView ? "切换为平铺卡片" : "切换为列表"}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
+                <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} data-tip={groups.groupView ? "切换为平铺卡片" : "切换为列表"}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
                 <span className="dim">{favKeys.length} 个收藏 · 星标取消收藏</span>
               </div>
             )}
             {tab === "all" && (
               <div className="watch-tools">
-                <button className={allView === "industry" ? "on" : ""} onClick={() => setAllView("industry")} title="按 11 个一级产业和二级赛道分组">产业</button>
-                <button className={allView === "concept" ? "on" : ""} onClick={() => setAllView("concept")} title="按跨板块概念标签分组">概念</button>
-                <button className={allView === "market" ? "on" : ""} onClick={() => setAllView("market")} title="按底层资产市场分组">市场</button>
-                <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} title="查看手动创建的分组">我的分组</button>
+                <button className={allView === "industry" ? "on" : ""} onClick={() => setAllView("industry")} data-tip="按 11 个一级产业和二级赛道分组">产业</button>
+                <button className={allView === "concept" ? "on" : ""} onClick={() => setAllView("concept")} data-tip="按跨板块概念标签分组">概念</button>
+                <button className={allView === "market" ? "on" : ""} onClick={() => setAllView("market")} data-tip="按底层资产市场分组">市场</button>
+                <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} data-tip="查看手动创建的分组">我的分组</button>
                 <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}>折叠</button>
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
-                <button onClick={() => setGroupOpen(true)} title="新建、重命名或删除标的分组">管理分组</button>
+                <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
                 <span className="dim">{allSystemKeys.length} 个标的</span>
               </div>
@@ -2036,7 +1903,23 @@ export default function App() {
             )}
             {tab === "watch" && deleteResult && <div className="bulk-result" role="status">{deleteResult}<button className="mini" onClick={() => setDeleteResult("")}>关闭</button></div>}
             <div className="watch-scroll" ref={watchScrollRef}>
-              {tab === "watch" ? (
+              {(tab === "watch" || tab === "all") && filtered.length === 0 ? (
+                query.trim() ? (
+                  <EmptyState
+                    title="没有匹配的标的"
+                    hint={`当前列表里没有包含「${query.trim()}」的代码或名称`}
+                    action={{ label: "清空过滤", onClick: () => setQuery("") }}
+                  />
+                ) : tab === "watch" ? (
+                  <EmptyState
+                    title="还没有收藏"
+                    hint="用右上角搜索添加标的，或在「全部」里点星标收藏"
+                    action={{ label: "去「全部」看看", onClick: () => setTab("all") }}
+                  />
+                ) : (
+                  <EmptyState title="当前没有可展示的标的" hint="币安官方库为空或数据源未就绪" />
+                )
+              ) : tab === "watch" ? (
                   groups.groupView ? (
                     <GroupedList
                       sections={sections}
@@ -2101,19 +1984,30 @@ export default function App() {
                     onToggleCollapse={toggleTradfiCollapse}
                     onOpen={openCard}
                     onEditNote={editNote}
+                    onRemove={remove}
                   />
                 )}
             </div>
+            {tradingDockOpen && (
+              <>
+                <TradingDock activeSymbol={chartItems[activeChart]?.symbol} />
+                <div className="dock-resizer" onPointerDown={resize("dock")} title="拖动调整交易面板高度" />
+              </>
+            )}
             <div className="news-resizer" onPointerDown={resize("news")} title="拖动调整资讯高度" />
             <LiveNews />
           </aside>
         </div>
       </div>
 
+      {scannerOpen && (
+        <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
+      )}
+      <HealthDashboard />
       <AlertModal />
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
-      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} />
+      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
     </div>
   );

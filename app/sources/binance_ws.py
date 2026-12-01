@@ -34,6 +34,8 @@ class ConnState:
     error_count: int = 0
     reconnects: int = 0
     detail: str = ""
+    msg_count: int = 0
+    bytes_received: int = 0
 
 
 class BinanceWSConnection:
@@ -131,6 +133,8 @@ class BinanceWSConnection:
                         if asyncio.get_running_loop().time() - connected_at > MAX_CONN_LIFETIME_S:
                             self.state.detail = "定期重建连接"
                             break
+                        self.state.msg_count += 1
+                        self.state.bytes_received += len(raw)
                         try:
                             msg = json.loads(raw)
                         except json.JSONDecodeError:
@@ -202,6 +206,10 @@ class StatusAggregator:
             detail_parts.append(f"{label}:{'up' if c.connected else 'down'}")
         if not self.poll_ok and self.poll_detail:
             detail_parts.append(self.poll_detail)
+        # WS 的 latency 用「距最后一条消息的时间」近似；正常推流时 <1s。
+        latency = None
+        if last_msgs:
+            latency = max(0, now_ms() - max(last_msgs))
         status = SourceStatus(
             name=self.name,
             connected=connected,
@@ -209,5 +217,8 @@ class StatusAggregator:
             error_count=sum(c.error_count for c in self.conns.values()),
             reconnects=sum(c.reconnects for c in self.conns.values()),
             detail=" ".join(detail_parts),
+            latency_ms=latency,
+            msg_count=sum(c.msg_count for c in self.conns.values()),
+            bytes_received=sum(c.bytes_received for c in self.conns.values()),
         )
         self.push(status)

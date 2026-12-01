@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/lilei/Documents/Tboard
-ExecStart=/home/lilei/Documents/Tboard/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765
+WorkingDirectory=/home/lilei/Documents/finpulse
+ExecStart=/home/lilei/Documents/finpulse/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765
 Restart=on-failure
 RestartSec=3
 Environment=PYTHONUNBUFFERED=1

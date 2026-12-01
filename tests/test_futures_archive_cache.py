@@ -197,3 +197,59 @@ def test_month_start_prune_keeps_previous_month_daily_fallback():
     cache.loaded_parts.add(monthly_prev)
     klines.prune_cache(cache, "15m", today=date(2026, 12, 1))
     assert daily_prev not in cache.loaded_parts
+
+
+def test_month_daily_parts_covers_whole_previous_month():
+    parts = fk._month_daily_parts("15m", "2026-11", date(2026, 12, 1))
+    assert parts[0] == ("15m", "daily", "2026-11-01")
+    assert parts[-1] == ("15m", "daily", "2026-11-30")
+    assert len(parts) == 30
+    # 当天日文件 T+1 才发布，不应请求
+    assert fk._month_daily_parts("15m", "2026-12", date(2026, 12, 1)) == []
+
+
+@pytest.mark.asyncio
+async def test_missing_monthly_falls_back_to_previous_month_daily():
+    """月包未发布时用整月日文件补齐，否则月初所有合约缺一整月历史。"""
+    today = date(2026, 12, 1)
+    klines = FuturesKlines(FakeClient())
+    monthly = ("15m", "monthly", "2026-11")
+    klines.client.missing.add(_url(klines, monthly))
+
+    cache = klines.cache_for("XUSDT", "15m")
+    rows = await klines.history("XUSDT", "15m", cache, today=today)
+
+    assert rows
+    assert monthly not in cache.loaded_parts
+    nov_daily = {p for p in cache.loaded_parts if p[1] == "daily" and p[2].startswith("2026-11")}
+    assert len(nov_daily) == 30
+    assert ("15m", "daily", "2026-11-17") in nov_daily
+    # 12 月的日文件尚未收盘，不应出现
+    assert not [p for p in cache.loaded_parts if p[2].startswith("2026-12")]
+
+
+@pytest.mark.asyncio
+async def test_published_monthly_skips_daily_expansion():
+    today = date(2026, 12, 1)
+    klines = FuturesKlines(FakeClient())
+    cache = klines.cache_for("XUSDT", "15m")
+    await klines.history("XUSDT", "15m", cache, today=today)
+    assert ("15m", "monthly", "2026-11") in cache.loaded_parts
+    assert not [p for p in cache.loaded_parts if p[1] == "daily"]
+
+
+@pytest.mark.asyncio
+async def test_new_listing_gets_history_from_previous_month_dailies():
+    """新上市合约（如 11-17 上线的 ANTUSDT）历史全在上月，必须能取到。"""
+    today = date(2026, 12, 1)
+    client = FakeClient()
+    klines = FuturesKlines(client)
+    monthly = ("15m", "monthly", "2026-11")
+    client.missing.add(_url(klines, monthly, symbol="ANTUSDT"))
+
+    cache = klines.cache_for("ANTUSDT", "15m")
+    rows = await klines.history("ANTUSDT", "15m", cache, today=today)
+
+    assert rows
+    loaded_days = sorted(p[2] for p in cache.loaded_parts if p[1] == "daily")
+    assert "2026-11-17" in loaded_days and "2026-11-30" in loaded_days

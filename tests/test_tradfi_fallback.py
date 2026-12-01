@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from app.config import DisplayItem
+from app.kline_cache import KlineCache
 from app.main import app, api_klines
 from app.sources.binance_futures import BinanceUsPerpsSource
 from app.sources.futures_klines import ContractFeed, archive_parts
@@ -22,7 +23,7 @@ async def test_crypto_ban_uses_okx_before_archive(monkeypatch):
     bar = [1000, 10, 11, 9, 10.5, 200]
     okx = AsyncMock(return_value=[bar])
     monkeypatch.setattr("app.main.fetch_okx_klines", okx)
-    for name, value in dict(store=store, http=upstream, kline_cache={},
+    for name, value in dict(store=store, http=upstream, kline_cache=KlineCache(),
                             contract_retry_at=time.time() + 100,
                             binance_ban_until=0, contract_klines=feed).items():
         monkeypatch.setattr(app.state, name, value, raising=False)
@@ -45,7 +46,7 @@ async def test_restricted_contract_returns_archive_and_skips_repeated_rest(monke
     feed = AsyncMock()
     bar = [1000, 10, 11, 9, 10.5, 200]
     feed.bars.return_value = ([bar], True)
-    for name, value in dict(store=store, http=upstream, kline_cache={}, contract_retry_at=0,
+    for name, value in dict(store=store, http=upstream, kline_cache=KlineCache(), contract_retry_at=0,
                             binance_ban_until=0, contract_klines=feed).items():
         monkeypatch.setattr(app.state, name, value, raising=False)
     for limit in (5000, 24):

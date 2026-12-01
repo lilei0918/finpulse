@@ -1,4 +1,4 @@
-# Tboard 性能提升方案
+# FinPulse 性能提升方案
 
 基线提交 `839bee8`，2026-11-29。目标是让四图看板更快可用，高成交期间行情和提醒及时，连续运行时内存可控。Codex 负责甄别与复审，DeepSeek 在 Zed 实现。当前入口是 Electron / React 四图、FastAPI、Binance 行情及资讯。历史探测见 FINDINGS.md，以下判断以当前代码为准。
 

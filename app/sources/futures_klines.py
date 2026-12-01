@@ -63,11 +63,32 @@ def archive_parts(interval: str, today: date):
         months = 6 if interval == "15m" else 24
     # 当前月用日文件补齐（月文件通常要等月末才生成）。
     # 注意：日内周期必须用 interval 自己的日文件，不能硬编码 1d。
+    # 月初 today.day == 1 时这里为空，上个月由 monthly 覆盖；若该月包尚未发布，
+    # history() 会退化成整月日文件（见 _month_daily_parts）。
     parts = [(source_interval, "daily", (today - DAY * i).isoformat()) for i in range(1, today.day)]
     for _ in range(months):
         month = (month - DAY).replace(day=1)
         parts.append((source_interval, "monthly", month.strftime("%Y-%m")))
     return parts
+
+
+def _month_daily_parts(interval: str, stamp: str, today: date) -> list[tuple[str, str, str]]:
+    """把 "YYYY-MM" 展开成该月已收盘的日文件分片。
+
+    月包通常要到次月几天后才发布，月初直接查月包会 404；此时用日文件兜底，
+    否则每月头几天所有合约的历史都会整段缺失（新上市合约甚至只剩实时那一根）。
+    """
+    try:
+        year, month = (int(x) for x in stamp.split("-"))
+        day = date(year, month, 1)
+    except (TypeError, ValueError):
+        return []
+    out = []
+    while day.month == month and day < today:
+        out.append((interval, "daily", day.isoformat()))
+        day += DAY
+    return out
+
 
 
 class FeedCache:
@@ -212,19 +233,17 @@ class FuturesKlines:
             log.debug("K线归档解析失败 %s: %s", url, exc)
             return [], "error"
 
-    async def history(self, symbol, interval, cache: FeedCache | None = None,
-                      *, today: date | None = None):
-        cache = cache if cache is not None else FeedCache()
-        parts = archive_parts(interval, today or datetime.now(timezone.utc).date())
-        now = self.clock()
+    async def _load(self, symbol, parts: list, cache: FeedCache, now: float):
+        """下载尚未加载的分片，返回 (rows, 404 的分片)。"""
         pending = [
             part for part in parts
             if part not in cache.loaded_parts and cache.retry_allowed(part, now)
         ]
         if not pending:
-            return {}
+            return [], []
         files = await asyncio.gather(*(self._read(symbol, *part) for part in pending))
         rows: list = []
+        missing: list = []
         for part, (part_rows, status) in zip(pending, files):
             if status == "ok":
                 cache.note_loaded(part)
@@ -232,6 +251,30 @@ class FuturesKlines:
             elif status == "missing":
                 # 404 可能是上游尚未发布；按有限退避重试，成功分片仍零重复下载。
                 cache.note_missing(part, now)
+                missing.append(part)
+        return rows, missing
+
+    async def history(self, symbol, interval, cache: FeedCache | None = None,
+                      *, today: date | None = None):
+        cache = cache if cache is not None else FeedCache()
+        today = today or datetime.now(timezone.utc).date()
+        now = self.clock()
+        parts = archive_parts(interval, today)
+        rows, missing = await self._load(symbol, parts, cache, now)
+
+        # 月包通常次月几天后才发布；404 时改用该月日文件补齐。
+        # 否则每月头几天所有合约都会缺一整月历史，新上市合约只剩实时那一根。
+        # 只补最近一个缺口：更早的月包缺失通常代表"上市前没有数据"，
+        # 逐月展开会为一个新合约白白产生上百个 404。
+        target = next((p for p in parts if p[1] == "monthly" and p in missing), None)
+        if target is not None:
+            expand = [
+                day_part for day_part in _month_daily_parts(target[0], target[2], today)
+                if day_part not in cache.loaded_parts and cache.retry_allowed(day_part, now)
+            ]
+            if expand:
+                more, _ = await self._load(symbol, expand, cache, now)
+                rows.extend(more)
         return {r[0]: r for r in rows}
 
     async def bars(self, symbol, interval, limit):
@@ -265,8 +308,13 @@ class ContractFeed:
         self.last_use = time.monotonic()
         self.ready = asyncio.Event()
         stream_interval = "1M" if interval == "1y" else interval
-        url = f"{WS_MARKET}?streams={symbol.lower()}@kline_{stream_interval}"
-        self.connection = BinanceWSConnection("chart", url, [], self.on_kline, ConnState())
+        # /market/stream 用 SUBSCRIBE 消息订阅；把流放到 streams 里，
+        # 避免在 URL 里拼 ?streams=（该格式不是币安文档里的组合流写法）。
+        self.connection = BinanceWSConnection(
+            "chart", WS_MARKET,
+            [f"{symbol.lower()}@kline_{stream_interval}"],
+            self.on_kline, ConnState(),
+        )
 
     async def on_kline(self, event):
         k = event.get("k", {})

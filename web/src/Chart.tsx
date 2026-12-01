@@ -2,10 +2,10 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
-import { displaySymbol, fmtCompact, fmtPct, fmtPrice, useApp, useTickQuality } from "./store";
+import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useTickQuality } from "./store";
 import { classificationFor, marketLabel } from "./classification";
 import { useRenderCount } from "./perf";
-import type { Alert, MetaItem } from "./types";
+import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
 export const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "24H", "1w": "1W", "1M": "1M", "1y": "1Y" };
@@ -44,6 +44,24 @@ type Premium = {
   delay_note?: string;
   reason?: string;
 };
+
+function allocatedEquity(positions: PaperPosition[], equity: number, target: PaperPosition): number {
+  const total = positions
+    .filter((p) => p.symbol === target.symbol && p.qty && p.avg_price)
+    .reduce((s, p) => s + Math.abs(p.qty * p.avg_price), 0);
+  if (!total) return 0;
+  return equity * (Math.abs(target.qty * target.avg_price) / total);
+}
+
+function estLiquidationPrice(p: PaperPosition, equity: number, positions: PaperPosition[]): number | null {
+  if (!p.qty || !p.avg_price || equity <= 0) return null;
+  const notional = Math.abs(p.qty * p.avg_price);
+  const buffer = allocatedEquity(positions, equity, p);
+  if (!buffer || notional <= buffer) return null;
+  if (p.side === "buy") return p.avg_price * (1 - buffer / notional);
+  if (p.side === "sell") return p.avg_price * (1 + buffer / notional);
+  return null;
+}
 
 const MA_DEFS = [
   { key: "ma5", period: 5, color: "#ffb020" },
@@ -169,6 +187,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   selectionRef.current = `${item.key}|${interval}`;
   const [retry, setRetry] = useState(0);
   const linesRef = useRef<any[]>([]);
+  const positionLinesRef = useRef<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedSource, setFeedSource] = useState<string | null>(null);
@@ -181,9 +200,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   });
   const [logScale, setLogScale] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  // 自动跟随最新 K 线；用户向左滚动后暂停跟随，回到最右侧时恢复。
+  const followLatestRef = useRef(true);
   const theme = useApp((s) => s.theme);
   const connected = useApp(s => s.connected);
   const tick = useApp((s) => s.ticks[item.key]);
+  const paperPositions = useApp((s) => s.paperPositions);
+  const paperAccount = useApp((s) => s.paperAccount);
 
   const quality = useTickQuality(item.key);
   const market = marketInfo(item);
@@ -264,12 +287,21 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     candleRef.current = candles;
     volRef.current = vol;
     maRef.current = maSeries;
+    followLatestRef.current = true;
+    const ts = chart.timeScale();
+    const onVisibleRange = () => {
+      // scrollPosition 为 0 表示已贴到最右侧（实时）；负值表示右侧留空，正值表示向左滚动。
+      const pos = ts.scrollPosition();
+      followLatestRef.current = Math.abs(pos) < 4;
+    };
+    ts.subscribeVisibleLogicalRangeChange(onVisibleRange);
     const ro = new ResizeObserver(() => {
       if (host.current?.clientWidth && host.current.clientHeight) chart.applyOptions({ width: host.current.clientWidth, height: height ?? host.current.clientHeight });
     });
     ro.observe(el);
     return () => {
       ro.disconnect();
+      ts.unsubscribeVisibleLogicalRangeChange(onVisibleRange);
       chart.remove();
       chartRef.current = null;
       candleRef.current = null;
@@ -433,6 +465,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
             volRef.current.update(volumeBar(d));
             updateLastMa(list);
           }
+          if (followLatestRef.current && chartRef.current) {
+            chartRef.current.timeScale().scrollToRealTime();
+          }
         }
         setLatest(candleListRef.current[candleListRef.current.length - 1] || null);
         setHovered(hoverTimeRef.current == null ? null : candleMapRef.current.get(hoverTimeRef.current) || null);
@@ -472,6 +507,46 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     }
   }, [priceAlerts, item.key, interval]);
 
+  // paper position cost / estimated liquidation price lines
+  useEffect(() => {
+    const candles = candleRef.current;
+    if (!candles) return;
+    for (const line of positionLinesRef.current) {
+      try { candles.removePriceLine(line); } catch { /* ignore */ }
+    }
+    positionLinesRef.current = [];
+    const equity = paperAccount?.equity ?? 0;
+    const relevant = paperPositions.filter((p) => p.symbol === item.symbol && p.qty && p.avg_price);
+    if (!relevant.length || equity <= 0) return;
+    for (const p of relevant) {
+      positionLinesRef.current.push(candles.createPriceLine({
+        price: p.avg_price,
+        color: "#5ab8ff",
+        lineWidth: 1,
+        lineStyle: LineStyle.Solid,
+        axisLabelVisible: true,
+        title: `${p.side === "buy" ? "多" : "空"} 成本 ${fmtQty(p.qty)}`,
+      }));
+      const liq = estLiquidationPrice(p, equity, paperPositions);
+      if (liq != null && liq > 0) {
+        positionLinesRef.current.push(candles.createPriceLine({
+          price: liq,
+          color: "#ff5a5a",
+          lineWidth: 1,
+          lineStyle: LineStyle.LargeDashed,
+          axisLabelVisible: true,
+          title: "预估爆仓",
+        }));
+      }
+    }
+    return () => {
+      for (const line of positionLinesRef.current) {
+        try { candles.removePriceLine(line); } catch { /* ignore */ }
+      }
+      positionLinesRef.current = [];
+    };
+  }, [paperPositions, paperAccount, item.symbol, item.key, interval]);
+
   const binanceUrl = String(item.source).startsWith("binance")
     ? `https://www.binance.com/zh-CN/futures/${encodeURIComponent(item.symbol)}`
     : null;
@@ -491,6 +566,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const fundingText = funding != null && Number.isFinite(Number(funding))
     ? `${(Number(funding) * 100).toFixed(4)}%`
     : "—";
+  const positionSummary = useMemo(() => {
+    const relevant = paperPositions.filter((p) => p.symbol === item.symbol && p.qty);
+    if (!relevant.length) return null;
+    return relevant
+      .map((p) => `${p.side === "buy" ? "多" : "空"}${fmtQty(p.qty)} 均${fmtPrice(p.avg_price)}`)
+      .join(" · ");
+  }, [paperPositions, item.symbol]);
   // 备注框宽度随文字伸缩；过长时逐步缩小字号，避免把图头撑开。
   const noteSize = Math.max(8, 12 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
 
@@ -498,9 +580,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     if (showAll) {
       chartRef.current?.timeScale().applyOptions({ barSpacing: 6, rightOffset: 5 });
       chartRef.current?.timeScale().scrollToRealTime();
+      followLatestRef.current = true;
       setShowAll(false);
       return;
     }
+    followLatestRef.current = false;
     // 日内默认只取 5000 根；用户主动“全部”时再补一次完整历史。
     const list = candleListRef.current;
     if (INTRADAY_FAST.has(interval) && list.length && list.length < KLINE_LIMIT) {
@@ -547,6 +631,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
         <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} · {market.state}</span>
         <b className="quote-price">{fmtPrice(tick?.price)}</b>
+        <div className="chart-trade-btns">
+          <button className="mini long" data-tip="买入" aria-label="买入" onClick={() => useApp.getState().openTradingDock(item.symbol, "buy")}>B</button>
+          <button className="mini short" data-tip="卖出" aria-label="卖出" onClick={() => useApp.getState().openTradingDock(item.symbol, "sell")}>S</button>
+        </div>
         {premium?.available && premium.premium_pct != null && (
           <span
             className={`quote-premium ${premium.premium_pct >= 0 ? "up" : "down"}`}
@@ -647,6 +735,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
         {feedSource === "cn-tencent" && <strong>腾讯 A股</strong>}
         {feedSource === "global-yahoo" && <strong>Yahoo 股票</strong>}
+        {positionSummary && <span className="chart-position-summary" title="模拟持仓">{positionSummary}</span>}
       </div>
       {shown && hovered && (
         <div className="chart-ohlc" title={hovered ? "光标所在 K 线" : "最新 K 线"}>

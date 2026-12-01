@@ -1,4 +1,4 @@
-# Tboard Windows 11 打包脚本（在 Windows 11 / Windows Server 2022 上运行）
+# FinPulse Windows 11 打包脚本（在 Windows 11 / Windows Server 2022 上运行）
 # 用法（PowerShell）：
 #   powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 $ErrorActionPreference = "Stop"

@@ -74,6 +74,9 @@ class SourceStatus:
     error_count: int = 0
     reconnects: int = 0
     detail: str = ""
+    latency_ms: Optional[int] = None
+    msg_count: int = 0
+    bytes_received: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -83,4 +86,7 @@ class SourceStatus:
             "error_count": self.error_count,
             "reconnects": self.reconnects,
             "detail": self.detail,
+            "latency_ms": self.latency_ms,
+            "msg_count": self.msg_count,
+            "bytes_received": self.bytes_received,
         }

@@ -1,3 +1,5 @@
+import { STORAGE_KEYS, readFlag, readJson, writeFlag, writeJson } from "./storage";
+
 export interface CustomGroup {
   id: string;
   name: string;
@@ -11,7 +13,7 @@ export interface GroupConfig {
   groupView: boolean;
 }
 
-const KEY = "tboard_groups_v1";
+const KEY = STORAGE_KEYS.groups;
 const SEED_KEY = "tboard_groups_seed_ai_v1";
 const FAV_KEY = "tboard_groups_fav_v1";
 const DEFAULT_GROUP = "default";
@@ -131,23 +133,15 @@ const SEED_ASSIGNMENTS: Record<string, string> = {
 };
 
 function applySeed(cfg: GroupConfig): GroupConfig {
-  try {
-    if (localStorage.getItem(SEED_KEY)) return cfg;
-    localStorage.setItem(SEED_KEY, "1");
-  } catch {
-    return cfg;
-  }
+  if (readFlag(SEED_KEY)) return cfg;
+  writeFlag(SEED_KEY);
   for (const g of SEED_GROUPS) {
     if (!cfg.groups.some((x) => x.id === g.id)) cfg.groups.push({ ...g });
   }
   // 文档分组优先；用户已有的自定义归属保留
   cfg.assignments = { ...SEED_ASSIGNMENTS, ...cfg.assignments };
   cfg.groupView = true;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(cfg));
-  } catch {
-    /* ignore */
-  }
+  writeJson(KEY, cfg);
   return cfg;
 }
 
@@ -169,11 +163,7 @@ function applyFavMigration(cfg: GroupConfig): GroupConfig {
   // 这些进入收藏（= 不归属任何分组）
   delete cfg.assignments["NVDAUSDT.PERP"];
   for (const k of FAV_KEYS) delete cfg.assignments[k];
-  try {
-    localStorage.setItem(KEY, JSON.stringify(cfg));
-  } catch {
-    /* ignore */
-  }
+  writeJson(KEY, cfg);
   return cfg;
 }
 

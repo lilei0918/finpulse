@@ -1,6 +1,7 @@
 """OKX 加密永续备用行情源。
 
-模块只在手动切换到 OKX 模式时启动，避免和 Binance WS 同时更新同一批 Tick。
+平时不启动（`manual_only`），由 `app.failover` 在币安行情不可用时拉起、
+币安恢复后停掉；这样不会为了一个备用源常驻占用带宽。
 使用 REST 批量 tickers，按 2 秒轮询；TradFi 标的不在 OKX 覆盖范围内。
 """
 from __future__ import annotations
@@ -32,6 +33,22 @@ class OkxMarketSource(DataSource):
     manual_only = True
 
     def __init__(self, items, status_cb):
+        self.status_cb = status_cb
+        self._emit: Optional[EmitFn] = None
+        self._client: Optional[httpx.AsyncClient] = None
+        self._task: Optional[asyncio.Task] = None
+        self._connected = False
+        self._last_msg: Optional[int] = None
+        self._latency: Optional[int] = None
+        self._msg_count = 0
+        self._bytes_received = 0
+        self._errors = 0
+        self._reconnects = 0
+        self._detail = "stopped"
+        self.sync_items(items)
+
+    def sync_items(self, items) -> None:
+        """按当前配置重建订阅表：备用源启动前自选可能已经变过。"""
         self.items = [
             it for it in items
             if it.market == "crypto" and it.source == "binance_futures"
@@ -39,15 +56,9 @@ class OkxMarketSource(DataSource):
         self.by_inst: dict[str, list] = {}
         for item in self.items:
             self.by_inst.setdefault(inst_id(item.symbol), []).append(item)
-        self.status_cb = status_cb
-        self._emit: Optional[EmitFn] = None
-        self._client: Optional[httpx.AsyncClient] = None
-        self._task: Optional[asyncio.Task] = None
-        self._connected = False
-        self._last_msg: Optional[int] = None
-        self._errors = 0
-        self._reconnects = 0
-        self._detail = "stopped"
+
+    def is_running(self) -> bool:
+        return self._task is not None and not self._task.done()
 
     def status(self) -> SourceStatus:
         return SourceStatus(
@@ -57,6 +68,9 @@ class OkxMarketSource(DataSource):
             error_count=self._errors,
             reconnects=self._reconnects,
             detail=self._detail,
+            latency_ms=self._latency,
+            msg_count=self._msg_count,
+            bytes_received=self._bytes_received,
         )
 
     def _push(self) -> None:
@@ -89,11 +103,15 @@ class OkxMarketSource(DataSource):
         while True:
             try:
                 assert self._client is not None
+                req_start = now_ms()
                 response = await self._client.get(
                     f"{BASE}{SWAP_TICKERS}", params={"instType": "SWAP"},
                 )
+                latency = now_ms() - req_start
                 response.raise_for_status()
                 payload = response.json()
+                self._msg_count += 1
+                self._bytes_received += len(response.content)
                 if str(payload.get("code")) != "0":
                     raise RuntimeError(str(payload.get("msg") or payload.get("code")))
                 rows = payload.get("data") or []
@@ -124,6 +142,7 @@ class OkxMarketSource(DataSource):
                 if emitted:
                     self._connected = True
                     self._last_msg = now
+                    self._latency = latency
                     self._detail = f"swap:{len(self.by_inst)} symbols"
                 else:
                     self._connected = False

@@ -28,6 +28,9 @@ WS_PUBLIC = "wss://fstream.binance.com/public/stream"
 # 需要轮询持仓量/多空比的加密永续
 PERP_SYMBOLS = {"BTCUSDT", "ETHUSDT"}
 
+# markPrice@1s 每秒至少一条；静默超过这个时长即视为行情已断（半开连接也能发现）。
+HEALTH_SILENCE_MS = 10_000
+
 
 class BinanceFapiSource(DataSource):
     """fapi 上的通用行情源。子类通过 name/source_kinds/perp_symbols 区分用途。"""
@@ -172,6 +175,24 @@ class BinanceFapiSource(DataSource):
             reconnects=sum(c.reconnects for c in conns.values()),
             detail=" ".join(f"{k}:{'up' if v.connected else 'down'}" for k, v in conns.items()),
         )
+
+    def health(self) -> tuple[bool, str]:
+        """加密行情是否可用：/market 连接已建立且最近仍有推送。
+
+        只看 /market（价格与 24h 都在这条流上）；/public 的盘口短暂抖动
+        不应触发切换，否则会出现无意义的来回跳。
+        """
+        market = self.agg.conns.get("market")
+        if market is None:
+            return False, "no-market-conn"
+        if not market.connected:
+            return False, "market-down"
+        if not market.last_msg_ts:
+            return False, "market-silent"
+        age = now_ms() - market.last_msg_ts
+        if age > HEALTH_SILENCE_MS:
+            return False, f"market-silent-{age // 1000}s"
+        return True, "ok"
 
     # ---------------- WS 处理 ----------------
 

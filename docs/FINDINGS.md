@@ -397,7 +397,7 @@ Windows 参考项目 `/run/media/lilei/DATATB/Tboard` 是 **Electron 38 + React 
 ```text
 web/        React 19 + TypeScript + Vite + Zustand + Lightweight Charts
 FastAPI     /ws + /api/* + 托管 web/dist
-systemd     tboard-backend + tboard-window（Electron 独立窗口）
+systemd     finpulse-backend + finpulse-window（Electron 独立窗口）
 ```
 
 - `/`：新版 React 页面；`/classic`：旧原生页面回退。
@@ -418,15 +418,15 @@ systemd     tboard-backend + tboard-window（Electron 独立窗口）
 ### 9.3 构建与启动（当前方案）
 
 ```bash
-cd ~/Documents/Tboard/web
+cd ~/Documents/finpulse/web
 pnpm install
 pnpm build
 
-systemctl --user restart tboard-backend.service
-systemctl --user start tboard-window.service
+systemctl --user restart finpulse-backend.service
+systemctl --user start finpulse-window.service
 ```
 
-- FastAPI 自动托管 `web/dist`；`tboard-window` 启动 Electron 独立窗口加载 `http://127.0.0.1:8765/`。
+- FastAPI 自动托管 `web/dist`；`finpulse-window` 启动 Electron 独立窗口加载 `http://127.0.0.1:8765/`。
 - 手动打开：`cd web && pnpm desktop`（`electron --no-sandbox electron/main.cjs`）。
 - 开机自启仍由 systemd linger + 两个用户服务负责。
 - 开发：`pnpm dev`（5173，代理 `/api`、`/ws` 到 8765）。
@@ -461,7 +461,7 @@ systemctl --user start tboard-window.service
 - 小方块启用紧凑模式：隐藏中文名、成交额、分类标签和拖动把手，只保留代码、价格、涨跌幅；更小时进一步缩小字号。
 - 顶栏新增铃铛按钮（带总数徽标）管理全部提醒：统一查看、单条暂停/启用/删除、全部暂停/全部启用。
 - 提醒仍为前端监控，只有 Tboard 窗口打开时才检测触发。
-- `tboard-window.service` 增加 `TimeoutStopSec=5`，并给 Electron 增加 SIGTERM/SIGINT 退出处理，避免重启窗口时卡在 `stop-sigterm`。
+- `finpulse-window.service` 增加 `TimeoutStopSec=5`，并给 Electron 增加 SIGTERM/SIGINT 退出处理，避免重启窗口时卡在 `stop-sigterm`。
 
 ### 9.7 后端提醒、联动、分组、性能与窗口记忆（2026-11-26）
 
@@ -650,7 +650,7 @@ systemctl --user start tboard-window.service
 
 - 排查发现此前自动化测试遗留了 5 个 `/tmp/tboard-*` headless Chrome 实例，单实例渲染进程 20%–34% CPU、500–700MB RSS；已全部终止并清理临时 profile。
 - Tboard 后端快照广播从 `0.3s` 降为 `1.0s`：四图自身已是 1s tick 节流，列表无需 3Hz 重渲染。
-- 稳定后实测（8 核机器）：`tboard-window` 约 15%–20% 单核，`tboard-backend` 约 8%–10% 单核；窗口 RSS 约 500–520MB，后端约 200–230MB。
+- 稳定后实测（8 核机器）：`finpulse-window` 约 15%–20% 单核，`finpulse-backend` 约 8%–10% 单核；窗口 RSS 约 500–520MB，后端约 200–230MB。
 - 连续采样 2 分钟，窗口内存稳定在 ~515MB，无持续增长；此前峰值来自启动阶段与测试实例叠加。
 
 ### 9.25 Windows 11 打包（2026-11-28）

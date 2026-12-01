@@ -1,4 +1,4 @@
-import type { Alert, AlertEvent, NewsItem, SearchItem, Tick } from "./types";
+import type { Alert, AlertEvent, HealthPayload, NewsItem, PaperAccount, PaperOrder, PaperPosition, RealAccount, RealOrder, RealPosition, RealStatus, SearchItem, Tick } from "./types";
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
@@ -81,6 +81,10 @@ export function searchSymbols(q: string) {
   );
 }
 
+export function fetchHealth() {
+  return json<HealthPayload>("/api/health", { cache: "no-store" });
+}
+
 export function fetchNews(symbol: string, days = 200, limit = 80, offset = 0) {
   return json<{
     symbol: string;
@@ -110,7 +114,7 @@ export async function fetchKlines(
   const path = futu ? "/api/futu-klines" : "/api/klines";
   const r = await fetch(
     `${path}?symbol=${encodeURIComponent(item.symbol)}&interval=${encodeURIComponent(iv)}&limit=${limit}&spot=${item.source === "binance_spot"}`,
-    { signal },
+    { signal, cache: "no-store" },
   );
   const data = await r.json();
   if (!r.ok || !Array.isArray(data)) throw new Error(data?.error || `HTTP ${r.status}`);
@@ -124,4 +128,100 @@ export async function fetchKlines(
 export function toCandles(rows: number[][]): Tick[] {
   // helper kept for compatibility; chart converts directly
   return [];
+}
+
+export function fetchPaperAccount() {
+  return json<PaperAccount>("/api/paper/account", { cache: "no-store" });
+}
+
+export function fetchPaperPositions() {
+  return json<{ positions: PaperPosition[] }>("/api/paper/positions", { cache: "no-store" });
+}
+
+export function fetchPaperOrders(limit = 100) {
+  return json<{ orders: PaperOrder[] }>(`/api/paper/orders?limit=${limit}`, { cache: "no-store" });
+}
+
+export function placePaperOrder(side: "buy" | "sell", symbol: string, qty: number, type: "market" | "limit" = "market", price?: number) {
+  return json<{ ok: boolean; order: PaperOrder }>("/api/paper/order", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ side, symbol, qty, type, price }),
+  });
+}
+
+export function cancelPaperOrder(id: string) {
+  return json<{ ok: boolean; order: PaperOrder }>(`/api/paper/cancel/${encodeURIComponent(id)}`, {
+    method: "POST",
+  });
+}
+
+export function closePaperPosition(symbol: string, qty?: number) {
+  return json<{ ok: boolean; order: PaperOrder }>(`/api/paper/close/${encodeURIComponent(symbol)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(qty != null ? { qty } : {}),
+  });
+}
+
+export function setPaperLeverage(leverage: number) {
+  return json<{ ok: boolean; account: PaperAccount }>("/api/paper/leverage", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ leverage }),
+  });
+}
+
+export function resetPaperAccount(balance?: number, leverage?: number) {
+  const payload: Record<string, number> = {};
+  if (balance != null) payload.balance = balance;
+  if (leverage != null) payload.leverage = leverage;
+  return json<{ ok: boolean; account: PaperAccount }>("/api/paper/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 真实币安 USD-M 合约交易
+// ---------------------------------------------------------------------------
+
+export function fetchRealStatus() {
+  return json<RealStatus>("/api/real/status", { cache: "no-store" });
+}
+
+export function fetchRealAccount() {
+  return json<{ account: RealAccount }>("/api/real/account", { cache: "no-store" });
+}
+
+export function fetchRealPositions() {
+  return json<{ positions: RealPosition[] }>("/api/real/positions", { cache: "no-store" });
+}
+
+export function fetchRealOrders(symbol?: string) {
+  const q = symbol ? `?symbol=${encodeURIComponent(symbol)}` : "";
+  return json<{ orders: RealOrder[] }>(`/api/real/orders${q}`, { cache: "no-store" });
+}
+
+export function placeRealOrder(side: "buy" | "sell", symbol: string, qty: number, type: "market" | "limit" = "market", price?: number) {
+  return json<{ ok: boolean; order: RealOrder }>("/api/real/order", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ side, symbol, qty, type, price }),
+  });
+}
+
+export function cancelRealOrder(symbol: string, orderId: string) {
+  return json<{ ok: boolean; order: RealOrder }>("/api/real/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ symbol, order_id: orderId }),
+  });
+}
+
+export function closeRealPosition(symbol: string) {
+  return json<{ ok: boolean; order: RealOrder }>(`/api/real/close/${encodeURIComponent(symbol)}`, {
+    method: "POST",
+  });
 }

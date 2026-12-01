@@ -19,11 +19,14 @@ from fastapi.staticfiles import StaticFiles
 from . import alerts as alert_store
 from . import watchlist
 from .alerts import AlertEngine
+from .binance_client import BinanceAPIError, BinanceClient, BinanceRealTradingDisabledError, build_client
 from .config import DisplayItem, load_config
+from .failover import CryptoFailover
+from .kline_cache import KlineCache
 from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
-from .models import SourceStatus
+from .paper_trading import PaperTradingEngine
 from .paths import web_dist
 from .premium import premium_batch, premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
@@ -205,7 +208,12 @@ def _binance_ban_until(text: str) -> int:
 
 
 def _kline_response(bars: list, source: str, cache_state: str | None = None):
-    headers = {"X-Tboard-Kline-Source": source}
+    headers = {
+        "X-Tboard-Kline-Source": source,
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "Pragma": "no-cache",
+        "Expires": "0",
+    }
     if cache_state:
         headers["X-Tboard-Kline-Cache"] = cache_state
     return JSONResponse(bars, headers=headers)
@@ -223,39 +231,15 @@ def build_sources(cfg, store: SnapshotStore):
 
 
 async def _apply_market_mode(mode: str) -> None:
-    """在 Binance/OKX 之间切换加密行情源；TradFi 始终留在 Binance。"""
-    state = app.state
-    lock = getattr(state, "market_mode_lock", None)
-    if lock is not None:
-        async with lock:
-            await _apply_market_mode_locked(mode)
-    else:
-        await _apply_market_mode_locked(mode)
+    """切换加密行情来源。
 
-
-async def _apply_market_mode_locked(mode: str) -> None:
-    state = app.state
-    if getattr(state, "market_mode", "binance") == mode:
+    auto（默认）：币安优先，断开自动切 OKX，币安恢复后自动切回；
+    binance / okx：手动固定某个源，不看健康状态。
+    """
+    failover = getattr(app.state, "failover", None)
+    if failover is None:
         return
-    store: SnapshotStore = state.store
-    if mode == "okx":
-        for src in state.binance_crypto_sources:
-            await src.stop()
-            store.update_status(SourceStatus(
-                name=src.name, connected=False, detail="已切换到 OKX 备用行情",
-            ))
-        if state.okx_source is not None:
-            await state.okx_source.start(store.update_tick)
-    else:
-        if state.okx_source is not None:
-            await state.okx_source.stop()
-        for src in state.binance_crypto_sources:
-            try:
-                await src.start(store.update_tick)
-            except Exception as exc:  # noqa: BLE001
-                log.error("切回 Binance 时 %s 启动失败: %s", src.name, exc)
-    state.market_mode = mode
-    log.info("加密行情源切换为 %s", mode)
+    await failover.set_mode(mode)
 
 
 async def _broadcaster(store: SnapshotStore) -> None:
@@ -345,18 +329,15 @@ async def lifespan(app: FastAPI):
     app.state.http = httpx.AsyncClient(timeout=15)
     app.state.contract_klines = FuturesKlines(app.state.http)
     app.state.contract_retry_at = 0
-    app.state.kline_cache = {}
+    app.state.kline_cache = KlineCache()
     app.state.binance_ban_until = 0
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
+    app.state.started_at = time.time()
 
     app.state.sources = build_sources(cfg, store)
     app.state.okx_source = next((s for s in app.state.sources if s.name == "okx"), None)
-    app.state.binance_crypto_sources = [
-        s for s in app.state.sources if s.name in ("binance_futures", "binance_spot")
-    ]
-    app.state.market_mode = "binance"
-    app.state.market_mode_lock = asyncio.Lock()
+    app.state.failover = None
     for src in app.state.sources:
         if getattr(src, "manual_only", False):
             continue
@@ -364,6 +345,14 @@ async def lifespan(app: FastAPI):
             await src.start(store.update_tick)
         except Exception as e:  # noqa: BLE001
             log.error("数据源 %s 启动失败（不影响其他源）: %s", src.name, e)
+
+    # 币安 WS 常开，OKX 只在币安不可用时由控制器拉起；恢复后自动切回。
+    app.state.failover = CryptoFailover(
+        store,
+        next((s for s in app.state.sources if s.name == "binance_futures"), None),
+        app.state.okx_source,
+    )
+    await app.state.failover.start()
 
     log.info("已启动 %d 个数据源", len(app.state.sources) - 1)
 
@@ -388,8 +377,25 @@ async def lifespan(app: FastAPI):
     await app.state.alert_engine.start()
     log.info("提醒引擎已启动: %s", alert_store.path())
 
+    app.state.paper = PaperTradingEngine(store)
+    log.info("模拟交易引擎已启动: %s", app.state.paper.state_path)
+
+    app.state.binance = build_client(cfg)
+    log.info("币安 API 客户端已启动: mode=%s ready=%s", app.state.binance.mode_label, app.state.binance.ready)
+
+    async def paper_limit_loop() -> None:
+        while True:
+            try:
+                await asyncio.sleep(2.0)
+                app.state.paper.update_limit_orders()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.debug("模拟交易限价单检查失败: %s", exc)
+
     task = asyncio.create_task(_broadcaster(store), name="broadcaster")
     coin_task = asyncio.create_task(_coin_info_loop(app), name="coin-info")
+    paper_task = asyncio.create_task(paper_limit_loop(), name="paper-limit")
 
     async def init_news() -> None:
         """并行初始化实时资讯与本地资讯库；任一部分失败都不影响行情。"""
@@ -432,8 +438,9 @@ async def lifespan(app: FastAPI):
     finally:
         task.cancel()
         coin_task.cancel()
+        paper_task.cancel()
         news_task.cancel()
-        await asyncio.gather(task, coin_task, news_task, return_exceptions=True)
+        await asyncio.gather(task, coin_task, paper_task, news_task, return_exceptions=True)
         if getattr(app.state, "alert_engine", None) is not None:
             await app.state.alert_engine.stop()
         if getattr(app.state, "live_news", None) is not None:
@@ -450,7 +457,12 @@ async def lifespan(app: FastAPI):
             await asyncio.to_thread(app.state.news_store.close)
         app.state.news_ready = False
         await app.state.contract_klines.close()
+        # 先停切换控制器，避免它在我们关数据源时又拉起 OKX。
+        if getattr(app.state, "failover", None) is not None:
+            await app.state.failover.stop()
         await app.state.http.aclose()
+        if getattr(app.state, "binance", None) is not None:
+            await app.state.binance.close()
         for src in reversed(app.state.sources):
             try:
                 await src.stop()
@@ -527,11 +539,13 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
 
     now = time.time()
     cache = app.state.kline_cache
+    # 陈旧条目即使命中也会被判 stale，顺手回收，避免长跑累积。
+    cache.drop_stale(now, KLINE_STALE_TTL)
     key = (symbol, interval, limit, spot)
     hit = cache.get(key)
     ttl = 5 if limit <= 24 else KLINE_CACHE_TTL
     okx_mode = (
-        getattr(app.state, "market_mode", "binance") == "okx"
+        getattr(getattr(app.state, "failover", None), "active", "binance") == "okx"
         and item is not None and item.market == "crypto"
     )
     if hit and now - hit[0] < ttl and (not okx_mode or str(hit[2]).startswith("okx")):
@@ -544,7 +558,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                 okx_bars = _aggregate_yearly(okx_bars)
             if okx_bars:
                 source = "okx-spot" if spot else "okx-swap"
-                cache[key] = (now, okx_bars, source)
+                cache.put(key, (now, okx_bars, source))
                 return _kline_response(okx_bars, source, "okx")
         except Exception as exc:  # noqa: BLE001
             log.warning("OKX 模式 K 线失败 %s %s: %r", symbol, interval, exc)
@@ -552,13 +566,13 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     if item is not None and item.source == "cn_stock":
         bars = await fetch_cn_klines(app.state.http, item.symbol, interval, limit)
         if bars:
-            cache[key] = (now, bars, "cn-tencent")
+            cache.put(key, (now, bars, "cn-tencent"))
             return _kline_response(bars, "cn-tencent", "tencent")
         return JSONResponse({"error": "A股 K 线暂不可用"}, status_code=503)
     if item is not None and item.source == "global_stock":
         bars = await fetch_global_klines(app.state.http, item, interval, limit)
         if bars:
-            cache[key] = (now, bars, "global-yahoo")
+            cache.put(key, (now, bars, "global-yahoo"))
             return _kline_response(bars, "global-yahoo", "yahoo")
         return JSONResponse({"error": "美股/港股 K 线暂不可用"}, status_code=503)
 
@@ -574,7 +588,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                 if interval == "1y":
                     okx_bars = _aggregate_yearly(okx_bars)
                 if okx_bars:
-                    cache[key] = (now, okx_bars, "okx-swap")
+                    cache.put(key, (now, okx_bars, "okx-swap"))
                     return _kline_response(okx_bars, "okx-swap", "okx")
             except Exception as exc:  # noqa: BLE001
                 log.warning("OKX 合约备用 K 线失败 %s %s: %r", symbol, interval, exc)
@@ -594,7 +608,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         fallback = await _fallback_klines(item, symbol, interval, limit)
         if fallback:
             bars, source = fallback
-            cache[key] = (now, bars, source)
+            cache.put(key, (now, bars, source))
             return _kline_response(bars, source, "fallback")
         if hit and now - hit[0] < KLINE_STALE_TTL:
             return _kline_response(hit[1], hit[2], "stale")
@@ -654,7 +668,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         if interval == "1y":
             bars = _aggregate_yearly(bars)
         source = "spot" if spot else "binance"
-        cache[key] = (now, bars, source)
+        cache.put(key, (now, bars, source))
         return _kline_response(bars, source)
 
     if contract_eligible and isinstance(upstream_error, httpx.HTTPStatusError) and upstream_error.response.status_code in (418, 429, 451):
@@ -665,7 +679,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     fallback = await _fallback_klines(item, symbol, interval, limit, spot=spot)
     if fallback:
         fallback_bars, source = fallback
-        cache[key] = (now, fallback_bars, source)
+        cache.put(key, (now, fallback_bars, source))
         return _kline_response(fallback_bars, source, "fallback")
 
     if hit and now - hit[0] < KLINE_STALE_TTL:
@@ -720,6 +734,7 @@ async def api_search(q: str, limit: int = 12):
 
 
 _LOGO_CACHE: dict[str, tuple[bytes, str]] = {}
+_LOGO_CACHE_MAX = 512
 
 
 @app.get("/api/coin-info")
@@ -756,16 +771,20 @@ async def api_premium_batch(payload: dict):
 
 @app.get("/api/market-mode")
 async def api_market_mode():
-    return JSONResponse({"mode": getattr(app.state, "market_mode", "binance")})
+    failover = getattr(app.state, "failover", None)
+    if failover is None:
+        return JSONResponse({"mode": "auto", "active": "binance", "reason": "", "since": 0})
+    return JSONResponse(failover.state())
 
 
 @app.post("/api/market-mode")
 async def api_set_market_mode(payload: dict):
     mode = str(payload.get("mode") or "").strip().lower()
-    if mode not in ("binance", "okx"):
-        return JSONResponse({"error": "mode must be binance or okx"}, status_code=400)
+    if mode not in ("auto", "binance", "okx"):
+        return JSONResponse({"error": "mode must be auto, binance or okx"}, status_code=400)
     await _apply_market_mode(mode)
-    return JSONResponse({"mode": mode})
+    failover = getattr(app.state, "failover", None)
+    return JSONResponse(failover.state() if failover is not None else {"mode": mode})
 
 
 @app.get("/api/premium")
@@ -805,6 +824,9 @@ async def api_logo(base: str):
     if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) < 64:
         return JSONResponse({"error": "not found"}, status_code=404)
     _LOGO_CACHE[base] = (r.content, ctype)
+    # 图标是原始 PNG 字节，没有上限会随标的总数一直涨；超过容量按插入顺序淘汰。
+    while len(_LOGO_CACHE) > _LOGO_CACHE_MAX:
+        _LOGO_CACHE.pop(next(iter(_LOGO_CACHE)))
     return Response(content=r.content, media_type=ctype,
                     headers={"Cache-Control": "max-age=86400"})
 
@@ -1038,12 +1060,12 @@ async def api_telegram_test():
             "provider": "1ms",
             "id": f"test-{int(time.time())}",
             "ts": int(time.time() * 1000),
-            "title": "Tboard Telegram 推送测试",
+            "title": "FinPulse Telegram 推送测试",
             "summary": "如果你看到这条消息，说明 1ms + EquationNews 的实时资讯转发已接通。",
             "sentiment": "neutral",
             "importance": 2,
             "symbols": ["BTCUSDT"],
-            "source": {"name": "Tboard"},
+            "source": {"name": "FinPulse"},
             "url": "http://127.0.0.1:8765/",
         },
     })
@@ -1120,6 +1142,281 @@ async def api_alert_bulk(payload: dict):
     return JSONResponse({"ok": True, "count": count, **alert_store.events_payload(100)})
 
 
+@app.get("/api/paper/account")
+async def api_paper_account():
+    """模拟账户概览：余额、权益、盈亏。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    return JSONResponse(engine.account_summary())
+
+
+@app.get("/api/paper/positions")
+async def api_paper_positions():
+    """当前持仓列表。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    return JSONResponse({"positions": engine.positions()})
+
+
+@app.get("/api/paper/orders")
+async def api_paper_orders(limit: int = 100):
+    """订单历史与待成交限价单。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    return JSONResponse({"orders": engine.orders(max(1, min(int(limit), 500)))})
+
+
+@app.post("/api/paper/order")
+async def api_paper_order(payload: dict):
+    """下单：side=buy|sell, symbol, qty, type=market|limit, price（限价必填）。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    side = str(payload.get("side") or "").lower().strip()
+    symbol = str(payload.get("symbol") or "").strip()
+    qty = payload.get("qty")
+    order_type = str(payload.get("type") or "market").lower().strip()
+    price = payload.get("price")
+    order = engine.place_order(side, symbol, qty, order_type, price)
+    return JSONResponse({"ok": order.status != "rejected", "order": order.to_dict()})
+
+
+@app.post("/api/paper/cancel/{order_id}")
+async def api_paper_cancel(order_id: str):
+    """撤销待成交限价单。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    order = engine.cancel_order(order_id)
+    if order is None:
+        return JSONResponse({"error": "order not found or already filled"}, status_code=404)
+    return JSONResponse({"ok": True, "order": order.to_dict()})
+
+
+@app.post("/api/paper/close/{symbol}")
+async def api_paper_close(symbol: str, payload: dict | None = None):
+    """市价平仓：按 symbol 平掉当前持仓；可传 qty 指定部分平仓数量。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    qty = payload.get("qty") if payload else None
+    order = engine.close_position(symbol, qty)
+    if order is None:
+        return JSONResponse({"error": "no position to close"}, status_code=404)
+    return JSONResponse({"ok": order.status != "rejected", "order": order.to_dict()})
+
+
+@app.post("/api/paper/leverage")
+async def api_paper_leverage(payload: dict):
+    """设置账户杠杆，仅影响后续新开仓位。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    leverage = payload.get("leverage")
+    engine.set_leverage(leverage)
+    return JSONResponse({"ok": True, "account": engine.account_summary()})
+
+
+@app.post("/api/paper/reset")
+async def api_paper_reset(payload: dict | None = None):
+    """重置模拟账户（清空仓位和订单）。可传 balance 指定初始资金，leverage 指定杠杆。"""
+    engine = getattr(app.state, "paper", None)
+    if engine is None:
+        return JSONResponse({"error": "paper trading not ready"}, status_code=503)
+    balance = payload.get("balance") if payload else None
+    leverage = payload.get("leverage") if payload else None
+    engine.reset(balance, leverage)
+    return JSONResponse({"ok": True, "account": engine.account_summary()})
+
+
+# ---------------------------------------------------------------------------
+# 真实币安 USD-M 合约交易（默认 testnet；正式网下单需 BINANCE_REAL_TRADING=true）
+# ---------------------------------------------------------------------------
+
+def _binance_client() -> BinanceClient:
+    client = getattr(app.state, "binance", None)
+    if client is None:
+        raise RuntimeError("binance client not initialized")
+    return client
+
+
+def _fmt_real_account(raw: dict) -> dict:
+    """把币安 /fapi/v2/account 返回格式化成前端可用摘要。"""
+    assets = {a.get("asset"): a for a in raw.get("assets", [])}
+    usdt = assets.get("USDT") or {}
+    return {
+        "mode": _binance_client().mode_label,
+        "balance": float(usdt.get("availableBalance", 0) or 0),
+        "equity": float(usdt.get("marginBalance", 0) or 0),
+        "unrealized_pnl": float(usdt.get("unrealizedProfit", 0) or 0),
+        "realized_pnl": float(usdt.get("cumRealisedPnl", 0) or 0),
+        "total_maint_margin": float(usdt.get("maintMargin", 0) or 0),
+        "total_margin_balance": float(usdt.get("marginBalance", 0) or 0),
+        "can_trade": raw.get("canTrade", False),
+    }
+
+
+def _fmt_real_positions(rows: list[dict]) -> list[dict]:
+    result = []
+    for p in rows:
+        amt = float(p.get("positionAmt", 0) or 0)
+        if abs(amt) < 1e-12:
+            continue
+        side = "buy" if amt > 0 else "sell"
+        result.append({
+            "symbol": p.get("symbol", ""),
+            "qty": amt,
+            "side": side,
+            "avg_price": float(p.get("entryPrice", 0) or 0),
+            "mark_price": float(p.get("markPrice", 0) or 0),
+            "liquidation_price": float(p.get("liquidationPrice", 0) or 0) or None,
+            "leverage": float(p.get("leverage", 1) or 1),
+            "unrealized_pnl": float(p.get("unRealizedProfit", 0) or 0),
+            "notional": abs(amt) * float(p.get("markPrice", 0) or 0),
+        })
+    return result
+
+
+def _fmt_real_order(o: dict) -> dict:
+    return {
+        "id": str(o.get("orderId", "")),
+        "symbol": o.get("symbol", ""),
+        "side": o.get("side", "").lower(),
+        "order_type": o.get("type", "").lower(),
+        "qty": float(o.get("origQty", 0) or 0),
+        "filled_qty": float(o.get("executedQty", 0) or 0),
+        "price": float(o.get("price", 0) or 0) or None,
+        "avg_price": float(o.get("avgPrice", 0) or 0) or None,
+        "status": o.get("status", "").lower(),
+        "created_at": int(o.get("time", 0) or 0),
+        "reduce_only": bool(o.get("reduceOnly", False)),
+    }
+
+
+@app.get("/api/real/status")
+async def api_real_status():
+    """真实币安 API 连接状态与当前模式。"""
+    client = _binance_client()
+    return JSONResponse({
+        "ready": client.ready,
+        "mode": client.mode_label,
+        "testnet": client.testnet,
+        "real_trading": client.real_trading,
+        "base_url": client.base_url,
+    })
+
+
+@app.get("/api/real/account")
+async def api_real_account():
+    """真实账户信息（只读）。"""
+    client = _binance_client()
+    if not client.ready:
+        return JSONResponse({"error": "Binance API key/secret 未配置"}, status_code=503)
+    try:
+        raw = await client.account()
+        return JSONResponse({"account": _fmt_real_account(raw)})
+    except BinanceAPIError as e:
+        log.warning("币安账户查询失败: %s", e)
+        return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
+@app.get("/api/real/positions")
+async def api_real_positions():
+    """真实持仓。"""
+    client = _binance_client()
+    if not client.ready:
+        return JSONResponse({"error": "Binance API key/secret 未配置"}, status_code=503)
+    try:
+        rows = await client.positions()
+        return JSONResponse({"positions": _fmt_real_positions(rows)})
+    except BinanceAPIError as e:
+        log.warning("币安持仓查询失败: %s", e)
+        return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
+@app.get("/api/real/orders")
+async def api_real_orders(symbol: str | None = None):
+    """真实未成交订单。"""
+    client = _binance_client()
+    if not client.ready:
+        return JSONResponse({"error": "Binance API key/secret 未配置"}, status_code=503)
+    try:
+        rows = await client.open_orders(symbol)
+        return JSONResponse({"orders": [_fmt_real_order(o) for o in rows]})
+    except BinanceAPIError as e:
+        log.warning("币安订单查询失败: %s", e)
+        return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
+@app.post("/api/real/order")
+async def api_real_order(payload: dict):
+    """真实下单：side=buy|sell, symbol, qty, type=market|limit, price（限价必填）。"""
+    client = _binance_client()
+    if not client.ready:
+        return JSONResponse({"error": "Binance API key/secret 未配置"}, status_code=503)
+    side = str(payload.get("side") or "").upper().strip()
+    symbol = str(payload.get("symbol") or "").strip()
+    qty = payload.get("qty")
+    order_type = str(payload.get("type") or "market").upper().strip()
+    price = payload.get("price")
+    try:
+        order = await client.place_order(
+            symbol=symbol,
+            side=side,
+            qty=float(qty),
+            order_type=order_type,
+            price=float(price) if price is not None else None,
+        )
+        return JSONResponse({"ok": True, "order": _fmt_real_order(order)})
+    except BinanceRealTradingDisabledError as e:
+        return JSONResponse({"error": str(e), "need_enable": True}, status_code=403)
+    except BinanceAPIError as e:
+        log.warning("币安下单失败: %s", e)
+        return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+    except Exception as e:  # noqa: BLE001
+        log.warning("币安下单异常: %s", e)
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@app.post("/api/real/cancel")
+async def api_real_cancel(payload: dict):
+    """撤单：symbol, order_id。"""
+    client = _binance_client()
+    if not client.ready:
+        return JSONResponse({"error": "Binance API key/secret 未配置"}, status_code=503)
+    symbol = str(payload.get("symbol") or "").strip()
+    order_id = payload.get("order_id")
+    if not symbol or order_id is None:
+        return JSONResponse({"error": "symbol 和 order_id 必填"}, status_code=400)
+    try:
+        order = await client.cancel_order(symbol, order_id)
+        return JSONResponse({"ok": True, "order": _fmt_real_order(order)})
+    except BinanceRealTradingDisabledError as e:
+        return JSONResponse({"error": str(e), "need_enable": True}, status_code=403)
+    except BinanceAPIError as e:
+        log.warning("币安撤单失败: %s", e)
+        return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
+@app.post("/api/real/close/{symbol}")
+async def api_real_close(symbol: str):
+    """市价平仓指定标的。"""
+    client = _binance_client()
+    if not client.ready:
+        return JSONResponse({"error": "Binance API key/secret 未配置"}, status_code=503)
+    try:
+        order = await client.close_position(symbol)
+        return JSONResponse({"ok": True, "order": _fmt_real_order(order)})
+    except BinanceRealTradingDisabledError as e:
+        return JSONResponse({"error": str(e), "need_enable": True}, status_code=403)
+    except BinanceAPIError as e:
+        log.warning("币安平仓失败: %s", e)
+        return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
 @app.get("/api/news")
 async def api_news(symbol: str, days: int = 200, limit: int = 200,
                    offset: int = 0, q: str | None = None):
@@ -1179,17 +1476,42 @@ async def api_news_status():
     return JSONResponse(collector.status())
 
 
-@app.get("/healthz")
-async def healthz():
+def _health_payload() -> dict:
     store: SnapshotStore = app.state.store
     snap = store.snapshot()
     srcs = list(snap["sources"].values())
     healthy = all(s["connected"] for s in srcs) if srcs else False
-    return JSONResponse({
+    failover = getattr(app.state, "failover", None)
+    cache = getattr(app.state, "kline_cache", None)
+    started = getattr(app.state, "started_at", 0.0)
+    return {
         "status": "ok" if healthy else "degraded",
         "server_ts": snap["server_ts"],
-        "sources": srcs,
+        "uptime_ms": max(0, int((time.time() - started) * 1000)) if started else 0,
+        "sources": {s["name"]: s for s in srcs},
+        "source_list": srcs,
         "tick_count": len(snap["ticks"]),
+        "crypto_mode": snap.get("crypto_mode") or {"mode": "auto", "active": "binance", "reason": "", "since": 0},
+        "failover_history": failover.history() if failover is not None else [],
+        "kline_cache": cache.stats() if cache is not None else {"entries": 0, "bars": 0, "hits": 0, "misses": 0, "hit_rate": 0},
+        "websocket_clients": len(manager.active),
+    }
+
+
+@app.get("/api/health")
+async def api_health():
+    """完整健康状态：数据源、延迟、缓存命中率、失败转移历史。"""
+    return JSONResponse(_health_payload())
+
+
+@app.get("/healthz")
+async def healthz():
+    payload = _health_payload()
+    return JSONResponse({
+        "status": payload["status"],
+        "server_ts": payload["server_ts"],
+        "sources": payload["source_list"],
+        "tick_count": payload["tick_count"],
     })
 
 

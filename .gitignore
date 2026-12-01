@@ -26,6 +26,7 @@ data/
 .cache/
 tboard_news.db
 tboard_news.db-*
+.workbuddy/
 web/node_modules/
 web/dist/
 *.tsbuildinfo

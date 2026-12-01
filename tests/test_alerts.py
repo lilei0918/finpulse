@@ -46,6 +46,10 @@ class FakeStore:
     def __init__(self):
         self.ticks = {}
 
+    def prices(self):
+        # 与 SnapshotStore.prices() 同形：key → (price, stale, source_online)
+        return {k: (float(v), False, True) for k, v in self.ticks.items()}
+
     def snapshot(self):
         return {
             "server_ts": int(time.time() * 1000),

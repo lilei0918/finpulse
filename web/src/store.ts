@@ -3,12 +3,32 @@ import { useShallow } from "zustand/react/shallow";
 import { markSnapshot } from "./perf";
 import { mergeSources, mergeTicks, type TickQuality } from "./snapshotMerge";
 import { readTheme, readUpdown, writeTheme, writeUpdown, type ThemeId, type Updown } from "./theme";
-import { bulkAlerts as bulkAlertsApi, createAlert, deleteAlert, fetchAlerts, patchAlert } from "./api";
+import {
+  bulkAlerts as bulkAlertsApi,
+  cancelPaperOrder,
+  cancelRealOrder,
+  closePaperPosition,
+  closeRealPosition,
+  createAlert,
+  deleteAlert,
+  fetchAlerts,
+  fetchHealth,
+  fetchPaperAccount,
+  fetchPaperOrders,
+  fetchPaperPositions,
+  fetchRealAccount,
+  fetchRealOrders,
+  fetchRealPositions,
+  fetchRealStatus,
+  patchAlert,
+  placePaperOrder,
+  placeRealOrder,
+  resetPaperAccount,
+  setPaperLeverage,
+} from "./api";
 import { readUiPrefs } from "./prefs";
-import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem } from "./types";
-
-const MANUAL_KEY = "tboard_watch_order";
-const ALERT_KEY = "tboard_alerts_v1";
+import { STORAGE_KEYS, readJson, writeJson } from "./storage";
+import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem, CryptoMode, HealthPayload, PaperAccount, PaperOrder, PaperPosition } from "./types";
 
 export const WATCH_GROUP_ORDER = [
   "加密货币·主流",
@@ -46,7 +66,11 @@ interface AppState {
   ticks: Record<string, Tick>;
   tickQuality: Record<string, TickQuality>;
   fiveMinute: Record<string, number>;
+  /** 低频成交额快照：排序用它，避免每个快照都重排 250+ 行。 */
+  turnover: Record<string, number>;
   sources: Record<string, SourceStatus>;
+  /** 加密行情当前来源（币安 / OKX 备用）与切换原因。 */
+  cryptoMode: CryptoMode;
   connected: boolean;
   /** 行情排序/派生列表的低频时钟，默认每 4 秒推进一次。 */
   quoteClock: number;
@@ -74,6 +98,19 @@ interface AppState {
   settingsOpen: boolean;
   alertOpen: boolean;
   alertsOpen: boolean;
+  healthOpen: boolean;
+  healthPayload: HealthPayload | null;
+  tradingDockOpen: boolean;
+  tradingDockSymbol: string | null;
+  tradingDockSide: "buy" | "sell" | null;
+  paperAccount: PaperAccount | null;
+  paperPositions: PaperPosition[];
+  paperOrders: PaperOrder[];
+  tradingMode: "paper" | "real";
+  realStatus: import("./types").RealStatus | null;
+  realAccount: import("./types").RealAccount | null;
+  realPositions: import("./types").RealPosition[];
+  realOrders: import("./types").RealOrder[];
   init: () => () => void;
   hydrateMeta: (meta: Meta) => void;
   applySnapshot: (snap: Snapshot) => void;
@@ -88,6 +125,22 @@ interface AppState {
   setSettingsOpen: (open: boolean) => void;
   setAlertOpen: (open: boolean) => void;
   setAlertsOpen: (open: boolean) => void;
+  setHealthOpen: (open: boolean) => void;
+  setHealthPayload: (payload: HealthPayload | null) => void;
+  setTradingDockOpen: (open: boolean) => void;
+  openTradingDock: (symbol?: string | null, side?: "buy" | "sell") => void;
+  closeTradingDock: () => void;
+  loadPaper: () => Promise<void>;
+  placePaperOrder: (side: "buy" | "sell", symbol: string, qty: number, type: "market" | "limit", price?: number) => Promise<PaperOrder | null>;
+  cancelPaperOrder: (id: string) => Promise<void>;
+  closePaperPosition: (symbol: string, qty?: number) => Promise<PaperOrder | null>;
+  setPaperLeverage: (leverage: number) => Promise<void>;
+  resetPaperAccount: (balance?: number, leverage?: number) => Promise<void>;
+  setTradingMode: (mode: "paper" | "real") => void;
+  loadReal: () => Promise<void>;
+  placeRealOrder: (side: "buy" | "sell", symbol: string, qty: number, type: "market" | "limit", price?: number) => Promise<import("./types").RealOrder | null>;
+  cancelRealOrder: (symbol: string, orderId: string) => Promise<void>;
+  closeRealPosition: (symbol: string) => Promise<import("./types").RealOrder | null>;
   setAlertDraft: (draft: AlertDraft | null) => void;
   loadAlerts: () => Promise<void>;
   addAlert: (a: Partial<Alert>) => Promise<Alert | null>;
@@ -98,21 +151,13 @@ interface AppState {
 }
 
 function readManual(): string[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(MANUAL_KEY) || "[]");
-    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
+  const raw = readJson<unknown>(STORAGE_KEYS.watchOrder, []);
+  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
 }
 
 function readAlerts(): Alert[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(ALERT_KEY) || "[]");
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
+  const raw = readJson<unknown>(STORAGE_KEYS.alerts, []);
+  return Array.isArray(raw) ? raw : [];
 }
 
 const initialUi = readUiPrefs();
@@ -149,7 +194,9 @@ export const useApp = create<AppState>((set, get) => ({
   ticks: {},
   tickQuality: {},
   fiveMinute: {},
+  turnover: {},
   sources: {},
+  cryptoMode: { mode: "auto", active: "binance", reason: "", since: 0 },
   connected: false,
   watchKeys: [],
   futuKeys: [],
@@ -176,11 +223,33 @@ export const useApp = create<AppState>((set, get) => ({
   settingsOpen: false,
   alertOpen: false,
   alertsOpen: false,
+  healthOpen: false,
+  healthPayload: null,
+  tradingDockOpen: false,
+  tradingDockSymbol: null,
+  tradingDockSide: null,
+  paperAccount: null,
+  paperPositions: [],
+  paperOrders: [],
+  tradingMode: "paper",
+  realStatus: null,
+  realAccount: null,
+  realPositions: [],
+  realOrders: [],
 
   init: () => {
     let ws: WebSocket | null = null;
     let closed = false;
     let retry: number | undefined;
+    let healthTimer: number | undefined;
+    const pollHealth = async () => {
+      try {
+        const payload = await fetchHealth();
+        set({ healthPayload: payload });
+      } catch {
+        /* keep previous payload on transient errors */
+      }
+    };
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -239,9 +308,12 @@ export const useApp = create<AppState>((set, get) => ({
     };
     connect();
     get().reloadWatchlist();
+    pollHealth();
+    healthTimer = window.setInterval(pollHealth, 5000);
     return () => {
       closed = true;
       if (retry) window.clearTimeout(retry);
+      if (healthTimer) window.clearInterval(healthTimer);
       if (snapshotTimer) window.cancelAnimationFrame(snapshotTimer);
       snapshotTimer = undefined;
       pendingSnapshot = null;
@@ -290,6 +362,13 @@ export const useApp = create<AppState>((set, get) => ({
         const tickQuality = merged.quality;
         const changed = merged.changed;
         const sources = mergeSources(current.sources, next.sources || {});
+        const incomingMode = next.crypto_mode;
+        const modeChanged = !!incomingMode && (
+          incomingMode.mode !== current.cryptoMode.mode
+          || incomingMode.active !== current.cryptoMode.active
+          || incomingMode.reason !== current.cryptoMode.reason
+        );
+        const cryptoMode = modeChanged ? incomingMode! : current.cryptoMode;
 
         const fromServer: Record<string, number> = {};
         for (const [key, tick] of Object.entries(incoming)) {
@@ -299,14 +378,21 @@ export const useApp = create<AppState>((set, get) => ({
         const fiveMinute = { ...fiveMinuteChanges(next), ...fromServer };
         const now = Date.now();
         let quoteClock = current.quoteClock;
+        let turnover = current.turnover;
         if (!current.sortFrozen && now - lastSortAt >= current.sortEveryMs) {
           quoteClock += 1;
           lastSortAt = now;
+          const next: Record<string, number> = {};
+          for (const [key, tick] of Object.entries(ticks)) {
+            const v = tick?.extra?.turnover;
+            if (v != null) next[key] = Number(v);
+          }
+          turnover = next;
         }
         markSnapshot(Number(next.server_ts || 0), Object.keys(incoming).length, changed);
         if (changed || tickQuality !== current.tickQuality || sources !== current.sources
-          || quoteClock !== current.quoteClock) {
-          useApp.setState({ ticks, tickQuality, fiveMinute, sources, quoteClock });
+          || modeChanged || quoteClock !== current.quoteClock || turnover !== current.turnover) {
+          useApp.setState({ ticks, tickQuality, fiveMinute, sources, cryptoMode, quoteClock, turnover });
         }
       }
     });
@@ -326,7 +412,7 @@ export const useApp = create<AppState>((set, get) => ({
     set({ updown });
   },
   setManualOrder: (order) => {
-    localStorage.setItem(MANUAL_KEY, JSON.stringify(order));
+    writeJson(STORAGE_KEYS.watchOrder, order);
     set({ order, manual: true });
   },
   setSortEveryMs: (ms) => {
@@ -337,6 +423,120 @@ export const useApp = create<AppState>((set, get) => ({
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setAlertOpen: (alertOpen) => set({ alertOpen }),
   setAlertsOpen: (alertsOpen) => set({ alertsOpen }),
+  setHealthOpen: (healthOpen) => set({ healthOpen }),
+  setHealthPayload: (healthPayload) => set({ healthPayload }),
+  setTradingDockOpen: (tradingDockOpen) => set({ tradingDockOpen }),
+  openTradingDock: (symbol, side) => set({ tradingDockOpen: true, tradingDockSymbol: symbol ?? null, tradingDockSide: side ?? null }),
+  closeTradingDock: () => set({ tradingDockOpen: false, tradingDockSymbol: null, tradingDockSide: null }),
+  loadPaper: async () => {
+    try {
+      const [account, positions, orders] = await Promise.all([
+        fetchPaperAccount(),
+        fetchPaperPositions(),
+        fetchPaperOrders(),
+      ]);
+      set({ paperAccount: account, paperPositions: positions.positions || [], paperOrders: orders.orders || [] });
+    } catch {
+      /* keep previous state */
+    }
+  },
+  placePaperOrder: async (side, symbol, qty, type, price) => {
+    try {
+      const data = await placePaperOrder(side, symbol, qty, type, price);
+      if (data.ok) {
+        await get().loadPaper();
+      }
+      return data.order;
+    } catch {
+      return null;
+    }
+  },
+  cancelPaperOrder: async (id) => {
+    try {
+      await cancelPaperOrder(id);
+      await get().loadPaper();
+    } catch {
+      /* keep state */
+    }
+  },
+  closePaperPosition: async (symbol, qty) => {
+    try {
+      const data = await closePaperPosition(symbol, qty);
+      if (data.ok) {
+        await get().loadPaper();
+      }
+      return data.order;
+    } catch {
+      return null;
+    }
+  },
+  setPaperLeverage: async (leverage) => {
+    try {
+      await setPaperLeverage(leverage);
+      await get().loadPaper();
+    } catch {
+      /* keep state */
+    }
+  },
+  resetPaperAccount: async (balance, leverage) => {
+    try {
+      await resetPaperAccount(balance, leverage);
+      await get().loadPaper();
+    } catch {
+      /* keep state */
+    }
+  },
+
+  setTradingMode: (tradingMode) => set({ tradingMode }),
+  loadReal: async () => {
+    try {
+      const [status, account, positions, orders] = await Promise.all([
+        fetchRealStatus(),
+        fetchRealAccount(),
+        fetchRealPositions(),
+        fetchRealOrders(),
+      ]);
+      set({
+        realStatus: status,
+        realAccount: account.account,
+        realPositions: positions.positions || [],
+        realOrders: orders.orders || [],
+      });
+    } catch {
+      /* keep state */
+    }
+  },
+  placeRealOrder: async (side, symbol, qty, type, price) => {
+    try {
+      const data = await placeRealOrder(side, symbol, qty, type, price);
+      if (data.ok) {
+        await get().loadReal();
+      }
+      return data.order;
+    } catch {
+      return null;
+    }
+  },
+  cancelRealOrder: async (symbol, orderId) => {
+    try {
+      await cancelRealOrder(symbol, orderId);
+      await get().loadReal();
+    } catch {
+      /* keep state */
+    }
+  },
+  closeRealPosition: async (symbol) => {
+    try {
+      const data = await closeRealPosition(symbol);
+      if (data.ok) {
+        await get().loadReal();
+      }
+      return data.order;
+    } catch {
+      return null;
+    }
+  },
+
   setAlertDraft: (alertDraft) => set({ alertDraft }),
 
   loadAlerts: async () => {
@@ -347,7 +547,7 @@ export const useApp = create<AppState>((set, get) => ({
         const legacy = readAlerts();
         if (legacy.length) {
           for (const alert of legacy) await createAlert(alert);
-          localStorage.removeItem(ALERT_KEY);
+          localStorage.removeItem(STORAGE_KEYS.alerts);
           data = await fetchAlerts();
         }
       }
@@ -429,8 +629,8 @@ export function sortedWatchKeys(state: AppState): string[] {
     const ga = rank.get(groupFor(ia)) ?? 99;
     const gb = rank.get(groupFor(ib)) ?? 99;
     if (ga !== gb) return ga - gb;
-    const va = Number(state.ticks[a]?.extra?.turnover ?? -1);
-    const vb = Number(state.ticks[b]?.extra?.turnover ?? -1);
+    const va = Number(state.turnover[a] ?? -1);
+    const vb = Number(state.turnover[b] ?? -1);
     return vb - va;
   });
 }
@@ -447,6 +647,11 @@ export function fmtPct(x: number | null | undefined): string {
   if (x == null || !Number.isFinite(Number(x))) return "—";
   const n = Number(x);
   return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+}
+
+export function fmtQty(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(Number(n))) return "—";
+  return Math.abs(Number(n)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
 
 export function fmtCompact(x: number | null | undefined): string {

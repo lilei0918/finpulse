@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 启动 Tboard：优先使用 systemd 后端；否则临时启动后端，再打开独立 Electron 窗口。
+# 启动 FinPulse：优先使用 systemd 后端；否则临时启动后端，再打开独立 Electron 窗口。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

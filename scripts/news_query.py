@@ -28,7 +28,7 @@ def fmt_time(ts: int | None) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="查询 Tboard 本地个股资讯库")
+    ap = argparse.ArgumentParser(description="查询 FinPulse 本地个股资讯库")
     ap.add_argument("symbol", nargs="?", help="股票代码，如 NVDA / US.NVDA / NVDAUSDT.PERP")
     ap.add_argument("--days", type=int, default=200, help="回溯天数（默认 200，最大 400）")
     ap.add_argument("--limit", type=int, default=30, help="返回条数（默认 30，最大 500）")

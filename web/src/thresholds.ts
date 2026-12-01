@@ -1,3 +1,5 @@
+import { readJson } from "./storage";
+
 export type ChangeThresholds = [number, number, number, number];
 
 /** 4 档：加粗 / 左侧色条 / 增强背景 / 整行强调。可按市场覆盖。 */
@@ -16,13 +18,9 @@ let cached: Record<string, ChangeThresholds> | null = null;
 
 function configured(): Record<string, ChangeThresholds> {
   if (cached) return cached;
-  let value: Record<string, ChangeThresholds> = {};
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
-    if (raw && typeof raw === "object") value = raw;
-  } catch { /* ignore */ }
-  cached = value;
-  return value;
+  const raw = readJson<unknown>(KEY, {});
+  cached = raw && typeof raw === "object" ? (raw as Record<string, ChangeThresholds>) : {};
+  return cached;
 }
 
 export function thresholdsFor(market: string): ChangeThresholds {

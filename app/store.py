@@ -26,6 +26,18 @@ log = logging.getLogger(__name__)
 
 _PRICE_FIELDS = ("price", "change_pct", "bid", "ask", "volume")
 
+# 低优先级源（OKX）只有在高优先级源（Binance）静默超过该时长后才能接管，
+# 避免两个源同时在线时逐笔互相覆盖造成价格跳动。
+TAKEOVER_GRACE_MS = 5_000
+
+# 默认优先级：数字越小越优先。币安是主源，OKX 只在币安静默时补位。
+DEFAULT_SOURCE_RANK = {
+    "binance_futures": 0,
+    "binance_spot": 0,
+    "binance_tradifi": 0,
+    "okx": 1,
+}
+
 
 def now_ms() -> int:
     return int(time.time() * 1000)
@@ -44,11 +56,19 @@ class SnapshotStore:
         self._price_last_ts: dict[str, int] = {}
         # 时钟回拨会让历史不再按时间单调；此后必须和旧实现一样逐笔扫描。
         self._price_unsorted: dict[str, bool] = {}
+        # 数据源优先级（币安主源 / OKX 备用），由 failover 控制器调整。
+        self._source_rank: dict[str, int] = dict(DEFAULT_SOURCE_RANK)
+        # 当前加密行情来源状态，随快照下发给前端顶栏。
+        self.crypto_mode: dict[str, Any] = {
+            "mode": "auto", "active": "binance", "reason": "", "since": 0,
+        }
         self._version = 0
 
     # ---------------- 写入（线程安全）----------------
 
     def update_tick(self, tick: Tick) -> None:
+        now = now_ms()
+        has_price = any(getattr(tick, f) is not None for f in _PRICE_FIELDS)
         with self._lock:
             cur = self._ticks.get(tick.key)
             if cur is None:
@@ -61,8 +81,10 @@ class SnapshotStore:
                     session=tick.session or SESSION_247,
                 )
                 self._ticks[tick.key] = cur
+            elif has_price and tick.source != cur.source and not self._may_take_over(cur, tick, now):
+                # 币安仍在正常推价时，OKX 的轮询结果不能覆盖它。
+                return
 
-            has_price = any(getattr(tick, f) is not None for f in _PRICE_FIELDS)
             for f in _PRICE_FIELDS:
                 v = getattr(tick, f)
                 if v is not None:
@@ -74,12 +96,40 @@ class SnapshotStore:
             if tick.extra:
                 cur.extra.update(tick.extra)
             if has_price:
-                ts = now_ms()
+                # 记下"这一笔实际来自哪个源"，快照的 data_status 才会查对状态。
+                cur.source = tick.source
+                ts = now
                 cur.ts_recv = ts
                 if tick.ts_exchange is not None:
                     cur.ts_exchange = tick.ts_exchange
                 self._update_five_minute(cur, ts)
             self._version += 1
+
+    def _may_take_over(self, cur: Tick, tick: Tick, now: int) -> bool:
+        """判断低优先级源能否接管当前标的。
+
+        - 优先级更高（数字更小）→ 立即接管，币安一恢复就立刻切回。
+        - 优先级更低 → 只有当现有快照已经静默超过 TAKEOVER_GRACE_MS 才允许。
+        """
+        cur_rank = self._source_rank.get(cur.source, 100)
+        new_rank = self._source_rank.get(tick.source, 100)
+        if new_rank <= cur_rank:
+            return True
+        if not cur.ts_recv:
+            return True
+        return now - cur.ts_recv >= TAKEOVER_GRACE_MS
+
+    def set_source_rank(self, ranks: dict[str, int]) -> None:
+        with self._lock:
+            self._source_rank = dict(ranks)
+
+    def set_crypto_mode(self, mode: str, active: str, reason: str, since: int) -> None:
+        """只在真正变化时推进版本，避免空闲时每秒触发一次快照推送。"""
+        state = {"mode": mode, "active": active, "reason": reason, "since": since}
+        with self._lock:
+            if state != self.crypto_mode:
+                self.crypto_mode = state
+                self._version += 1
 
     def _update_five_minute(self, tick: Tick, ts: int) -> None:
         """维护最近 6 分钟价格，算出稳定的 5m 涨跌幅。
@@ -216,6 +266,27 @@ class SnapshotStore:
         with self._lock:
             return self._ticks.get(key)
 
+    def prices(self) -> dict[str, tuple[float, bool, bool]]:
+        """轻量读取：key → (price, stale, source_online)。
+
+        提醒引擎每秒都要读一次价格；`snapshot()` 会深拷贝全部标的、重算基差再转
+        dict，在这里是纯浪费。这里只做属性读取和阈值比较，不复制 extra。
+        """
+        now = now_ms()
+        out: dict[str, tuple[float, bool, bool]] = {}
+        with self._lock:
+            for key, t in self._ticks.items():
+                if t.price is None or not t.ts_recv:
+                    continue
+                status = self._sources.get(t.source)
+                online = True if status is None else bool(getattr(status, "connected", True))
+                closed = t.session == SESSION_CLOSED
+                stale = False
+                if not closed and online:
+                    stale = (now - t.ts_recv) > self._threshold_ms(t.market, t.session)
+                out[key] = (float(t.price), stale, online)
+        return out
+
     def has_symbol(self, source: str, symbol: str) -> bool:
         return any(
             it.source == source and it.symbol == symbol
@@ -276,6 +347,7 @@ class SnapshotStore:
                 for k, t in self._ticks.items()
             }
             sources = {k: v.to_dict() for k, v in self._sources.items()}
+            crypto_mode = dict(self.crypto_mode)
 
         self._compute_basis(ticks, now)
 
@@ -320,6 +392,7 @@ class SnapshotStore:
             "server_ts": now,
             "version": self._version,
             "sources": sources,
+            "crypto_mode": crypto_mode,
             "ticks": out_ticks,
         }
 

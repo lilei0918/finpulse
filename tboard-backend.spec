@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller onedir spec for the Tboard FastAPI backend.
+"""PyInstaller onedir spec for the FinPulse FastAPI backend.
 
 Build (Windows):
     uv run pyinstaller tboard-backend.spec --noconfirm --clean \

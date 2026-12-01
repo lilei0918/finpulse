@@ -312,29 +312,23 @@ class AlertEngine:
         })
 
     async def _tick(self) -> None:
-        snap = self.store.snapshot()
-        ts = int(snap.get("server_ts") or now_ms())
+        # 只需要价格与新鲜度：用轻量读取代替 snapshot()。
+        # snapshot() 会深拷贝全部标的、重算基差并转 dict，每秒做一次纯属浪费。
+        prices = self.store.prices()
+        ts = now_ms()
         cutoff = ts - 65 * 60_000
-        ticks = snap.get("ticks") or {}
-        for key, tick in ticks.items():
-            price = tick.get("price")
-            if price is None:
-                continue
-            try:
-                p = float(price)
-            except (TypeError, ValueError):
-                continue
-            self._append_price(key, ts, p, cutoff)
+        for key, (price, _stale, _online) in prices.items():
+            self._append_price(key, ts, price, cutoff)
 
         alerts = [a for a in list_alerts() if a.get("enabled")]
         for alert in alerts:
             key = alert.get("key")
-            tick = ticks.get(key)
-            if not tick or tick.get("price") is None:
+            entry = prices.get(key)
+            if entry is None:
                 continue
-            if tick.get("stale") or tick.get("data_status") in ("source_offline", "no_data"):
+            price, stale, online = entry
+            if stale or not online:
                 continue
-            price = float(tick["price"])
             if alert["kind"] == "price":
                 prev = self._last_price.get(key)
                 self._last_price[key] = price

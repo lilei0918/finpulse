@@ -47,12 +47,55 @@ export interface SourceStatus {
   name: string;
   connected: boolean;
   detail?: string;
+  last_msg_ts?: number | null;
+  error_count?: number;
+  reconnects?: number;
+  latency_ms?: number | null;
+  msg_count?: number;
+  bytes_received?: number;
+}
+
+export interface CryptoMode {
+  /** 用户意图：auto = 币安优先并自动回退，binance/okx = 手动固定 */
+  mode: "auto" | "binance" | "okx";
+  /** 当前实际供数的源 */
+  active: "binance" | "okx";
+  reason: string;
+  since: number;
+}
+
+export interface FailoverHistoryItem {
+  ts: number;
+  previous: string;
+  current: string;
+  reason: string;
+}
+
+export interface KlineCacheStats {
+  entries: number;
+  bars: number;
+  hits: number;
+  misses: number;
+  hit_rate: number;
+}
+
+export interface HealthPayload {
+  status: "ok" | "degraded";
+  server_ts: number;
+  uptime_ms: number;
+  sources: Record<string, SourceStatus>;
+  tick_count: number;
+  crypto_mode: CryptoMode;
+  failover_history: FailoverHistoryItem[];
+  kline_cache: KlineCacheStats;
+  websocket_clients: number;
 }
 
 export interface Snapshot {
   type: "snapshot";
   server_ts: number;
   sources: Record<string, SourceStatus>;
+  crypto_mode?: CryptoMode;
   ticks: Record<string, Tick>;
 }
 
@@ -123,6 +166,91 @@ export interface AlertDraft {
   key: string;
   threshold: number;
   dir: "above" | "below";
+}
+
+export interface PaperOrder {
+  id: string;
+  symbol: string;
+  side: "buy" | "sell";
+  order_type: "market" | "limit";
+  qty: number;
+  price: number | null;
+  status: "pending" | "filled" | "cancelled" | "rejected";
+  created_at: number;
+  filled_at: number | null;
+  filled_price: number | null;
+  reason: string;
+}
+
+export interface PaperPosition {
+  symbol: string;
+  qty: number;
+  side: "" | "buy" | "sell";
+  avg_price: number;
+  mark_price: number | null;
+  market_value: number | null;
+  unrealized_pnl: number | null;
+  realized_pnl: number;
+  margin: number;
+  leverage: number;
+}
+
+export interface PaperAccount {
+  balance: number;
+  available: number;
+  equity: number;
+  locked_margin: number;
+  market_value: number;
+  unrealized_pnl: number;
+  realized_pnl: number;
+  total_pnl: number;
+  initial_balance: number;
+  leverage: number;
+}
+
+export interface RealStatus {
+  ready: boolean;
+  mode: "testnet" | "real" | "real-readonly";
+  testnet: boolean;
+  real_trading: boolean;
+  base_url: string;
+}
+
+export interface RealAccount {
+  mode: RealStatus["mode"];
+  balance: number;
+  equity: number;
+  unrealized_pnl: number;
+  realized_pnl: number;
+  total_maint_margin: number;
+  total_margin_balance: number;
+  can_trade: boolean;
+}
+
+export interface RealOrder {
+  id: string;
+  symbol: string;
+  side: "buy" | "sell";
+  order_type: "market" | "limit" | string;
+  qty: number;
+  filled_qty: number;
+  price: number | null;
+  avg_price: number | null;
+  status: string;
+  created_at: number;
+  reduce_only: boolean;
+}
+
+export interface RealPosition {
+  symbol: string;
+  qty: number;
+  side: "buy" | "sell";
+  avg_price: number;
+  mark_price: number;
+  liquidation_price: number | null;
+  leverage: number;
+  unrealized_pnl: number;
+  notional: number;
 }
 
 export interface SearchItem {

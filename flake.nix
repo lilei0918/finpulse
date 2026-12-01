@@ -1,5 +1,5 @@
 {
-  description = "Tboard - 只读行情看板 (NixOS + uv + FastAPI + Wayland)";
+  description = "FinPulse - 跨市场行情终端 (NixOS + uv + FastAPI + Wayland)";
 
   inputs = {
     # 固定 nixpkgs：flake.lock 提交到仓库后即为锁定版本
@@ -30,7 +30,7 @@
 
             shellHook = ''
               export LD_LIBRARY_PATH="${pkgs.stdenv.cc.cc.lib}/lib:$LD_LIBRARY_PATH"
-              echo "✓ Tboard 开发环境"
+              echo "✓ FinPulse 开发环境"
               echo "  首次:  uv sync                      # 安装 Python 依赖"
               echo "  探测:  uv run python scripts/probe_binance.py"
               echo "         uv run python scripts/probe_longbridge.py"
