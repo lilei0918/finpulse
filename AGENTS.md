@@ -152,7 +152,7 @@ cd web && ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build
   `/nix/store/rq1vg974qcxzb9dazz9dbq2qm72r9fa4-git-2.55.0/bin/git`
 - Node：`node` 可用（22.x），TS 测试走 `tsc` 编译 + `node --test`
 - 无 TA-Lib（需 C 库），不作为阻塞项
-- 后端端口 8765，systemd 用户服务 `tboard-backend.service`
+- 后端端口 8765，systemd 用户服务 `finpulse-backend.service`
 
 ---
 

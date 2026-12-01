@@ -10,6 +10,7 @@ ExecStart=/home/lilei/Documents/finpulse/.venv/bin/uvicorn app.main:app --host 1
 Restart=on-failure
 RestartSec=3
 Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/home/lilei/Documents/finpulse/.env
 
 [Install]
 WantedBy=default.target
