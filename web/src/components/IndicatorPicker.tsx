@@ -20,7 +20,7 @@ const OVERLAY_ADDS: { label: string; make: () => OverlayConfig }[] = [
   { label: "EMA9", make: () => ({ id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true }) },
   { label: "EMA21", make: () => ({ id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true }) },
   { label: "EMA50", make: () => ({ id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true }) },
-  { label: "VWAP", make: () => ({ id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true }) },
+  { label: "VWAP", make: () => ({ id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", market: "crypto", color: COLORS.vwap, visible: true }) },
   { label: "BOS", make: () => ({ id: "bos", name: "bos", color: "#f2683c", visible: true }) },
   { label: "CHoCH", make: () => ({ id: "choch", name: "choch", color: "#8f6bff", visible: true }) },
   { label: "FVG", make: () => ({ id: "fvg", name: "fvg", color: "#2fd0a8", visible: true }) },
@@ -245,7 +245,6 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                       updateOverlay(editing.id, { market: e.target.value })
                     }
                   >
-                    <option value="">自动（day_utc）</option>
                     <option value="crypto">加密 24/7</option>
                     <option value="us">美股</option>
                     <option value="hk">港股</option>

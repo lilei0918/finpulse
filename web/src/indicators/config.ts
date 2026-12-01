@@ -61,7 +61,7 @@ export const DEFAULT_ANALYSIS: ChartIndicatorConfig = {
     { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
     { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
     { id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true },
-    { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true },
+    { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", market: "crypto", color: COLORS.vwap, visible: true },
   ],
   panes: [{ id: "rsi-14", name: "rsi", period: 14, flatMode: "finpulse", color: COLORS.rsi, visible: true }],
 };
@@ -99,7 +99,7 @@ export const PRESETS: Preset[] = [
         { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
         { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
         { id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true },
-        { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true },
+        { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", market: "crypto", color: COLORS.vwap, visible: true },
       ],
       panes: [
         { id: "rsi-14", name: "rsi", period: 14, color: COLORS.rsi, visible: true },
@@ -126,7 +126,7 @@ export const PRESETS: Preset[] = [
       overlays: [
         { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
         { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
-        { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true },
+        { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", market: "crypto", color: COLORS.vwap, visible: true },
       ],
       panes: [
         { id: "oi", name: "oi", color: COLORS.oi, visible: true },

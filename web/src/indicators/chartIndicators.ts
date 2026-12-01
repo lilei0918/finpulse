@@ -53,8 +53,9 @@ const LAYOUTS: PaneLayout[] = [
   },
 ];
 
-function toTime(ts: number): UTCTimestamp {
-  return Math.floor(ts / 1000) as UTCTimestamp;
+function toTime(tsSeconds: number): UTCTimestamp {
+  // ChartCandle.time 已是 Unix 秒级时间戳，与 lightweight-charts 的 UTCTimestamp 一致。
+  return Math.floor(tsSeconds) as UTCTimestamp;
 }
 
 function asIndicatorCandle(candle: ChartCandle) {
