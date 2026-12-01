@@ -253,3 +253,14 @@ async def test_new_listing_gets_history_from_previous_month_dailies():
     assert rows
     loaded_days = sorted(p[2] for p in cache.loaded_parts if p[1] == "daily")
     assert "2026-11-17" in loaded_days and "2026-11-30" in loaded_days
+
+
+def test_low_interval_archive_covers_default_limit():
+    """1m/3m/5m 没有月包，日文件窗口必须覆盖默认 5000 根。"""
+    today = date(2026, 12, 2)
+    for interval, expected_days in [("1m", 5), ("3m", 11), ("5m", 18)]:
+        parts = fk.archive_parts(interval, today)
+        assert all(p[1] == "daily" for p in parts)
+        assert len(parts) == expected_days
+        assert parts[0] == (interval, "daily", "2026-12-01")
+        assert parts[-1] == (interval, "daily", (today - fk.DAY * expected_days).isoformat())

@@ -51,9 +51,11 @@ def group_days(rows: list, interval: str) -> list:
 
 
 def archive_parts(interval: str, today: date):
-    # 1m/3m/5m 用最近 3 个日文件即可覆盖默认 5000 根。
+    # 1m/3m/5m 没有月包，只能用日文件；至少覆盖默认 5000 根。
+    # 1m≈5 天、3m≈11 天、5m≈18 天，给实时流留足历史底座。
     if interval in {"1m", "3m", "5m"}:
-        return [(interval, "daily", (today - DAY * i).isoformat()) for i in range(1, 4)]
+        days = {"1m": 5, "3m": 11, "5m": 18}[interval]
+        return [(interval, "daily", (today - DAY * i).isoformat()) for i in range(1, days + 1)]
     month = today.replace(day=1)
     if interval in {"1d", "3d", "1w", "1M", "1y"}:
         source_interval = "1d"
