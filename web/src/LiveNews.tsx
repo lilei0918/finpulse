@@ -68,6 +68,9 @@ export function LiveNews() {
   }, [items, filter]);
   const connected = oneConnected || eqnConnected;
   const error = [oneError, eqnError].filter(Boolean).join(" · ");
+  const latestTime = shown[0]?.ts ? new Date(shown[0].ts).toLocaleTimeString("zh-CN", {
+    hour12: false, hour: "2-digit", minute: "2-digit",
+  }) : "";
   const virtualizer = useVirtualizer({
     count: shown.length,
     getScrollElement: () => listRef.current,
@@ -82,7 +85,7 @@ export function LiveNews() {
   return (
     <aside className="live-news">
       <div className="live-news-head">
-        <div className="live-news-title"><Radio size={11} /> 实时资讯 <span>{items.length}</span></div>
+        <div className="live-news-title"><Radio size={11} /> 实时资讯 <span>{items.length}</span>{latestTime && <em className="news-updated">更新 {latestTime}</em>}</div>
         <div className="live-news-sources">
           <span className={`ln-src ${oneConnected ? "on" : "off"}`} title={`1ms.news ${oneConnected ? "已连接" : oneError || "未连接"}`}>1ms</span>
           <span className={`ln-src ${eqnConnected ? "on" : "off"}`} title={`EquationNews ${eqnConnected ? "已连接" : eqnError || "未连接"}`}>EQN</span>
