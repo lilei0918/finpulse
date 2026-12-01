@@ -12,13 +12,17 @@ export const DEFAULT_THRESHOLDS: Record<string, ChangeThresholds> = {
 
 const KEY = "finpulse_thresholds_v1";
 
+let cached: Record<string, ChangeThresholds> | null = null;
+
 function configured(): Record<string, ChangeThresholds> {
+  if (cached) return cached;
+  let value: Record<string, ChangeThresholds> = {};
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
-    return raw && typeof raw === "object" ? raw : {};
-  } catch {
-    return {};
-  }
+    if (raw && typeof raw === "object") value = raw;
+  } catch { /* ignore */ }
+  cached = value;
+  return value;
 }
 
 export function thresholdsFor(market: string): ChangeThresholds {
