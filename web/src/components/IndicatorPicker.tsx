@@ -1,6 +1,6 @@
-/** 指标选择与管理弹层。 */
+/** 指标选择与管理弹层（支持参数编辑）。 */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   COLORS, MAX_PANES, PRESETS, clone,
   overlayLabel, paneLabel,
@@ -21,6 +21,9 @@ const OVERLAY_ADDS: { label: string; make: () => OverlayConfig }[] = [
   { label: "EMA21", make: () => ({ id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true }) },
   { label: "EMA50", make: () => ({ id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true }) },
   { label: "VWAP", make: () => ({ id: "vwap-day", name: "vwap", mode: "day_utc", color: COLORS.vwap, visible: true }) },
+  { label: "BOS", make: () => ({ id: "bos", name: "bos", color: "#f2683c", visible: true }) },
+  { label: "CHoCH", make: () => ({ id: "choch", name: "choch", color: "#8f6bff", visible: true }) },
+  { label: "FVG", make: () => ({ id: "fvg", name: "fvg", color: "#2fd0a8", visible: true }) },
 ];
 
 const PANE_ADDS: { label: string; make: () => PaneConfig }[] = [
@@ -31,6 +34,7 @@ const PANE_ADDS: { label: string; make: () => PaneConfig }[] = [
 ];
 
 export function IndicatorPicker({ config, onChange, onClose }: Props) {
+  const [editingId, setEditingId] = useState<string | null>(null);
   const overlayIds = useMemo(() => new Set(config.overlays.map((o) => o.id)), [config.overlays]);
   const paneIds = useMemo(() => new Set(config.panes.map((p) => p.id)), [config.panes]);
 
@@ -46,6 +50,23 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
     onChange({ ...config, panes: [...config.panes, item] });
   };
 
+  const updateOverlay = (id: string, patch: Partial<OverlayConfig>) => {
+    onChange({
+      ...config,
+      overlays: config.overlays.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+    });
+  };
+
+  const updatePane = (id: string, patch: Partial<PaneConfig>) => {
+    onChange({
+      ...config,
+      panes: config.panes.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    });
+  };
+
+  const allItems: (OverlayConfig | PaneConfig)[] = [...config.overlays, ...config.panes];
+  const editing = allItems.find((item) => item.id === editingId) ?? null;
+
   return (
     <div className="ind-backdrop" role="dialog" aria-label="指标管理" onClick={onClose}>
       <div className="ind-picker" onClick={(e) => e.stopPropagation()}>
@@ -59,7 +80,7 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
           <h4>组合模板</h4>
           <div className="ind-chips">
             {PRESETS.map((preset) => (
-              <button key={preset.id} onClick={() => onChange(preset.build())}>{preset.label}</button>
+              <button key={preset.id} onClick={() => { onChange(preset.build()); setEditingId(null); }}>{preset.label}</button>
             ))}
           </div>
         </section>
@@ -73,11 +94,13 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                 <button
                   className="ind-chip-name"
                   style={{ color: overlay.visible ? overlay.color : undefined }}
-                  onClick={() => onChange({
-                    ...config,
-                    overlays: config.overlays.map((o) => o.id === overlay.id ? { ...o, visible: !o.visible } : o),
-                  })}
+                  onClick={() => setEditingId(overlay.id)}
                 >{overlayLabel(overlay)}</button>
+                <button
+                  className="ind-chip-toggle"
+                  aria-label={`切换 ${overlayLabel(overlay)} 显示`}
+                  onClick={() => updateOverlay(overlay.id, { visible: !overlay.visible })}
+                >{overlay.visible ? "👁" : "—"}</button>
                 <button
                   className="ind-chip-remove"
                   aria-label={`移除 ${overlayLabel(overlay)}`}
@@ -104,11 +127,13 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                 <button
                   className="ind-chip-name"
                   style={{ color: pane.visible ? pane.color : undefined }}
-                  onClick={() => onChange({
-                    ...config,
-                    panes: config.panes.map((p) => p.id === pane.id ? { ...p, visible: !p.visible } : p),
-                  })}
+                  onClick={() => setEditingId(pane.id)}
                 >{paneLabel(pane)}</button>
+                <button
+                  className="ind-chip-toggle"
+                  aria-label={`切换 ${paneLabel(pane)} 显示`}
+                  onClick={() => updatePane(pane.id, { visible: !pane.visible })}
+                >{pane.visible ? "👁" : "—"}</button>
                 <button
                   className="ind-chip-remove"
                   aria-label={`移除 ${paneLabel(pane)}`}
@@ -128,8 +153,60 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
           </div>
         </section>
 
+        {editing && (
+          <section className="ind-editor">
+            <h4>编辑 {"period" in editing ? overlayLabel(editing as OverlayConfig) : paneLabel(editing as PaneConfig)}</h4>
+            <div className="ind-fields">
+              <label>
+                颜色
+                <input
+                  type="color"
+                  value={editing.color}
+                  onChange={(e) =>
+                    "period" in editing
+                      ? updateOverlay(editing.id, { color: e.target.value })
+                      : updatePane(editing.id, { color: e.target.value })
+                  }
+                />
+              </label>
+              {"period" in editing && editing.name !== "bos" && editing.name !== "choch" && editing.name !== "fvg" && (
+                <label>
+                  周期
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={editing.period ?? ""}
+                    onChange={(e) => {
+                      const period = parseInt(e.target.value, 10);
+                      if (Number.isNaN(period)) return;
+                      updateOverlay(editing.id, { period, id: `${editing.name}-${period}` });
+                    }}
+                  />
+                </label>
+              )}
+              {"mode" in editing && editing.mode !== undefined && (
+                <label>
+                  模式
+                  <select
+                    value={editing.mode}
+                    onChange={(e) =>
+                      updateOverlay(editing.id, { mode: e.target.value, id: `${editing.name}-${e.target.value}` })
+                    }
+                  >
+                    <option value="day_utc">日 UTC</option>
+                    <option value="session">交易时段</option>
+                    <option value="week_utc">周 UTC</option>
+                    <option value="anchored">锚定</option>
+                  </select>
+                </label>
+              )}
+            </div>
+          </section>
+        )}
+
         <footer>
-          <button className="mini" onClick={() => onChange(clone({ overlays: [], panes: [] }))}>清空</button>
+          <button className="mini" onClick={() => { onChange(clone({ overlays: [], panes: [] })); setEditingId(null); }}>清空</button>
         </footer>
       </div>
     </div>

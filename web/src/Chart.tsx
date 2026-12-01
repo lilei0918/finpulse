@@ -216,7 +216,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const [latest, setLatest] = useState<Candle | null>(null);
   const [hovered, setHovered] = useState<Candle | null>(null);
   const [indicatorConfig, setIndicatorConfig] = useState<ChartIndicatorConfig>(
-    () => loadConfig(slot, item.key, mode),
+    () => loadConfig(slot, item.key, mode, interval),
   );
   const [indicatorValues, setIndicatorValues] = useState<Record<string, number | null>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -230,8 +230,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   }, [indicatorConfig, interval]);
 
   useEffect(() => {
-    saveConfig(slot, item.key, indicatorConfig);
-  }, [slot, item.key, indicatorConfig]);
+    saveConfig(slot, item.key, mode, interval, indicatorConfig);
+  }, [slot, item.key, mode, interval, indicatorConfig]);
 
   const hasOiPane = indicatorConfig.panes.some((pane) => pane.name === "oi");
   useEffect(() => {

@@ -6,29 +6,75 @@
  * 不能用 0 或涨跌颜色伪造。
  */
 
-export interface CvdInput {
-  volume: number;
-  quoteVolume?: number | null;
-  takerBuyBase?: number | null;
-  takerBuyQuote?: number | null;
-}
+import { Indicator } from "../base";
+import type { Candle } from "../types";
 
 export type CvdBasis = "base" | "quote";
 
-export function deltaOf(candle: CvdInput, basis: CvdBasis = "base"): number | null {
+export function deltaOf(candle: Candle, basis: CvdBasis = "base"): number | null {
   const taker = basis === "quote" ? candle.takerBuyQuote : candle.takerBuyBase;
   const total = basis === "quote" ? candle.quoteVolume : candle.volume;
   if (taker == null || total == null) return null;
   return 2 * taker - total;
 }
 
-export function cvdSeries(candles: CvdInput[], basis: CvdBasis = "base"): (number | null)[] {
+export function cvdSeries(candles: Candle[], basis: CvdBasis = "base"): (number | null)[] {
   let cumulative = 0;
   return candles.map((candle) => {
     const delta = deltaOf(candle, basis);
-    // 数据缺失：该根不参与累计，输出 null（不是 0，也不是沿用旧值）
     if (delta === null) return null;
     cumulative += delta;
     return cumulative;
   });
+}
+
+export class CVD extends Indicator {
+  readonly name = "cvd";
+  readonly version = 1;
+  private basis: CvdBasis;
+  private cumulative = 0;
+
+  constructor(params: Record<string, unknown> = {}, intervalMs?: number) {
+    super(params, intervalMs);
+    this.basis = (params.basis as CvdBasis) || "base";
+    if (this.basis !== "base" && this.basis !== "quote") {
+      throw new Error("basis must be base or quote");
+    }
+  }
+
+  protected initialState(): unknown {
+    return null;
+  }
+
+  protected step(_state: unknown, candle: Candle): [unknown, number | null] {
+    const delta = deltaOf(candle, this.basis);
+    if (delta === null) return [null, null];
+    this.cumulative += delta;
+    return [null, this.cumulative];
+  }
+
+  reset(): void {
+    super.reset();
+    this.cumulative = 0;
+  }
+
+  applyCorrection(candles: Candle[]): (number | null)[] {
+    const values = cvdSeries(candles, this.basis);
+    // @ts-expect-error 访问私有字段以重建状态
+    this.series = values.slice();
+    // @ts-expect-error
+    this.times = candles.map((c) => c.ts);
+    this.cumulative = values.reduceRight((acc, v) => (v != null ? v : acc), 0) ?? 0;
+    // @ts-expect-error
+    this.confirmedTs = this.times.length ? this.times[this.times.length - 1] : null;
+    // @ts-expect-error
+    this.confirmedCandle = this.times.length ? candles[candles.length - 1] : null;
+    // @ts-expect-error
+    this.provisionalTs = null;
+    // @ts-expect-error
+    this.provisionalValue = null;
+    // @ts-expect-error
+    this.revisionCount += 1;
+    return values;
+  }
 }

@@ -5,6 +5,7 @@ import { RSI } from "./compute/momentum";
 import { ATR, ATRPercent } from "./compute/volatility";
 import { RVOL, VolumeMA } from "./compute/volume";
 import { VWAP, type VwapOptions } from "./compute/vwap";
+import { CVD } from "./compute/cvd";
 import { BOS, CHoCH, FVG, SwingHigh, SwingLow } from "./compute/structure";
 import type { Indicator } from "./base";
 
@@ -20,7 +21,7 @@ export type Capability =
 export interface ParamSpec {
   name: string;
   label: string;
-  type: "int" | "enum";
+  type: "int" | "enum" | "choice";
   default: number | string;
   min?: number;
   max?: number;
@@ -96,6 +97,14 @@ export const REGISTRY: Record<string, RegistryEntry> = {
     params: [{ name: "period", label: "周期", type: "int", default: 20, min: 2, max: 500 }],
     implemented: true,
     build: (p, i) => new RVOL(Number(p.period ?? 20), i),
+  },
+  cvd: {
+    name: "cvd",
+    label: "CVD",
+    category: "derivatives",
+    params: [{ name: "basis", label: "口径", type: "choice", default: "base", options: ["base", "quote"] }],
+    implemented: true,
+    build: (p, i) => new CVD(p, i),
   },
   swing_high: {
     name: "swing_high",

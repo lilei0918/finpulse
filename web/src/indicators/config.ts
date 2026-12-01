@@ -1,6 +1,6 @@
 /** 指标配置：默认值、预设、持久化与旧版 MA 迁移。 */
 
-export type OverlayName = "sma" | "ema" | "vwap";
+export type OverlayName = "sma" | "ema" | "vwap" | "swing_high" | "swing_low" | "bos" | "choch" | "fvg";
 export type PaneName = "rsi" | "atr" | "cvd" | "oi";
 
 export interface OverlayConfig {
@@ -16,6 +16,8 @@ export interface PaneConfig {
   id: string;
   name: PaneName;
   period?: number;
+  mode?: string;
+  basis?: string;
   color: string;
   visible: boolean;
 }
@@ -156,22 +158,42 @@ function writeStore(store: Store): void {
   }
 }
 
-export function configKey(slot: number, symbol: string): string {
-  return `slot${slot}:${symbol}`;
+export function configKey(slot: number, symbol: string, mode: "monitor" | "analysis", interval: string): string {
+  return `slot${slot}:${mode}:${interval}:${symbol}`;
 }
 
-export function loadConfig(slot: number, symbol: string, mode: "monitor" | "analysis"): ChartIndicatorConfig {
+export function loadConfig(
+  slot: number,
+  symbol: string,
+  mode: "monitor" | "analysis",
+  interval: string,
+): ChartIndicatorConfig {
   const store = readStore();
-  const saved = store[configKey(slot, symbol)];
+  const key = configKey(slot, symbol, mode, interval);
+  let saved = store[key];
+  // 迁移旧版 key（不含 mode/interval）
+  if (!saved) {
+    const legacyKey = `slot${slot}:${symbol}`;
+    saved = store[legacyKey];
+    if (saved && Array.isArray(saved.overlays) && Array.isArray(saved.panes)) {
+      writeStore({ ...store, [key]: saved });
+    }
+  }
   if (saved && Array.isArray(saved.overlays) && Array.isArray(saved.panes)) {
     return clone(saved);
   }
   return clone(mode === "analysis" ? DEFAULT_ANALYSIS : DEFAULT_MONITOR);
 }
 
-export function saveConfig(slot: number, symbol: string, cfg: ChartIndicatorConfig): void {
+export function saveConfig(
+  slot: number,
+  symbol: string,
+  mode: "monitor" | "analysis",
+  interval: string,
+  cfg: ChartIndicatorConfig,
+): void {
   const store = readStore();
-  store[configKey(slot, symbol)] = clone(cfg);
+  store[configKey(slot, symbol, mode, interval)] = clone(cfg);
   writeStore(store);
 }
 
@@ -196,6 +218,11 @@ export function migrateLegacyMa(maEnabled: Record<string, boolean>): OverlayConf
 
 export function overlayLabel(o: OverlayConfig): string {
   if (o.name === "vwap") return `VWAP ${o.mode ?? "day_utc"}`;
+  if (o.name === "bos") return "BOS";
+  if (o.name === "choch") return "CHoCH";
+  if (o.name === "fvg") return "FVG";
+  if (o.name === "swing_high") return "Swing High";
+  if (o.name === "swing_low") return "Swing Low";
   return `${o.name.toUpperCase()}${o.period ?? ""}`;
 }
 

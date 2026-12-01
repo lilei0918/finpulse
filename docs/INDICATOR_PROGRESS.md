@@ -1,7 +1,7 @@
 # 指标系统开发进度
 
-最后更新：2026-12-02 07:05
-当前阶段：I2（指标 UI 与图表集成）
+最后更新：2026-12-02 07:50
+当前阶段：I2 / I3 / I4 / I5 并行收尾
 工作模式：Autonomous Development Mode（见 `AGENTS.md`）
 
 ---
@@ -18,12 +18,12 @@
 |---|---|---|
 | ✅ | I0 源码审计与设计 | `docs/INDICATOR_AUDIT.md`、`docs/INDICATOR_DESIGN.md`（已按审核修订） |
 | ✅ | I1 基础指标引擎 | SMA/EMA/RSI/ATR/VolumeMA/VWAP/RVOL 双实现 + fixture + 测试 |
-| 🔄 | I1 遗留修复 | 归档 taker 列截断、VWAP 交易日历与标准差带、RSI 兼容模式 |
+| 🔄 | I1 遗留修复 | 归档 taker 列截断 ✅；VWAP 交易日历与标准差带、RSI 兼容模式待做 |
 | ⛔ | v5 spike | 环境无浏览器/Electron 截图，无法做可视化验证 → 保留 v4，采用方案 A（已记录） |
-| 🟡 | I2 指标 UI | 选择器、图例、副图、预设、持久化已完成；参数编辑与多周期配置待做 |
-| ⬜ | I3 衍生品 | OI / CVD / Liquidation / Funding / Premium + SQLite 采集 |
-| ⬜ | I4 SMC | Swing / BOS / CHoCH / FVG（防未来数据） |
-| ⬜ | I5 Snapshot + Event | `/api/indicators/snapshot`、事件去重与冷却 |
+| 🟡 | I2 指标 UI | 选择器、图例、副图、预设、持久化、参数编辑、多周期配置、结构指标覆盖已完成；状态栏待做 |
+| ✅ | I3 衍生品 | OI / Funding / Liquidation + SQLite 采集；CVD K 线口径双实现 |
+| ✅ | I4 SMC | Swing / BOS / CHoCH / FVG（Python + TS，防未来数据） |
+| ✅ | I5 Snapshot + Event | `/api/indicators/snapshot` 含 state/events、`/api/indicators/events`、事件去重与冷却 |
 | ⬜ | I6 回归与交付 | 性能回归、长稳、跨平台、最终报告 |
 
 ---
@@ -76,8 +76,8 @@
 | VWAP `session` 模式无交易日历 | 待修（I1 遗留） |
 | VWAP 标准差带未输出 | 待修 |
 | 无 TA-Lib | 不阻塞，用独立参考实现 |
-| `/api/indicators/*` 未实现 | 待做（I2/I3） |
-| 指标 UI 未实现 | 待做（I2） |
+| `/api/indicators/*` | ✅ 已实现 meta/series/snapshot/events |
+| 指标 UI | 🟡 主图/副图/选择器/参数编辑已实现；状态栏 funding/rvol/premium 待做 |
 
 ---
 
@@ -105,16 +105,15 @@
 
 ## 9. 下一项任务
 
-1. SMC：Swing / BOS / CHoCH / FVG（Python + TS，防未来数据）。
-2. Indicator Event Engine（事件去重 + 冷却）与 Snapshot 完善。
-3. 指标参数编辑 UI、多周期独立配置。
-4. 后端 CVD 快照（K 线口径）。
+1. 状态栏：Funding Rate / RVOL / Premium（接入 snapshot）。
+2. VWAP 交易日历与标准差带。
+3. RSI TA-Lib 兼容模式开关。
+4. 最终回归：性能、长稳、文档（INDICATOR_FINAL_REPORT.md）。
 
 ## 10. 本轮新增
 
-- `app/derivatives.py`：OI / Funding / 强平采集 + SQLite（WAL、保留期、覆盖率）。
-- `app/main.py`：`/api/indicators/{meta,series,snapshot}`、`/api/derivatives/{status,oi,funding,liquidation}`。
-- `app/sources/futures_klines.py`：归档解析保留 12 列（taker 列不再丢失）。
-- 前端：`indicators/config.ts`（默认值/预设/持久化/旧 MA 迁移）、`chartIndicators.ts`（覆盖线 + 2 个副图分区）、`compute/cvd.ts`、`components/IndicatorPicker.tsx`；`Chart.tsx` 接入指标层并移除硬编码 MA。
-- 系统服务：`~/.config/systemd/user/tboard-backend.service` 重建，指向 `Documents/finpulse` 并 enable。
-- 实测：`/api/indicators/series?symbol=BTCUSDT` 返回 ema/rsi/vwap；OI 回补 17,000 行，Funding 68 行，强平实时采集。
+- `app/indicators/cvd.py` + `web/src/indicators/compute/cvd.ts`：K 线口径 CVD（base/quote），缺失值 null。
+- `app/indicators/events.py`：事件引擎 + cooldown + state 汇总；`main.py` snapshot 返回 state/events，新增 `/api/indicators/events`。
+- `app/indicators/__init__.py` / `engine.py`：导出 EventEngine，修正指标 label（`vwap:day_utc`、`cvd:base`）。
+- 前端：`config.ts` 支持多周期/模式独立 key + 旧 key 迁移；`IndicatorPicker.tsx` 支持参数编辑（周期/模式/颜色）与结构指标添加；`chartIndicators.ts` 改用 registry CVD 实例，支持结构覆盖线渲染。
+- 实测 snapshot：返回 EMA/RSI/VWAP/RVOL/BOS/CHoCH/FVG/CVD，触发 FVG_CREATED / LIQUIDATION_SPIKE 事件。

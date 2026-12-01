@@ -12,7 +12,7 @@
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { REGISTRY } from "./registry";
 import type { Indicator } from "./base";
-import { cvdSeries, deltaOf } from "./compute/cvd";
+
 import type { ChartIndicatorConfig, OverlayConfig, PaneConfig } from "./config";
 import { paneLabel, overlayLabel } from "./config";
 
@@ -65,6 +65,9 @@ function asIndicatorCandle(candle: ChartCandle) {
     low: candle.low,
     close: candle.close,
     volume: candle.volume,
+    quoteVolume: candle.quoteVolume,
+    takerBuyBase: candle.takerBuyBase,
+    takerBuyQuote: candle.takerBuyQuote,
   };
 }
 
@@ -75,8 +78,6 @@ export class ChartIndicatorLayer {
   private overlaySeries = new Map<string, ISeriesApi<"Line">>();
   private paneSeries = new Map<string, ISeriesApi<"Line">>();
   private instances = new Map<string, Indicator>();
-  private cvdDeltas: (number | null)[] = [];
-  private cvdValues: (number | null)[] = [];
   private oiPoints: OiPoint[] = [];
   private intervalMs?: number;
 
@@ -99,8 +100,6 @@ export class ChartIndicatorLayer {
 
   setData(candles: ChartCandle[]): void {
     this.candles = candles;
-    this.cvdDeltas = candles.map((candle) => deltaOf(candle));
-    this.cvdValues = this.cumulative(this.cvdDeltas);
 
     for (const overlay of this.config.overlays) {
       const series = this.overlaySeries.get(overlay.id);
@@ -131,22 +130,10 @@ export class ChartIndicatorLayer {
       if (result.value !== null) series.update({ time, value: result.value });
     }
 
-    // CVD 增量：只更新最后一根的 delta，再重算累计（O(n)，5000 根 < 0.1ms）
-    if (this.config.panes.some((p) => p.name === "cvd")) {
-      const delta = deltaOf(candle);
-      if (replacing) this.cvdDeltas[this.cvdDeltas.length - 1] = delta;
-      else this.cvdDeltas.push(delta);
-      this.cvdValues = this.cumulative(this.cvdDeltas);
-    }
-
     for (const pane of this.config.panes) {
       const series = this.paneSeries.get(pane.id);
       if (!series) continue;
-      if (pane.name === "cvd") {
-        const value = this.cvdValues[this.cvdValues.length - 1];
-        if (value !== null && value !== undefined) series.update({ time, value });
-        continue;
-      }
+      if (pane.name === "oi") continue;
       const instance = this.instances.get(pane.id);
       if (!instance) continue;
       const result = instance.update(asIndicatorCandle(candle), true);
@@ -169,9 +156,7 @@ export class ChartIndicatorLayer {
       out[overlay.id] = this.instances.get(overlay.id)?.getLatest() ?? null;
     }
     for (const pane of this.config.panes) {
-      out[pane.id] = pane.name === "cvd"
-        ? (this.cvdValues[this.cvdValues.length - 1] ?? null)
-        : (this.instances.get(pane.id)?.getLatest() ?? null);
+      out[pane.id] = this.instances.get(pane.id)?.getLatest() ?? null;
     }
     return out;
   }
@@ -253,8 +238,8 @@ export class ChartIndicatorLayer {
         this.paneSeries.set(pane.id, series);
       }
       this.paneSeries.get(pane.id)?.applyOptions({ color: pane.color, visible: pane.visible });
-      if (pane.name !== "cvd" && pane.name !== "oi") {
-        this.ensureInstance(pane.id, pane.name, pane.period);
+      if (pane.name !== "oi") {
+        this.ensureInstance(pane.id, pane.name, pane.period, pane.mode);
       }
       this.chart.priceScale(scaleId).applyOptions({
         autoScale: true,
@@ -264,18 +249,19 @@ export class ChartIndicatorLayer {
     });
   }
 
-  private ensureInstance(id: string, name: string, period?: number, mode?: string): void {
+  private ensureInstance(id: string, name: string, period?: number, mode?: string, basis?: string): void {
     const entry = REGISTRY[name];
     if (!entry) {
       this.instances.delete(id);
       return;
     }
     const existing = this.instances.get(id);
-    const signature = `${name}:${period ?? ""}:${mode ?? ""}`;
+    const signature = `${name}:${period ?? ""}:${mode ?? ""}:${basis ?? ""}`;
     if (existing && (existing as unknown as { __sig?: string }).__sig === signature) return;
     const params: Record<string, unknown> = {};
     if (period !== undefined) params.period = period;
     if (mode !== undefined) params.mode = mode;
+    if (basis !== undefined) params.basis = basis;
     const indicator = entry.build(params, this.intervalMs);
     (indicator as unknown as { __sig?: string }).__sig = signature;
     this.instances.set(id, indicator);
@@ -329,15 +315,6 @@ export class ChartIndicatorLayer {
         }
         if (lastValue !== null) out.push({ time: toTime(candle.time), value: lastValue });
       }
-      return out;
-    }
-    if (pane.name === "cvd") {
-      const out: { time: UTCTimestamp; value: number }[] = [];
-      this.candles.forEach((candle, i) => {
-        const value = this.cvdValues[i];
-        if (value === null || value === undefined) return;
-        out.push({ time: toTime(candle.time), value });
-      });
       return out;
     }
     const instance = this.instances.get(pane.id);
