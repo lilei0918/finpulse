@@ -197,10 +197,32 @@ class FuturesKlines:
 
     @staticmethod
     def _parse(content: bytes) -> list:
+        """解析归档 CSV。
+
+        币安归档为 12 列：
+        0 开盘时间、1-4 OHLC、5 成交量、6 收盘时间、7 成交额、
+        8 成交笔数、9 主动买入基础币量、10 主动买入计价币量、11 忽略。
+
+        早期实现截断到 6 列，导致归档路径拿不到主动买卖量，
+        CVD 只能用 0 填充——这是错误数据。这里保留全部列，
+        缺失列补 None（不是 0），由上层区分「真实 0」与「缺失」。
+        """
+        rows: list = []
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             with archive.open(archive.namelist()[0]) as f:
-                return [[int(r[0]), *map(float, r[1:6])] for r in csv.reader(io.TextIOWrapper(f))
-                        if len(r) >= 6 and r[0].isdigit()]
+                for r in csv.reader(io.TextIOWrapper(f)):
+                    if len(r) < 6 or not r[0].isdigit():
+                        continue
+                    row: list = [int(r[0])]
+                    for value in r[1:12]:
+                        try:
+                            row.append(float(value))
+                        except (TypeError, ValueError):
+                            row.append(None)
+                    while len(row) < 12:
+                        row.append(None)
+                    rows.append(row)
+        return rows
 
     async def _read(self, symbol, interval, frequency, stamp):
         """返回 (rows, status)。status: ok / missing(404) / error(可重试)。"""

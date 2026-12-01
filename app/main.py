@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -21,7 +22,10 @@ from . import watchlist
 from .alerts import AlertEngine
 from .binance_client import BinanceAPIError, BinanceClient, BinanceRealTradingDisabledError, build_client
 from .config import DisplayItem, load_config
+from .derivatives import DerivativeCollector, DerivativeStore
 from .failover import CryptoFailover
+from .indicators import IndicatorEngine, IndicatorSpec, SeriesIdentity, registry_payload
+from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
 from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
@@ -380,6 +384,20 @@ async def lifespan(app: FastAPI):
     app.state.paper = PaperTradingEngine(store)
     log.info("模拟交易引擎已启动: %s", app.state.paper.state_path)
 
+    # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。
+    app.state.derivative_store = DerivativeStore()
+    app.state.indicator_engine = IndicatorEngine()
+    app.state.derivatives = None
+    if os.environ.get("TBOARD_DERIVATIVES", "1") not in ("0", "false", "no"):
+        perp_symbols = sorted({
+            it.symbol for it in store.config.items.values() if it.source == "binance_futures"
+        })
+        app.state.derivatives = DerivativeCollector(
+            app.state.derivative_store, app.state.http, perp_symbols
+        )
+        await app.state.derivatives.start()
+        log.info("衍生品采集已启动：%d 个永续标的", len(perp_symbols))
+
     app.state.binance = build_client(cfg)
     log.info("币安 API 客户端已启动: mode=%s ready=%s", app.state.binance.mode_label, app.state.binance.ready)
 
@@ -460,6 +478,10 @@ async def lifespan(app: FastAPI):
         # 先停切换控制器，避免它在我们关数据源时又拉起 OKX。
         if getattr(app.state, "failover", None) is not None:
             await app.state.failover.stop()
+        if getattr(app.state, "derivatives", None) is not None:
+            await app.state.derivatives.stop()
+        if getattr(app.state, "derivative_store", None) is not None:
+            await asyncio.to_thread(app.state.derivative_store.close)
         await app.state.http.aclose()
         if getattr(app.state, "binance", None) is not None:
             await app.state.binance.close()
@@ -511,9 +533,12 @@ def _aggregate_yearly(bars: list) -> list:
         except (TypeError, ValueError, IndexError):
             pass
         agg[4] = b[4]  # close
-        agg[6] = b[6]  # close time
+        if len(b) > 6 and b[6] is not None:
+            agg[6] = b[6]  # close time
         for idx in (5, 7, 8, 9, 10):
             try:
+                if b[idx] is None:
+                    continue
                 agg[idx] = float(agg[idx]) + float(b[idx])
             except (TypeError, ValueError, IndexError):
                 pass
@@ -696,6 +721,190 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         msg = f"K 线数据源暂时不可用（{name}），请稍后重试"
     log.warning("K 线失败 %s %s: %s", symbol, interval, upstream_error)
     return JSONResponse({"error": msg, "ban_until": ban_until}, status_code=503)
+
+
+# ---------------------------------------------------------------- 指标与衍生品
+
+INTERVAL_MS = {
+    "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000,
+    "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000, "6h": 21_600_000,
+    "8h": 28_800_000, "12h": 43_200_000, "1d": 86_400_000, "3d": 259_200_000,
+    "1w": 604_800_000, "1M": 2_592_000_000, "1y": 31_536_000_000,
+}
+
+
+def _coerce_param(value: str):
+    text = value.strip()
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def parse_indicator_names(raw: str) -> list[IndicatorSpec]:
+    """解析 `ema:9,21|rsi:14|vwap:day_utc` 形式的指标表达式。"""
+    specs: list[IndicatorSpec] = []
+    for chunk in (raw or "").split("|"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        name, _, arg = chunk.partition(":")
+        name = name.strip()
+        if not arg:
+            specs.append(IndicatorSpec(name, {}))
+            continue
+        for part in arg.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if "=" in part:
+                key, _, value = part.partition("=")
+                specs.append(IndicatorSpec(name, {key.strip(): _coerce_param(value)}))
+            elif part.lstrip("-").isdigit():
+                specs.append(IndicatorSpec(name, {"period": int(part)}))
+            else:
+                specs.append(IndicatorSpec(name, {"mode": part}))
+    return specs
+
+
+def _series_identity(symbol: str, interval: str, source: str, spot: bool) -> SeriesIdentity:
+    store: SnapshotStore = app.state.store
+    item = next((it for it in store.config.items.values() if it.symbol == symbol), None)
+    market_type = "crypto_perp"
+    exchange = "binance"
+    if item is not None:
+        if item.source == "binance_tradifi":
+            market_type = "tradfi_perp"
+        elif item.source == "cn_stock":
+            market_type, exchange = "cn_stock", "tencent"
+        elif item.source == "global_stock":
+            market_type = "hk_stock" if str(item.symbol).startswith("HK") else "us_stock"
+            exchange = "yahoo"
+        elif item.source == "binance_spot" or spot:
+            market_type = "crypto_spot"
+    return SeriesIdentity(
+        exchange=exchange,
+        market_type=market_type,
+        instrument_id=symbol,
+        timeframe=interval,
+        data_source=source or "binance-contract",
+    )
+
+
+async def _load_bars(symbol: str, interval: str, limit: int, spot: bool):
+    """复用 /api/klines 的完整取数链路（缓存、OKX、归档、备用源）。"""
+    resp = await api_klines(symbol=symbol, interval=interval, limit=limit, spot=spot)
+    if resp.status_code != 200:
+        return None, resp.headers.get("X-Tboard-Kline-Source", ""), resp
+    return json.loads(resp.body), resp.headers.get("X-Tboard-Kline-Source", ""), None
+
+
+@app.get("/api/indicators/meta")
+async def api_indicator_meta():
+    return JSONResponse({"version": 1, "indicators": registry_payload()})
+
+
+@app.get("/api/indicators/series")
+async def api_indicator_series(
+    symbol: str, interval: str = "15m", names: str = "", limit: int = 1500, spot: bool = False
+):
+    specs = parse_indicator_names(names)
+    if not specs:
+        return JSONResponse({"error": "names 不能为空"}, status_code=400)
+    if interval not in KL_INTERVALS:
+        return JSONResponse({"error": "invalid interval"}, status_code=400)
+    limit = max(20, min(int(limit), 20000))
+    bars, source, error = await _load_bars(symbol, interval, limit, spot)
+    if error is not None:
+        return error
+    candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+    identity = _series_identity(symbol, interval, source, spot)
+    engine: IndicatorEngine = app.state.indicator_engine
+    results = await asyncio.to_thread(
+        engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
+    )
+    return JSONResponse({
+        "symbol": symbol,
+        "interval": interval,
+        "source": source,
+        "count": len(candles),
+        "series": {label: result.to_dict() for label, result in results.items()},
+    })
+
+
+@app.get("/api/indicators/snapshot")
+async def api_indicator_snapshot(
+    symbols: str, interval: str = "15m", names: str = "ema:9,21|rsi:14|atr:14|rvol:20", limit: int = 300
+):
+    wanted = [s.strip() for s in symbols.split(",") if s.strip()][:50]
+    if not wanted:
+        return JSONResponse({"error": "symbols 不能为空"}, status_code=400)
+    specs = parse_indicator_names(names)
+    engine: IndicatorEngine = app.state.indicator_engine
+    out = []
+    for symbol in wanted:
+        bars, source, error = await _load_bars(symbol, interval, limit, False)
+        if error is not None:
+            out.append({"symbol": symbol, "quality": "error", "detail": "取数失败"})
+            continue
+        candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+        identity = _series_identity(symbol, interval, source, False)
+        snap = await asyncio.to_thread(
+            engine.snapshot, identity, specs, candles, INTERVAL_MS.get(interval)
+        )
+        snap["symbol"] = symbol
+        out.append(snap)
+    return JSONResponse({"interval": interval, "items": out})
+
+
+@app.get("/api/derivatives/status")
+async def api_derivatives_status():
+    collector = getattr(app.state, "derivatives", None)
+    store: DerivativeStore = app.state.derivative_store
+    payload = {"enabled": collector is not None, "store": await asyncio.to_thread(store.stats)}
+    if collector is not None:
+        payload["collector"] = collector.stats()
+    return JSONResponse(payload)
+
+
+@app.get("/api/derivatives/oi")
+async def api_derivatives_oi(symbol: str, hours: int = 24):
+    store: DerivativeStore = app.state.derivative_store
+    since = int(time.time() * 1000) - max(1, min(hours, 24 * 400)) * 3_600_000
+    rows = await asyncio.to_thread(store.oi_series, symbol, since, 4000)
+    return JSONResponse({
+        "symbol": symbol,
+        "interval": "5m",
+        "source": "binance-fapi openInterestHist",
+        "quality": "ok" if rows else "insufficient",
+        "coverage_start": rows[0]["ts"] if rows else None,
+        "points": rows,
+    })
+
+
+@app.get("/api/derivatives/funding")
+async def api_derivatives_funding(symbol: str, limit: int = 100):
+    store: DerivativeStore = app.state.derivative_store
+    rows = await asyncio.to_thread(store.funding_series, symbol, max(1, min(limit, 1000)))
+    return JSONResponse({
+        "symbol": symbol,
+        "source": "binance-fapi fundingRate",
+        "quality": "ok" if rows else "insufficient",
+        "points": rows,
+    })
+
+
+@app.get("/api/derivatives/liquidation")
+async def api_derivatives_liquidation(symbol: str, hours: int = 1, bucket: str = "1m"):
+    store: DerivativeStore = app.state.derivative_store
+    bucket_ms = INTERVAL_MS.get(bucket, 60_000)
+    since = int(time.time() * 1000) - max(1, min(hours, 24 * 30)) * 3_600_000
+    stats = await asyncio.to_thread(store.liquidation_stats, symbol, since, bucket_ms)
+    return JSONResponse(stats)
 
 
 @app.get("/api/search")
