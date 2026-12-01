@@ -37,6 +37,8 @@ from app.news import store as news_store_mod  # noqa: E402
 from app.sources import binance_futures as futures_mod  # noqa: E402
 from app.sources import binance_spot as spot_mod  # noqa: E402
 from app.sources import futures_klines as fklines_mod  # noqa: E402
+from app.sources import stock_cn as stock_cn_mod  # noqa: E402
+from app.sources import stock_global as stock_global_mod  # noqa: E402
 from app import live_news as live_news_mod  # noqa: E402
 
 futures_mod.REST_BASE = MOCK_BASE
@@ -52,6 +54,19 @@ live_news_mod.API_BASE = MOCK_BASE
 live_news_mod.WS_URL = f"{MOCK_WS}/v1/ws"
 live_news_mod.EQN_API = f"{MOCK_BASE}/public/v1"
 live_news_mod.EQN_WS = f"{MOCK_WS}/public/ws"
+
+# A股/美股/港股现货源在 T0 不参与测量，避免真实网络抖动污染四图基线。
+async def _no_stock_quotes(*args, **kwargs):
+    return {}
+
+stock_cn_mod.fetch_quotes = _no_stock_quotes
+stock_global_mod.fetch_quotes = _no_stock_quotes
+
+# OKX K线在 T0 归档夹具下不访问真实上游，直接走本地 mock 归档。
+async def _no_okx_klines(*args, **kwargs):
+    return []
+
+app_main.fetch_okx_klines = _no_okx_klines
 
 
 async def _idle_task(self) -> None:
