@@ -14,6 +14,17 @@ export const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "24H",
 const INTRADAY_FAST = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h"]);
 const KLINE_LIMIT = 20000;
 const INTRADAY_LIMIT = 5000;
+// 默认视图：按图表宽度选择约 8px 一根 K 线，并在右侧留出 6 根空位。
+// 这样默认状态不会把 K 线压得过密，最新一根也不会贴着右边界。
+const DEFAULT_BAR_SPACING = 8;
+const RIGHT_OFFSET_BARS = 6;
+const MIN_VISIBLE_BARS = 55;
+const MAX_VISIBLE_BARS = 150;
+// 主图下方 28% 预留给成交量，成交量自己使用独立价格轴并自动缩放。
+const PRICE_TOP_MARGIN = 0.08;
+const PRICE_BOTTOM_MARGIN = 0.28;
+const VOLUME_TOP_MARGIN = 0.76;
+const VOLUME_BOTTOM_MARGIN = 0.02;
 type Candle = {
   time: number;
   open: number;
@@ -261,8 +272,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       },
       grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
       localization: { timeFormatter: localTimeText },
-      timeScale: { lockVisibleTimeRangeOnResize: true, borderColor: p.border, timeVisible: true, secondsVisible: false, tickMarkFormatter: localTickMark },
-      rightPriceScale: { borderColor: p.border },
+      timeScale: {
+        lockVisibleTimeRangeOnResize: true,
+        borderColor: p.border,
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: localTickMark,
+        barSpacing: DEFAULT_BAR_SPACING,
+        rightOffset: RIGHT_OFFSET_BARS,
+      },
+      rightPriceScale: {
+        borderColor: p.border,
+        autoScale: true,
+        scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN },
+      },
       crosshair: { mode: 0 },
     });
     const candles = chart.addCandlestickSeries({
@@ -271,7 +294,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       wickUpColor: p.up, wickDownColor: p.down,
     });
     const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" } });
-    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    chart.priceScale("vol").applyOptions({
+      autoScale: true,
+      scaleMargins: { top: VOLUME_TOP_MARGIN, bottom: VOLUME_BOTTOM_MARGIN },
+    });
     const maSeries: Partial<Record<MaKey, ISeriesApi<"Line">>> = {};
     for (const def of MA_DEFS) {
       maSeries[def.key] = chart.addLineSeries({
@@ -290,9 +316,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     followLatestRef.current = true;
     const ts = chart.timeScale();
     const onVisibleRange = () => {
-      // scrollPosition 为 0 表示已贴到最右侧（实时）；负值表示右侧留空，正值表示向左滚动。
-      const pos = ts.scrollPosition();
-      followLatestRef.current = Math.abs(pos) < 4;
+      // scrollPosition() 返回右侧预留的 K 线数。默认停靠在 RIGHT_OFFSET_BARS；
+      // 用户向左滚动查看历史后该值会变大，回到右侧附近时恢复跟随。
+      followLatestRef.current = ts.scrollPosition() <= RIGHT_OFFSET_BARS + 0.5;
     };
     ts.subscribeVisibleLogicalRangeChange(onVisibleRange);
     const ro = new ResizeObserver(() => {
@@ -454,7 +480,17 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           candleListRef.current = data;
           candleMapRef.current = new Map(data.map(d => [d.time, d]));
           updateMaSeries(data);
-          chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, data.length - 120), to: data.length + 1 });
+          const width = host.current?.clientWidth || 700;
+          const visibleBars = Math.max(
+            MIN_VISIBLE_BARS,
+            Math.min(MAX_VISIBLE_BARS, Math.round(width / DEFAULT_BAR_SPACING)),
+          );
+          const last = data.length - 1;
+          chartRef.current?.timeScale().setVisibleLogicalRange({
+            from: Math.max(0, last - visibleBars + 1),
+            to: last + RIGHT_OFFSET_BARS,
+          });
+          followLatestRef.current = true;
         } else {
           for (const d of data) {
             if (d.time < previous.time) continue;
@@ -578,7 +614,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
 
   const toggleShowAll = async () => {
     if (showAll) {
-      chartRef.current?.timeScale().applyOptions({ barSpacing: 6, rightOffset: 5 });
+      chartRef.current?.timeScale().applyOptions({
+        barSpacing: DEFAULT_BAR_SPACING,
+        rightOffset: RIGHT_OFFSET_BARS,
+      });
       chartRef.current?.timeScale().scrollToRealTime();
       followLatestRef.current = true;
       setShowAll(false);
