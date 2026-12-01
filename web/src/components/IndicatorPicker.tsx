@@ -20,14 +20,14 @@ const OVERLAY_ADDS: { label: string; make: () => OverlayConfig }[] = [
   { label: "EMA9", make: () => ({ id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true }) },
   { label: "EMA21", make: () => ({ id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true }) },
   { label: "EMA50", make: () => ({ id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true }) },
-  { label: "VWAP", make: () => ({ id: "vwap-day", name: "vwap", mode: "day_utc", color: COLORS.vwap, visible: true }) },
+  { label: "VWAP", make: () => ({ id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true }) },
   { label: "BOS", make: () => ({ id: "bos", name: "bos", color: "#f2683c", visible: true }) },
   { label: "CHoCH", make: () => ({ id: "choch", name: "choch", color: "#8f6bff", visible: true }) },
   { label: "FVG", make: () => ({ id: "fvg", name: "fvg", color: "#2fd0a8", visible: true }) },
 ];
 
 const PANE_ADDS: { label: string; make: () => PaneConfig }[] = [
-  { label: "RSI14", make: () => ({ id: "rsi-14", name: "rsi", period: 14, color: COLORS.rsi, visible: true }) },
+  { label: "RSI14", make: () => ({ id: "rsi-14", name: "rsi", period: 14, flatMode: "finpulse", color: COLORS.rsi, visible: true }) },
   { label: "ATR14", make: () => ({ id: "atr-14", name: "atr", period: 14, color: COLORS.atr, visible: true }) },
   { label: "CVD", make: () => ({ id: "cvd", name: "cvd", color: COLORS.cvd, visible: true }) },
   { label: "OI", make: () => ({ id: "oi", name: "oi", color: COLORS.oi, visible: true }) },
@@ -198,6 +198,61 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                     <option value="session">交易时段</option>
                     <option value="week_utc">周 UTC</option>
                     <option value="anchored">锚定</option>
+                  </select>
+                </label>
+              )}
+              {"output" in editing && editing.output !== undefined && editing.name === "vwap" && (
+                <label>
+                  输出线
+                  <select
+                    value={editing.output}
+                    onChange={(e) =>
+                      updateOverlay(editing.id, { output: e.target.value, id: `${editing.name}-${editing.mode ?? "day"}-${e.target.value}` })
+                    }
+                  >
+                    <option value="vwap">VWAP</option>
+                    <option value="upper_1">+1σ</option>
+                    <option value="lower_1">-1σ</option>
+                    <option value="upper_2">+2σ</option>
+                    <option value="lower_2">-2σ</option>
+                    <option value="upper_3">+3σ</option>
+                    <option value="lower_3">-3σ</option>
+                  </select>
+                </label>
+              )}
+              {"flatMode" in editing && editing.flatMode !== undefined && editing.name === "rsi" && (
+                <label>
+                  横盘处理
+                  <select
+                    value={editing.flatMode}
+                    onChange={(e) =>
+                      "period" in editing
+                        ? updateOverlay(editing.id, { flatMode: e.target.value })
+                        : updatePane(editing.id, { flatMode: e.target.value })
+                    }
+                  >
+                    <option value="finpulse">FinPulse（50）</option>
+                    <option value="talib">TA-Lib（0）</option>
+                  </select>
+                </label>
+              )}
+              {"market" in editing && editing.market !== undefined && editing.name === "vwap" && editing.mode === "session" && (
+                <label>
+                  市场日历
+                  <select
+                    value={editing.market}
+                    onChange={(e) =>
+                      updateOverlay(editing.id, { market: e.target.value })
+                    }
+                  >
+                    <option value="">自动（day_utc）</option>
+                    <option value="crypto">加密 24/7</option>
+                    <option value="us">美股</option>
+                    <option value="hk">港股</option>
+                    <option value="cn">A股</option>
+                    <option value="jp">日股</option>
+                    <option value="tw">台股</option>
+                    <option value="kr">韩股</option>
                   </select>
                 </label>
               )}

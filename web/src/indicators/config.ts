@@ -8,6 +8,9 @@ export interface OverlayConfig {
   name: OverlayName;
   period?: number;
   mode?: string;
+  output?: string;
+  market?: string;
+  flatMode?: string;
   color: string;
   visible: boolean;
 }
@@ -17,6 +20,9 @@ export interface PaneConfig {
   name: PaneName;
   period?: number;
   mode?: string;
+  output?: string;
+  market?: string;
+  flatMode?: string;
   basis?: string;
   color: string;
   visible: boolean;
@@ -55,9 +61,9 @@ export const DEFAULT_ANALYSIS: ChartIndicatorConfig = {
     { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
     { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
     { id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true },
-    { id: "vwap-day", name: "vwap", mode: "day_utc", color: COLORS.vwap, visible: true },
+    { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true },
   ],
-  panes: [{ id: "rsi-14", name: "rsi", period: 14, color: COLORS.rsi, visible: true }],
+  panes: [{ id: "rsi-14", name: "rsi", period: 14, flatMode: "finpulse", color: COLORS.rsi, visible: true }],
 };
 
 export interface Preset {
@@ -93,7 +99,7 @@ export const PRESETS: Preset[] = [
         { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
         { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
         { id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true },
-        { id: "vwap-day", name: "vwap", mode: "day_utc", color: COLORS.vwap, visible: true },
+        { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true },
       ],
       panes: [
         { id: "rsi-14", name: "rsi", period: 14, color: COLORS.rsi, visible: true },
@@ -110,7 +116,7 @@ export const PRESETS: Preset[] = [
         { id: "sma-200", name: "sma", period: 200, color: "#9aa7b8", visible: true },
         { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
       ],
-      panes: [{ id: "rsi-14", name: "rsi", period: 14, color: COLORS.rsi, visible: true }],
+      panes: [{ id: "rsi-14", name: "rsi", period: 14, flatMode: "finpulse", color: COLORS.rsi, visible: true }],
     }),
   },
   {
@@ -120,7 +126,7 @@ export const PRESETS: Preset[] = [
       overlays: [
         { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
         { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
-        { id: "vwap-day", name: "vwap", mode: "day_utc", color: COLORS.vwap, visible: true },
+        { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", color: COLORS.vwap, visible: true },
       ],
       panes: [
         { id: "oi", name: "oi", color: COLORS.oi, visible: true },
@@ -217,7 +223,10 @@ export function migrateLegacyMa(maEnabled: Record<string, boolean>): OverlayConf
 }
 
 export function overlayLabel(o: OverlayConfig): string {
-  if (o.name === "vwap") return `VWAP ${o.mode ?? "day_utc"}`;
+  if (o.name === "vwap") {
+    const suffix = o.output && o.output !== "vwap" ? ` ${o.output.replace("_", "")}` : "";
+    return `VWAP ${o.mode ?? "day_utc"}${suffix}`;
+  }
   if (o.name === "bos") return "BOS";
   if (o.name === "choch") return "CHoCH";
   if (o.name === "fvg") return "FVG";

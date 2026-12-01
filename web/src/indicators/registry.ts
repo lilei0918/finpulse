@@ -173,9 +173,31 @@ export const REGISTRY: Record<string, RegistryEntry> = {
         default: "day_utc",
         options: ["day_utc", "day_local", "week_utc", "anchored", "session"],
       },
+      {
+        name: "output",
+        label: "输出线",
+        type: "enum",
+        default: "vwap",
+        options: ["vwap", "upper_1", "lower_1", "upper_2", "lower_2", "upper_3", "lower_3"],
+      },
+      {
+        name: "market",
+        label: "市场日历",
+        type: "enum",
+        default: "",
+        options: ["", "crypto", "us", "hk", "cn", "jp", "tw", "kr"],
+      },
     ],
     implemented: true,
-    build: (p, i) => new VWAP({ mode: (p.mode as VwapOptions["mode"]) ?? "day_utc" }, i),
+    build: (p, i) =>
+      new VWAP(
+        {
+          mode: (p.mode as VwapOptions["mode"]) ?? "day_utc",
+          output: (p.output as VwapOptions["output"]) ?? "vwap",
+          market: (p.market as VwapOptions["market"]) || null,
+        },
+        i,
+      ),
   },
 };
 

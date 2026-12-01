@@ -120,6 +120,8 @@
 - **公式**：
   - `HLC3 = (high + low + close) / 3`
   - `VWAP_t = Σ_{i∈session} HLC3_i * V_i / Σ_{i∈session} V_i`
+  - 成交量加权方差：`var_t = (Σ HLC3_i² * V_i / Σ V_i) - VWAP_t²`
+  - 标准差带：`band_t(k) = VWAP_t ± k * sqrt(max(0, var_t))`，`k ∈ {1, 2, 3}`
 - **口径声明**：基于 K 线的近似 VWAP，**不等于**逐笔成交口径
 - **锚定方式**：
   | mode | Session 起点 |
@@ -128,15 +130,16 @@
   | `day_local` | 本地 00:00（按 `tz_offset_minutes` 偏移） |
   | `week_utc` | UTC 周一 00:00 |
   | `anchored` | 固定 `anchor_ts`，之前返回 `null` |
-  | `session` | 传入交易时段表匹配；缺表回退 `day_utc` 并标记 partial |
-- **参数**：`mode`、`tz_offset_minutes ∈ [-720, 840]`
+  | `session` | 传入交易时段表或内置市场日历匹配；两者皆无回退 `day_utc` 并标记 partial |
+- **内置市场日历**（`market` 参数）：`crypto`、`us`、`hk`、`cn`、`jp`、`tw`、`kr`；按固定 UTC 偏移生成每日重复时段，周末休市（不含节假日）。DST 期间可能有 1h 误差，精确时段请显式传入 `sessions`。
+- **输出线**（`output` 参数）：`vwap`（默认）、`upper_1/lower_1`、`upper_2/lower_2`、`upper_3/lower_3`
+- **参数**：`mode`、`output`、`market`、`tz_offset_minutes ∈ [-720, 840]`、`anchor_ts`、`sessions`
 - **初始值**：Session 内首根有成交量的 K 线
 - **预热长度**：1（但 Session 初期数值不稳定）
 - **零成交量**：`cum_volume = 0` 时返回 `null`；成交量为 0 的 K 线不改变累计值
 - **跨 Session**：`session_start` 变化即重置累计量
-- **夏令时 / 节假日**：`day_local` 依赖调用方传入正确偏移；`session` 模式依赖外部时段表，本阶段未内置交易所日历（已知限制）
-- **输出**：单序列（标准差带留待后续版本，`cum_pv2` 已在状态中保留）
-- **版本**：1
+- **输出**：VWAP + 3 组标准差带（通过 `output` 选择单线输出）
+- **版本**：2
 
 ---
 

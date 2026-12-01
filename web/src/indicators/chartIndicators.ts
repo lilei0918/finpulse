@@ -210,7 +210,7 @@ export class ChartIndicatorLayer {
         color: overlay.color,
         visible: overlay.visible,
       });
-      this.ensureInstance(overlay.id, overlay.name, overlay.period, overlay.mode);
+      this.ensureInstance(overlay.id, overlay.name, overlay.period, overlay.mode, overlay.output, overlay.market, undefined, overlay.flatMode);
     }
   }
 
@@ -239,7 +239,7 @@ export class ChartIndicatorLayer {
       }
       this.paneSeries.get(pane.id)?.applyOptions({ color: pane.color, visible: pane.visible });
       if (pane.name !== "oi") {
-        this.ensureInstance(pane.id, pane.name, pane.period, pane.mode);
+        this.ensureInstance(pane.id, pane.name, pane.period, pane.mode, pane.output, pane.market, pane.basis, pane.flatMode);
       }
       this.chart.priceScale(scaleId).applyOptions({
         autoScale: true,
@@ -249,19 +249,31 @@ export class ChartIndicatorLayer {
     });
   }
 
-  private ensureInstance(id: string, name: string, period?: number, mode?: string, basis?: string): void {
+  private ensureInstance(
+    id: string,
+    name: string,
+    period?: number,
+    mode?: string,
+    output?: string,
+    market?: string,
+    basis?: string,
+    flatMode?: string,
+  ): void {
     const entry = REGISTRY[name];
     if (!entry) {
       this.instances.delete(id);
       return;
     }
     const existing = this.instances.get(id);
-    const signature = `${name}:${period ?? ""}:${mode ?? ""}:${basis ?? ""}`;
+    const signature = `${name}:${period ?? ""}:${mode ?? ""}:${output ?? ""}:${market ?? ""}:${basis ?? ""}:${flatMode ?? ""}`;
     if (existing && (existing as unknown as { __sig?: string }).__sig === signature) return;
     const params: Record<string, unknown> = {};
     if (period !== undefined) params.period = period;
     if (mode !== undefined) params.mode = mode;
+    if (output !== undefined) params.output = output;
+    if (market !== undefined) params.market = market;
     if (basis !== undefined) params.basis = basis;
+    if (flatMode !== undefined) params.flatMode = flatMode;
     const indicator = entry.build(params, this.intervalMs);
     (indicator as unknown as { __sig?: string }).__sig = signature;
     this.instances.set(id, indicator);

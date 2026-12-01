@@ -220,3 +220,35 @@ test("capability matrix matches Python", () => {
   assert.equal(ind.capability("vwap", "us_stock", "yahoo").status, "PARTIAL");
   assert.equal(ind.capability("sma", "crypto_perp", "binance-contract", 10, 20).status, "INSUFFICIENT");
 });
+
+test("vwap session start matches built-in market calendars", () => {
+  // US 2024-01-02 09:30 EST = 14:30 UTC
+  const usTs = 1_704_205_800_000;
+  assert.equal(ind.sessionStartMs(usTs, "session", 0, null, null, "us"), usTs);
+  assert.equal(ind.sessionStartMs(usTs + 3_600_000, "session", 0, null, null, "us"), usTs);
+  // 收盘后
+  assert.equal(ind.sessionStartMs(usTs + 7 * 3_600_000, "session", 0, null, null, "us"), null);
+  // 周末
+  const saturday = 1_704_470_400_000;
+  assert.equal(ind.sessionStartMs(saturday + 14 * 3_600_000 + 30 * 60_000, "session", 0, null, null, "us"), null);
+});
+
+test("vwap bands are symmetric and ordered", () => {
+  const candles = [];
+  const baseTs = 1_704_067_200_000;
+  for (let i = 0; i < 30; i += 1) {
+    const close = 100 + i;
+    candles.push({ ts: baseTs + i * 60_000, open: close, high: close + 1, low: close - 1, close, volume: 1 });
+  }
+  const vwap = new ind.VWAP({ mode: "day_utc", output: "vwap" }).warmup(candles);
+  const upper1 = new ind.VWAP({ mode: "day_utc", output: "upper_1" }).warmup(candles);
+  const lower1 = new ind.VWAP({ mode: "day_utc", output: "lower_1" }).warmup(candles);
+  const upper2 = new ind.VWAP({ mode: "day_utc", output: "upper_2" }).warmup(candles);
+  const lower2 = new ind.VWAP({ mode: "day_utc", output: "lower_2" }).warmup(candles);
+  for (let i = 0; i < candles.length; i += 1) {
+    if (vwap[i] === null) continue;
+    assert.ok(upper1[i] >= vwap[i] && vwap[i] >= lower1[i], `band order ${i}`);
+    assert.ok(upper2[i] >= upper1[i] && lower2[i] <= lower1[i], `band width ${i}`);
+    assert.ok(Math.abs(upper1[i] - vwap[i] - (vwap[i] - lower1[i])) < 1e-12, `band symmetry ${i}`);
+  }
+});

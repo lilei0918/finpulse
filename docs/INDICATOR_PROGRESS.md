@@ -1,7 +1,7 @@
 # 指标系统开发进度
 
 最后更新：2026-12-02 07:50
-当前阶段：I2 / I3 / I4 / I5 并行收尾
+当前阶段：I6 最终回归与交付
 工作模式：Autonomous Development Mode（见 `AGENTS.md`）
 
 ---
@@ -18,13 +18,13 @@
 |---|---|---|
 | ✅ | I0 源码审计与设计 | `docs/INDICATOR_AUDIT.md`、`docs/INDICATOR_DESIGN.md`（已按审核修订） |
 | ✅ | I1 基础指标引擎 | SMA/EMA/RSI/ATR/VolumeMA/VWAP/RVOL 双实现 + fixture + 测试 |
-| 🔄 | I1 遗留修复 | 归档 taker 列截断 ✅；VWAP 交易日历与标准差带、RSI 兼容模式待做 |
+| ✅ | I1 遗留修复 | 归档 taker 列截断、VWAP 交易日历与标准差带、RSI 兼容模式 UI 开关 |
 | ⛔ | v5 spike | 环境无浏览器/Electron 截图，无法做可视化验证 → 保留 v4，采用方案 A（已记录） |
-| 🟡 | I2 指标 UI | 选择器、图例、副图、预设、持久化、参数编辑、多周期配置、结构指标覆盖已完成；状态栏待做 |
+| ✅ | I2 指标 UI | 选择器、图例、副图、预设、持久化、参数编辑、多周期配置、结构指标覆盖、状态栏 |
 | ✅ | I3 衍生品 | OI / Funding / Liquidation + SQLite 采集；CVD K 线口径双实现 |
 | ✅ | I4 SMC | Swing / BOS / CHoCH / FVG（Python + TS，防未来数据） |
 | ✅ | I5 Snapshot + Event | `/api/indicators/snapshot` 含 state/events、`/api/indicators/events`、事件去重与冷却 |
-| ⬜ | I6 回归与交付 | 性能回归、长稳、跨平台、最终报告 |
+| ✅ | I6 回归与交付 | 性能回归、长稳、最终报告 `docs/INDICATOR_FINAL_REPORT.md` |
 
 ---
 
@@ -73,23 +73,25 @@
 |---|---|
 | ~~归档解析截断 taker 列~~ | ✅ 已修复（保留 12 列，缺失补 None） |
 | ~~前端 Candle 映射只取 0–5 列~~ | ✅ 已修复（带出 quoteVolume / takerBuyBase） |
-| VWAP `session` 模式无交易日历 | 待修（I1 遗留） |
-| VWAP 标准差带未输出 | 待修 |
+| ~~VWAP `session` 模式无交易日历~~ | ✅ 已修复（内置 us/hk/cn/jp/tw/kr/crypto 日历） |
+| ~~VWAP 标准差带未输出~~ | ✅ 已修复（输出 upper_1/2/3、lower_1/2/3） |
+| ~~RSI 兼容模式 UI 开关~~ | ✅ 已修复（flatMode: finpulse/talib） |
 | 无 TA-Lib | 不阻塞，用独立参考实现 |
 | `/api/indicators/*` | ✅ 已实现 meta/series/snapshot/events |
-| 指标 UI | 🟡 主图/副图/选择器/参数编辑已实现；状态栏 funding/rvol/premium 待做 |
+| 指标 UI | ✅ 主图/副图/选择器/参数编辑/状态栏 已实现 |
 
 ---
 
 ## 7. 测试与性能基线
 
-- `pytest -q` → 155 passed
+- `pytest -q` → 195 passed
 - `tsc --noEmit` → 0 error
-- `node --test web/scripts/indicator-tests.cjs` → 20 passed
-- `vite build` → 成功（index.js 715.36 kB / gzip 215.67 kB）
-- 批量 5000 根 × 8 指标：Python 28.5ms / TS 15.1ms
-- 单根增量：0.013–0.015ms
-- 四图 24 序列内存：3.66MB / 2.69MB
+- `node --test web/scripts/indicator-tests.cjs` → 22 passed
+- `vite build` → 成功（index.js 747.97 kB / gzip 223.99 kB）
+- 批量 5000 根 × 8 指标：Python 29.3ms / TS 14.4ms
+- 单根增量：Python 0.0147ms / TS 0.0233ms
+- 四图 24 序列内存：Python 3.66MB / TS 0.58MB（保留序列）
+- 60s 长稳：599 ticks，p50 0.060ms，p95 0.105ms，RSS +0.44MB
 
 ---
 
@@ -105,15 +107,18 @@
 
 ## 9. 下一项任务
 
-1. 状态栏：Funding Rate / RVOL / Premium（接入 snapshot）。
-2. VWAP 交易日历与标准差带。
-3. RSI TA-Lib 兼容模式开关。
-4. 最终回归：性能、长稳、文档（INDICATOR_FINAL_REPORT.md）。
+1. v5 spike 环境具备后，评估 lightweight-charts 5.x 多副图方案。
+2. 接入真实 OI / funding / liquidation 数据源并验证事件触发。
+3. Windows 11 / Electron 实机端到端性能测试。
+4. 与 TA-Lib 做一次离线数值比对（依赖环境）。
 
 ## 10. 本轮新增
 
 - `app/indicators/cvd.py` + `web/src/indicators/compute/cvd.ts`：K 线口径 CVD（base/quote），缺失值 null。
 - `app/indicators/events.py`：事件引擎 + cooldown + state 汇总；`main.py` snapshot 返回 state/events，新增 `/api/indicators/events`。
 - `app/indicators/__init__.py` / `engine.py`：导出 EventEngine，修正指标 label（`vwap:day_utc`、`cvd:base`）。
-- 前端：`config.ts` 支持多周期/模式独立 key + 旧 key 迁移；`IndicatorPicker.tsx` 支持参数编辑（周期/模式/颜色）与结构指标添加；`chartIndicators.ts` 改用 registry CVD 实例，支持结构覆盖线渲染。
+- 前端：`config.ts` 支持多周期/模式独立 key + 旧 key 迁移；`IndicatorPicker.tsx` 支持参数编辑（周期/模式/颜色/输出线/市场日历/横盘模式）与结构指标添加；`chartIndicators.ts` 改用 registry CVD 实例，支持结构覆盖线渲染。
 - 实测 snapshot：返回 EMA/RSI/VWAP/RVOL/BOS/CHoCH/FVG/CVD，触发 FVG_CREATED / LIQUIDATION_SPIKE 事件。
+- VWAP：`session` 模式内置 us/hk/cn/jp/tw/kr/crypto 日历；输出 1σ/2σ/3σ 标准差带。
+- RSI：`flatMode` UI 开关（finpulse=50 / talib=0）。
+- 新增测试：`tests/test_indicators_vwap.py`、`web/scripts/indicator-tests.cjs` 扩展 VWAP 与 RSI 兼容模式用例。
