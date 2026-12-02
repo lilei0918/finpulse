@@ -14,22 +14,36 @@
   --text-tertiary: var(--muted);
   --text-inverse: var(--accent-on);
   --accent-muted: var(--accent-soft);
-  --price-up: var(--up-red);
-  --price-down: var(--down-green);
+  /* --price-up / --price-down 由各主题包提供具体色值。
+     涨跌方向由 market.css 的 --up-red / --down-green 重映射控制，
+     避免与此处形成循环引用。 */
   --positive: var(--price-up);
   --negative: var(--price-down);
-  --success: var(--down-green);
+  /* 状态色固定绑定语义色，不随 red-up / green-up 涨跌方向翻转。
+     各主题包在 themes.css 中提供 --success/--error 的具体色值。 */
+  --success: #0ecb81;
   --warning: var(--amber);
-  --error: var(--up-red);
+  --error: #f6465d;
   --info: var(--blue);
+  /* 状态色独立取值：保证在各自主题面板上 >=4.5:1，不依赖涨跌色。
+     主题包通过 data-theme 提供 --status-* 的具体色值。 */
+  --status-ok: #157a58;
+  --status-warn: var(--amber);
+  --status-error: #c8324d;
+  --status-info: var(--blue);
+  --on-price: #04060c;
   --font-ui: var(--ui);
   --font-mono: var(--mono);
   --font-note: "LXGW WenKai", var(--ui);
-  --text-xs: calc(9px * var(--font-scale));
-  --text-sm: calc(10px * var(--font-scale));
-  --text-md: calc(11px * var(--font-scale));
+  /* 7 档 type scale（终端密度适配）。所有组件统一引用这些令牌，
+     不再散写 calc(Xpx * var(--font-scale))。最小字号 9px。 */
+  --text-2xs: calc(9px * var(--font-scale));
+  --text-xs: calc(10px * var(--font-scale));
+  --text-sm: calc(11px * var(--font-scale));
+  --text-md: calc(12px * var(--font-scale));
   --text-lg: calc(13px * var(--font-scale));
   --text-xl: calc(15px * var(--font-scale));
+  --text-2xl: calc(17px * var(--font-scale));
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

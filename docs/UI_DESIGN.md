@@ -141,15 +141,38 @@ html[data-updown="green-up"] { /* 自定义：绿涨红跌 */ }
 
 ### 3.3 字号、间距、圆角
 
-- 界面正文：11–12px。
-- 数字/价格：11–15px，等宽字体 + `tabular-nums`。
-- 分组标题：10–11px。
-- 页面标题/合约名：13–14px。
-- 备注：LXGW WenKai，12px，长文本自动缩小。
+字号统一使用 `tokens.css` 的 7 档 type scale，全部随 `--font-scale` 缩放。
+组件不得再散写 `calc(Xpx * var(--font-scale))`。
+
+| 令牌 | 基准值 | 用途 |
+|---|---|---|
+| `--text-2xs` | 9px | 最小辅助文字（来源、时间戳、指标图例），下限，不得再小 |
+| `--text-xs` | 10px | 次级标签、列头 |
+| `--text-sm` | 11px | 分组标题、次要正文 |
+| `--text-md` | 12px | 界面正文基准 |
+| `--text-lg` | 13px | 页面标题、合约名 |
+| `--text-xl` | 15px | 价格、强调数值 |
+| `--text-2xl` | 17px | 大号数值 |
+
+- 数字/价格：等宽字体 + `tabular-nums`。
+- 备注：LXGW WenKai，长文本自动缩小。
 - 间距基数 4px：4 / 8 / 12 / 16 / 24。
 - 圆角：2px（状态 pill）/ 4px（按钮、输入、菜单）/ 6px（面板、弹窗）。
 - 边框：统一 1px；避免大阴影，弹窗和 toast 可用轻阴影。
 - 不使用大面积毛玻璃；只在浮层使用轻 `backdrop-filter`，或完全不用。
+
+### 3.4 可访问性（强制）
+
+- 所有主题的 `--dim` / `--muted` / `--text-2` / `--status-ok` / `--status-error`
+  在各自 `--panel` 背景上必须满足 WCAG AA **≥4.5:1**。
+  CI 由 `web/scripts/test-contrast.cjs` 门禁校验，低于门槛直接失败。
+- **状态色与涨跌色解耦**：连接状态、健康指示、告警一律用 `--status-*`，
+  价格涨跌用 `--up-red` / `--down-green`（随 `data-updown` 翻转）。
+  切换红涨/绿涨不得改变状态灯语义。
+- 买卖按钮文字用 `--on-price`（深色），保证在所有主题涨跌色背景上 ≥4.5:1。
+- hover-only 的操作（删除、交易、外链）必须在 `:focus-within` 时同样可见，
+  点击热区不小于 24×24px（视觉尺寸可更小，用伪元素扩展命中区）。
+- `data-motion="off"` 必须同时关闭价格闪烁伪元素与 tooltip 动画。
 
 ## 4. 组件规范
 

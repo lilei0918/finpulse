@@ -22,10 +22,10 @@ html[data-updown="green-up"] .down { color: var(--price-up) !important; }
 /* 波动分级：只在有真实行情值时由 TS 添加 tier-* 类。 */
 .wl-row.tier-1 .wl-pct, .tf-row.tier-1 .wl-pct, .card.tier-1 .pct { font-weight: 700; }
 .wl-row.tier-2 .wl-pct, .tf-row.tier-2 .wl-pct, .card.tier-2 .pct { font-weight: 800; }
-.wl-row.tier-3, .tf-row.tier-3 { box-shadow: inset 2px 0 var(--price-up); }
-.wl-row.tier-3.tier-down, .tf-row.tier-3.tier-down { box-shadow: inset 2px 0 var(--price-down); }
+.wl-row.tier-3, .tf-row.tier-3 { box-shadow: inset 2px 0 var(--up-red); }
+.wl-row.tier-3.tier-down, .tf-row.tier-3.tier-down { box-shadow: inset 2px 0 var(--down-green); }
 .wl-row.tier-3 .wl-pct, .tf-row.tier-3 .wl-pct, .card.tier-3 .pct { background: color-mix(in srgb, currentColor 14%, transparent); border-radius: 3px; padding: 0 3px; }
 .wl-row.tier-4, .tf-row.tier-4, .card.tier-4 { background: color-mix(in srgb, currentColor 6%, var(--panel)); }
-.wl-row.tier-4.tier-up, .tf-row.tier-4.tier-up, .card.tier-4.tier-up { background: color-mix(in srgb, var(--price-up) 8%, var(--panel)); }
-.wl-row.tier-4.tier-down, .tf-row.tier-4.tier-down, .card.tier-4.tier-down { background: color-mix(in srgb, var(--price-down) 8%, var(--panel)); }
+.wl-row.tier-4.tier-up, .tf-row.tier-4.tier-up, .card.tier-4.tier-up { background: color-mix(in srgb, var(--up-red) 8%, var(--panel)); }
+.wl-row.tier-4.tier-down, .tf-row.tier-4.tier-down, .card.tier-4.tier-down { background: color-mix(in srgb, var(--down-green) 8%, var(--panel)); }
 .wl-row.tier-4 .wl-pct, .tf-row.tier-4 .wl-pct, .card.tier-4 .pct { font-weight: 800; background: color-mix(in srgb, currentColor 18%, transparent); border-radius: 3px; padding: 0 3px; }
