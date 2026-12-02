@@ -732,39 +732,49 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       <div className="quote-head" onDoubleClick={e => {
         if (!(e.target as HTMLElement).closest("button, a")) onZoom();
       }} title="双击图头放大或还原">
-        <strong className="chart-sym">{displaySymbol(item)}</strong>
-        <small>{interval}</small>
-        <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
-        <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} · {market.state}</span>
-        <b className="quote-price">{fmtPrice(tick?.price)}</b>
-        <div className="chart-trade-btns">
-          <button className="mini long" data-tip="买入" aria-label="买入" onClick={() => useApp.getState().openTradingDock(item.symbol, "buy")}>B</button>
-          <button className="mini short" data-tip="卖出" aria-label="卖出" onClick={() => useApp.getState().openTradingDock(item.symbol, "sell")}>S</button>
+        <div className="qh-main">
+          <div className="qh-id">
+            <strong className="chart-sym">{displaySymbol(item)}</strong>
+            <small>{interval}</small>
+          </div>
+          <div className="qh-price">
+            <b className="quote-price">{fmtPrice(tick?.price)}</b>
+            <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
+          </div>
         </div>
-        {premium?.available && premium.premium_pct != null && (
-          <span
-            className={`quote-premium ${premium.premium_pct >= 0 ? "up" : "down"}`}
-            title={[
-              `正股 ${premium.yahoo} ${premium.stock_price ?? "—"} ${premium.currency ?? ""}`,
-              `汇率 ${premium.fx_pair || "USD"} ${premium.fx_rate ?? "—"}`,
-              premium.price_mode === "local"
-                ? `正股基准 ${fmtPrice(premium.stock_usdt)} ${premium.currency ?? ""}`
-                : `正股换算 ${fmtPrice(premium.stock_usdt)} USDT`,
-              `标记 ${fmtPrice(premium.mark_price)}`,
-              `指数 ${fmtPrice(premium.index_price)}`,
-              `指数溢价 ${fmtPct(premium.index_premium_pct)}`,
-              `合约基差 ${fmtPct(premium.basis_pct)}`,
-              `资金费率 ${premium.funding_rate != null ? `${(premium.funding_rate * 100).toFixed(4)}%` : "—"}`,
-              premium.delay_note || "",
-            ].filter(Boolean).join("\n")}
-          >
-            正股溢价 {fmtPct(premium.premium_pct)}
-          </span>
-        )}
-        <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
-        <div className="chart-menu-buttons">
-          {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
-          <button className="mini judge-btn" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}>判读</button>
+        <div className="qh-meta">
+          <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
+          <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} · {market.state}</span>
+          {premium?.available && premium.premium_pct != null && (
+            <span
+              className={`quote-premium ${premium.premium_pct >= 0 ? "up" : "down"}`}
+              title={[
+                `正股 ${premium.yahoo} ${premium.stock_price ?? "—"} ${premium.currency ?? ""}`,
+                `汇率 ${premium.fx_pair || "USD"} ${premium.fx_rate ?? "—"}`,
+                premium.price_mode === "local"
+                  ? `正股基准 ${fmtPrice(premium.stock_usdt)} ${premium.currency ?? ""}`
+                  : `正股换算 ${fmtPrice(premium.stock_usdt)} USDT`,
+                `标记 ${fmtPrice(premium.mark_price)}`,
+                `指数 ${fmtPrice(premium.index_price)}`,
+                `指数溢价 ${fmtPct(premium.index_premium_pct)}`,
+                `合约基差 ${fmtPct(premium.basis_pct)}`,
+                `资金费率 ${premium.funding_rate != null ? `${(premium.funding_rate * 100).toFixed(4)}%` : "—"}`,
+                premium.delay_note || "",
+              ].filter(Boolean).join("\n")}
+            >
+              正股溢价 {fmtPct(premium.premium_pct)}
+            </span>
+          )}
+        </div>
+        <div className="qh-actions">
+          <div className="chart-trade-btns">
+            <button className="mini long" data-tip="买入" aria-label="买入" onClick={() => useApp.getState().openTradingDock(item.symbol, "buy")}>B</button>
+            <button className="mini short" data-tip="卖出" aria-label="卖出" onClick={() => useApp.getState().openTradingDock(item.symbol, "sell")}>S</button>
+          </div>
+          <div className="chart-menu-buttons">
+            {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
+            <button className="mini judge-btn" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}>判读</button>
+          </div>
         </div>
       </div>
       {menu === "指标" && <div className="chart-indicators">
@@ -861,22 +871,22 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         {feedSource === "global-yahoo" && <strong>Yahoo 股票</strong>}
         {positionSummary && <span className="chart-position-summary" title="模拟持仓">{positionSummary}</span>}
         {statusMetrics?.rvol != null && (
-          <span className={`cs-item ${statusMetrics.rvol >= 2 ? "up" : ""}`} title="相对成交量（20周期）">
+          <span className={`cs-item chart-metric ${statusMetrics.rvol >= 2 ? "up" : ""}`} title="相对成交量（20周期）">
             <i>RVOL20</i><em>{statusMetrics.rvol.toFixed(2)}</em>
           </span>
         )}
         {statusMetrics?.atr != null && (
-          <span className="cs-item" title="真实波幅（14周期）">
+          <span className="cs-item chart-metric" title="真实波幅（14周期）">
             <i>ATR14</i><em>{fmtPrice(statusMetrics.atr)}</em>
           </span>
         )}
         {funding != null && fundingText !== "—" && (
-          <span className={`cs-item ${funding > 0 ? "up" : funding < 0 ? "down" : ""}`} title="资金费率">
+          <span className={`cs-item chart-metric ${funding > 0 ? "up" : funding < 0 ? "down" : ""}`} title="资金费率">
             <i>Funding</i><em>{fundingText}</em>
           </span>
         )}
         {statusMetrics?.premium != null && (
-          <span className={`cs-item ${statusMetrics.premium >= 0 ? "up" : "down"}`} title="合约标记价格溢价">
+          <span className={`cs-item chart-metric ${statusMetrics.premium >= 0 ? "up" : "down"}`} title="合约标记价格溢价">
             <i>Premium</i><em>{`${(statusMetrics.premium * 100).toFixed(3)}%`}</em>
           </span>
         )}
