@@ -94,7 +94,7 @@ function SpotPill({ asset, onOpen, motion = true }: { asset: SpotAsset; onOpen: 
   const loading = tick == null;
   const stale = !loading && (tick.stale || price == null);
   const prevPrice = useRef<number | null>(null);
-  const priceRef = useRef<HTMLAnchorElement | null>(null);
+  const priceRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     const next = price == null ? null : Number(price);
