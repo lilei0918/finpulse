@@ -147,30 +147,39 @@ export function Header() {
   const tradFiUp = !!sources.binance_us_perps?.connected;
   return (
     <header className="topbar">
-      <div className="brand"><span>FINPULSE</span><em>v2</em></div>
-      <div className={`live ${online ? "on" : "off"}`} title={`加密 ${cryptoUp ? "在线" : "离线"} · 美股永续 ${tradFiUp ? "在线" : "离线"}`}><i />{online ? "LIVE" : "离线"}</div>
-      <BinanceLink />
-      <MarketModeSwitch />
-      <div className="clock-row">
-        {CLOCKS.map(([label, tz]) => (
-          <span className="clock" key={label}><b>{label}</b><span>{clockText(tz)}</span></span>
-        ))}
+      <div className="topbar-left">
+        <div className="brand"><span>FINPULSE</span><em>v2</em></div>
+        <span className="topbar-sep" />
+        <div className="topbar-status">
+          <div className={`live ${online ? "on" : "off"}`} title={`加密 ${cryptoUp ? "在线" : "离线"} · 美股永续 ${tradFiUp ? "在线" : "离线"}`}><i />{online ? "LIVE" : "离线"}</div>
+          <BinanceLink />
+          <MarketModeSwitch />
+        </div>
       </div>
-      <HealthBadge />
-      <button
-        className={`icon-btn ${tradingDockOpen ? "on" : ""}`}
-        data-tip={tradingDockOpen ? "收起交易面板" : "展开模拟交易面板"}
-        onClick={() => setTradingDockOpen(!tradingDockOpen)}
-      >
-        <Briefcase size={15} />
-      </button>
-      <button className={`icon-btn alert-manage-btn ${alerts.length ? "has" : ""}`} data-tip={`提醒管理（${alerts.length} 条，${enabledAlerts} 条监控中）`} onClick={() => setAlertsOpen(true)}>
-        <Bell size={15} />
-        {alerts.length > 0 && <span className="icon-badge">{alerts.length}</span>}
-      </button>
-      <button className="icon-btn" data-tip={theme === "light" ? "切换回上次的深色主题" : "切换到浅色主题"} onClick={() => setTheme(theme === "light" ? readLastDark() : "light")}>
-        {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
-      </button>
+      <div className="topbar-right">
+        <div className="clock-row">
+          {CLOCKS.map(([label, tz]) => (
+            <span className="clock" key={label}><b>{label}</b><span>{clockText(tz)}</span></span>
+          ))}
+        </div>
+        <HealthBadge />
+        <div className="topbar-actions">
+          <button
+            className={`icon-btn ${tradingDockOpen ? "on" : ""}`}
+            data-tip={tradingDockOpen ? "收起交易面板" : "展开模拟交易面板"}
+            onClick={() => setTradingDockOpen(!tradingDockOpen)}
+          >
+            <Briefcase size={15} />
+          </button>
+          <button className={`icon-btn alert-manage-btn ${alerts.length ? "has" : ""}`} data-tip={`提醒管理（${alerts.length} 条，${enabledAlerts} 条监控中）`} onClick={() => setAlertsOpen(true)}>
+            <Bell size={15} />
+            {alerts.length > 0 && <span className="icon-badge">{alerts.length}</span>}
+          </button>
+          <button className="icon-btn" data-tip={theme === "light" ? "切换回上次的深色主题" : "切换到浅色主题"} onClick={() => setTheme(theme === "light" ? readLastDark() : "light")}>
+            {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+          </button>
+        </div>
+      </div>
     </header>
   );
 }

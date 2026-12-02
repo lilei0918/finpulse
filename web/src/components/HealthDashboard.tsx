@@ -146,7 +146,7 @@ export function HealthDashboard() {
   const sources = payload ? Object.entries(payload.sources) : [];
 
   return (
-    <div className="modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+    <div className="modal health-backdrop" role="dialog" aria-modal="true" aria-label="系统健康与数据源" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
       <div className="health-modal">
         <div className="health-head">
           <h3><Server size={15} /> 系统健康</h3>
