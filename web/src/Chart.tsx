@@ -738,7 +738,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
             <small>{interval}</small>
           </div>
           <div className="qh-price">
-            <b className="quote-price">{fmtPrice(tick?.price)}</b>
+            {binanceUrl ? (
+              <a
+                className="quote-price"
+                href={binanceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`${displaySymbol(item)} 币安合约 · 点击跳转`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {fmtPrice(tick?.price)}
+              </a>
+            ) : (
+              <b className="quote-price">{fmtPrice(tick?.price)}</b>
+            )}
             <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
           </div>
         </div>

@@ -48,3 +48,10 @@ test("原有交互入口全部保留", () => {
   assert.match(chartSource, /aria-label="买入"/);
   assert.match(chartSource, /aria-label="卖出"/);
 });
+
+test("K 线图顶部价格支持跳转币安合约", () => {
+  assert.match(chartSource, /const binanceUrl = String\(item\.source\)\.startsWith\("binance"\)/, "应计算币安合约链接");
+  assert.match(chartSource, /className="quote-price"[\s\S]{0,120}href=\{binanceUrl\}/, "quote-price 应在有 binanceUrl 时渲染为外链");
+  assert.match(cssSource, /a\.quote-price \{ text-decoration: none; cursor: pointer; \}/, "CSS 应把链接样式还原为可点击文本");
+  assert.match(chartSource, /onClick=\{\(e\) => e\.stopPropagation\(\)\}/, "点击链接不应触发 quote-head 的双击事件");
+});
