@@ -86,21 +86,93 @@ function spotPrice(asset: SpotAsset, raw: number | null | undefined): string {
   return fmtPrice(value);
 }
 
-function SpotPill({ asset }: { asset: SpotAsset }) {
+function SpotPill({ asset, onOpen, motion = true }: { asset: SpotAsset; onOpen: (key: string) => void; motion?: boolean }) {
   // 每个现货只订阅自己的 key，避免任意一个 tick 都重渲染整组。
   const tick = useApp((s) => s.ticks[asset.key]);
+  const price = tick?.price;
+  const pct = tick?.change_pct;
+  const loading = tick == null;
+  const stale = !loading && (tick.stale || price == null);
+  const prevPrice = useRef<number | null>(null);
+  const priceRef = useRef<HTMLAnchorElement | null>(null);
+
+  useEffect(() => {
+    const next = price == null ? null : Number(price);
+    const prev = prevPrice.current;
+    prevPrice.current = next;
+    const el = priceRef.current;
+    if (!el) return;
+    if (!motion) {
+      el.classList.remove("flash-up", "flash-down");
+      return;
+    }
+    if (stale) {
+      el.classList.remove("flash-up", "flash-down");
+      return;
+    }
+    if (next == null || prev == null || next === prev) return;
+    const cls = next > prev ? "flash-up" : "flash-down";
+    el.classList.remove("flash-up", "flash-down");
+    void el.offsetWidth;
+    el.classList.add(cls);
+    const timer = window.setTimeout(() => el.classList.remove(cls), 220);
+    return () => {
+      window.clearTimeout(timer);
+      el.classList.remove(cls);
+    };
+  }, [price, stale, motion]);
+
+  const url = `https://www.binance.com/zh-CN/futures/${asset.contractSymbol}`;
+  const title = `${asset.label} 现货\n价格：${spotPrice(asset, price)}\n24h：${fmtPct(pct)}\n点击加载到当前图 · 点击价格跳转币安合约`;
+
   return (
-    <span className={`spot-pill ${tick?.stale ? "offline" : ""}`} title={`${asset.label} 现货`}>
+    <span
+      className={`spot-pill ${stale ? "offline" : ""} ${loading ? "skeleton" : ""}`}
+      title={title}
+      onClick={() => !loading && onOpen(asset.key)}
+      role="button"
+      tabIndex={loading ? -1 : 0}
+      aria-label={title.replace(/\n/g, "，")}
+      onKeyDown={(e) => {
+        if (loading) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(asset.key);
+        }
+      }}
+    >
       <SpotIcon asset={asset} />
-      <b>{spotPrice(asset, tick?.price)}</b>
+      {loading ? (
+        <>
+          <span className="spot-skeleton-text" aria-hidden="true" />
+          <span className="spot-skeleton-pct" aria-hidden="true" />
+        </>
+      ) : (
+        <>
+          <a
+            ref={priceRef}
+            className={`spot-price ${pct != null ? (pct >= 0 ? "up" : "down") : ""}`}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`${asset.id} 币安合约`}
+          >
+            {spotPrice(asset, price)}
+          </a>
+          <span className={`spot-pct ${pct != null ? (pct >= 0 ? "up" : "down") : ""}`}>{fmtPct(pct)}</span>
+        </>
+      )}
     </span>
   );
 }
 
-function SpotTicker() {
+const SpotPillMemo = memo(SpotPill, (a, b) => a.asset.id === b.asset.id && a.onOpen === b.onOpen && a.motion === b.motion);
+
+function SpotTicker({ onOpen, motion }: { onOpen: (key: string) => void; motion?: boolean }) {
   return (
     <div className="spot-ticker">
-      {SPOT_ASSETS.map((asset) => <SpotPill asset={asset} key={asset.id} />)}
+      {SPOT_ASSETS.map((asset) => <SpotPillMemo asset={asset} key={asset.id} onOpen={onOpen} motion={motion} />)}
     </div>
   );
 }
@@ -1834,12 +1906,12 @@ export default function App() {
             </select>
             <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）">专注</button>
           </div>
-          <SpotTicker />
+          <SpotTicker onOpen={openCard} motion={motion} />
           <div className="toolbar-right">
             <input ref={filterRef} type="search" aria-label="过滤当前列表" className={query ? "filter-input has-query" : "filter-input"} placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
             <SearchBox onPick={() => setQuery("")} />
-            <button className="icon-btn" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
-            <button className="icon-btn" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
+            <button className="icon-btn" aria-label="扫描器：正股溢价 / 异动排行" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
+            <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
         </div>
 

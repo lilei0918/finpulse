@@ -10,6 +10,8 @@ export type SpotAsset = {
   id: string;
   label: string;
   key: string;
+  /** 币安合约交易对，用于价格直达。 */
+  contractSymbol: string;
   icon: string;
   color: string;
   /** 显式标记允许与其它条目共用同一个行情 key（默认禁止）。 */
@@ -24,10 +26,10 @@ export type SpotAsset = {
  * web/scripts/test-spot-assets.cjs 静态校验 key 与 config/sources.yaml 一致。
  */
 export const SPOT_ASSETS: SpotAsset[] = [
-  { id: "BTC", label: "Bitcoin", key: "BTCUSDT.SPOT", icon: btcIcon, color: "#f7931a", digits: 2 },
-  { id: "ETH", label: "Ethereum", key: "ETHUSDT.SPOT", icon: ethIcon, color: "#627eea", digits: 2 },
-  { id: "BNB", label: "BNB Chain", key: "BNBUSDT.SPOT", icon: bnbIcon, color: "#f3ba2f", digits: 2 },
-  { id: "USDC", label: "USD Coin", key: "USDCUSDT.SPOT", icon: usdcIcon, color: "#2775ca", digits: 4 },
-  { id: "SOL", label: "Solana", key: "SOLUSDT.SPOT", icon: solIcon, color: "#9945ff", digits: 2 },
-  { id: "HYPE", label: "Hyperliquid", key: "HYPEUSDT.SPOT", icon: hypeIcon, color: "#50d2c1", digits: 2 },
+  { id: "BTC", label: "Bitcoin", key: "BTCUSDT.SPOT", contractSymbol: "BTCUSDT", icon: btcIcon, color: "#f7931a", digits: 2 },
+  { id: "ETH", label: "Ethereum", key: "ETHUSDT.SPOT", contractSymbol: "ETHUSDT", icon: ethIcon, color: "#627eea", digits: 2 },
+  { id: "BNB", label: "BNB Chain", key: "BNBUSDT.SPOT", contractSymbol: "BNBUSDT", icon: bnbIcon, color: "#f3ba2f", digits: 2 },
+  { id: "USDC", label: "USD Coin", key: "USDCUSDT.SPOT", contractSymbol: "USDCUSDT", icon: usdcIcon, color: "#2775ca", digits: 4 },
+  { id: "SOL", label: "Solana", key: "SOLUSDT.SPOT", contractSymbol: "SOLUSDT", icon: solIcon, color: "#9945ff", digits: 2 },
+  { id: "HYPE", label: "Hyperliquid", key: "HYPEUSDT.SPOT", contractSymbol: "HYPEUSDT", icon: hypeIcon, color: "#50d2c1", digits: 2 },
 ];

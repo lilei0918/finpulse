@@ -202,12 +202,26 @@ html[data-motion="off"] .clock-panel { transition: none; }
 /* toolbar */
 .toolbar { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; min-width: 0; }
 .toolbar-title { justify-self: start; color: var(--text-2); font-size: var(--text-sm); font-weight: 600; letter-spacing: .02em; padding-left: 2px; }
-.spot-ticker { justify-self: center; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; pointer-events: none; white-space: nowrap; }
-.spot-pill { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px 0 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-.spot-pill b { color: var(--text); font-family: var(--mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; }
-.spot-pill.offline { opacity: .45; filter: grayscale(.7); }
+.spot-ticker { justify-self: center; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.spot-pill { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px 0 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.06); cursor: pointer; transition: background .15s, border-color .15s; }
+.spot-pill:hover { background: var(--panel-2); border-color: var(--line-2); }
+.spot-pill.skeleton { cursor: default; pointer-events: none; }
+.spot-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.spot-pill.offline { opacity: .55; filter: grayscale(.7); }
 .spot-icon { width: 15px; height: 15px; border-radius: 50%; object-fit: cover; display: block; }
 .spot-icon-fallback { width: 15px; height: 15px; border-radius: 50%; display: block; background: var(--line-2); }
+.spot-price { color: var(--text); font-family: var(--mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; text-decoration: none; position: relative; isolation: isolate; }
+.spot-price:hover { text-decoration: underline; }
+.spot-pct { color: var(--text-2); font-family: var(--mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
+.spot-price.up, .spot-pct.up { color: var(--up-red); }
+.spot-price.down, .spot-pct.down { color: var(--down-green); }
+.spot-pill .spot-price::before { content: ""; position: absolute; inset: 0 -2px; border-radius: 3px; opacity: 0; pointer-events: none; z-index: -1; }
+.spot-pill .spot-price.flash-up::before { background: var(--up-red); animation: tickFlashUp .22s ease-out; }
+.spot-pill .spot-price.flash-down::before { background: var(--down-green); animation: tickFlashDown .22s ease-out; }
+html[data-motion="off"] .spot-pill .spot-price::before { animation: none !important; }
+.spot-skeleton-text { width: 48px; height: 11px; border-radius: 3px; background: var(--line-2); animation: pulseSkeleton 1.6s ease-in-out infinite; }
+.spot-skeleton-pct { width: 34px; height: 9px; border-radius: 3px; background: var(--line-2); animation: pulseSkeleton 1.6s ease-in-out infinite; }
+@keyframes pulseSkeleton { 0%, 100% { opacity: .42; } 50% { opacity: .72; } }
 .tabs { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); }
 .tabs button, .cats button { border: 0; background: transparent; color: var(--muted); padding: 4px 9px; border-radius: 5px; font-size: var(--text-sm); white-space: nowrap; }
 .tabs button.on, .cats button.on { color: var(--accent); background: var(--accent-soft); }
@@ -822,7 +836,7 @@ input:focus:not(:focus-visible),
 html[data-motion="off"] .flash-up,
 html[data-motion="off"] .flash-down { animation: none !important; }
 /* 动画实际挂在伪元素上：只关父元素无效，必须一起关掉 ::before。 */
-html[data-motion="off"] .wl-price::before, html[data-motion="off"] .price::before { animation: none !important; }
+html[data-motion="off"] .wl-price::before, html[data-motion="off"] .price::before, html[data-motion="off"] .spot-pill .spot-price::before { animation: none !important; }
 html[data-motion="off"] .spot-pill,
 html[data-motion="off"] .wl-row { transition: none !important; }
 
