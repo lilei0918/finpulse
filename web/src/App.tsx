@@ -526,9 +526,9 @@ function AssetLogo({ item }: { item: MetaItem }) {
   );
 }
 
-const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd }: {
+const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, showRemove = false, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd }: {
   k: string; item: MetaItem;
-  pinned: boolean; selected: boolean; selectMode: boolean; removable: boolean; dragEnabled: boolean;
+  pinned: boolean; selected: boolean; selectMode: boolean; removable: boolean; showRemove?: boolean; dragEnabled: boolean;
   isFav: boolean; inWatch: boolean; note?: string;
   onToggleFav: (k: string) => void; onEditNote: (k: string, text: string) => void;
   onToggleSelect: (k: string) => void; onOpen: (k: string) => void; onRemove: (k: string) => void;
@@ -626,8 +626,8 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
           <DollarSign size={10} />
         </button>
       )}
-      {removable && inWatch && !selectMode && (
-        <button className="wl-remove" data-tip="移除" onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
+      {removable && (inWatch || showRemove) && !selectMode && (
+        <button className="wl-remove" data-tip={inWatch ? "从自选移除" : "从全部隐藏"} onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
           <X size={11} />
         </button>
       )}
@@ -641,6 +641,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
   && a.selected === b.selected
   && a.selectMode === b.selectMode
   && a.removable === b.removable
+  && a.showRemove === b.showRemove
   && a.dragEnabled === b.dragEnabled
   && a.isFav === b.isFav
   && a.inWatch === b.inWatch
@@ -653,7 +654,7 @@ type VirtualListRow =
   | { kind: "sub"; sub: WatchSubsection; pins: number }
   | { kind: "row"; key: string; sectionId: string };
 
-function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, dragEnabled = true }: {
+function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, showRemove = false, dragEnabled = true }: {
   sections: WatchSection[];
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
   watchSet: Set<string>;
@@ -665,7 +666,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   onOpen: (key: string) => void; onRemove: (key: string) => void; onReorder: (from: string, to: string) => void;
   onToggleFav: (key: string) => void;
   onEditNote: (key: string, text: string) => void;
-  removable?: boolean; dragEnabled?: boolean;
+  removable?: boolean; showRemove?: boolean; dragEnabled?: boolean;
 }) {
   useRenderCount("GroupedList");
   const meta = useApp((s) => s.meta);
@@ -759,6 +760,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
         selected={selectMode ? selected.has(k) : selectedKey === k}
         selectMode={selectMode}
         removable={removable}
+        showRemove={showRemove}
         dragEnabled={dragEnabled && !selectMode && !sort}
         isFav={favSet.has(k)}
         inWatch={watchSet.has(k)}
@@ -1258,9 +1260,15 @@ export default function App() {
   const alertEvent = useApp((s) => s.alertEvent);
   const setSettingsOpen = useApp((s) => s.setSettingsOpen);
   const watchKeys = useApp((s) => s.watchKeys);
+  const [hiddenSymbols, setHiddenSymbols] = useState<Set<string>>(
+    () => new Set(readJson<string[]>(STORAGE_KEYS.hiddenSymbols, [])),
+  );
+  useEffect(() => {
+    writeJson(STORAGE_KEYS.hiddenSymbols, [...hiddenSymbols]);
+  }, [hiddenSymbols]);
   const tradfiKeys = useMemo(
-    () => (meta ? TRADFI_KEYS.filter((k) => meta.items[k]) : TRADFI_KEYS),
-    [meta],
+    () => (meta ? TRADFI_KEYS.filter((k) => meta.items[k] && !hiddenSymbols.has(meta.items[k].symbol)) : TRADFI_KEYS),
+    [meta, hiddenSymbols],
   );
   const allSystemKeys = useMemo(() => {
     if (!meta) return [];
@@ -1276,6 +1284,10 @@ export default function App() {
     }
     return [...bySymbol.values()];
   }, [meta, watchKeys]);
+  const visibleAllSystemKeys = useMemo(() => {
+    if (!meta) return allSystemKeys;
+    return allSystemKeys.filter((k) => !hiddenSymbols.has(meta.items[k]?.symbol || ""));
+  }, [allSystemKeys, hiddenSymbols, meta]);
   const watchSet = useMemo(() => new Set(watchKeys), [watchKeys]);
   const [initialUi] = useState(readUiPrefs);
   const [initialWorkspace] = useState(readWorkspace);
@@ -1471,7 +1483,7 @@ export default function App() {
 
   const chartItems = chartKeys.map((k) => (k && meta ? meta.items[k] : undefined));
   const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => favKeys.includes(k))
-    : tab === "all" ? allSystemKeys
+    : tab === "all" ? visibleAllSystemKeys
     : tradfiKeys;
   const filtered = useMemo(() => {
     let keys = sourceKeys;
@@ -1739,6 +1751,23 @@ export default function App() {
     if (useApp.getState().selectedKey === key) selectKey(null);
   }, [selectKey]);
 
+  const hideFromAll = useCallback(async (key: string) => {
+    const item = meta?.items[key];
+    const symbol = item?.symbol || key;
+    const label = item?.label || symbol;
+    const watchKey = watchKeys.find((k) => meta?.items[k]?.symbol === symbol);
+    const message = watchKey
+      ? `从自选移除「${label}」并从全部隐藏？`
+      : `从「全部」隐藏「${label}」？`;
+    if (!window.confirm(message)) return;
+    if (watchKey) {
+      await removeWatchlist(watchKey);
+      await useApp.getState().reloadWatchlist();
+      if (useApp.getState().selectedKey === watchKey) selectKey(null);
+    }
+    setHiddenSymbols((prev) => new Set(prev).add(symbol));
+  }, [meta, watchKeys, selectKey]);
+
   const quickAlert = (key: string, price: number) => {
     const current = useApp.getState().ticks[key]?.price;
     const dir = current == null || price >= Number(current) ? "above" : "below";
@@ -1875,7 +1904,10 @@ export default function App() {
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
                 <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
-                <span className="dim">{allSystemKeys.length} 个标的</span>
+                {hiddenSymbols.size > 0 && (
+                  <button onClick={() => setHiddenSymbols(new Set())} data-tip="恢复全部已隐藏的标的">恢复隐藏 {hiddenSymbols.size}</button>
+                )}
+                <span className="dim">{visibleAllSystemKeys.length} 个标的{hiddenSymbols.size ? ` · 已隐藏 ${hiddenSymbols.size}` : ""}</span>
               </div>
             )}
             {tab === "tradfi" && (
@@ -1971,8 +2003,9 @@ export default function App() {
                     onToggleSelect={toggleSelect}
                     onToggleCollapse={toggleCollapse}
                     onOpen={openCard}
-                    onRemove={remove}
+                    onRemove={hideFromAll}
                     onReorder={reorder}
+                    showRemove
                     dragEnabled={false}
                   />
                 ) : (

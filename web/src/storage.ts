@@ -15,6 +15,8 @@ export const STORAGE_KEYS = {
   alerts: "tboard_alerts_v1",
   /** 一次性迁移标记：二级赛道默认折叠 */
   subCollapsedMigrated: "tboard_sub_default_collapsed_v1",
+  /** 在「全部」中手动隐藏的标的（symbol 级别，不删除行情订阅） */
+  hiddenSymbols: "finpulse_hidden_symbols_v1",
 } as const;
 
 export function readJson<T>(key: string, fallback: T): T {
