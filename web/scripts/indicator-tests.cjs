@@ -212,6 +212,40 @@ test("engine caches per identity and data version", () => {
   assert.equal(engine.stats().misses, 2, "不同数据源不得共用缓存");
 });
 
+test("engine data version tracks forming bar OHLCV", () => {
+  const candles = candlesOf(payload.cases.find((c) => c.name === "trend_up")).slice(0, 60);
+  const engine = new ind.IndicatorEngine();
+  const identity = {
+    exchange: "binance",
+    marketType: "crypto_perp",
+    instrumentId: "BTCUSDT",
+    timeframe: "15m",
+    dataSource: "binance-contract",
+  };
+  const smaSpecs = [{ name: "sma", params: { period: 5 } }];
+  const first = engine.series(identity, smaSpecs, candles)["sma:5"];
+  engine.series(identity, smaSpecs, candles);
+  assert.equal(engine.stats().hits, 1);
+
+  const last = candles[candles.length - 1];
+  const changedClose = candles.slice();
+  changedClose[changedClose.length - 1] = { ...last, close: last.close * 1.1 };
+  const second = engine.series(identity, smaSpecs, changedClose)["sma:5"];
+  assert.equal(engine.stats().misses, 2, "同长度同 ts 但 close 变化必须重算");
+  assert.notEqual(second.values.at(-1), first.values.at(-1));
+
+  const rvolSpecs = [{ name: "rvol", params: { period: 20 } }];
+  const rvolFirst = engine.series(identity, rvolSpecs, candles)["rvol:20"];
+  const changedVolume = candles.slice();
+  changedVolume[changedVolume.length - 1] = { ...last, volume: last.volume * 2 };
+  const rvolSecond = engine.series(identity, rvolSpecs, changedVolume)["rvol:20"];
+  assert.notEqual(rvolSecond.values.at(-1), rvolFirst.values.at(-1), "成交量变化必须重算 RVOL");
+
+  const hitsBefore = engine.stats().hits;
+  engine.series(identity, rvolSpecs, changedVolume);
+  assert.equal(engine.stats().hits, hitsBefore + 1, "相同末根 OHLCV 应命中缓存");
+});
+
 test("capability matrix matches Python", () => {
   assert.equal(ind.capability("sma", "crypto_perp", "binance-contract").status, "SUPPORTED");
   assert.equal(ind.capability("oi", "crypto_perp", "binance-contract").status, "NOT_IMPLEMENTED");

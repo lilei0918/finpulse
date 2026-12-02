@@ -36,6 +36,30 @@ EQN_WS = "wss://api.eqn.news/public/ws"
 STARTUP_GRACE_MS = 60_000
 
 
+def _spawn_broadcast(tasks: set[asyncio.Task], coro) -> None:
+    """登记 fire-and-forget 广播任务：完成即移除，异常被消费，shutdown 可取消。"""
+    task = asyncio.create_task(coro)
+    tasks.add(task)
+
+    def _done(done: asyncio.Task) -> None:
+        tasks.discard(done)
+        if not done.cancelled():
+            exc = done.exception()
+            if exc is not None:
+                log.debug("资讯广播失败: %s", exc)
+
+    task.add_done_callback(_done)
+
+
+async def _cancel_broadcasts(tasks: set[asyncio.Task]) -> None:
+    """停止时取消并等待全部在途广播，避免 loop 关闭后残留 pending task。"""
+    pending = tuple(tasks)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
 def _after_start(item: dict[str, Any], baseline_ms: int) -> bool:
     if baseline_ms <= 0:
         return True
@@ -136,6 +160,7 @@ class OneMsNews:
         self.last_error = ""
         self._task: Optional[asyncio.Task] = None
         self._stopping = False
+        self._broadcast_tasks: set[asyncio.Task] = set()
         self.baseline_ms = 0
 
     def snapshot(self, limit: int = 80) -> dict[str, Any]:
@@ -164,6 +189,8 @@ class OneMsNews:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
             self._task = None
+        # 主任务取消后不会再产生新广播，再统一清理在途广播。
+        await _cancel_broadcasts(self._broadcast_tasks)
 
     async def _fetch_recent(self) -> None:
         try:
@@ -202,7 +229,10 @@ class OneMsNews:
         except (TypeError, ValueError):
             pass
         if broadcast and _after_start(item, self.baseline_ms):
-            asyncio.create_task(self.broadcast({"type": "news_1ms", "data": item}))
+            _spawn_broadcast(
+                self._broadcast_tasks,
+                self.broadcast({"type": "news_1ms", "data": item}),
+            )
 
     async def _run(self) -> None:
         backoff = 3
@@ -342,6 +372,7 @@ class EqnNews:
         self._task: Optional[asyncio.Task] = None
         self._poll_task: Optional[asyncio.Task] = None
         self._stopping = False
+        self._broadcast_tasks: set[asyncio.Task] = set()
         self.baseline_ms = 0
 
     def snapshot(self, limit: int = 60) -> dict[str, Any]:
@@ -368,6 +399,8 @@ class EqnNews:
                 await asyncio.gather(task, return_exceptions=True)
         self._task = None
         self._poll_task = None
+        # 主任务/轮询任务取消后不会再产生新广播，再统一清理在途广播。
+        await _cancel_broadcasts(self._broadcast_tasks)
 
     async def _poll(self) -> None:
         """WS 只推主频道；价格异动/公告等频道靠 REST 每 2 秒补齐。"""
@@ -413,7 +446,10 @@ class EqnNews:
         self.ids.add(item_id)
         self.items.appendleft(item)
         if broadcast and _after_start(item, self.baseline_ms):
-            asyncio.create_task(self.broadcast({"type": "news_eqn", "data": item}))
+            _spawn_broadcast(
+                self._broadcast_tasks,
+                self.broadcast({"type": "news_eqn", "data": item}),
+            )
 
     async def _ping(self, ws) -> None:
         while True:

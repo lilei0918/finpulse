@@ -53,8 +53,8 @@ class IndicatorSpec:
 class IndicatorEngine:
     """指标计算入口。
 
-    结果缓存 key 包含完整身份 + 参数 + 公式版本 + 数据版本（K 线长度与末根时间），
-    数据源切换或历史修正会让旧条目自然失效。
+    结果缓存 key 包含完整身份 + 参数 + 公式版本 + 数据版本（K 线长度与末根
+    OHLCV），数据源切换、历史修正与未收盘 K 线变动都会让旧条目自然失效。
     """
 
     def __init__(self, pool: Optional[IndicatorPool] = None, max_results: int = 256) -> None:
@@ -125,7 +125,17 @@ class IndicatorEngine:
             )
 
         key = spec.cache_key(identity)
-        data_version = (len(candles), candles[-1].ts if candles else 0)
+        # 末根 K 线未收盘时 close/high/low/volume 会持续变化，仅看长度与 ts
+        # 会把上一根的指标值当成当前值返回，因此必须把 OHLCV 纳入版本。
+        last = candles[-1] if candles else None
+        data_version = (
+            len(candles),
+            last.ts if last is not None else 0,
+            last.close if last is not None else None,
+            last.high if last is not None else None,
+            last.low if last is not None else None,
+            last.volume if last is not None else None,
+        )
         cached = self._results.get(key)
         if cached is not None and cached[0] == data_version:
             self.hits += 1

@@ -8,20 +8,48 @@ export interface Workspace {
   sidebarWidth: number;
   newsHeight: number;
   dockHeight: number;
+  /** 单图布局（分析模式隐含为 true）。 */
+  singleChart: boolean;
+  /** 专注模式：隐藏资讯/时钟/现货条。 */
+  focusMode: boolean;
 }
 
 export const WORKSPACE_KEY = "finpulse_workspace_v1";
 
+/** 兼容历史数据里可能出现的字符串/数字布尔值；缺省一律 false。 */
+function parseBoolean(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0 && Number.isFinite(value);
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true" || normalized === "1" || normalized === "yes" || normalized === "on") return true;
+    if (normalized === "false" || normalized === "0" || normalized === "no" || normalized === "off" || normalized === "") return false;
+  }
+  return false;
+}
+
 export function readWorkspace(): Workspace {
-  const fallback: Workspace = { version: 1, mode: "monitor", sidebarWidth: 400, newsHeight: 260, dockHeight: 220 };
+  const fallback: Workspace = {
+    version: 1,
+    mode: "monitor",
+    sidebarWidth: 400,
+    newsHeight: 260,
+    dockHeight: 220,
+    singleChart: false,
+    focusMode: false,
+  };
   const raw = readJson<unknown>(WORKSPACE_KEY, {});
   if (!raw || typeof raw !== "object") return fallback;
+  const stored = raw as Partial<Workspace> & Record<string, unknown>;
   return {
     version: 1,
-    mode: (raw as Workspace).mode === "analysis" ? "analysis" : "monitor",
-    sidebarWidth: Math.max(320, Math.min(600, Number((raw as Workspace).sidebarWidth) || fallback.sidebarWidth)),
-    newsHeight: Math.max(140, Math.min(620, Number((raw as Workspace).newsHeight) || fallback.newsHeight)),
-    dockHeight: Math.max(140, Math.min(520, Number((raw as Workspace).dockHeight) || fallback.dockHeight)),
+    mode: stored.mode === "analysis" ? "analysis" : "monitor",
+    sidebarWidth: Math.max(320, Math.min(600, Number(stored.sidebarWidth) || fallback.sidebarWidth)),
+    newsHeight: Math.max(140, Math.min(620, Number(stored.newsHeight) || fallback.newsHeight)),
+    dockHeight: Math.max(140, Math.min(520, Number(stored.dockHeight) || fallback.dockHeight)),
+    // 老版本工作区没有这两个字段：解析不到时保持 false，不改变用户既有布局。
+    singleChart: parseBoolean(stored.singleChart),
+    focusMode: parseBoolean(stored.focusMode),
   };
 }
 

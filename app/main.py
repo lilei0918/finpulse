@@ -5,14 +5,17 @@ import asyncio
 import json
 import logging
 import re
+import socket
 import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from functools import lru_cache
+from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -500,7 +503,109 @@ async def lifespan(app: FastAPI):
                 log.debug("停止 %s 失败: %s", src.name, e)
 
 
+# ---------------------------------------------------------------------------
+# 本地安全边界：Host / Origin 校验
+#
+# 默认宽松（FINPULSE_STRICT_ORIGIN=0）：无 Origin 的本地工具（curl / systemd）、
+# Electron 的 http://127.0.0.1:8765 与 file:// / null origin、全部 GET 与 WS
+# 握手均照常放行；只拒绝带明确外部 Origin 的写请求（跨站 POST/PUT/DELETE）。
+# 严格模式（FINPULSE_STRICT_ORIGIN=1）额外校验 Host 与所有请求的 Origin。
+# ---------------------------------------------------------------------------
+_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_GUARD_BYPASS_PATHS = frozenset({"/healthz"})
+
+
+@lru_cache(maxsize=1)
+def _local_hostname() -> str:
+    """本机主机名（允许本机进程用它访问，避免严格模式误伤）。"""
+    try:
+        return socket.gethostname().strip().lower()
+    except OSError:  # pragma: no cover - 极端环境
+        return ""
+
+
+def _allowed_hosts() -> frozenset[str]:
+    """本机 Host / Origin 白名单；端口不参与比较。"""
+    hosts = {"127.0.0.1", "localhost", "::1", "[::1]"}
+    name = _local_hostname()
+    if name:
+        hosts.add(name)
+    # 允许按需扩展（例如局域网内固定的另一台设备），默认空。
+    for extra in env("ALLOWED_HOSTS", "").split(","):
+        value = extra.strip().lower()
+        if value:
+            hosts.add(value)
+    return frozenset(hosts)
+
+
+def _host_allowed(host_header: str, allowed: frozenset[str] | None = None) -> bool:
+    """校验 Host 头（可带端口；IPv6 形如 [::1]:8765）。"""
+    value = (host_header or "").strip().lower()
+    if not value:
+        return False
+    if value.startswith("["):
+        host = value.split("]", 1)[0] + "]"
+    elif value.count(":") == 1:
+        host = value.rsplit(":", 1)[0]
+    else:
+        host = value
+    return host in (allowed if allowed is not None else _allowed_hosts())
+
+
+def _origin_allowed(origin: str, allowed: frozenset[str] | None = None) -> bool:
+    """校验 Origin；缺失 / null / file:// 视为本地可信源（Electron/curl）。"""
+    value = (origin or "").strip().lower()
+    if not value or value == "null" or value.startswith("file://"):
+        return True
+    parts = urlsplit(value)
+    if parts.scheme not in ("http", "https"):
+        return False
+    return (parts.hostname or "").lower() in (allowed if allowed is not None else _allowed_hosts())
+
+
+def _strict_origin_enabled() -> bool:
+    """FINPULSE_STRICT_ORIGIN=1 才启用严格校验，缺省保持原有可用行为。"""
+    return env("STRICT_ORIGIN", "0").strip().lower() not in ("", "0", "false", "no")
+
+
+def _origin_guard_verdict(method: str, host: str, origin: str, strict: bool) -> str | None:
+    """返回拒绝原因（bad_host / bad_origin），None 表示放行。纯逻辑，便于单测。"""
+    allowed = _allowed_hosts()
+    if strict:
+        # 缺少 Host（HTTP/1.0 客户端）不拦截，避免探活脚本受影响。
+        if host and not _host_allowed(host, allowed):
+            return "bad_host"
+        if not _origin_allowed(origin, allowed):
+            return "bad_origin"
+        return None
+    # 宽松模式：GET / HEAD / OPTIONS / WS 一律放行；无 Origin 放行；
+    # 只拒绝明确的跨站写请求，浏览器不会省略这类请求的 Origin。
+    if method.upper() in _WRITE_METHODS and origin and not _origin_allowed(origin, allowed):
+        return "bad_origin"
+    return None
+
+
 app = FastAPI(title="FinPulse", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def local_origin_guard(request: Request, call_next):
+    """轻量本地边界中间件；不引入 CORS 依赖，不改变前端同源请求路径。"""
+    path = request.url.path
+    # 探活与同源静态资源绝不拦截：systemd / curl / Electron 都依赖它们。
+    if path in _GUARD_BYPASS_PATHS or path.startswith("/assets/"):
+        return await call_next(request)
+    verdict = _origin_guard_verdict(
+        request.method,
+        request.headers.get("host", ""),
+        request.headers.get("origin", ""),
+        _strict_origin_enabled(),
+    )
+    if verdict is not None:
+        log.warning("本地边界拒绝 %s %s: %s", request.method, path, verdict)
+        return JSONResponse({"error": f"blocked: {verdict}"}, status_code=403)
+    return await call_next(request)
+
 
 _WEB_ASSETS = WEB_DIST / "assets"
 if _WEB_ASSETS.exists():
@@ -1070,6 +1175,14 @@ _LOGO_CACHE: dict[str, tuple[bytes, str]] = {}
 _LOGO_CACHE_MAX = 512
 
 
+def _logo_cache_put(cache: dict[str, tuple[bytes, str]], key: str,
+                    value: tuple[bytes, str], limit: int = _LOGO_CACHE_MAX) -> None:
+    """写入图标缓存并按插入顺序淘汰最旧条目，三份缓存共用同一上限策略。"""
+    cache[key] = value
+    while len(cache) > limit:
+        cache.pop(next(iter(cache)))
+
+
 @app.get("/api/coin-info")
 async def api_coin_info():
     """币种信息：市值 / 市值排名 / 24h成交额（来自币安资产接口，后端每 5 分钟刷新）。"""
@@ -1156,10 +1269,8 @@ async def api_logo(base: str):
     ctype = (r.headers.get("content-type") or "").split(";")[0].strip()
     if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) < 64:
         return JSONResponse({"error": "not found"}, status_code=404)
-    _LOGO_CACHE[base] = (r.content, ctype)
-    # 图标是原始 PNG 字节，没有上限会随标的总数一直涨；超过容量按插入顺序淘汰。
-    while len(_LOGO_CACHE) > _LOGO_CACHE_MAX:
-        _LOGO_CACHE.pop(next(iter(_LOGO_CACHE)))
+    # 图标是原始字节，没有上限会随标的总数一直涨；超过容量按插入顺序淘汰。
+    _logo_cache_put(_LOGO_CACHE, base, (r.content, ctype))
     return Response(content=r.content, media_type=ctype,
                     headers={"Cache-Control": "max-age=86400"})
 
@@ -1191,7 +1302,7 @@ async def api_logo_stock(ticker: str):
     ctype = (r.headers.get("content-type") or "").split(";")[0].strip()
     if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) < 256:
         return JSONResponse({"error": "not found"}, status_code=404)
-    _LOGO_STOCK_CACHE[ticker] = (r.content, ctype)
+    _logo_cache_put(_LOGO_STOCK_CACHE, ticker, (r.content, ctype))
     return Response(content=r.content, media_type=ctype,
                     headers={"Cache-Control": "max-age=86400"})
 
@@ -1219,7 +1330,7 @@ async def api_logo_tv(slug: str):
     ctype = (r.headers.get("content-type") or "").split(";")[0].strip()
     if r.status_code != 200 or len(r.content) < 32 or "svg" not in ctype:
         return JSONResponse({"error": "not found"}, status_code=404)
-    _LOGO_TV_CACHE[slug] = (r.content, ctype)
+    _logo_cache_put(_LOGO_TV_CACHE, slug, (r.content, ctype))
     return Response(content=r.content, media_type=ctype,
                     headers={"Cache-Control": "max-age=86400"})
 
@@ -1850,6 +1961,15 @@ async def healthz():
 
 @app.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket):
+    # WS 不经 HTTP 中间件：握手处单独校验 Origin。默认宽松，只记录可疑来源；
+    # FINPULSE_STRICT_ORIGIN=1 时直接拒绝，不影响本机 Electron / curl 客户端。
+    origin = websocket.headers.get("origin", "")
+    if origin and not _origin_allowed(origin):
+        if _strict_origin_enabled():
+            log.warning("本地边界拒绝跨站 WS 握手 origin=%s", origin)
+            await websocket.close(code=1008)
+            return
+        log.warning("宽松模式放行可疑 WS Origin=%s（可设 FINPULSE_STRICT_ORIGIN=1 拒绝）", origin)
     await websocket.accept()
     sender = ClientSender(websocket)
     store: SnapshotStore = app.state.store

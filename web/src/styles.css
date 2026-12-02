@@ -740,12 +740,41 @@ button { font-weight: 500; }
 .quote-list .wl-row.offline { opacity: .82; filter: none; }
 .virtual-news-row { position: absolute; left: 0; right: 0; top: 0; }
 
-/* Workspace C: monitor/analysis, resizable side/news panels */
+/* Workspace C: monitor/analysis, resizable side/news panels.
+   分析模式固定单图（由 .single-chart 统一负责），这里只做内容差异化。 */
 .workspace-mode.seg { border-color: var(--line); }
 .workspace-mode.seg button { padding: 3px 7px; }
-.chart-grid.analysis { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
-.chart-grid.analysis .chart-slot:not(.active) { display: none; }
-.chart-grid.analysis .chart-slot.active { grid-column: 1; grid-row: 1; }
+.chart-slot .analysis-hint {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0 7px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: calc(9px * var(--font-scale));
+  white-space: nowrap;
+  overflow: hidden;
+}
+.chart-slot .analysis-hint .analysis-hint-tag {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid rgba(var(--blue-rgb), .35);
+  border-radius: 3px;
+  background: rgba(var(--blue-rgb), .10);
+  color: var(--blue);
+}
+.chart-slot .analysis-hint .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chart-slot .analysis-hint button {
+  flex: none;
+  border: 1px solid rgba(var(--blue-rgb), .35);
+  border-radius: 3px;
+  background: rgba(var(--blue-rgb), .08);
+  color: var(--blue);
+  font: inherit;
+  cursor: pointer;
+}
 .watch-side { flex: 0 0 var(--watch-width, clamp(380px, 29vw, 440px)); width: var(--watch-width, clamp(380px, 29vw, 440px)); }
 .watch-side .live-news { flex: 0 0 var(--news-height, 260px); min-height: 140px; max-height: none; }
 .side-resizer { flex: 0 0 4px; cursor: col-resize; border-radius: 2px; background: transparent; }

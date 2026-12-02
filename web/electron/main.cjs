@@ -14,6 +14,49 @@ function env(name, fallback = "") {
 const PORT = Number(env("PORT", "8765"));
 const APP_URL = env("URL") || `http://127.0.0.1:${PORT}/`;
 
+// 允许打开的系统浏览器外链域名（按域名后缀匹配，含子域）。
+// 覆盖应用内固定链接（币安 / TradingView）与实际资讯源（1ms / EQN / RSS）。
+// 资讯正文来自外部服务，不允许任意 http(s) 链接直接交给 shell.openExternal。
+const EXTERNAL_ALLOWED_DOMAINS = [
+  "binance.com",
+  "tradingview.com",
+  "1ms.ai",
+  "1ms.news",
+  "eqn.news",
+  "bloomberg.com",
+  "cnbc.com",
+  "seekingalpha.com",
+  "benzinga.com",
+  "coindesk.com",
+  "cointelegraph.com",
+  "cls.cn",
+];
+
+function externalDomainAllowed(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  const extra = env("EXTERNAL_DOMAINS", "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase().replace(/^\./, ""))
+    .filter(Boolean);
+  return [...EXTERNAL_ALLOWED_DOMAINS, ...extra].some(
+    (domain) => host === domain || host.endsWith(`.${domain}`)
+  );
+}
+
+/** 只放行白名单 http(s) 外链；FINPULSE_ALLOW_ALL_EXTERNAL=1 可恢复旧的宽松行为。 */
+function isAllowedExternalUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/i.test(parsed.protocol)) return false;
+  const all = env("ALLOW_ALL_EXTERNAL", "0").toLowerCase();
+  if (all === "1" || all === "true" || all === "yes") return true;
+  return externalDomainAllowed(parsed.hostname);
+}
+
 // 与 app/paths.py 的 data_dir() 使用同一套解析规则：默认 FinPulse，
 // 旧 Tboard 目录已有用户数据时继续沿用，避免丢失自选/提醒/密钥。
 function resolveUserDataDir() {
@@ -261,7 +304,11 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   win.loadURL(renderUrl.toString()).catch(() => {});
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) shell.openExternal(url);
+    if (isAllowedExternalUrl(url)) {
+      shell.openExternal(url);
+    } else {
+      console.warn(`[finpulse] 已拦截非白名单外链: ${url}`);
+    }
     return { action: "deny" };
   });
   win.webContents.on("did-fail-load", () => {

@@ -21,6 +21,10 @@ API_BASE = "https://api.telegram.org"
 NEWS_1MS_API = "https://api.1ms.news"
 SEND_INTERVAL = 1.1
 CHUNK_SIZE = 3800
+# 有界队列：长跑时资讯永不停止，避免积压消息无上限占用内存。
+TELEGRAM_QUEUE_MAX = 1000
+# 429 最多重试 5 次（首次发送不算重试），每次等待按 retry_after 递增。
+TELEGRAM_MAX_429_RETRIES = 5
 
 
 def load_token() -> str:
@@ -121,7 +125,7 @@ class TelegramNotifier:
         self.chat_id = load_chat_id()
         self.news_key = load_key()
         self.enabled = bool(self.token and self.chat_id)
-        self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=TELEGRAM_QUEUE_MAX)
         self.seen: set[str] = set()
         self._task: Optional[asyncio.Task] = None
         self._stopping = False
@@ -153,30 +157,54 @@ class TelegramNotifier:
         self.seen.add(key)
         if len(self.seen) > 5000:
             self.seen.clear()
+        # 队列满时丢弃最旧的待发消息：推送时效优先，最新资讯比积压旧闻更有用；
+        # 丢弃后补一次 task_done()，保持队列计数与实际消费一致。
+        dropped = 0
+        while self.queue.full():
+            try:
+                self.queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            self.queue.task_done()
+            dropped += 1
+        if dropped:
+            log.warning("Telegram 队列已满，丢弃 %d 条旧消息", dropped)
         self.queue.put_nowait(dict(item, provider=provider))
 
     async def _send_one(self, text: str) -> None:
         url = f"{API_BASE}/bot{self.token}/sendMessage"
-        try:
-            r = await self.http.post(url, data={
-                "chat_id": self.chat_id,
-                "text": text,
-                "disable_web_page_preview": "true",
-            })
-            if r.status_code == 429:
-                try:
-                    retry = int((r.json() or {}).get("parameters", {}).get("retry_after", 3))
-                except Exception:  # noqa: BLE001
-                    retry = 3
-                log.warning("Telegram 限频，等待 %ss", retry)
-                await asyncio.sleep(max(1, retry))
-                await self._send_one(text)
+        for attempt in range(TELEGRAM_MAX_429_RETRIES + 1):
+            try:
+                r = await self.http.post(url, data={
+                    "chat_id": self.chat_id,
+                    "text": text,
+                    "disable_web_page_preview": "true",
+                })
+                if r.status_code == 429:
+                    if attempt >= TELEGRAM_MAX_429_RETRIES:
+                        log.warning(
+                            "Telegram 限频重试 %d 次后仍失败，放弃本条消息",
+                            TELEGRAM_MAX_429_RETRIES,
+                        )
+                        return
+                    try:
+                        retry = int((r.json() or {}).get("parameters", {}).get("retry_after", 3))
+                    except Exception:  # noqa: BLE001
+                        retry = 3
+                    # 服务端 retry_after 为基础值，再按重试次数递增（上限 60s）。
+                    delay = min(60, max(1, retry) * (2 ** attempt))
+                    log.warning("Telegram 限频，第 %d/%d 次重试，等待 %ss",
+                                attempt + 1, TELEGRAM_MAX_429_RETRIES, delay)
+                    await asyncio.sleep(delay)
+                    continue
+                r.raise_for_status()
                 return
-            r.raise_for_status()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            log.warning("Telegram 发送失败: %s", exc)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                # 非限频错误保持原有行为：记录一次后放弃，不阻塞后续消息。
+                log.warning("Telegram 发送失败: %s", exc)
+                return
 
     async def _enrich(self, item: dict[str, Any]) -> dict[str, Any]:
         # 1ms WS 有时只给精简字段；用单条详情补全原文/摘要后再发 Telegram。

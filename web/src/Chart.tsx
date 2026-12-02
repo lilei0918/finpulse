@@ -139,6 +139,28 @@ function palette(_theme: string) {
   };
 }
 
+/** 图表 K 线（秒级 time）转换为指标 K 线（毫秒级 ts）。 */
+function toIndicatorCandle(candle: Candle) {
+  return {
+    ts: candle.time * 1000,
+    open: candle.open,
+    high: candle.high,
+    low: candle.low,
+    close: candle.close,
+    volume: candle.volume,
+    quoteVolume: candle.quoteVolume,
+    takerBuyBase: candle.takerBuyBase,
+    takerBuyQuote: undefined,
+  };
+}
+
+/** 状态栏 RVOL/ATR 的增量实例，历史只在新 K 线到达时暖机。 */
+interface StatusIndicators {
+  key: string;
+  rvol: RVOL;
+  atr: ATR;
+}
+
 const MARKET_SESSIONS: Record<string, { tz: string; ranges: [number, number][] }> = {
   US: { tz: "America/New_York", ranges: [[9 * 60 + 30, 16 * 60]] },
   HK: { tz: "Asia/Hong_Kong", ranges: [[9 * 60 + 30, 12 * 60], [13 * 60, 16 * 60]] },
@@ -205,6 +227,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const configRef = useRef<ChartIndicatorConfig>({ overlays: [], panes: [] });
   const candleMapRef = useRef<Map<number, Candle>>(new Map());
   const candleListRef = useRef<Candle[]>([]);
+  const statusIndicatorsRef = useRef<StatusIndicators | null>(null);
   const hoverTimeRef = useRef<number | null>(null);
   const selectionRef = useRef("");
   selectionRef.current = `${item.key}|${interval}`;
@@ -341,6 +364,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       volRef.current = null;
       candleMapRef.current = new Map();
       candleListRef.current = [];
+      statusIndicatorsRef.current = null;
       linesRef.current = [];
     };
   }, [item.key, interval, height]);
@@ -609,26 +633,38 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     : "—";
 
   const statusMetrics = useMemo(() => {
-    const last = candleListRef.current;
-    if (!last.length) return null;
-    const indCandles = last.map((c) => ({
-      ts: c.time * 1000,
-      open: c.open,
-      high: c.high,
-      low: c.low,
-      close: c.close,
-      volume: c.volume,
-      quoteVolume: c.quoteVolume,
-      takerBuyBase: c.takerBuyBase,
-      takerBuyQuote: undefined,
-    }));
-    const rvol = new RVOL(20).warmup(indCandles).slice(-1)[0];
-    const atr = new ATR(14).warmup(indCandles).slice(-1)[0];
-    const price = tick?.price ?? last[last.length - 1].close;
+    const candles = candleListRef.current;
+    const last = candles[candles.length - 1];
+    if (!last) return null;
+    const price = tick?.price != null && Number.isFinite(tick.price) ? tick.price : last.close;
     const mark = tick?.extra?.mark_price;
     const premium = mark ? (price - mark) / mark : null;
-    return { rvol, atr, premium };
-  }, [latest, tick?.price, tick?.extra?.mark_price, interval]);
+
+    // 状态栏只保留「已收盘历史」的确认状态；每个行情 tick 仅对末根做临时更新，
+    // 不再对 5000~20000 根全量 warmup（图表指标本身已由 layerRef 增量维护）。
+    const key = `${item.key}|${interval}|${feedSource ?? ""}|${last.time}|${candles.length}`;
+    let status = statusIndicatorsRef.current;
+    if (!status || status.key !== key) {
+      const confirmed = candles.slice(0, -1).map(toIndicatorCandle);
+      status = { key, rvol: new RVOL(20), atr: new ATR(14) };
+      status.rvol.warmup(confirmed);
+      status.atr.warmup(confirmed);
+      statusIndicatorsRef.current = status;
+    }
+    // 用实时价覆盖末根 close，并把新出现的极值并入 high/low；
+    // ts 大于确认状态末根，update(..., false) 只派生临时值、不推进状态。
+    const forming = toIndicatorCandle({
+      ...last,
+      close: price,
+      high: Math.max(last.high, price),
+      low: Math.min(last.low, price),
+    });
+    return {
+      rvol: status.rvol.update(forming, false).value,
+      atr: status.atr.update(forming, false).value,
+      premium,
+    };
+  }, [latest, tick?.price, tick?.extra?.mark_price, interval, feedSource, item.key]);
 
   const positionSummary = useMemo(() => {
     const relevant = paperPositions.filter((p) => p.symbol === item.symbol && p.qty);

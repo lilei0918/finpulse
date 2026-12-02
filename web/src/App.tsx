@@ -1293,8 +1293,8 @@ export default function App() {
   const [activeChart, setActiveChart] = useState(initialUi.activeChart);
   const [syncPeriods, setSyncPeriods] = useState(initialUi.syncPeriods);
   const [slotPeriods, setSlotPeriods] = useState(initialUi.slotPeriods);
-  const [singleChart, setSingleChart] = useState(false);
-  const [focusMode, setFocusMode] = useState(false);
+  const [singleChart, setSingleChart] = useState(initialWorkspace.singleChart);
+  const [focusMode, setFocusMode] = useState(initialWorkspace.focusMode);
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
@@ -1350,10 +1350,10 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight, dockHeight });
+      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight, dockHeight, singleChart, focusMode });
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [mode, sidebarWidth, newsHeight, dockHeight]);
+  }, [mode, sidebarWidth, newsHeight, dockHeight, singleChart, focusMode]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -1794,17 +1794,34 @@ export default function App() {
     else setSlotPeriods(prev => prev.map((v, i) => i === activeChart ? value : v));
   };
 
+  // 「监控/分析」描述工作语境，「四图/单图/专注」描述布局。
+  // 分析语境固定为单图并展示判读辅助条；切回四图时自动回到监控，避免两个控件语义冲突。
+  const analysisMode = mode === "analysis";
+  const singleLayout = singleChart || analysisMode;
+  const changeMode = (next: WorkspaceMode) => {
+    setMode(next);
+    if (next === "analysis") setSingleChart(true);
+  };
+  const changeLayout = (next: "four" | "one") => {
+    if (next === "one") {
+      setSingleChart(true);
+    } else {
+      setSingleChart(false);
+      if (analysisMode) setMode("monitor");
+    }
+  };
+
   return (
     <div className={`app ${focusMode ? "focus-mode" : ""}`}>
       <Header />
       <div className="page">
         <div className="toolbar">
           <div className="chart-controls">
-            <div className="workspace-mode seg">
-              <button className={mode === "monitor" ? "on" : ""} onClick={() => setMode("monitor")}>监控</button>
-              <button className={mode === "analysis" ? "on" : ""} onClick={() => setMode("analysis")}>分析</button>
+            <div className="workspace-mode seg" data-tip="监控：自由选择四图/单图；分析：单图 + 判读辅助">
+              <button className={mode === "monitor" ? "on" : ""} onClick={() => changeMode("monitor")}>监控</button>
+              <button className={mode === "analysis" ? "on" : ""} onClick={() => changeMode("analysis")}>分析</button>
             </div>
-            <select aria-label="图表布局" value={singleChart ? "one" : "four"} onChange={e => setSingleChart(e.target.value === "one")}>
+            <select aria-label="图表布局" value={singleLayout ? "one" : "four"} onChange={e => changeLayout(e.target.value === "one" ? "one" : "four")}>
               <option value="four">四图</option><option value="one">单图</option>
             </select>
             <button aria-pressed={syncPeriods} onClick={() => {
@@ -1815,7 +1832,7 @@ export default function App() {
             <select aria-label={syncPeriods ? "四图周期" : "当前图周期"} value={currentPeriod} onChange={e => changeInterval(e.target.value)}>
               {INTERVALS.map(iv => <option key={iv} value={iv}>{INTERVAL_LABEL[iv] || iv}</option>)}
             </select>
-            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)}data-tip="隐藏右侧栏，只留图表（快捷键 F）">专注</button>
+            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）">专注</button>
           </div>
           <SpotTicker />
           <div className="toolbar-right">
@@ -1827,7 +1844,7 @@ export default function App() {
         </div>
 
         <div className="terminal-layout">
-          <div className={`chart-grid ${singleChart ? "single-chart" : ""} ${mode === "analysis" ? "analysis" : ""}`}>
+          <div className={`chart-grid ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""}`}>
             {chartKeys.map((key, idx) => {
               const item = chartItems[idx];
               return (
@@ -1839,10 +1856,22 @@ export default function App() {
                     if (key) selectKey(key);
                   }}
                 >
+                  {analysisMode && activeChart === idx && item && (
+                    <div className="analysis-hint" onClick={(event) => event.stopPropagation()}>
+                      <span className="analysis-hint-tag">判读</span>
+                      <span>{item.label} · {INTERVAL_LABEL[currentPeriod] || currentPeriod} · {marketLabel(item.market)}</span>
+                      <span className="dim">独立指标配置</span>
+                      <button type="button" onClick={() => {
+                        selectKey(item.key);
+                        setAlertDraft(null);
+                        setAlertOpen(true);
+                      }} data-tip="为当前标的设置价格提醒">设提醒</button>
+                    </div>
+                  )}
                   {item ? (
                     <ErrorBoundary scope={item.symbol} compact>
                       <ChartPanel
-                        onZoom={() => { setActiveChart(idx); setSingleChart(v => !v); }}
+                        onZoom={() => { setActiveChart(idx); changeLayout(singleLayout ? "four" : "one"); }}
                         item={item}
                         alerts={alerts}
                         interval={syncPeriods ? chartInterval : slotPeriods[idx]}

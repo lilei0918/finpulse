@@ -46,6 +46,12 @@ interface CacheEntry {
   result: IndicatorResult;
 }
 
+/** 把末根 OHLCV 拼进版本串；null/undefined/NaN 统一用 "null" 占位。 */
+function versionField(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "null";
+  return String(value);
+}
+
 export class IndicatorEngine {
   private cache = new Map<string, CacheEntry>();
   private hits = 0;
@@ -141,7 +147,16 @@ export class IndicatorEngine {
     const params = spec.params ?? {};
     const indicator = entry.build(params, intervalMs);
     const key = `${identityKey(identity)}|${spec.name}|${paramsHash(params)}|${indicator.version}`;
-    const dataVersion = `${candles.length}:${candles.length ? candles[candles.length - 1].ts : 0}`;
+    // 与后端 data_version 对齐：末根未收盘的 close/high/low/volume 变化必须重算。
+    const last = candles.length ? candles[candles.length - 1] : null;
+    const dataVersion = [
+      String(candles.length),
+      versionField(last?.ts ?? 0),
+      versionField(last?.close),
+      versionField(last?.high),
+      versionField(last?.low),
+      versionField(last?.volume),
+    ].join(":");
     const cached = this.cache.get(key);
     if (cached && cached.dataVersion === dataVersion) {
       this.hits += 1;

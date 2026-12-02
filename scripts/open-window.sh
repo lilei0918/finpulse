@@ -25,7 +25,14 @@ fi
 cd "$ROOT/web"
 export FINPULSE_URL="$URL"
 export TBOARD_URL="$URL"  # legacy fallback
-ARGS=(--no-sandbox)
+# Electron 沙箱开关（向后兼容）：
+# NixOS / Wayland 下 Chromium sandbox 常因缺少 setuid sandbox / user namespace
+# 无法启动，直接删掉 --no-sandbox 会导致现有窗口起不来，因此默认仍保留该参数。
+# 沙箱可用的环境可显式设置 FINPULSE_ELECTRON_NO_SANDBOX=0 来启用沙箱。
+ARGS=()
+if [[ "${FINPULSE_ELECTRON_NO_SANDBOX:-1}" != "0" ]]; then
+  ARGS+=(--no-sandbox)
+fi
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   ARGS+=(--ozone-platform=wayland)
 fi

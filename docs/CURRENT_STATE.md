@@ -18,17 +18,16 @@
 | 命名兼容 | 默认目录改为 FinPulse / finpulse；旧 Tboard 目录与 `TBOARD_*` 环境变量继续兼容读取；`tboard_*` localStorage key、配置文件名与资讯库文件名保持不变。 | `app/paths.py`、`web/electron/main.cjs` |
 | 现货胶囊 | 6 个真实现货基准：BTC / ETH / BNB / USDC / SOL / HYPE。USDT 无真实数据源，已从胶囊移除。 | `web/src/spotAssets.ts`、`config/sources.yaml` |
 | 动效开关 | `motion` 参与两个闪烁 effect 依赖；关闭时立即清除 flash class，CSS 同时关闭伪元素动画；JS / CSS 时长统一 220ms。 | `web/src/App.tsx`、`web/src/styles.css` |
+| 指标实时性 | 前后端指标 `dataVersion` 纳入末根 OHLCV，当前 K 线价量变化立即触发重算；状态栏 RVOL20 / ATR14 改为「已收盘历史暖机 + 末根临时增量更新」，tick 到达不再全量 warmup。 | `app/indicators/engine.py`、`web/src/indicators/engine.ts`、`web/src/Chart.tsx` |
+| 本地安全边界 | HTTP Host / Origin 校验（默认宽松，仅拒绝明确跨站写请求；`FINPULSE_STRICT_ORIGIN=1` 启用严格模式）、WS Origin 校验、三处 logo 代理缓存统一 512 上限 FIFO、Telegram 队列上限与 429 退避上限、资讯广播任务登记与取消、Electron 外链域名白名单。`--no-sandbox` 改为 env 开关（默认保留，确保 Wayland 可用）。 | `app/main.py`、`app/telegram.py`、`app/live_news.py`、`web/electron/main.cjs`、`scripts/open-window.sh` |
+| 布局收敛 | `singleChart` / `focusMode` 纳入 workspace 持久化；专注 tooltip 与真实行为一致；分析模式等价于单图并附带判读辅助条，切回四图自动回监控；删除重复的图表单列 CSS 规则。 | `web/src/workspace.ts`、`web/src/App.tsx`、`web/src/styles.css` |
 
 ## 待办
 
 | 领域 | 待办内容 | 状态说明 |
 |---|---|---|
-| 指标实时性 | 指标 `dataVersion` 随每 tick 更新的实时性方案未落地；当前 K 线驱动指标仍按历史收盘/增量口径推进。 | 明确不做每 tick 全量 warmup；需低开销增量方案。 |
-| 安全边界 | Origin / Host 校验、`--no-sandbox` 收紧尚未落地。 | 属安全边界整改，不在本轮低风险范围。 |
-| 布局收敛 | 图表工具栏 / 控件布局仍有重复与散落项，需要收敛。 | `docs/UI_AUDIT.md` 为历史快照，仅作参考。 |
 | 跨进程缓存 | 归档 / K 线缓存目前仅进程内，重启后需重新下载；跨进程暖缓存未实现。 | 与内存上限策略需一起设计。 |
-| 性能验收 | T7 60 分钟长稳**未执行**；现有长稳数字仅来自 5 分钟稳定态替代运行。 | `docs/PROGRESS.md`、`docs/PERFORMANCE_ACCEPTANCE.md`；已由 QA 全量回归：`.venv/bin/python -m pytest -q` → 218 passed（2026-12-02）。 |
-| 图表 warmup | `Chart.tsx` 每 tick 全量 warmup 未整改。 | 与指标实时性一起评估，避免阻塞事件循环。 |
+| 性能验收 | T7 60 分钟长稳**未执行**；现有长稳数字仅来自 5 分钟稳定态替代运行。 | `docs/PROGRESS.md`、`docs/PERFORMANCE_ACCEPTANCE.md`；已由 QA 全量回归：`.venv/bin/python -m pytest -q` → 247 passed（2026-12-02）。 |
 
 ## 已废弃 / 不再成立的表述
 
@@ -41,4 +40,8 @@
 | 「指标仅 MA5 / MA10 / MA20 / MA60」 | 已废弃。注册表现有 14 项。 |
 | 「扫描器是引入候选」 | 已废弃。扫描器已实现，从建议表移除。 |
 | 「默认目录 / 首选环境变量为 Tboard / TBOARD_*」 | 已废弃。默认改为 FinPulse / `FINPULSE_*`；旧名仅保留兼容读取。 |
+| 「指标 dataVersion 只看根数与末根时间戳」 | 已废弃。现纳入末根 OHLCV，实时价量变化会触发重算。 |
+| 「Chart.tsx 每 tick 全量 warmup RVOL/ATR」 | 已废弃。改为已收盘历史暖机 + 末根临时增量更新。 |
+| 「本地无 Origin / Host 校验、`--no-sandbox` 硬编码」 | 已废弃。已加宽松默认的边界校验与 sandbox env 开关。 |
+| 「关注模式 / 分析模式是单图重复控件」 | 已废弃。布局状态持久化，分析模式有判读辅助条。 |
 | `web/src/classification.json` | 生成产物已改为 `web/src/classification.generated.json`。 |
