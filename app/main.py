@@ -32,6 +32,7 @@ from .indicators import (
     registry_payload,
     snapshot_state,
 )
+from .indicators.judge import JUDGE_PLANS, judge_snapshot
 from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
 from .live_news import EqnNews, OneMsNews
@@ -914,6 +915,49 @@ async def api_indicator_snapshot(
     return JSONResponse({"interval": interval, "items": out})
 
 
+@app.get("/api/indicators/judge")
+async def api_indicator_judge(symbol: str, limit: int = 400):
+    """一键判读：按 1D/4H/1H/15m/3m/1m 汇总指标多空状态。"""
+    store: SnapshotStore = app.state.store
+    item = next((it for it in store.config.items.values() if it.symbol == symbol), None)
+    spot = bool(item is not None and item.source == "binance_spot")
+    limit = max(210, min(int(limit), 2000))
+    engine: IndicatorEngine = app.state.indicator_engine
+    frames: list = []
+    errors: list[dict] = []
+
+    for plan in JUDGE_PLANS:
+        bars, source, error = await _load_bars(symbol, plan.interval, limit, spot)
+        if error is not None:
+            errors.append({"interval": plan.interval, "detail": "取数失败"})
+            continue
+        candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+        if not candles:
+            errors.append({"interval": plan.interval, "detail": "没有 K 线数据"})
+            continue
+        specs = parse_indicator_names(plan.names)
+        identity = _series_identity(symbol, plan.interval, source, spot)
+        series = await asyncio.to_thread(
+            engine.series, identity, specs, candles, INTERVAL_MS.get(plan.interval)
+        )
+        frames.append((plan, candles, series))
+
+    if not frames:
+        return JSONResponse({"error": "没有可用于判读的 K 线数据", "errors": errors}, status_code=503)
+
+    derivatives = None
+    if item is not None and item.source == "binance_futures":
+        derivatives = await asyncio.to_thread(_derivative_data, symbol)
+    price_change_pct = None
+    hourly = next((candles for plan, candles, _series in frames if plan.interval == "1h"), None)
+    if hourly and len(hourly) >= 2 and hourly[-2].close:
+        price_change_pct = (hourly[-1].close / hourly[-2].close - 1) * 100
+
+    payload = judge_snapshot(symbol, frames, derivatives, price_change_pct)
+    payload["errors"] = errors
+    return JSONResponse(payload)
+
+
 @app.get("/api/indicators/events")
 async def api_indicator_events(
     symbol: str,
@@ -1523,7 +1567,7 @@ async def api_paper_reset(payload: dict | None = None):
 
 
 # ---------------------------------------------------------------------------
-# 真实币安 USD-M 合约交易（默认 testnet；正式网下单需 BINANCE_REAL_TRADING=true）
+# 真实币安 USD-M 合约账户只读查询（正式网禁止下单）
 # ---------------------------------------------------------------------------
 
 def _binance_client() -> BinanceClient:

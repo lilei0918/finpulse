@@ -7,6 +7,7 @@ import { classificationFor, marketLabel } from "./classification";
 import { useRenderCount } from "./perf";
 import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
 import { ChartIndicatorLayer } from "./indicators/chartIndicators";
+import { IndicatorJudge } from "./components/IndicatorJudge";
 import { RVOL } from "./indicators/compute/volume";
 import { ATR } from "./indicators/compute/volatility";
 import {
@@ -195,7 +196,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const [noteEditing, setNoteEditing] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const noteCancelRef = useRef(false);
-  useEffect(() => { setNoteEditing(false); }, [item.key]);
+  useEffect(() => { setNoteEditing(false); setJudgeOpen(false); }, [item.key]);
   const host = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -222,6 +223,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   );
   const [indicatorValues, setIndicatorValues] = useState<Record<string, number | null>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [judgeOpen, setJudgeOpen] = useState(false);
 
   configRef.current = indicatorConfig;
 
@@ -726,6 +728,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
         <div className="chart-menu-buttons">
           {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
+          <button className="mini judge-btn" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}>判读</button>
         </div>
       </div>
       {menu === "指标" && <div className="chart-indicators">
@@ -865,6 +868,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           config={indicatorConfig}
           onChange={setIndicatorConfig}
           onClose={() => setPickerOpen(false)}
+        />
+      )}
+      {judgeOpen && (
+        <IndicatorJudge
+          symbol={item.symbol}
+          label={displaySymbol(item)}
+          onClose={() => setJudgeOpen(false)}
         />
       )}
     </div>

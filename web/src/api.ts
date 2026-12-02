@@ -225,3 +225,10 @@ export function closeRealPosition(symbol: string) {
     method: "POST",
   });
 }
+
+export function fetchIndicatorJudge(symbol: string, limit = 400) {
+  return json<import("./types").IndicatorJudge>(
+    `/api/indicators/judge?symbol=${encodeURIComponent(symbol)}&limit=${limit}`,
+    { cache: "no-store" },
+  );
+}

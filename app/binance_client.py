@@ -2,8 +2,8 @@
 
 安全设计：
 - API Key / Secret 只从环境变量读取，绝不落盘到代码或日志。
-- 默认使用正式网读取账户/持仓；下单到正式网必须显式设置 BINANCE_REAL_TRADING=true。
-- 测试网通过 BINANCE_FUTURES_TESTNET=true 开启，使用 testnet.binancefuture.com。
+- 正式网只读：账户/持仓/订单可查询，禁止真实下单/撤单/平仓。
+- 测试网通过 BINANCE_FUTURES_TESTNET=true 开启，使用 testnet.binancefuture.com（仅模拟练习）。
 - 所有请求带 recvWindow，并对参数做 HMAC-SHA256 签名。
 """
 from __future__ import annotations
@@ -50,7 +50,8 @@ class BinanceClient:
         self.api_key = (api_key or "").strip()
         self.api_secret = (api_secret or "").strip()
         self.testnet = testnet if testnet is not None else os.environ.get("BINANCE_FUTURES_TESTNET", "").lower() in ("1", "true", "yes")
-        self.real_trading = real_trading if real_trading is not None else os.environ.get("BINANCE_REAL_TRADING", "").lower() in ("1", "true", "yes")
+        # 正式网永远只读。保留参数以兼容旧调用，但忽略真金白银交易开关。
+        self.real_trading = False
         self.base_url = TESTNET_REST if self.testnet else REAL_REST
         self._client: httpx.AsyncClient | None = None
 
@@ -155,11 +156,9 @@ class BinanceClient:
     def _require_trading_allowed(self) -> None:
         if self.testnet:
             return
-        if not self.real_trading:
-            raise BinanceRealTradingDisabledError(
-                "正式网真实交易未开启。如需实盘下单，请设置环境变量 BINANCE_REAL_TRADING=true，"
-                "并确认 API Key 已开启合约交易权限。"
-            )
+        raise BinanceRealTradingDisabledError(
+            "真实账户仅支持只读查询；本项目不提供真实下单、撤单或平仓。"
+        )
 
     async def place_order(
         self,

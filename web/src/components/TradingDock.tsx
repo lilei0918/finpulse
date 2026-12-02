@@ -272,7 +272,7 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
               <AlertTriangle size={12} />
               <span>
                 {isReadonlyReal
-                  ? "当前为只读模式：可查看真实账户/持仓/订单，但下单会被后端拒绝。如需实盘下单，请设置 BINANCE_REAL_TRADING=true 并确认 API Key 已开启合约交易权限。"
+                  ? "当前为只读模式：可查看真实账户/持仓/订单；本项目不提供真实下单、撤单或平仓。"
                   : "真实账户模式：下单将直接提交到币安，产生真实资金变动。请仔细核对标的、数量和价格。"}
               </span>
             </div>

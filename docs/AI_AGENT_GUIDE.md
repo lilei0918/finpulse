@@ -18,6 +18,8 @@
 
 后端默认监听 `127.0.0.1:8765`，前端开发服务器 `5173`，生产构建产物在 `web/dist/`。
 
+交易边界：允许模拟交易；真实 Binance 账户只读查询（账户/持仓/订单），禁止真实下单、撤单、平仓；`BINANCE_REAL_TRADING` 不再生效。
+
 ---
 
 ## 2. 关键约定
@@ -94,6 +96,8 @@
 | `store.ts` | Zustand 全局状态 |
 | `api.ts` | API 封装 |
 | `components/IndicatorPicker.tsx` | 指标选择器与参数编辑 |
+| `components/IndicatorJudge.tsx` | 每张图的「判读」弹层：多周期多空指标汇总 |
+| `app/indicators/judge.py` | 多周期判读规则与 `/api/indicators/judge` 数据组装 |
 
 ---
 

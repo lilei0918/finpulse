@@ -1,6 +1,6 @@
 # 指标系统开发进度
 
-最后更新：2026-12-02 08:04
+最后更新：2026-12-02 08:15
 当前阶段：I6 最终回归与交付
 工作模式：Autonomous Development Mode（见 `AGENTS.md`）
 
@@ -84,7 +84,7 @@
 
 ## 7. 测试与性能基线
 
-- `pytest -q` → 202 passed
+- `pytest -q` → 212 passed
 - `tsc --noEmit` → 0 error
 - `node --test web/scripts/indicator-tests.cjs` → 22 passed
 - `vite build` → 成功（index.js 747.97 kB / gzip 223.99 kB）
@@ -114,7 +114,9 @@
 
 ## 10. 本轮新增
 
-- 修复 CVD 能力判定：CVD 已从 `PLANNED` 移除，Binance 合约/现货返回 `SUPPORTED`；OKX/腾讯/Yahoo/股票返回 `UNSUPPORTED`，`registry_payload()` 不再重复输出 CVD。
+- 真实币安账户强制只读：`/api/real/*` 仅查询账户/持仓/订单，真实下单/撤单/平仓固定返回不可用；testnet 仅作模拟练习。
+- 新增每张 K 线图的「判读」按钮与 `/api/indicators/judge`：一次汇总 1D / 4H / 1H / 15m / 3m / 1m 的 EMA/SMA/RSI/VWAP/RVOL/ATR/CVD/BOS/CHoCH/FVG 方向，并统计各周期与总体的做多/做空/中性指标数量；附 OI / Funding / Liquidation 资金面信息。
+- 指标选择器补上 Swing High / Swing Low；CVD 能力判定修复：CVD 已从 `PLANNED` 移除，Binance 合约/现货返回 `SUPPORTED`；OKX/腾讯/Yahoo/股票返回 `UNSUPPORTED`，`registry_payload()` 不再重复输出 CVD。
 - 指标选择器补上已实现的 **Swing High / Swing Low** 结构覆盖线。
 - `app/indicators/cvd.py` + `web/src/indicators/compute/cvd.ts`：K 线口径 CVD（base/quote），缺失值 null。
 - `app/indicators/events.py`：事件引擎 + cooldown + state 汇总；`main.py` snapshot 返回 state/events，新增 `/api/indicators/events`。

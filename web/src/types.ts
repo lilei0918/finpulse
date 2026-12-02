@@ -276,3 +276,44 @@ export const SESSION_LABEL: Record<string, string> = {
   closed: "休市",
   "24x7": "24h",
 };
+
+export type JudgeDirection = "long" | "short" | "neutral" | "info";
+
+export interface JudgeSignal {
+  id: string;
+  label: string;
+  direction: JudgeDirection;
+  value: number | string | null;
+  detail: string;
+}
+
+export interface JudgeFrame {
+  interval: string;
+  label: string;
+  role: string;
+  price?: number;
+  quality?: string;
+  signals: JudgeSignal[];
+  long: number;
+  short: number;
+  neutral: number;
+  bias: "long" | "short" | "neutral" | "mixed";
+  error?: string | null;
+}
+
+export interface JudgeDerivatives {
+  available: boolean;
+  signals: JudgeSignal[];
+}
+
+export interface IndicatorJudge {
+  symbol: string;
+  generated_at: number;
+  price: number | null;
+  timeframes: JudgeFrame[];
+  total: { long: number; short: number; neutral: number };
+  bias: "long" | "short" | "neutral" | "mixed";
+  derivatives: JudgeDerivatives;
+  disclaimer: string;
+  errors?: { interval: string; detail: string }[];
+}
