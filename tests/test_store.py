@@ -142,6 +142,33 @@ def test_low_frequency_history_is_compacted(monkeypatch):
     assert len(store._price_history[key]) <= 720
 
 
+def test_high_frequency_ticks_are_sampled_not_appended(monkeypatch):
+    """同一秒内数百笔成交只保留一个样本；5m 涨跌幅仍按最新价与基准价计算。"""
+    now = [7_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=100.0))
+    for i in range(400):
+        now[0] += 2  # 400 笔 / 0.8 秒
+        store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                               market="crypto", price=100.0 + i * 0.001))
+    # 不到 1 秒：只刷新最新样本，历史长度保持 1。
+    assert len(store._price_history[key]) == 1
+
+    now[0] += 1_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=101.0))
+    assert len(store._price_history[key]) == 2
+
+    now[0] += 300_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
+                           market="crypto", price=110.0))
+    assert store._ticks[key].extra["change_5m"] == pytest.approx((110.0 / 101.0 - 1) * 100)
+
+
 def test_clock_rollback_matches_legacy_scan(monkeypatch):
     """回拨后下一笔顺时更新不能跳过队首本应终止扫描的样本。"""
     now = [1_000_000]

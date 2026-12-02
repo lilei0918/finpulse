@@ -26,6 +26,11 @@ log = logging.getLogger(__name__)
 
 _PRICE_FIELDS = ("price", "change_pct", "bid", "ask", "volume")
 
+# 五分钟涨跌幅的历史采样间隔。BTC/ETH 的 aggTrade 每秒数百笔，逐笔入历史会让
+# 单个标的的 6 分钟窗口涨到十几万条（内存 + 清理开销都白付）；1 秒一个样本
+# 对「5 分钟涨跌幅」没有可见差异，基准点容差本来就是 ±30 秒。
+_PRICE_SAMPLE_MIN_MS = 1_000
+
 # 低优先级源（OKX）只有在高优先级源（Binance）静默超过该时长后才能接管，
 # 避免两个源同时在线时逐笔互相覆盖造成价格跳动。
 TAKEOVER_GRACE_MS = 5_000
@@ -54,6 +59,8 @@ class SnapshotStore:
         self._price_head: dict[str, int] = {}
         self._price_base_index: dict[str, int] = {}
         self._price_last_ts: dict[str, int] = {}
+        # 当前尾部样本的“桶起点”：同一个桶内只保留最新一笔（见 _update_five_minute）。
+        self._price_sample_ts: dict[str, int] = {}
         # 时钟回拨会让历史不再按时间单调；此后必须和旧实现一样逐笔扫描。
         self._price_unsorted: dict[str, bool] = {}
         # 数据源优先级（币安主源 / OKX 备用），由 failover 控制器调整。
@@ -68,7 +75,14 @@ class SnapshotStore:
 
     def update_tick(self, tick: Tick) -> None:
         now = now_ms()
-        has_price = any(getattr(tick, f) is not None for f in _PRICE_FIELDS)
+        # 内联字段判断：这里每秒执行上千次，生成器 + getattr 的开销不可忽略。
+        has_price = (
+            tick.price is not None
+            or tick.change_pct is not None
+            or tick.bid is not None
+            or tick.ask is not None
+            or tick.volume is not None
+        )
         with self._lock:
             cur = self._ticks.get(tick.key)
             if cur is None:
@@ -149,7 +163,15 @@ class SnapshotStore:
         if last_ts is not None and ts < last_ts:
             # 一次回拨之后队列不再有序，下标推进不再成立。
             self._price_unsorted[tick.key] = True
-        hist.append((ts, float(price)))
+        bucket_ts = self._price_sample_ts.get(tick.key)
+        if (bucket_ts is not None and 0 <= ts - bucket_ts < _PRICE_SAMPLE_MIN_MS
+                and hist and hist[-1][0] == last_ts):
+            # 同一个采样桶内只刷新最新一笔，不再追加：
+            # 否则高频品种（BTC 每秒数百笔）的 6 分钟历史会膨胀到十几万条。
+            hist[-1] = (ts, float(price))
+        else:
+            hist.append((ts, float(price)))
+            self._price_sample_ts[tick.key] = ts
 
         # 保留 6 分钟，既够找 5 分钟基准，又不会无限增长。
         cutoff = ts - 360_000
