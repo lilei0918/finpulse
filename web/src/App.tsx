@@ -41,13 +41,7 @@ import {
 } from "./store";
 import type { Alert, MetaItem, SearchItem, Tick } from "./types";
 import { SESSION_LABEL } from "./types";
-import btcIcon from "./assets/tokens/btc.png";
-import ethIcon from "./assets/tokens/eth.png";
-import usdtIcon from "./assets/tokens/usdt.png";
-import bnbIcon from "./assets/tokens/bnb.png";
-import usdcIcon from "./assets/tokens/usdc.png";
-import solIcon from "./assets/tokens/sol.png";
-import hypeIcon from "./assets/tokens/hype.png";
+import { SPOT_ASSETS, type SpotAsset } from "./spotAssets";
 import "./styles.css";
 
 const PRIMARY_TABS = [
@@ -72,26 +66,6 @@ function squareGrid(width: number, height: number, count: number, maxSize = 150)
   }
   return { cols: best.cols, size: Math.max(CARD_MIN, Math.floor(best.size)) };
 }
-
-type SpotAsset = {
-  id: string;
-  label: string;
-  key: string;
-  icon: string;
-  color: string;
-  invert?: boolean;
-  digits?: number;
-};
-
-const SPOT_ASSETS: SpotAsset[] = [
-  { id: "BTC", label: "Bitcoin", key: "BTCUSDT.SPOT", icon: btcIcon, color: "#f7931a", digits: 2 },
-  { id: "ETH", label: "Ethereum", key: "ETHUSDT.SPOT", icon: ethIcon, color: "#627eea", digits: 2 },
-  { id: "USDT", label: "Tether", key: "USDCUSDT.SPOT", icon: usdtIcon, color: "#26a17b", invert: true, digits: 4 },
-  { id: "BNB", label: "BNB Chain", key: "BNBUSDT.SPOT", icon: bnbIcon, color: "#f3ba2f", digits: 2 },
-  { id: "USDC", label: "USD Coin", key: "USDCUSDT.SPOT", icon: usdcIcon, color: "#2775ca", digits: 4 },
-  { id: "SOL", label: "Solana", key: "SOLUSDT.SPOT", icon: solIcon, color: "#9945ff", digits: 2 },
-  { id: "HYPE", label: "Hyperliquid", key: "HYPEUSDT.SPOT", icon: hypeIcon, color: "#50d2c1", digits: 2 },
-];
 
 function SpotIcon({ asset }: { asset: SpotAsset }) {
   const [ok, setOk] = useState(true);
@@ -212,12 +186,12 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   );
 }
 
-function CardImpl({ item, size, pinned = false, selected = false, selectMode = false, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true }: {
+function CardImpl({ item, size, pinned = false, selected = false, selectMode = false, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true, motion = true }: {
   item: MetaItem; size: number;
   pinned?: boolean; selected?: boolean; selectMode?: boolean; onToggleSelect?: (key: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void;
-  removable?: boolean; dragEnabled?: boolean;
+  removable?: boolean; dragEnabled?: boolean; motion?: boolean;
 }) {
   const tick = useTick(item.key);
   const quality = useTickQuality(item.key);
@@ -256,22 +230,29 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
 
   useEffect(() => {
     const next = price == null ? null : Number(price);
-    if (offline) {
-      prevPrice.current = next;
-      return;
-    }
     const prev = prevPrice.current;
     prevPrice.current = next;
-    if (next == null || prev == null || next === prev) return;
     const el = priceRef.current;
     if (!el) return;
+    if (!motion) {
+      el.classList.remove("flash-up", "flash-down");
+      return;
+    }
+    if (offline) {
+      el.classList.remove("flash-up", "flash-down");
+      return;
+    }
+    if (next == null || prev == null || next === prev) return;
     const cls = next > prev ? "flash-up" : "flash-down";
     el.classList.remove("flash-up", "flash-down");
     void el.offsetWidth;
     el.classList.add(cls);
-    const timer = window.setTimeout(() => el.classList.remove(cls), 520);
-    return () => window.clearTimeout(timer);
-  }, [price, offline]);
+    const timer = window.setTimeout(() => el.classList.remove(cls), 220);
+    return () => {
+      window.clearTimeout(timer);
+      el.classList.remove(cls);
+    };
+  }, [price, offline, motion]);
 
   return (
     <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pinned ? "pinned" : ""} ${selected ? "selected" : ""} ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""} ${delayed ? "delayed" : ""} ${closed ? "closed" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}${statusText ? ` · ${statusText}` : ""}${pinned ? " · 已置顶" : ""}`} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={() => selectMode ? onToggleSelect?.(item.key) : onOpen(item.key)} data-key={item.key}>
@@ -310,12 +291,13 @@ const Card = memo(CardImpl, (a, b) =>
     && a.selected === b.selected
     && a.selectMode === b.selectMode
     && a.removable === b.removable
-    && a.dragEnabled === b.dragEnabled,
+    && a.dragEnabled === b.dragEnabled
+    && a.motion === b.motion,
 );
 
-function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true, dragEnabled = true }: {
+function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
   keys: string[]; maxSize: number; onOpen: (k: string) => void; onRemove: (k: string) => void; onReorder: (from: string, to: string) => void;
-  removable?: boolean; dragEnabled?: boolean;
+  removable?: boolean; dragEnabled?: boolean; motion?: boolean;
 }) {
   const meta = useApp((s) => s.meta);
   const host = useRef<HTMLDivElement | null>(null);
@@ -361,6 +343,7 @@ function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true
             onDragEnd={() => { drag.current = null; }}
             removable={removable}
             dragEnabled={dragEnabled}
+            motion={motion}
           />
         );
       })}
@@ -408,12 +391,12 @@ function groupedGrid(width: number, height: number, sections: WatchSection[], ma
   return { cols: best.cols, size: Math.max(CARD_MIN, Math.floor(best.size)) };
 }
 
-function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectMode, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, removable = true, dragEnabled = true }: {
+function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectMode, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
   sections: WatchSection[]; showHeaders: boolean; maxSize: number;
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
   onToggleSelect: (key: string) => void; onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void; onReorder: (from: string, to: string) => void;
-  removable?: boolean; dragEnabled?: boolean;
+  removable?: boolean; dragEnabled?: boolean; motion?: boolean;
 }) {
   const meta = useApp((s) => s.meta);
   const host = useRef<HTMLDivElement | null>(null);
@@ -461,6 +444,7 @@ function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectM
         onDragEnd={() => { drag.current = null; }}
         removable={removable && !selectMode}
         dragEnabled={dragEnabled && !selectMode}
+        motion={motion}
       />
     );
   };
@@ -526,13 +510,13 @@ function AssetLogo({ item }: { item: MetaItem }) {
   );
 }
 
-const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, showRemove = false, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd }: {
+const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, showRemove = false, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, motion = true }: {
   k: string; item: MetaItem;
   pinned: boolean; selected: boolean; selectMode: boolean; removable: boolean; showRemove?: boolean; dragEnabled: boolean;
   isFav: boolean; inWatch: boolean; note?: string;
   onToggleFav: (k: string) => void; onEditNote: (k: string, text: string) => void;
   onToggleSelect: (k: string) => void; onOpen: (k: string) => void; onRemove: (k: string) => void;
-  onDragStart: () => void; onDrop: () => void; onDragEnd: () => void;
+  onDragStart: () => void; onDrop: () => void; onDragEnd: () => void; motion?: boolean;
 }) {
   useRenderCount("WatchRow");
   const tick = useWatchTick(k);
@@ -559,22 +543,29 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
 
   useEffect(() => {
     const next = tick?.price == null ? null : Number(tick.price);
-    if (offline) {
-      prevPrice.current = next;
-      return;
-    }
     const prev = prevPrice.current;
     prevPrice.current = next;
-    if (next == null || prev == null || next === prev) return;
     const el = priceRef.current;
     if (!el) return;
+    if (!motion) {
+      el.classList.remove("flash-up", "flash-down");
+      return;
+    }
+    if (offline) {
+      el.classList.remove("flash-up", "flash-down");
+      return;
+    }
+    if (next == null || prev == null || next === prev) return;
     const cls = next > prev ? "flash-up" : "flash-down";
     el.classList.remove("flash-up", "flash-down");
     void el.offsetWidth;
     el.classList.add(cls);
-    const timer = window.setTimeout(() => el.classList.remove(cls), 520);
-    return () => window.clearTimeout(timer);
-  }, [tick?.price, offline]);
+    const timer = window.setTimeout(() => el.classList.remove(cls), 220);
+    return () => {
+      window.clearTimeout(timer);
+      el.classList.remove(cls);
+    };
+  }, [tick?.price, offline, motion]);
 
   return (
     <div
@@ -654,7 +645,7 @@ type VirtualListRow =
   | { kind: "sub"; sub: WatchSubsection; pins: number }
   | { kind: "row"; key: string; sectionId: string };
 
-function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, showRemove = false, dragEnabled = true }: {
+function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, showRemove = false, dragEnabled = true, motion = true }: {
   sections: WatchSection[];
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
   watchSet: Set<string>;
@@ -666,7 +657,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   onOpen: (key: string) => void; onRemove: (key: string) => void; onReorder: (from: string, to: string) => void;
   onToggleFav: (key: string) => void;
   onEditNote: (key: string, text: string) => void;
-  removable?: boolean; showRemove?: boolean; dragEnabled?: boolean;
+  removable?: boolean; showRemove?: boolean; dragEnabled?: boolean; motion?: boolean;
 }) {
   useRenderCount("GroupedList");
   const meta = useApp((s) => s.meta);
@@ -776,6 +767,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
           drag.current = null;
         }}
         onDragEnd={() => { drag.current = null; }}
+        motion={motion}
       />
     );
   };
@@ -1972,6 +1964,7 @@ export default function App() {
                       onOpen={openCard}
                       onRemove={remove}
                       onReorder={reorder}
+                      motion={motion}
                     />
                   ) : (
                     <GroupedGrid
@@ -1986,6 +1979,7 @@ export default function App() {
                       onOpen={openCard}
                       onRemove={remove}
                       onReorder={reorder}
+                      motion={motion}
                     />
                   )
                 ) : tab === "all" ? (
@@ -2007,6 +2001,7 @@ export default function App() {
                     onReorder={reorder}
                     showRemove
                     dragEnabled={false}
+                    motion={motion}
                   />
                 ) : (
                   <TradFiList

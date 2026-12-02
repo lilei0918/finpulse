@@ -1,14 +1,52 @@
 const { app, BrowserWindow, screen, shell } = require("electron");
 const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const http = require("http");
 
-const PORT = Number(process.env.TBOARD_PORT || 8765);
-const APP_URL = process.env.TBOARD_URL || `http://127.0.0.1:${PORT}/`;
+/** FINPULSE_* 优先，TBOARD_* 仅作为 legacy fallback。 */
+function env(name, fallback = "") {
+  const value = process.env[`FINPULSE_${name}`] ?? process.env[`TBOARD_${name}`];
+  return value == null || value === "" ? fallback : value;
+}
 
-// 打包版使用 %APPDATA%/Tboard；开发版保持原来的 Electron 默认 userData。
-if (app.isPackaged) app.setName("FinPulse");
+const PORT = Number(env("PORT", "8765"));
+const APP_URL = env("URL") || `http://127.0.0.1:${PORT}/`;
+
+// 与 app/paths.py 的 data_dir() 使用同一套解析规则：默认 FinPulse，
+// 旧 Tboard 目录已有用户数据时继续沿用，避免丢失自选/提醒/密钥。
+function resolveUserDataDir() {
+  const override = env("DATA_DIR");
+  if (override) return path.resolve(override);
+  const markers = ["watchlist.json", "alerts.json", "telegram_bot_token", "1ms_key"];
+  let current;
+  let legacy;
+  if (process.platform === "win32") {
+    const base = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+    current = path.join(base, "FinPulse");
+    legacy = path.join(base, "Tboard");
+  } else if (process.platform === "darwin") {
+    const base = path.join(os.homedir(), "Library", "Application Support");
+    current = path.join(base, "FinPulse");
+    legacy = path.join(base, "Tboard");
+  } else {
+    const base = path.join(os.homedir(), ".config");
+    current = path.join(base, "finpulse");
+    legacy = path.join(base, "tboard");
+  }
+  if (fs.existsSync(legacy) && !fs.existsSync(current)) return legacy;
+  if (fs.existsSync(legacy) && markers.some((m) => fs.existsSync(path.join(current, m)))) return current;
+  if (fs.existsSync(legacy)) return legacy;
+  return current;
+}
+
+// 打包版显式固定 userData，保证与后端 app/paths.py 解析出的目录一致。
+// 开发版不改动 Electron 默认 userData。
+if (app.isPackaged) {
+  app.setName("FinPulse");
+  app.setPath("userData", resolveUserDataDir());
+}
 
 if (process.env.WAYLAND_DISPLAY) {
   app.commandLine.appendSwitch("ozone-platform", "wayland");
@@ -50,8 +88,13 @@ function scheduleSaveWindowState() {
 }
 
 function backendExecutable() {
-  const name = process.platform === "win32" ? "tboard-backend.exe" : "tboard-backend";
-  return path.join(process.resourcesPath, "backend", name);
+  // 打包产物已改名为 finpulse-backend；tboard-backend 作为旧安装包兼容回退。
+  const names = process.platform === "win32"
+    ? ["finpulse-backend.exe", "tboard-backend.exe"]
+    : ["finpulse-backend", "tboard-backend"];
+  const base = path.join(process.resourcesPath, "backend");
+  return names.map((name) => path.join(base, name)).find((candidate) => fs.existsSync(candidate))
+    || path.join(base, names[0]);
 }
 
 function pingHealth(timeout = 700) {
@@ -78,7 +121,7 @@ function startBackend() {
   if (!app.isPackaged || backend) return;
   const exe = backendExecutable();
   if (!fs.existsSync(exe)) {
-    console.error(`[tboard] backend not found: ${exe}`);
+    console.error(`[finpulse] backend not found: ${exe}`);
     return;
   }
   const dataDir = app.getPath("userData");
@@ -92,6 +135,10 @@ function startBackend() {
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...process.env,
+      FINPULSE_HOST: "127.0.0.1",
+      FINPULSE_PORT: String(PORT),
+      FINPULSE_DATA_DIR: dataDir,
+      // legacy fallback：兼容旧的 tboard-backend 二进制。
       TBOARD_HOST: "127.0.0.1",
       TBOARD_PORT: String(PORT),
       TBOARD_DATA_DIR: dataDir,
@@ -100,15 +147,15 @@ function startBackend() {
   backendOwned = true;
   backend.stdout?.pipe(logStream, { end: false });
   backend.stderr?.pipe(logStream, { end: false });
-  console.log(`[tboard] backend started pid=${backend.pid} exe=${exe}`);
+  console.log(`[finpulse] backend started pid=${backend.pid} exe=${exe}`);
   backend.on("exit", (code, signal) => {
-    console.log(`[tboard] backend exited code=${code} signal=${signal}`);
+    console.log(`[finpulse] backend exited code=${code} signal=${signal}`);
     backend = null;
     backendOwned = false;
     try { logStream.end(); } catch { /* ignore */ }
   });
   backend.on("error", (err) => {
-    console.error("[tboard] backend spawn failed", err);
+    console.error("[finpulse] backend spawn failed", err);
     backend = null;
     backendOwned = false;
     try { logStream.end(); } catch { /* ignore */ }
@@ -116,10 +163,10 @@ function startBackend() {
 }
 
 async function ensureBackend() {
-  if (process.env.TBOARD_URL) return true;
+  if (env("URL")) return true;
   if (await pingHealth()) return true;
   if (!app.isPackaged) {
-    console.warn("[tboard] dev backend is not running; start uvicorn manually");
+    console.warn("[finpulse] dev backend is not running; start uvicorn manually");
     return false;
   }
   startBackend();
@@ -167,7 +214,7 @@ app.on("before-quit", () => { stopping = true; stopBackend(); });
 
 function chooseDisplay(saved) {
   const primary = screen.getPrimaryDisplay();
-  const mode = process.env.TBOARD_DISPLAY || "external";
+  const mode = env("DISPLAY", "external");
   if (mode === "primary") return primary;
   const external = screen.getAllDisplays()
     .filter((d) => d.id !== primary.id)
@@ -210,7 +257,7 @@ function createWindow() {
     },
   });
   if (saved.maximized) win.maximize();
-  console.log(`[tboard] display=${display.id} bounds=${x},${y} ${width}x${height}`);
+  console.log(`[finpulse] display=${display.id} bounds=${x},${y} ${width}x${height}`);
   win.setMenuBarVisibility(false);
   win.loadURL(renderUrl.toString()).catch(() => {});
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -234,7 +281,7 @@ async function bootstrap() {
   try {
     await ensureBackend();
   } catch (err) {
-    console.error("[tboard] backend startup failed", err);
+    console.error("[finpulse] backend startup failed", err);
   }
   createWindow();
 }

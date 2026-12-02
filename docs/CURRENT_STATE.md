@@ -1,0 +1,44 @@
+# FinPulse 当前状态（权威基线）
+
+日期：2026-12-02  
+口径：**以当前代码为唯一事实源**。历史审计快照（`docs/AUDIT-2026-12-01.md`、`docs/UI_AUDIT.md`）不作为待办来源；本表与源码冲突时以源码为准。
+
+## 已实现
+
+| 领域 | 当前事实 | 代码依据 |
+|---|---|---|
+| 交易边界 | **正式网只读查询；测试网 / 模拟交易可下单**。正式网账户 / 持仓 / 订单查询可用；下单 / 撤单 / 平仓三条端点存在，但正式网一律被守卫拦截（403）。无划转 / 杠杆 / 转账能力。 | `app/main.py` `/api/real/*`；`app/binance_client.py` `_require_trading_allowed()`；`web/src/components/TradingDock.tsx` |
+| 数据源 | Binance 永续 / 现货 / TradFi、OKX 公共行情与 K 线备用、腾讯财经 A股/美股/港股报价、Yahoo Finance K 线 / 正股 / 汇率；归档分片缓存与 404/空数据退避重试已接入。 | `app/sources/`、`config/sources.yaml` |
+| 指标引擎 | 前端注册表 **14 项**：SMA / EMA / RSI / ATR / ATR% / Volume MA / RVOL / CVD / Swing High / Swing Low / BOS / CHoCH / FVG / VWAP；OI / 强平 / 资金费率仍为规划项。 | `web/src/indicators/registry.ts`（`REGISTRY` 14 项，`PLANNED` = oi/liquidation/funding） |
+| 扫描器 | 已实现，正股溢价 / 5m / 24h 涨跌排序，工具栏雷达图标打开。 | `web/src/components/ScannerModal.tsx`、`App.tsx` |
+| 健康面板 | 已实现，展示数据源状态 / 延迟 / 消息量 / 缓存命中。 | `web/src/components/HealthDashboard.tsx` |
+| 指标判读 | 已实现，多周期（1D / 4H / 1H / 15m / 3m / 1m）指标方向汇总，仅辅助判断，不包装成交易信号。 | `web/src/components/IndicatorJudge.tsx`、`app/indicators/judge.py` |
+| 模拟交易面板 | 已实现，模拟账户 / 持仓 / 订单；真实标签下正式网只读、测试网虚拟资金可下单。 | `web/src/components/TradingDock.tsx`、`app/paper_trading.py` |
+| 归档缓存 | 进程内 FeedCache（上限 64 条）、单图历史 20k 根、闲置 feed 退出时回收；HTTP 200 但零有效行的分片按 60/120/300/600s 退避重试。 | `app/sources/futures_klines.py` |
+| 命名兼容 | 默认目录改为 FinPulse / finpulse；旧 Tboard 目录与 `TBOARD_*` 环境变量继续兼容读取；`tboard_*` localStorage key、配置文件名与资讯库文件名保持不变。 | `app/paths.py`、`web/electron/main.cjs` |
+| 现货胶囊 | 6 个真实现货基准：BTC / ETH / BNB / USDC / SOL / HYPE。USDT 无真实数据源，已从胶囊移除。 | `web/src/spotAssets.ts`、`config/sources.yaml` |
+| 动效开关 | `motion` 参与两个闪烁 effect 依赖；关闭时立即清除 flash class，CSS 同时关闭伪元素动画；JS / CSS 时长统一 220ms。 | `web/src/App.tsx`、`web/src/styles.css` |
+
+## 待办
+
+| 领域 | 待办内容 | 状态说明 |
+|---|---|---|
+| 指标实时性 | 指标 `dataVersion` 随每 tick 更新的实时性方案未落地；当前 K 线驱动指标仍按历史收盘/增量口径推进。 | 明确不做每 tick 全量 warmup；需低开销增量方案。 |
+| 安全边界 | Origin / Host 校验、`--no-sandbox` 收紧尚未落地。 | 属安全边界整改，不在本轮低风险范围。 |
+| 布局收敛 | 图表工具栏 / 控件布局仍有重复与散落项，需要收敛。 | `docs/UI_AUDIT.md` 为历史快照，仅作参考。 |
+| 跨进程缓存 | 归档 / K 线缓存目前仅进程内，重启后需重新下载；跨进程暖缓存未实现。 | 与内存上限策略需一起设计。 |
+| 性能验收 | T7 60 分钟长稳**未执行**；现有长稳数字仅来自 5 分钟稳定态替代运行。 | `docs/PROGRESS.md`、`docs/PERFORMANCE_ACCEPTANCE.md`；已由 QA 全量回归：`.venv/bin/python -m pytest -q` → 218 passed（2026-12-02）。 |
+| 图表 warmup | `Chart.tsx` 每 tick 全量 warmup 未整改。 | 与指标实时性一起评估，避免阻塞事件循环。 |
+
+## 已废弃 / 不再成立的表述
+
+| 旧表述 | 当前事实 |
+|---|---|
+| 「不实现 / 不调用 / 不暴露任何下单函数」 | 失实。三条交易端点与 `place_order` / `cancel_order` / `close_position` 存在；正式网被守卫拦截，测试网 / 模拟可用。 |
+| 「USDT 现货基准胶囊，读 USDC 倒数」 | 已废弃。USDT 无真实现货源，胶囊已移除。 |
+| 「7 个现货基准胶囊」 | 已改为 6 个真实现货基准。 |
+| 「动效关闭开关只需 JS 控制 / 520ms / 450ms」 | 已废弃。必须同时关闭 CSS 伪元素动画；时长统一 220ms。 |
+| 「指标仅 MA5 / MA10 / MA20 / MA60」 | 已废弃。注册表现有 14 项。 |
+| 「扫描器是引入候选」 | 已废弃。扫描器已实现，从建议表移除。 |
+| 「默认目录 / 首选环境变量为 Tboard / TBOARD_*」 | 已废弃。默认改为 FinPulse / `FINPULSE_*`；旧名仅保留兼容读取。 |
+| `web/src/classification.json` | 生成产物已改为 `web/src/classification.generated.json`。 |

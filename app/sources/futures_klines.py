@@ -251,7 +251,9 @@ class FuturesKlines:
             rows = await asyncio.to_thread(self._parse, content)
             self.stats["parse_s"] += time.perf_counter() - t0
             return rows, "ok"
-        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        except (OSError, ValueError, IndexError, zipfile.BadZipFile) as exc:
+            # 空 ZIP 的 namelist()[0] 会抛 IndexError；必须归入 error，
+            # 绝不能把这种分片记成已加载（否则该分片会被永久跳过）。
             self.stats["parse_s"] += time.perf_counter() - t0
             self.stats["errors"] += 1
             log.debug("K线归档解析失败 %s: %s", url, exc)
@@ -269,9 +271,14 @@ class FuturesKlines:
         rows: list = []
         missing: list = []
         for part, (part_rows, status) in zip(pending, files):
-            if status == "ok":
+            if status == "ok" and part_rows:
                 cache.note_loaded(part)
                 rows.extend(part_rows)
+            elif status == "ok":
+                # HTTP 200 但 CSV 只有表头（零有效行）：不是成功加载，
+                # 与 404 一样按 60/120/300/600s 退避重试，避免分片永久跳过。
+                cache.note_missing(part, now)
+                missing.append(part)
             elif status == "missing":
                 # 404 可能是上游尚未发布；按有限退避重试，成功分片仍零重复下载。
                 cache.note_missing(part, now)
@@ -371,6 +378,10 @@ class ContractFeed:
         finally:
             self.ready.set()
             self.owner.feeds.pop((self.symbol, self.interval), None)
+            # feed 已经退出，缓存条目变为闲置：立即回收超出上限的条目，
+            # 否则 65 个活跃图全部退出后会留下 65 个闲置缓存（上限 64）。
+            # 仍在 feeds 中的活跃图不会被引擎淘汰，历史保持完整。
+            self.owner._evict_inactive()
             await self.connection.stop()
 
     def bars(self, limit):

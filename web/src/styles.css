@@ -400,8 +400,8 @@ button { font-weight: 500; }
 /* 价格闪动：只动 opacity（合成层动画），避免每帧重绘背景色 */
 .wl-price, .price { position: relative; isolation: isolate; }
 .wl-price::before, .price::before { content: ""; position: absolute; inset: 0 -2px; border-radius: 3px; opacity: 0; pointer-events: none; z-index: -1; }
-.wl-price.flash-up::before, .price.flash-up::before { background: var(--up-red); animation: tickFlashUp .45s ease-out; }
-.wl-price.flash-down::before, .price.flash-down::before { background: var(--down-green); animation: tickFlashDown .45s ease-out; }
+.wl-price.flash-up::before, .price.flash-up::before { background: var(--up-red); animation: tickFlashUp .22s ease-out; }
+.wl-price.flash-down::before, .price.flash-down::before { background: var(--down-green); animation: tickFlashDown .22s ease-out; }
 @keyframes tickFlashUp { 0% { opacity: .26; } 100% { opacity: 0; } }
 @keyframes tickFlashDown { 0% { opacity: .22; } 100% { opacity: 0; } }
 .watch-scroll .grid {
@@ -773,6 +773,8 @@ input:focus:not(:focus-visible),
 }
 html[data-motion="off"] .flash-up,
 html[data-motion="off"] .flash-down { animation: none !important; }
+/* 动画实际挂在伪元素上：只关父元素无效，必须一起关掉 ::before。 */
+html[data-motion="off"] .wl-price::before, html[data-motion="off"] .price::before { animation: none !important; }
 html[data-motion="off"] .spot-pill,
 html[data-motion="off"] .wl-row { transition: none !important; }
 

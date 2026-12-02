@@ -87,10 +87,10 @@ async def probe_exchange_info():
             print(f"  {sym:<20} type={s.get('underlyingType')} sub={s.get('underlyingSubType')}")
 
     # 汇总：完整 TradFi 符号表（写入临时 JSON，便于后续填 config）
-    with open("/tmp/tboard_tradifi.json", "w") as f:
+    with open("/tmp/finpulse_tradifi.json", "w") as f:
         json.dump([{"symbol": s["symbol"], "underlyingType": s.get("underlyingType"),
                     "underlyingSubType": s.get("underlyingSubType")} for s in tradifi], f)
-    print(f"  (完整 TradFi 列表已存 /tmp/tboard_tradifi.json, {len(tradifi)} 条)")
+    print(f"  (完整 TradFi 列表已存 /tmp/finpulse_tradifi.json, {len(tradifi)} 条)")
 
 
 def _ssl_context():

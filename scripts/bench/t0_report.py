@@ -143,8 +143,8 @@ def main() -> None:
     a("")
     a("## 方法")
     a("")
-    a("- 每个场景使用独立临时目录：复制 `config/`、临时 `TBOARD_DATA_DIR` / `TBOARD_CACHE_DIR` / "
-      "`TBOARD_NEWS_DIR`，不读写个人自选、提醒、资讯库或 Telegram。")
+    a("- 每个场景使用独立临时目录：复制 `config/`、临时 `FINPULSE_DATA_DIR` / `FINPULSE_CACHE_DIR` / "
+      "`FINPULSE_NEWS_DIR`，不读写个人自选、提醒、资讯库或 Telegram。")
     a("- 上游全部指向本地 `scripts/bench/t0_mock.py`：模拟 Binance REST、组合流 WS、"
       "`data.binance.vision` 合约日/月归档 ZIP 和空资讯。REST 正常场景返回 K 线；"
       "归档场景让 `/fapi/v1/klines` 返回 451，迫使 `FuturesKlines` 走归档。")

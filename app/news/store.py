@@ -1,6 +1,6 @@
 """本地资讯库：SQLite + 共享 JSONL 归档导入。
 
-默认位置：``/run/media/lilei/DATATB/TradingNews``（可用 ``TBOARD_NEWS_DIR`` 覆盖）。
+默认位置：``/run/media/lilei/DATATB/TradingNews``（可用 ``FINPULSE_NEWS_DIR`` 覆盖）。
 - 增量导入同目录 ``archive/*.jsonl``（trading-news-hub / newsboard 的共享归档）。
 - 新抓取的资讯写入 ``tboard_news.db``，按 symbol 建立索引。
 - 只保留最近 ``RETENTION_DAYS`` 天，查询窗口默认 200 天。
@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import Iterable
 
-from ..paths import cache_dir, news_dir
+from ..paths import cache_dir, env, news_dir
 from .feeds import NewsItem
 from .symbols import match
 
@@ -35,9 +34,10 @@ LEGACY_CACHES: tuple[Path, ...] = (
 
 
 def _resolve_paths() -> tuple[Path, Path]:
-    base = Path(os.environ.get("TBOARD_NEWS_DIR") or DEFAULT_DIR)
-    db = Path(os.environ.get("TBOARD_NEWS_DB") or (base / "tboard_news.db"))
-    archive = Path(os.environ.get("TBOARD_NEWS_ARCHIVE") or (base / "archive"))
+    base = Path(env("NEWS_DIR") or DEFAULT_DIR)
+    # 文件名 tboard_news.db 是 legacy 兼容项，不随产品改名。
+    db = Path(env("NEWS_DB") or (base / "tboard_news.db"))
+    archive = Path(env("NEWS_ARCHIVE") or (base / "archive"))
     try:
         base.mkdir(parents=True, exist_ok=True)
         archive.mkdir(parents=True, exist_ok=True)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 import zipfile
 from datetime import date, datetime, timezone
 
@@ -10,7 +11,12 @@ import httpx
 import pytest
 
 from app.sources import futures_klines as fk
-from app.sources.futures_klines import MAX_HISTORY_BARS, FuturesKlines
+from app.sources.futures_klines import (
+    MAX_CACHE_ENTRIES,
+    MAX_HISTORY_BARS,
+    ContractFeed,
+    FuturesKlines,
+)
 
 
 def make_zip(stamp: str) -> bytes:
@@ -20,6 +26,25 @@ def make_zip(stamp: str) -> bytes:
     writer.writerow([1000, 10, 11, 9, 10.5, 100, 1999, 0, 1, 0, 0, 0])
     with zipfile.ZipFile(out, "w") as archive:
         archive.writestr(f"X-15m-{stamp}.csv", buf.getvalue())
+    return out.getvalue()
+
+
+def make_header_only_zip(stamp: str) -> bytes:
+    """HTTP 200，但 CSV 只有表头：历史上会被错误记成 loaded。"""
+    out = io.BytesIO()
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(["open_time", "open", "high", "low", "close", "volume"])
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr(f"X-15m-{stamp}.csv", buf.getvalue())
+    return out.getvalue()
+
+
+def make_empty_zip() -> bytes:
+    """ZIP 内没有任何成员，namelist()[0] 会抛 IndexError。"""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w"):
+        pass
     return out.getvalue()
 
 
@@ -49,11 +74,15 @@ class Response:
 
 class FakeClient:
     def __init__(self, fail_first: set[str] | None = None,
-                 missing: set[str] | None = None):
+                 missing: set[str] | None = None,
+                 header_only: set[str] | None = None,
+                 empty_zip: set[str] | None = None):
         self.calls: list[str] = []
         self.fail_first = fail_first or set()
         self.failed_once: set[str] = set()
         self.missing = missing or set()
+        self.header_only = header_only or set()
+        self.empty_zip = empty_zip or set()
 
     async def get(self, url: str):
         self.calls.append(url)
@@ -62,6 +91,10 @@ class FakeClient:
         if url in self.fail_first and url not in self.failed_once:
             self.failed_once.add(url)
             return Response(500)
+        if url in self.empty_zip:
+            return Response(200, make_empty_zip())
+        if url in self.header_only:
+            return Response(200, make_header_only_zip(_stamp_from_url(url)))
         return Response(200, make_zip(_stamp_from_url(url)))
 
 
@@ -264,3 +297,112 @@ def test_low_interval_archive_covers_default_limit():
         assert len(parts) == expected_days
         assert parts[0] == (interval, "daily", "2026-12-01")
         assert parts[-1] == (interval, "daily", (today - fk.DAY * expected_days).isoformat())
+
+
+@pytest.mark.asyncio
+async def test_zero_valid_rows_part_is_retried():
+    """HTTP 200 但零有效行的分片不得记入 loaded_parts，退避后只重试缺口。"""
+    now = [1_700_000_000.0]
+    today = date(2026, 12, 2)
+    parts = fk.archive_parts("15m", today)
+    gap = parts[0]
+    client = FakeClient()
+    klines = FuturesKlines(client)
+    klines.clock = lambda: now[0]
+    client.header_only.add(_url(klines, gap))
+    cache = klines.cache_for("XUSDT", "15m")
+
+    first = await klines.history("XUSDT", "15m", cache, today=today)
+    assert first  # 其它分片仍有数据
+    assert gap not in cache.loaded_parts
+    assert gap in cache.missing
+    assert cache.missing[gap][0] == 1
+    calls_after_first = len(client.calls)
+
+    # 60s 退避期内不再请求；成功分片也不重复下载。
+    now[0] += 30
+    assert await klines.history("XUSDT", "15m", cache, today=today) == {}
+    assert len(client.calls) == calls_after_first
+
+    # 上游换成有数据的 ZIP：到期后只有缺口分片被重新请求。
+    client.header_only.clear()
+    now[0] += 31
+    recovered = await klines.history("XUSDT", "15m", cache, today=today)
+    assert recovered
+    assert client.calls[-1] == _url(klines, gap)
+    assert len(client.calls) == calls_after_first + 1
+    assert gap in cache.loaded_parts
+    assert gap not in cache.missing
+
+    # 回归验证：重试成功后该分片再次被跳过。
+    calls_after_recovery = len(client.calls)
+    assert await klines.history("XUSDT", "15m", cache, today=today) == {}
+    assert len(client.calls) == calls_after_recovery
+
+
+@pytest.mark.asyncio
+async def test_empty_zip_part_is_error_not_loaded():
+    """空 ZIP 的 IndexError 必须归入 error，绝不能记入 loaded_parts。"""
+    client = FakeClient()
+    klines = FuturesKlines(client)
+    parts = fk.archive_parts("15m", date(2026, 12, 2))
+    empty = parts[0]
+    client.empty_zip.add(_url(klines, empty))
+    cache = klines.cache_for("XUSDT", "15m")
+
+    rows = await klines.history("XUSDT", "15m", cache, today=date(2026, 12, 2))
+    assert rows
+    assert empty not in cache.loaded_parts
+    assert empty not in cache.missing  # error 不走 missing 退避，下一轮立即重试
+    assert klines.stats["errors"] >= 1
+    calls = len(client.calls)
+    await klines.history("XUSDT", "15m", cache, today=date(2026, 12, 2))
+    assert client.calls[-1] == _url(klines, empty)
+    assert len(client.calls) == calls + 1
+
+
+@pytest.mark.asyncio
+async def test_all_active_feeds_exit_leave_cache_within_cap(monkeypatch):
+    """MAX_CACHE_ENTRIES+1 个活跃图退出后，闲置缓存不超上限；活跃图历史不丢。"""
+    klines = FuturesKlines(FakeClient())
+    feeds: list[ContractFeed] = []
+    count = MAX_CACHE_ENTRIES + 1
+
+    for i in range(count):
+        key = (f"SYM{i}USDT", "15m")
+        # cache_for 只在创建键时检查容量；占位符保证新建时全部算“活跃”。
+        klines.feeds[key] = object()
+        feed = ContractFeed(klines, key[0], key[1])
+        klines.feeds[key] = feed
+        feeds.append(feed)
+
+    assert len(klines.cache) == count
+    survivor = feeds[0]
+    survivor.cache.history[123] = [123, 10, 11, 9, 10.5, 100]
+
+    async def empty_history(*_args, **_kwargs):
+        return {}
+
+    async def fast_sleep(_seconds):
+        return None
+
+    async def noop_stop():
+        return None
+
+    monkeypatch.setattr(klines, "history", empty_history)
+    monkeypatch.setattr(fk.asyncio, "sleep", fast_sleep)
+    for feed in feeds:
+        feed.connection.stop = noop_stop  # type: ignore[method-assign]
+        feed.last_use = time.monotonic() - 200  # 下一轮立刻因闲置退出
+
+    # 先让除 survivor 外的 feed 全部退出：survivor 仍活跃，历史必须保留。
+    for feed in feeds[1:]:
+        await feed.maintain()
+    assert survivor.cache in klines.cache.values()
+    assert survivor.cache.history[123] == [123, 10, 11, 9, 10.5, 100]
+    assert len(klines.cache) <= MAX_CACHE_ENTRIES
+
+    # 最后一个活跃图也退出：容量依旧有界。
+    await survivor.maintain()
+    assert len(klines.cache) <= MAX_CACHE_ENTRIES
+    assert klines.feeds == {}

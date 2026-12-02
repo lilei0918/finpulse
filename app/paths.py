@@ -1,8 +1,10 @@
 """跨平台路径：开发目录、PyInstaller 资源目录、用户数据目录。
 
-Windows 使用 %APPDATA% / %LOCALAPPDATA%，macOS 使用 Application Support /
-Caches，Linux 保持原来的 ~/.config/tboard 与 ~/.local/share/tboard。
-Electron 打包版会通过 TBOARD_DATA_DIR / TBOARD_CACHE_DIR 显式传入。
+默认目录名已改为 FinPulse（Linux 小写 ``finpulse``）。旧版本留下的 ``Tboard``
+目录如果存在，仍会继续读取，避免丢失既有自选、提醒、密钥和资讯缓存。
+
+环境变量统一优先 ``FINPULSE_*``；``TBOARD_*`` 作为 legacy fallback 保留。
+Electron 打包版会通过 FINPULSE_DATA_DIR / FINPULSE_CACHE_DIR 显式传入。
 """
 from __future__ import annotations
 
@@ -10,15 +12,46 @@ import os
 import sys
 from pathlib import Path
 
+# 判断一个数据目录是否已经是新格式：只要存在任一用户文件就不再回退到旧目录。
+_DATA_MARKERS = ("watchlist.json", "alerts.json", "telegram_bot_token", "1ms_key")
+_CACHE_MARKERS = ("TradingNews",)
+
+
+def env(name: str, default: str = "") -> str:
+    """读取 FINPULSE_<name>，缺省时回退到 legacy TBOARD_<name>。
+
+    Args:
+        name: 不带前缀的变量名，例如 ``DATA_DIR``。
+        default: 两个变量都未设置时的返回值。
+
+    Returns:
+        已解析的字符串值。
+    """
+    value = os.environ.get(f"FINPULSE_{name}")
+    if value is None:
+        value = os.environ.get(f"TBOARD_{name}")
+    return default if value is None else value
+
 
 def _env_path(name: str) -> Path | None:
-    value = os.environ.get(name)
+    value = env(name)
     return Path(value).expanduser() if value else None
+
+
+def _prefer_legacy(new: Path, legacy: Path, markers: tuple[str, ...]) -> Path:
+    """旧目录存在且新目录尚未承载用户数据时，继续沿用旧目录。"""
+    if not legacy.exists() or new == legacy:
+        return new
+    if not new.exists():
+        return legacy
+    if any((new / marker).exists() for marker in markers):
+        return new
+    return legacy
 
 
 def resource_dir() -> Path:
     """只读资源根目录：config / web/dist。"""
-    override = _env_path("TBOARD_RESOURCE_DIR")
+    override = _env_path("RESOURCE_DIR")
     if override is not None:
         return override
     # PyInstaller onedir: sys._MEIPASS 指向 _internal 目录。
@@ -39,32 +72,36 @@ def web_dist() -> Path:
 
 def data_dir() -> Path:
     """用户配置/密钥/自选/提醒。"""
-    override = _env_path("TBOARD_DATA_DIR")
+    override = _env_path("DATA_DIR")
     if override is not None:
         return override
     if sys.platform == "win32":
-        base = os.environ.get("APPDATA")
-        return (Path(base) if base else Path.home() / "AppData" / "Roaming") / "Tboard"
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        return _prefer_legacy(base / "FinPulse", base / "Tboard", _DATA_MARKERS)
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Tboard"
-    return Path.home() / ".config" / "tboard"
+        base = Path.home() / "Library" / "Application Support"
+        return _prefer_legacy(base / "FinPulse", base / "Tboard", _DATA_MARKERS)
+    base = Path.home() / ".config"
+    return _prefer_legacy(base / "finpulse", base / "tboard", _DATA_MARKERS)
 
 
 def cache_dir() -> Path:
     """资讯库/归档等可重建数据。"""
-    override = _env_path("TBOARD_CACHE_DIR")
+    override = _env_path("CACHE_DIR")
     if override is not None:
         return override
     if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA")
-        return (Path(base) if base else Path.home() / "AppData" / "Local") / "Tboard"
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return _prefer_legacy(base / "FinPulse", base / "Tboard", _CACHE_MARKERS)
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Caches" / "Tboard"
-    return Path.home() / ".local" / "share" / "tboard"
+        base = Path.home() / "Library" / "Caches"
+        return _prefer_legacy(base / "FinPulse", base / "Tboard", _CACHE_MARKERS)
+    base = Path.home() / ".local" / "share"
+    return _prefer_legacy(base / "finpulse", base / "tboard", _CACHE_MARKERS)
 
 
 def news_dir() -> Path:
-    override = _env_path("TBOARD_NEWS_DIR")
+    override = _env_path("NEWS_DIR")
     if override is not None:
         return override
     # Linux 保持原有的共享归档优先；Windows/macOS 直接用本地缓存目录。

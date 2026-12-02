@@ -4,7 +4,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 HOST="127.0.0.1"
-PORT="${TBOARD_PORT:-8765}"
+# FINPULSE_* 优先；TBOARD_* 为 legacy fallback。
+PORT="${FINPULSE_PORT:-${TBOARD_PORT:-8765}}"
 URL="http://${HOST}:${PORT}"
 
 if curl -fsS "$URL/healthz" >/dev/null 2>&1; then

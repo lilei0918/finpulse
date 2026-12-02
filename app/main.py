@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
 import threading
 import time
@@ -39,7 +38,7 @@ from .live_news import EqnNews, OneMsNews
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .paper_trading import PaperTradingEngine
-from .paths import web_dist
+from .paths import env, web_dist
 from .premium import premium_batch, premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
@@ -397,7 +396,7 @@ async def lifespan(app: FastAPI):
     app.state.indicator_engine = IndicatorEngine()
     app.state.event_engine = EventEngine()
     app.state.derivatives = None
-    if os.environ.get("TBOARD_DERIVATIVES", "1") not in ("0", "false", "no"):
+    if env("DERIVATIVES", "1") not in ("0", "false", "no"):
         perp_symbols = sorted({
             it.symbol for it in store.config.items.values() if it.source == "binance_futures"
         })

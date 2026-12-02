@@ -1,3 +1,5 @@
+> **历史快照（2026-12-01），多数条目已解决，不作为待办源；以 `docs/CURRENT_STATE.md` 为准。**
+
 # FinPulse UI/UX Audit
 
 审计基线：`b9ea52d`（FinPulse 重命名与 A股/美股/港股源整合之后）  

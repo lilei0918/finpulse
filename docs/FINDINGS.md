@@ -508,7 +508,7 @@ systemctl --user start finpulse-window.service
 
 - 新增 `app/live_news.py`，后端统一接入两个 WebSocket 来源，浏览器只连本机 `/ws`。
 - 1ms.news：
-  - Key 从 `~/.config/tboard/1ms_key`（600）读取，也支持 `TBOARD_1MS_KEY` / `ONE_MS_API_KEY`；不会下发前端。
+  - Key 从 `~/.config/finpulse/1ms_key`（600；旧 tboard 路径兼容）读取，也支持 `FINPULSE_1MS_KEY`（旧 `TBOARD_1MS_KEY`）/ `ONE_MS_API_KEY`；不会下发前端。
   - REST 预加载 80 条；WS `wss://api.1ms.news/v1/ws`，服务器推 `type=news`。
   - 断线重连带 `since_id` 补漏；`~/.config/tboard/1ms_last_id` 保存最后 id。
   - SSL 使用 certifi CA，解决 NixOS 下 `CERTIFICATE_VERIFY_FAILED`。
@@ -584,7 +584,7 @@ systemctl --user start finpulse-window.service
 
 - 现象：systemd 启动的 Electron 窗口只显示外框，内部页面空白；同一构建手动启动并用 CDP 截图时有内容。
 - 实测 `--render-node-override=/dev/dri/renderD128`（NVIDIA）在 Niri/Wayland 下出现合成层空白；移除该参数回退核显后窗口正常显示。
-- `scripts/open-window.sh` 默认改为 `TBOARD_GPU=igpu`；独显低 CPU 模式保留为显式 `TBOARD_GPU=nvidia` 选项。
+- `scripts/open-window.sh` 默认改为 `FINPULSE_GPU=igpu`；独显低 CPU 模式保留为显式 `FINPULSE_GPU=nvidia` 选项（旧 `TBOARD_GPU` 仍兼容）。
 - 当前实际服务进程命令行不再带 `--render-node-override`，截图确认 K 线、列表和资讯均正常渲染。
 
 ### 9.18 右侧 tab 重组（2026-11-28）
@@ -620,7 +620,7 @@ systemctl --user start finpulse-window.service
 - compact 工具栏增加币安快捷入口（外链图标 + 币安），直达 `binance.com/zh-CN/futures/<SYMBOL>`。
 - 「全部」按钮改为切换：第一次 `fitContent()` 显示全部历史；第二次恢复 `barSpacing=6, rightOffset=5` 并 `scrollToRealTime()`，按窗口宽度自适应。
 - 移除顶部 Radar 统计栏（涨跌分布/成交额/平均涨跌/领涨领跌）。
-- Electron 启动选择面积最大的非主屏显示器：若保存位置在外接屏则沿用，否则居中；支持 `TBOARD_DISPLAY=primary` 强制主屏。
+- Electron 启动选择面积最大的非主屏显示器：若保存位置在外接屏则沿用，否则居中；支持 `FINPULSE_DISPLAY=primary`（旧 `TBOARD_DISPLAY` 兼容）强制主屏。
 - 资讯栏再加宽一个卡片：`clamp(225px, 17.8vw, 280px)`；1421 窗口下约 253px，自选 6 列 60×60 方形，无滚动条。
 
 ### 9.22 现货基价、四图统计行与 Futu 彻底移除（2026-11-28）
@@ -637,7 +637,9 @@ systemctl --user start finpulse-window.service
 - 实测：四图默认 15m，统计行无溢出；「全部」279 条、无 `US.*`、无「其他」；搜索、收藏、TradFi 均无 Futu。
 
 
-### 9.23 顶部 7 个现货基准胶囊（2026-11-28）
+### 9.23 顶部现货基准胶囊（2026-11-28；历史记录）
+
+> 当时为 7 个含 USDT；2026-12-02 起 USDT 因无真实现货源已移除，当前为 6 个，见 `docs/CURRENT_STATE.md`。
 
 - 由 BTC/USDT、BTC/USDC 两个 pill 扩展为 7 个：BTC、ETH、USDT、BNB、USDC、SOL、HYPE。
 - 隐藏现货项扩展为：`BTCUSDT.SPOT`、`ETHUSDT.SPOT`、`BNBUSDT.SPOT`、`SOLUSDT.SPOT`、`HYPEUSDT.SPOT`、`USDCUSDT.SPOT`；仍不进入自选/全部。

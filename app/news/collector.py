@@ -4,12 +4,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import os
 import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
 
+from ..paths import env
 from .feeds import FEEDS, Fetcher
 from .store import NewsStore
 
@@ -21,7 +21,7 @@ class NewsCollector:
         self.store = store
         self.poll_seconds = int(
             poll_seconds if poll_seconds is not None
-            else os.environ.get("TBOARD_NEWS_POLL_SEC", "120")
+            else env("NEWS_POLL_SEC", "120")
         )
         self.poll_seconds = max(30, self.poll_seconds)
         self._task: asyncio.Task[Any] | None = None

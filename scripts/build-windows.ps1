@@ -24,11 +24,11 @@ Pop-Location
 Write-Host "==> 3/4 打包 Python 后端（PyInstaller onedir）"
 if (Test-Path backend-dist) { Remove-Item -Recurse -Force backend-dist }
 if (Test-Path build\pyinstaller) { Remove-Item -Recurse -Force build\pyinstaller }
-uv run pyinstaller tboard-backend.spec --noconfirm --clean `
+uv run pyinstaller finpulse-backend.spec --noconfirm --clean `
   --distpath backend-dist --workpath build/pyinstaller
 
-if (-not (Test-Path "backend-dist\tboard-backend\tboard-backend.exe")) {
-  throw "后端打包失败：backend-dist\tboard-backend\tboard-backend.exe 不存在"
+if (-not (Test-Path "backend-dist\finpulse-backend\finpulse-backend.exe")) {
+  throw "后端打包失败：backend-dist\finpulse-backend\finpulse-backend.exe 不存在"
 }
 
 Write-Host "==> 4/4 生成 Windows 安装包"

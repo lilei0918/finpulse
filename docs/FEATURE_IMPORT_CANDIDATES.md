@@ -7,7 +7,7 @@
 - `~/Documents/trading-news-hub` — 资讯 + 情报引擎（事件线程、跨市场关联）
 - `~/Documents/aoying_radar` — 币安永续扫描提醒（评分规则 + AI 解读）
 
-约束：FP 是**只读行情终端**，不引入下单/资金接口。所有候选功能必须能在只读前提下成立。
+约束：FP 的边界是**正式网只读查询；测试网 / 模拟交易可下单**。不引入正式网真实下单 / 资金接口；候选功能必须在该边界内成立。
 
 ---
 
@@ -22,11 +22,11 @@
 | 资讯：1ms + EquationNews WS，回退 RSS/SQLite，Telegram 转发 | 已有 |
 | 数据源：Binance 三路 + OKX failover + 腾讯 + Yahoo | 已有 |
 | 溢价/基差：`/api/premium`、TradFi 正股溢价 | 已有 |
-| 扫描器：`ScannerModal`（溢价 + 5m/24h 涨跌排序） | 已有 |
+| 扫描器：`ScannerModal`（溢价 + 5m/24h 涨跌排序，已实现，不再作为引入候选） | 已有 |
 | 健康仪表盘：源状态/延迟/消息量/缓存命中 | 已有 |
 | 模拟交易 + 真实只读账户/持仓/订单 | 已有 |
 | 工作区双模式、侧栏/资讯高度可拖拽 | 已有 |
-| 指标 | **仅 MA5/10/20/60** |
+| 指标 | **14 项**：SMA / EMA / RSI / ATR / ATR% / Volume MA / RVOL / CVD / Swing High / Swing Low / BOS / CHoCH / FVG / VWAP |
 | 绘图工具 | **无** |
 | 回测 / 回放 | **无** |
 | 期权 / 热力图 / 筹码分布 / 多图叠加 | **无** |
@@ -44,7 +44,7 @@
 |---|---|---|---|---|---|---|
 | A1 | **指标引擎扩展**（RSI / MACD / BOLL / ATR / 成交量 MA / EMA） | wickline | 只有 MA | 高。现在看盘要切到别的软件看 MACD | S–M | 低。lightweight-charts 支持 line/histogram series，纯前端计算 |
 | A2 | **绘图工具**（水平线 / 趋势线 / 斐波那契 / 测量） | wickline | 无 | 高。划线是看盘刚需 | M | 中。需要自己做交互层，lightweight-charts 原生不支持，要 overlay canvas |
-| A3 | **扫描器加评分**（EMA20/50 趋势 + 突破 + 量能 + OI 5m + 资金费率 → 打分排序） | aoying_radar | 只有溢价/涨跌幅排序 | 高。把"排序"升级成"筛选信号" | S–M | 低。数据 FP 全都有（OI、资金费率、K 线） |
+| A3 | **在已实现的扫描器上加评分**（EMA20/50 趋势 + 突破 + 量能 + OI 5m + 资金费率 → 打分排序） | aoying_radar | 扫描器已实现，但只有溢价/涨跌幅排序 | 高。把"排序"升级成"筛选信号" | S–M | 低。数据 FP 全都有（OI、资金费率、K 线） |
 | A4 | **资讯已读/未读 + 收藏 + 频道筛选** | trading-news-hub | 只有列表 | 中。信息量大时找不到重点 | S | 低。纯前端 + localStorage |
 | A5 | **后端常驻系统通知**（窗口关掉也推提醒/资讯） | trading-news-hub | 仅窗口打开时通知 | 中高。盯盘不必一直开窗 | S–M | 低。后端已有 Telegram，加 notify-send/D-Bus |
 | A6 | **图表布局可选 1/2/4/6** | wickline | 固定 4 图 | 中。单图专注已有，但缺 2 图/6 图 | M | 中。布局与 ChartPanel 状态耦合较深 |

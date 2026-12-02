@@ -10,7 +10,7 @@
 启动：
     T0_MOCK_BASE=http://127.0.0.1:19001 \
     T0_MOCK_WS=ws://127.0.0.1:19001 \
-    TBOARD_RESOURCE_DIR=/tmp/... \
+    FINPULSE_RESOURCE_DIR=/tmp/... \
     .venv/bin/python -m scripts.bench.t0_backend --port 18765
 """
 from __future__ import annotations

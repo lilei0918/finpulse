@@ -94,6 +94,8 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   const meta = useApp((s) => s.meta);
 
   const isReal = mode === "real";
+  const isTestnet = realStatus?.testnet === true;
+  const isReadonlyReal = isReal && realStatus?.mode === "real-readonly";
   const account = isReal ? realAccount : paperAccount;
   const positions: AnyPosition[] = isReal ? realPositions : paperPositions;
   const orders: AnyOrder[] = isReal ? realOrders : paperOrders;
@@ -136,8 +138,13 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
     const priceNum = price ? Number(price) : undefined;
 
     if (isReal) {
-      const modeLabel = realStatus?.mode === "real-readonly" ? "只读模式" : "真实交易";
-      const confirmMsg = `⚠️ 将向币安 ${modeLabel} 提交订单：\n${side === "buy" ? "买入" : "卖出"} ${symbolUpper} ${qtyNum}\n类型：${type === "limit" ? `限价 ${priceNum}` : "市价"}\n\n确认提交？`;
+      const orderDetail = `${side === "buy" ? "买入" : "卖出"} ${symbolUpper} ${qtyNum}\n类型：${type === "limit" ? `限价 ${priceNum}` : "市价"}`;
+      // testnet 用虚拟资金；正式网只读模式会直接拒绝下单，两者都不能套用真实资金告警。
+      const confirmMsg = isTestnet
+        ? `测试网：使用虚拟资金，不产生真实资金变动。\n${orderDetail}\n\n确认提交？`
+        : isReadonlyReal
+          ? `⚠️ 正式网只读：下单会被拒绝；仅提供账户/持仓/订单查询。\n${orderDetail}\n\n仍要提交？`
+          : `⚠️ 将向币安真实账户提交订单，产生真实资金变动：\n${orderDetail}\n\n请仔细核对后确认提交？`;
       if (!window.confirm(confirmMsg)) return;
     }
 
@@ -158,7 +165,7 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
     setQty("");
     setPrice("");
     setTab("positions");
-  }, [symbol, qty, price, side, type, isReal, realStatus, placeRealOrder, placePaperOrder]);
+  }, [symbol, qty, price, side, type, isReal, isTestnet, isReadonlyReal, realStatus, placeRealOrder, placePaperOrder]);
 
   const reset = useCallback(async () => {
     if (isReal) {
@@ -225,8 +232,6 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   const symbolItem = useMemo(() => findItemForSymbol(meta, symbol.trim().toUpperCase()), [meta, symbol]);
   const displaySym = symbolItem ? displaySymbol(symbolItem) : symbol.trim().toUpperCase();
 
-  const isReadonlyReal = isReal && realStatus?.mode === "real-readonly";
-
   if (!open) return null;
 
   return (
@@ -271,9 +276,11 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
             <div className="td-warning">
               <AlertTriangle size={12} />
               <span>
-                {isReadonlyReal
-                  ? "当前为只读模式：可查看真实账户/持仓/订单；本项目不提供真实下单、撤单或平仓。"
-                  : "真实账户模式：下单将直接提交到币安，产生真实资金变动。请仔细核对标的、数量和价格。"}
+                {isTestnet
+                  ? "测试网：使用虚拟资金，不产生真实资金变动。"
+                  : isReadonlyReal
+                    ? "正式网只读：下单会被拒绝；可查看真实账户/持仓/订单。"
+                    : "真实账户模式：下单将直接提交到币安，产生真实资金变动。请仔细核对标的、数量和价格。"}
               </span>
             </div>
           )}
@@ -362,9 +369,13 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
                   {busy ? "处理中…" : isReadonlyReal ? "只读模式不可下单" : side === "buy" ? "买入下单" : "卖出下单"}
                 </button>
                 <p className="td-hint">
-                  {isReal
-                    ? "Ctrl+Enter 快速下单 · 订单将提交到币安，请仔细核对。"
-                    : "Ctrl+Enter 快速下单 · 模拟行情成交，不产生真实资金往来。"}
+                  {isTestnet
+                    ? "Ctrl+Enter 快速下单 · 测试网虚拟资金，不产生真实资金往来。"
+                    : isReadonlyReal
+                      ? "正式网只读 · 下单会被拒绝，仅提供查询。"
+                      : isReal
+                        ? "Ctrl+Enter 快速下单 · 订单将提交到币安，请仔细核对。"
+                        : "Ctrl+Enter 快速下单 · 模拟行情成交，不产生真实资金往来。"}
                 </p>
               </div>
             )}

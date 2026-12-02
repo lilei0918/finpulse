@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from typing import Any, Optional
 
 import httpx
 
 from .live_news import load_key
-from .paths import data_dir
+from .paths import data_dir, env
 
 log = logging.getLogger(__name__)
 
@@ -25,13 +24,13 @@ CHUNK_SIZE = 3800
 
 
 def load_token() -> str:
-    return os.environ.get("TBOARD_TELEGRAM_TOKEN", "").strip() or (
+    return env("TELEGRAM_TOKEN").strip() or (
         TOKEN_FILE.read_text(encoding="utf-8").strip() if TOKEN_FILE.exists() else ""
     )
 
 
 def load_chat_id() -> str:
-    return os.environ.get("TBOARD_TELEGRAM_CHAT_ID", "").strip() or (
+    return env("TELEGRAM_CHAT_ID").strip() or (
         CHAT_FILE.read_text(encoding="utf-8").strip() if CHAT_FILE.exists() else ""
     )
 

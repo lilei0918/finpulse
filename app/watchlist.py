@@ -1,4 +1,4 @@
-"""用户自选：持久化到 ~/.config/tboard/watchlist.json（600）。
+"""用户自选：持久化到 ~/.config/finpulse/watchlist.json（600；旧 tboard 目录自动兼容）。
 
 结构：
 {
@@ -19,7 +19,7 @@ import os
 import threading
 from pathlib import Path
 
-from .paths import data_dir
+from .paths import data_dir, env
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ _LOCK = threading.Lock()
 
 
 def path() -> Path:
-    return Path(os.environ.get("TBOARD_WATCHLIST_PATH", str(DEFAULT_PATH))).expanduser()
+    return Path(env("WATCHLIST_PATH", str(DEFAULT_PATH))).expanduser()
 
 
 DEFAULT_FAVORITES = ("BTCUSDT.PERP", "ETHUSDT.PERP", "NVDAUSDT.PERP", "XAUUSDT.PERP")

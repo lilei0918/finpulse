@@ -1,0 +1,69 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller onedir spec for the FinPulse FastAPI backend.
+
+Build (Windows):
+    uv run pyinstaller finpulse-backend.spec --noconfirm --clean \
+        --distpath backend-dist --workpath build/pyinstaller
+"""
+import os
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_all, collect_submodules
+
+ROOT = Path(os.path.abspath(SPECPATH))
+
+datas = [
+    (str(ROOT / "web" / "dist"), "web/dist"),
+    (str(ROOT / "config"), "config"),
+]
+binaries = []
+hiddenimports = (
+    collect_submodules("uvicorn")
+    + collect_submodules("websockets")
+    + collect_submodules("anyio")
+)
+
+# yfinance / curl_cffi 有动态导入和原生库，显式收集，避免 Windows 打包后
+# 首次打开 TradFi 溢价时报 ModuleNotFoundError。
+for package in ("yfinance", "curl_cffi"):
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+
+a = Analysis(
+    ["run_backend.py"],
+    pathex=[str(ROOT)],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=["tkinter", "pytest", "PIL"],
+    noarchive=False,
+)
+
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="finpulse-backend",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=True,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="finpulse-backend",
+)

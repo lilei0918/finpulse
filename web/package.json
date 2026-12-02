@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
+    "test:static": "node --test scripts/test-motion.cjs scripts/test-spot-assets.cjs",
     "preview": "vite preview --host 127.0.0.1",
     "desktop": "electron --no-sandbox electron/main.cjs",
     "start": "electron --no-sandbox electron/main.cjs",
@@ -42,7 +43,7 @@
     ],
     "extraResources": [
       {
-        "from": "../backend-dist/tboard-backend",
+        "from": "../backend-dist/finpulse-backend",
         "to": "backend"
       }
     ],

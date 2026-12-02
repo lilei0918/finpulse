@@ -1,6 +1,6 @@
 """1ms.news WebSocket 实时新闻。
 
-Key 只保存在后端（~/.config/tboard/1ms_key 或环境变量），不会下发给浏览器。
+Key 只保存在后端（~/.config/finpulse/1ms_key 或 FINPULSE_1MS_KEY 环境变量），不会下发给浏览器。
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import certifi
 import httpx
 import websockets
 
-from .paths import data_dir
+from .paths import data_dir, env
 
 log = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ def _after_start(item: dict[str, Any], baseline_ms: int) -> bool:
 
 def load_key() -> str:
     return (
-        os.environ.get("TBOARD_1MS_KEY", "").strip()
+        env("1MS_KEY").strip()
         or os.environ.get("ONE_MS_API_KEY", "").strip()
         or (KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.exists() else "")
     )

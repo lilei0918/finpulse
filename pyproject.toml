@@ -1,7 +1,7 @@
 [project]
 name = "tboard"
 version = "0.1.0"
-description = "只读行情看板：加密 + 美股 + A股（FastAPI + WebSocket）"
+description = "跨市场行情终端：正式网只读查询，测试网/模拟交易可下单（FastAPI + WebSocket）"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

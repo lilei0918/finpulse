@@ -1,12 +1,14 @@
 # FinPulse 阶段 E 回归与性能验收
 
+> **口径补注（2026-12-02）**：本文的「5 分钟稳定态」只是 **T7 60 分钟长稳的替代测量**；**T7 未执行 / 未验收**。测试数口径（如 `pytest -q` 通过数）**已由 QA 全量回归：`.venv/bin/python -m pytest -q` → 218 passed（2026-12-02）**，本文历史数字不作为当前验收结果。权威状态见 `docs/CURRENT_STATE.md`。
+
 日期：2026-12-01  
 代码：`8ea6464` 之后的工作区（B2/C/D 已完成）  
 环境：NixOS / AMD Ryzen 5 5600H / 27.2 GiB / Chrome 157
 
 ## 功能回归
 
-- `pytest -q`：**69 passed**
+- `pytest -q`：**69 passed**（历史值，当前权威值 218 passed（2026-12-02））
 - `web && pnpm build`：成功
 - Headless 验证：
   - 监控模式四图

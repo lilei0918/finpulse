@@ -1,6 +1,6 @@
 """提醒：后端持久化 + 后台监控。
 
-提醒文件默认 ~/.config/tboard/alerts.json（600），结构：
+提醒文件默认 ~/.config/finpulse/alerts.json（600；旧 tboard 目录自动兼容），结构：
 {
   "alerts": [...],
   "events": [...]
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 from uuid import uuid4
 
-from .paths import data_dir
+from .paths import data_dir, env
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ _HISTORY_LIMIT = 20
 
 
 def path() -> Path:
-    return Path(os.environ.get("TBOARD_ALERTS_PATH", str(DEFAULT_PATH))).expanduser()
+    return Path(env("ALERTS_PATH", str(DEFAULT_PATH))).expanduser()
 
 
 def now_ms() -> int:

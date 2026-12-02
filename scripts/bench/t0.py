@@ -614,21 +614,23 @@ def prepare_workspace() -> Path:
 def backend_env(tmp: Path, mock_base: str, mock_ws: str) -> dict[str, str]:
     resource = tmp / "resource"
     env = dict(os.environ)
-    for key in ("TBOARD_1MS_KEY", "ONE_MS_API_KEY", "TBOARD_TELEGRAM_TOKEN",
-                "TBOARD_TELEGRAM_CHAT_ID", "TBOARD_TELEGRAM_CHAT"):
+    for key in ("FINPULSE_1MS_KEY", "TBOARD_1MS_KEY", "ONE_MS_API_KEY",
+                "FINPULSE_TELEGRAM_TOKEN", "TBOARD_TELEGRAM_TOKEN",
+                "FINPULSE_TELEGRAM_CHAT_ID", "TBOARD_TELEGRAM_CHAT_ID",
+                "TBOARD_TELEGRAM_CHAT"):
         env.pop(key, None)
     env.update({
         "PYTHONPATH": str(ROOT),
         "PYTHONUNBUFFERED": "1",
-        "TBOARD_RESOURCE_DIR": str(resource),
-        "TBOARD_DATA_DIR": str(tmp / "data"),
-        "TBOARD_CACHE_DIR": str(tmp / "cache"),
-        "TBOARD_NEWS_DIR": str(tmp / "news"),
-        "TBOARD_NEWS_DB": str(tmp / "news" / "tboard_news.db"),
-        "TBOARD_NEWS_ARCHIVE": str(tmp / "news" / "archive"),
-        "TBOARD_NEWS_POLL_SEC": "3600",
-        "TBOARD_ALERTS_PATH": str(tmp / "data" / "alerts.json"),
-        "TBOARD_WATCHLIST_PATH": str(tmp / "data" / "watchlist.json"),
+        "FINPULSE_RESOURCE_DIR": str(resource),
+        "FINPULSE_DATA_DIR": str(tmp / "data"),
+        "FINPULSE_CACHE_DIR": str(tmp / "cache"),
+        "FINPULSE_NEWS_DIR": str(tmp / "news"),
+        "FINPULSE_NEWS_DB": str(tmp / "news" / "tboard_news.db"),
+        "FINPULSE_NEWS_ARCHIVE": str(tmp / "news" / "archive"),
+        "FINPULSE_NEWS_POLL_SEC": "3600",
+        "FINPULSE_ALERTS_PATH": str(tmp / "data" / "alerts.json"),
+        "FINPULSE_WATCHLIST_PATH": str(tmp / "data" / "watchlist.json"),
         "T0_MOCK_BASE": mock_base,
         "T0_MOCK_WS": mock_ws,
         "T0_SKIP_CHROME": "0",
