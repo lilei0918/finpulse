@@ -21,7 +21,7 @@
 | 指标实时性 | 前后端指标 `dataVersion` 纳入末根 OHLCV，当前 K 线价量变化立即触发重算；状态栏 RVOL20 / ATR14 改为「已收盘历史暖机 + 末根临时增量更新」，tick 到达不再全量 warmup。 | `app/indicators/engine.py`、`web/src/indicators/engine.ts`、`web/src/Chart.tsx` |
 | 本地安全边界 | HTTP Host / Origin 校验（默认宽松，仅拒绝明确跨站写请求；`FINPULSE_STRICT_ORIGIN=1` 启用严格模式）、WS Origin 校验、三处 logo 代理缓存统一 512 上限 FIFO、Telegram 队列上限与 429 退避上限、资讯广播任务登记与取消、Electron 外链域名白名单。`--no-sandbox` 改为 env 开关（默认保留，确保 Wayland 可用）。 | `app/main.py`、`app/telegram.py`、`app/live_news.py`、`web/electron/main.cjs`、`scripts/open-window.sh` |
 | 布局收敛 | `singleChart` / `focusMode` 纳入 workspace 持久化；专注 tooltip 与真实行为一致；分析模式等价于单图并附带判读辅助条，切回四图自动回监控；删除重复的图表单列 CSS 规则。 | `web/src/workspace.ts`、`web/src/App.tsx`、`web/src/styles.css` |
-| 消息量与内存 | **bookTicker（买一卖一）默认不订阅**：前端全仓无 `bid`/`ask` 消费方，而 BTC/ETH 的 bookTicker 实测约 981 条/秒、占全部 WS 消息七成以上。`FINPULSE_BOOK_TICKER=1` 可恢复。五分钟涨跌幅历史改为 **1 秒采样**（同桶只留最新一笔），单标的 6 分钟窗口从十万条量级降到约 360 条。实测后端 CPU 10.9% → 5.1%、WS 消息 −67%。 | `app/sources/binance_futures.py`、`app/store.py`、`docs/PERFORMANCE_BACKEND_2026-12-03.md` |
+| 消息量与内存 | **bookTicker（买一卖一）默认不订阅**：前端全仓无 `bid`/`ask` 消费方，而 BTC/ETH 的 bookTicker 实测约 981 条/秒、占全部 WS 消息七成以上。`FINPULSE_BOOK_TICKER=1` 可恢复。五分钟涨跌幅历史改为 **1 秒采样**（同桶只留最新一笔），6 分钟窗口样本数不再随成交速率增长（按实测速率从数千到数万条降到约 360 条，量级为几 MB）。线上实测：WS 消息 990 → 484 条/秒、后端 CPU 15.2% → 8.1%，`change_5m` 覆盖 296/296 标的。 | `app/sources/binance_futures.py`、`app/store.py`、`docs/PERFORMANCE_BACKEND_2026-12-03.md` |
 
 ## 待办
 
