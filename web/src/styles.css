@@ -210,8 +210,7 @@ html[data-motion="off"] .clock-panel { transition: none; }
 .spot-pill.offline { opacity: .55; filter: grayscale(.7); }
 .spot-icon { width: 15px; height: 15px; border-radius: 50%; object-fit: cover; display: block; }
 .spot-icon-fallback { width: 15px; height: 15px; border-radius: 50%; display: block; background: var(--line-2); }
-.spot-price { color: var(--text); font-family: var(--mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; text-decoration: none; position: relative; isolation: isolate; }
-.spot-price:hover { text-decoration: underline; }
+.spot-price { color: var(--text); font-family: var(--mono); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; position: relative; isolation: isolate; }
 .spot-pct { color: var(--text-2); font-family: var(--mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .spot-price.up, .spot-pct.up { color: var(--up-red); }
 .spot-price.down, .spot-pct.down { color: var(--down-green); }
@@ -702,8 +701,6 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .single-chart .quote-head .qh-actions { order: 3; }
 .quote-head small { color: var(--muted); }
 .quote-price { color: var(--text); font-size: var(--text-xl); }
-a.quote-price { text-decoration: none; cursor: pointer; }
-a.quote-price:hover { text-decoration: underline; color: var(--blue); }
 .quote-source, .market-state { font-family: var(--ui); font-size: var(--text-2xs); line-height: 1.35; padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; white-space: nowrap; }
 .quote-source { color: var(--blue); border-color: rgba(var(--blue-rgb),.3); background: rgba(var(--blue-rgb),.07); }
 .market-state { color: var(--muted); }

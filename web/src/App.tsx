@@ -122,8 +122,7 @@ function SpotPill({ asset, onOpen, motion = true }: { asset: SpotAsset; onOpen: 
     };
   }, [price, stale, motion]);
 
-  const url = `https://www.binance.com/zh-CN/futures/${asset.contractSymbol}`;
-  const title = `${asset.label} 现货\n价格：${spotPrice(asset, price)}\n24h：${fmtPct(pct)}\n点击加载到当前图 · 点击价格跳转币安合约`;
+  const title = `${asset.label} 现货\n价格：${spotPrice(asset, price)}\n24h：${fmtPct(pct)}\n点击加载到当前图`;
 
   return (
     <span
@@ -149,17 +148,12 @@ function SpotPill({ asset, onOpen, motion = true }: { asset: SpotAsset; onOpen: 
         </>
       ) : (
         <>
-          <a
+          <span
             ref={priceRef}
             className={`spot-price ${pct != null ? (pct >= 0 ? "up" : "down") : ""}`}
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            aria-label={`${asset.id} 币安合约`}
           >
             {spotPrice(asset, price)}
-          </a>
+          </span>
           <span className={`spot-pct ${pct != null ? (pct >= 0 ? "up" : "down") : ""}`}>{fmtPct(pct)}</span>
         </>
       )}
