@@ -175,6 +175,10 @@ html[data-updown="green-up"] { /* 自定义：绿涨红跌 */ }
 - 买卖按钮文字用 `--on-price`（深色），保证在所有主题涨跌色背景上 ≥4.5:1。
 - hover-only 的操作（删除、交易、外链）必须在 `:focus-within` 时同样可见，
   点击热区不小于 24×24px（视觉尺寸可更小，用伪元素扩展命中区）。
+- 删除/移除类 hover 色统一用 `--status-error`，禁止误用 `--status-ok` 或涨跌色。
+- 表单输入聚焦不得 `outline: none`，必须保留 2px `--focus-ring` 焦点环。
+- 弹层（modal / health / trading）复用统一基础样式，避免重复定义。
+- 资讯来源名等长文本在窄栏允许省略，完整内容通过 `title` 暴露。
 - `data-motion="off"` 必须同时关闭价格闪烁伪元素与 tooltip 动画。
 
 ## 4. 组件规范

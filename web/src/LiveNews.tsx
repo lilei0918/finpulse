@@ -127,7 +127,7 @@ export function LiveNews() {
                       <span className={`ln-provider ${n.provider || "1ms"}`}>{n.provider === "eqn" ? "EQN" : n.provider === "rss" ? "RSS" : "1MS"}</span>
                       <span className={`ln-sentiment ${n.sentiment}`}>{SENTIMENT[n.sentiment] || "中性"}</span>
                       {n.importance != null && n.importance >= 2 && <span className="ln-important">重要</span>}
-                      <span className="ln-source">{n.source?.name || ""}</span>
+                      <span className="ln-source" title={n.source?.name || undefined}>{n.source?.name || ""}</span>
                     </div>
                     <div className="ln-title">{n.title}</div>
                     {n.summary && <div className="ln-summary">{n.summary}</div>}
