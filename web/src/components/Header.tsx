@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Bell, Briefcase, Moon, Server, Sun } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Bell, Briefcase, ChevronDown, Moon, Server, Sun } from "lucide-react";
 import { useApp } from "../store";
 import { readLastDark } from "../theme";
 
@@ -19,59 +19,21 @@ function clockText(tz: string | null): string {
   }).format(new Date());
 }
 
-const BINANCE_SOURCES: [string, string][] = [
+/** 顶栏统一的行情源：三个币安源参与整体状态判定，OKX 作为备用单独展示。 */
+const CORE_SOURCES: [string, string][] = [
   ["binance_futures", "永续"],
   ["binance_spot", "现货"],
   ["binance_us_perps", "美股"],
 ];
 
-function BinanceLink() {
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
-  const items = BINANCE_SOURCES.map(([id, label]) => ({ id, label, status: sources[id] }));
-  const online = items.filter((x) => connected && x.status?.connected).length;
-  const known = items.filter((x) => x.status).length;
-  const state = !connected || (known > 0 && online === 0) ? "off" : online === items.length ? "on" : known === 0 ? "unknown" : "warn";
-  return (
-    <div className={`binance-links ${state}`} title={connected ? "币安数据源连接状态" : "WebSocket 已断开"}>
-      <span className="bl-label">币安</span>
-      {items.map(({ id, label, status }) => {
-        const on = connected && status?.connected;
-        const cls = !connected || (status && !status.connected) ? "off" : on ? "on" : "unknown";
-        return (
-          <span className={`bl-item ${cls}`} key={id} title={`${label}：${on ? "已连接" : status?.detail || (connected ? "未连接" : "界面离线")}`}>
-            <i />{label}
-          </span>
-        );
-      })}
-      <b className="bl-count">{connected ? `${online}/${items.length}` : "离线"}</b>
-    </div>
-  );
-}
+type StatusLevel = "ok" | "warn" | "error" | "unknown";
 
-function HealthBadge() {
-  const payload = useApp((s) => s.healthPayload);
-  const setHealthOpen = useApp((s) => s.setHealthOpen);
-  const sources = payload ? Object.values(payload.sources) : [];
-  const online = sources.filter((s) => s.connected).length;
-  const degraded = payload && payload.status !== "ok";
-  const errors = sources.reduce((sum, s) => sum + (s.error_count || 0), 0);
-  const active = payload?.crypto_mode?.active || "binance";
-  const label = active === "okx" ? "OKX" : "币安";
-  return (
-    <button
-      className={`health-badge ${degraded ? "degraded" : ""} ${active}`}
-      onClick={() => setHealthOpen(true)}
-      data-tip="系统健康 / 数据源状态"
-    >
-      <Server size={12} />
-      <span className="hb-dot" />
-      <span className="hb-source">{label}</span>
-      <span className="hb-count">{online}/{sources.length || "—"}</span>
-      {errors > 0 && <span className="hb-errors">{errors}</span>}
-    </button>
-  );
-}
+const STATUS_LABEL: Record<StatusLevel, string> = {
+  ok: "在线",
+  warn: "部分",
+  error: "离线",
+  unknown: "连接中",
+};
 
 const MODE_CYCLE: Record<string, "auto" | "binance" | "okx"> = {
   auto: "okx",
@@ -85,7 +47,44 @@ const MODE_HINT: Record<string, string> = {
   binance: "手动固定币安",
 };
 
-function MarketModeSwitch() {
+/** 点击外部或 Esc 关闭浮层的通用钩子。 */
+function useDismiss(open: boolean, close: () => void, ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) close();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, close, ref]);
+}
+
+function BrandMark() {
+  return (
+    <div className="brand" title="FinPulse 行情终端">
+      <svg className="brand-mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+        <path
+          d="M1.5 10h3.2l2-5.2 3.1 10.4 2.6-6.4 1.6 2.2h4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className="brand-name">FINPULSE</span>
+    </div>
+  );
+}
+
+function ModeRow() {
   const sources = useApp((s) => s.sources);
   const cryptoMode = useApp((s) => s.cryptoMode);
   const [busy, setBusy] = useState(false);
@@ -115,72 +114,179 @@ function MarketModeSwitch() {
     ? (active === "okx" ? "自动 · OKX 备用" : "自动 · 币安")
     : mode === "okx" ? "手动 OKX" : "手动 币安";
   return (
-    <button
-      className={`source-switch ${active === "okx" ? "okx" : ""} ${okx?.connected ? "on" : ""}`}
-      onClick={() => { void toggle(); }}
-      disabled={busy}
-      data-tip={error || `${cryptoMode.reason || label}；点击切换为「${MODE_HINT[next]}」`}
-    >
-      {busy ? "切换中…" : label}
-    </button>
+    <div className="status-mode">
+      <span className="status-mode-label">行情源</span>
+      <button
+        className={`status-mode-btn ${active === "okx" ? "okx" : ""} ${okx?.connected ? "on" : ""}`}
+        onClick={() => { void toggle(); }}
+        disabled={busy}
+        title={error || `${cryptoMode.reason || label}；点击切换为「${MODE_HINT[next]}」`}
+      >
+        {busy ? "切换中…" : label}<ChevronDown size={11} />
+      </button>
+    </div>
+  );
+}
+
+/** 合并原 LIVE / 币安状态 / 模式切换 / 健康徽章四组指示为一个入口。 */
+function StatusHub() {
+  const connected = useApp((s) => s.connected);
+  const sources = useApp((s) => s.sources);
+  const healthPayload = useApp((s) => s.healthPayload);
+  const setHealthOpen = useApp((s) => s.setHealthOpen);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(open, () => setOpen(false), ref);
+
+  const core = CORE_SOURCES.map(([id, label]) => ({ id, label, status: sources[id] }));
+  const online = core.filter((x) => connected && x.status?.connected).length;
+  const known = core.filter((x) => x.status).length;
+  const level: StatusLevel = !connected || (known > 0 && online === 0)
+    ? "error"
+    : online === core.length ? "ok" : known === 0 ? "unknown" : "warn";
+  const errors = Object.values(sources).reduce((sum, s) => sum + (s.error_count || 0), 0);
+  const degraded = healthPayload && healthPayload.status !== "ok";
+  const rowState = (id: string): StatusLevel => {
+    if (!connected) return "error";
+    const s = sources[id];
+    if (!s) return "unknown";
+    return s.connected ? "ok" : "error";
+  };
+
+  return (
+    <div className="status-hub" ref={ref}>
+      <button
+        className={`status-hub-btn ${level}`}
+        aria-expanded={open}
+        aria-controls="status-hub-panel"
+        aria-label={`系统状态：${STATUS_LABEL[level]}，${online}/${core.length} 个行情源在线。展开详情`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <i className="sh-dot" />
+        <span className="sh-label">{STATUS_LABEL[level]}</span>
+        <span className="sh-count">{connected ? `${online}/${core.length}` : "—"}</span>
+        <ChevronDown size={11} className={`sh-chevron ${open ? "open" : ""}`} />
+      </button>
+      {open && (
+        <div className="status-panel" id="status-hub-panel" role="dialog" aria-label="系统状态详情">
+          <div className="status-panel-head">
+            <span>系统状态</span>
+            <span className={`status-pill ${level}`}>{STATUS_LABEL[level]}</span>
+          </div>
+          <div className="status-source-list">
+            {core.map(({ id, label }) => {
+              const state = rowState(id);
+              const s = sources[id];
+              return (
+                <div className="status-source" key={id}>
+                  <i className={`ss-dot ${state}`} />
+                  <span className="ss-name">{label}</span>
+                  <span className={`ss-detail ${state}`}>
+                    {state === "ok" ? "已连接" : state === "error" ? "未连接" : "未知"}
+                    {s?.latency_ms != null ? ` · ${Math.round(s.latency_ms)}ms` : ""}
+                  </span>
+                </div>
+              );
+            })}
+            <div className="status-source">
+              <i className={`ss-dot ${rowState("okx")}`} />
+              <span className="ss-name">OKX 备用</span>
+              <span className={`ss-detail ${rowState("okx")}`}>
+                {rowState("okx") === "ok" ? "已连接" : rowState("okx") === "error" ? "未连接" : "待命"}
+              </span>
+            </div>
+          </div>
+          <ModeRow />
+          <div className="status-panel-foot">
+            <button
+              className={`status-health-link ${degraded ? "degraded" : ""}`}
+              onClick={() => { setHealthOpen(true); setOpen(false); }}
+            >
+              <Server size={12} />
+              <span>系统健康</span>
+              {errors > 0 ? <span className="sh-errors">{errors} 错误</span> : <span className="sh-ok">正常</span>}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 单时钟常驻，其余时区在悬停 / 聚焦时展开；保留 clock-row 类名供专注模式隐藏。 */
+function ClockHub() {
+  const [now, setNow] = useState(() => clockText(null));
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(clockText(null)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div className="clock-row">
+      <button className="clock-main" type="button" aria-label={`本地时间 ${now}，查看其他时区`}>
+        <span className="clock-main-label">本地</span>
+        <span className="clock-main-time">{now}</span>
+        <ChevronDown size={11} />
+      </button>
+      <div className="clock-panel" role="tooltip" aria-label="世界时钟">
+        {CLOCKS.map(([label, tz]) => (
+          <div className="clock-zone" key={label}>
+            <span>{label}</span>
+            <span>{clockText(tz)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
 export function Header() {
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
-  const connected = useApp((s) => s.connected);
-  const sources = useApp((s) => s.sources);
   const alerts = useApp((s) => s.alerts);
   const setAlertsOpen = useApp((s) => s.setAlertsOpen);
   const tradingDockOpen = useApp((s) => s.tradingDockOpen);
   const setTradingDockOpen = useApp((s) => s.setTradingDockOpen);
-  const [, tick] = useState(0);
   const enabledAlerts = alerts.filter((a) => a.enabled).length;
-  useEffect(() => {
-    const timer = window.setInterval(() => tick((x) => x + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const online = connected && (sources.binance_futures?.connected || sources.okx?.connected
-    || sources.binance_us_perps?.connected);
-  const cryptoUp = !!(sources.binance_futures?.connected || sources.okx?.connected);
-  const tradFiUp = !!sources.binance_us_perps?.connected;
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <div className="brand"><span>FINPULSE</span><em>v2</em></div>
+        <BrandMark />
         <span className="topbar-sep" />
-        <div className="topbar-status">
-          <div className={`live ${online ? "on" : "off"}`} title={`加密 ${cryptoUp ? "在线" : "离线"} · 美股永续 ${tradFiUp ? "在线" : "离线"}`}><i />{online ? "LIVE" : "离线"}</div>
-          <BinanceLink />
-          <MarketModeSwitch />
-        </div>
+        <StatusHub />
       </div>
       <div className="topbar-right">
-        <div className="clock-row">
-          {CLOCKS.map(([label, tz]) => (
-            <span className="clock" key={label}><b>{label}</b><span>{clockText(tz)}</span></span>
-          ))}
-        </div>
-        <HealthBadge />
+        <ClockHub />
         <div className="topbar-actions">
           <button
-            className={`icon-btn ${tradingDockOpen ? "on" : ""}`}
+            className={`action-btn ${tradingDockOpen ? "on" : ""}`}
+            aria-label={tradingDockOpen ? "收起交易面板" : "展开模拟交易面板"}
             data-tip={tradingDockOpen ? "收起交易面板" : "展开模拟交易面板"}
             onClick={() => setTradingDockOpen(!tradingDockOpen)}
           >
-            <Briefcase size={15} />
+            <Briefcase size={14} />
+            <span>交易</span>
           </button>
-          <button className={`icon-btn alert-manage-btn ${alerts.length ? "has" : ""}`} data-tip={`提醒管理（${alerts.length} 条，${enabledAlerts} 条监控中）`} onClick={() => setAlertsOpen(true)}>
-            <Bell size={15} />
+          <button
+            className={`action-btn alert-manage-btn ${alerts.length ? "has" : ""}`}
+            aria-label={`提醒管理（${alerts.length} 条，${enabledAlerts} 条监控中）`}
+            data-tip={`提醒管理（${alerts.length} 条，${enabledAlerts} 条监控中）`}
+            onClick={() => setAlertsOpen(true)}
+          >
+            <Bell size={14} />
+            <span>提醒</span>
             {alerts.length > 0 && <span className="icon-badge">{alerts.length}</span>}
           </button>
-          <button className="icon-btn" data-tip={theme === "light" ? "切换回上次的深色主题" : "切换到浅色主题"} onClick={() => setTheme(theme === "light" ? readLastDark() : "light")}>
-            {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+          <button
+            className="action-btn"
+            aria-label={theme === "light" ? "切换回上次的深色主题" : "切换到浅色主题"}
+            data-tip={theme === "light" ? "切换回上次的深色主题" : "切换到浅色主题"}
+            onClick={() => setTheme(theme === "light" ? readLastDark() : "light")}
+          >
+            {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
+            <span>主题</span>
           </button>
         </div>
       </div>
     </header>
   );
 }
-
