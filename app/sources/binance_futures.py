@@ -2,9 +2,14 @@
 
 WS：
   /market : <sym>@markPrice@1s（标记价+资金费率+结算时间）、<sym>@aggTrade（最新成交）
-  /public : <sym>@bookTicker（买一卖一）
+  /public : <sym>@bookTicker（买一卖一）—— 默认不订阅，见 BOOK_TICKER_ENV
 REST（免签名，见 FINDINGS §1.4）：
   /fapi/v1/premiumIndex、/fapi/v1/openInterest、/futures/data/*、/fapi/v1/ticker/24hr
+
+关于 bookTicker：前端从不渲染 bid/ask（全仓 `web/src` 无任何 bid/ask 读取），
+但 BTC/ETH 的 bookTicker 实测约 1000 条/秒，占全部 WS 消息量的七成以上，
+每条都要走一遍解压 → JSON → Tick → update_tick。因此默认关闭订阅，
+只有显式设置 `FINPULSE_BOOK_TICKER=1` 才恢复盘口推送。
 """
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ from typing import Optional
 import httpx
 
 from ..models import SESSION_247, SourceStatus, Tick
+from ..paths import env
 from .base import DataSource, EmitFn, now_ms
 from .binance_ws import BinanceWSConnection, StatusAggregator
 
@@ -31,6 +37,13 @@ PERP_SYMBOLS = {"BTCUSDT", "ETHUSDT"}
 # markPrice@1s 每秒至少一条；静默超过这个时长即视为行情已断（半开连接也能发现）。
 HEALTH_SILENCE_MS = 10_000
 
+# bookTicker（买一卖一）订阅开关：默认关闭，原因见模块 docstring。
+BOOK_TICKER_ENV = "BOOK_TICKER"
+
+
+def book_ticker_enabled() -> bool:
+    return env(BOOK_TICKER_ENV, "0").strip().lower() not in ("0", "false", "no", "off", "")
+
 
 class BinanceFapiSource(DataSource):
     """fapi 上的通用行情源。子类通过 name/source_kinds/perp_symbols 区分用途。"""
@@ -43,7 +56,12 @@ class BinanceFapiSource(DataSource):
         self.source_kinds = source_kinds
         self.perp_symbols = perp_symbols
         self.trade_symbols = perp_symbols if trade_symbols is None else trade_symbols
-        self.book_symbols = perp_symbols if book_symbols is None else book_symbols
+        # 必须拷贝：传进来的可能是模块级常量集合，add_item/remove_item 会原地修改它。
+        self.book_enabled = book_ticker_enabled()
+        if not self.book_enabled:
+            self.book_symbols: set[str] = set()
+        else:
+            self.book_symbols = set(perp_symbols if book_symbols is None else book_symbols)
         self.with_ratios = with_ratios
         self.batch_ticker = batch_ticker
         self.items = [it for it in items if it.source in source_kinds]
@@ -60,6 +78,19 @@ class BinanceFapiSource(DataSource):
         self._client: Optional[httpx.AsyncClient] = None
         self._ban_until_ms = 0
 
+    # ---------------- 订阅流构造 ----------------
+
+    def _market_streams(self, symbols: list[str]) -> list[str]:
+        streams = [f"{s.lower()}@markPrice@1s" for s in symbols]
+        streams += [f"{s.lower()}@aggTrade" for s in symbols if s in self.trade_symbols]
+        # 24h 涨跌幅/成交额走 ticker WS；REST /ticker/24hr 在部分网络下会 451。
+        streams += [f"{s.lower()}@ticker" for s in symbols]
+        return streams
+
+    def _public_streams(self, symbols: list[str]) -> list[str]:
+        # 默认为空（bookTicker 未启用）：不建 /public 连接。
+        return [f"{s.lower()}@bookTicker" for s in symbols if s in self.book_symbols]
+
     # ---------------- 生命周期 ----------------
 
     async def start(self, emit: EmitFn) -> None:
@@ -71,11 +102,8 @@ class BinanceFapiSource(DataSource):
             log.info("[%s] 无展示项，跳过启动", self.name)
             return
 
-        market_streams = [f"{s.lower()}@markPrice@1s" for s in symbols]
-        market_streams += [f"{s.lower()}@aggTrade" for s in symbols if s in self.trade_symbols]
-        # 24h 涨跌幅/成交额走 ticker WS；REST /ticker/24hr 在部分网络下会 451。
-        market_streams += [f"{s.lower()}@ticker" for s in symbols]
-        public_streams = [f"{s.lower()}@bookTicker" for s in symbols if s in self.book_symbols]
+        market_streams = self._market_streams(symbols)
+        public_streams = self._public_streams(symbols)
 
         market_state = self.agg.add_conn("market")
         self._conns.append(BinanceWSConnection(
@@ -141,11 +169,8 @@ class BinanceFapiSource(DataSource):
         if not self._conns:
             return
         symbols = list(self.by_symbol)
-        market_streams = [f"{s.lower()}@markPrice@1s" for s in symbols]
-        market_streams += [f"{s.lower()}@aggTrade" for s in symbols if s in self.trade_symbols]
-        # 24h 涨跌幅/成交额走 ticker WS；REST /ticker/24hr 在部分网络下会 451。
-        market_streams += [f"{s.lower()}@ticker" for s in symbols]
-        public_streams = [f"{s.lower()}@bookTicker" for s in symbols if s in self.book_symbols]
+        market_streams = self._market_streams(symbols)
+        public_streams = self._public_streams(symbols)
         for conn in self._conns:
             if conn.label == "market":
                 await conn.update_streams(market_streams)

@@ -101,7 +101,7 @@ chart.priceScale("vol").applyOptions({
 |---|---|---|---|
 | 标记价 / 指数价 / 资金费率 / 下次结算 | WS `<sym>@markPrice@1s` | `binance_futures.py:215` | 1s |
 | 最新成交价 | WS `<sym>@aggTrade` | `binance_futures.py:242` | 实时（**qty 与 buyer-is-maker 被丢弃**） |
-| 买一卖一 | WS `<sym>@bookTicker` | `binance_futures.py` | 实时 |
+| 买一卖一 | WS `<sym>@bookTicker` | `binance_futures.py` | 默认不订阅（`FINPULSE_BOOK_TICKER=1` 才开）；前端无 bid/ask 消费方 |
 | 当前 OI | REST `/fapi/v1/openInterest` | `binance_futures.py:347` | 轮询 |
 | 多空账户比 / 大户持仓比 / 主动买卖比 | REST `/futures/data/*` `period=5m&limit=1` | 同上 | 5m |
 | 24h 涨跌 / 成交额 | WS `@ticker` 或 REST `/fapi/v1/ticker/24hr` | `_emit_price_meta` | 1s / 轮询 |
