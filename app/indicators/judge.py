@@ -146,10 +146,10 @@ def _rvol_signal(series: dict[str, SeriesResult], candle: Candle) -> Optional[di
     if value is None:
         return None
     if value < 1.5:
-        return _signal("rvol", "RVOL(20)", NEUTRAL, round(value, 2), "量能不足，突破缺少成交量确认")
+        return _signal("rvol", "RVOL(20)", NEUTRAL, f"{value:.2f}x", "量能不足，突破缺少成交量确认")
     direction = LONG if candle.close >= candle.open else SHORT
     text = "放量阳线" if direction == LONG else "放量阴线"
-    return _signal("rvol", "RVOL(20)", direction, round(value, 2), f"{text}，量能 {value:.2f}x")
+    return _signal("rvol", "RVOL(20)", direction, f"{value:.2f}x", f"{text}，量能 {value:.2f}x")
 
 
 def _atr_signal(series: dict[str, SeriesResult]) -> Optional[dict[str, Any]]:
@@ -325,9 +325,9 @@ def judge_derivatives(
                     direction, detail = LONG, "价涨 OI 减，可能是空头回补"
                 else:
                     direction, detail = SHORT, "价跌 OI 减，可能是多头减仓或清算"
-                signals.append(_signal("oi", "OI", direction, round(change, 2), detail))
+                signals.append(_signal("oi", "OI", direction, f"{change:+.2f}%", detail))
             else:
-                signals.append(_signal("oi", "OI", NEUTRAL, round(change, 2), "OI 变化不大，方向不明"))
+                signals.append(_signal("oi", "OI", NEUTRAL, f"{change:+.2f}%", "OI 变化不大，方向不明"))
 
     funding = derivatives.get("funding")
     if funding is not None:
@@ -338,7 +338,7 @@ def judge_derivatives(
             detail = "负费率偏低，空头较拥挤"
         else:
             detail = "资金费率接近中性"
-        signals.append(_signal("funding", "Funding", INFO, round(rate, 4), detail))
+        signals.append(_signal("funding", "Funding", INFO, f"{rate:+.4f}%", detail))
 
     liquidation = derivatives.get("liquidation") or {}
     if liquidation.get("event_count"):
