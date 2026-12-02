@@ -1920,11 +1920,18 @@ async def api_news_status():
     return JSONResponse(collector.status())
 
 
+def _health_status(sources: list[dict]) -> str:
+    """健康状态只统计当前应工作的源；stopped 是 OKX 备用源正常待命。"""
+    active = [s for s in sources if str(s.get("detail") or "") != "stopped"]
+    return "ok" if active and all(bool(s.get("connected")) for s in active) else "degraded"
+
+
 def _health_payload() -> dict:
     store: SnapshotStore = app.state.store
     snap = store.snapshot()
-    srcs = list(snap["sources"].values())
-    healthy = all(s["connected"] for s in srcs) if srcs else False
+    all_srcs = list(snap["sources"].values())
+    srcs = [s for s in all_srcs if str(s.get("detail") or "") != "stopped"]
+    healthy = _health_status(all_srcs) == "ok"
     failover = getattr(app.state, "failover", None)
     cache = getattr(app.state, "kline_cache", None)
     started = getattr(app.state, "started_at", 0.0)

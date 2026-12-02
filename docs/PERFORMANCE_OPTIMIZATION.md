@@ -93,7 +93,7 @@ scripts/bench/a0_frontend.py
 - 后端：`68 passed`
 - 前端：`pnpm build` 成功
 - Headless UI 验证：
-  - App 品牌 `FINPULSE`
+  - App 品牌 `FinPulse`
   - 收藏 / 全部 / TradFi 切换正常
   - 全部展开后 265 行，虚拟 DOM 803
   - TradFi 221 行，虚拟 DOM 889

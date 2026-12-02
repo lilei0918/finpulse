@@ -150,6 +150,7 @@ function StatusHub() {
     if (!connected) return "error";
     const s = sources[id];
     if (!s) return "unknown";
+    if (id === "okx" && s.detail === "stopped") return "unknown";
     return s.connected ? "ok" : "error";
   };
 
