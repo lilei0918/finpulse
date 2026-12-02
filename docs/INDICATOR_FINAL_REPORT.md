@@ -119,7 +119,7 @@
 .venv/bin/python -m pytest -q
 ```
 
-- **212 passed**，0 failed
+- **215 passed**，0 failed
 
 新增测试：
 - `tests/test_indicators_vwap.py`：交易日历、标准差带、增量一致性

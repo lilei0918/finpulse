@@ -80,7 +80,7 @@
 
 # ---- 3.1 AI 大模型 / 生成式 AI ----
 - { ticker: OPENAI, name: OpenAI }
-- { ticker: ANTHROPIC, name: Anthropic }
+- { ticker: ANT, name: Anthropic }
 - { ticker: MOONSHOT, name: 月之暗面 }
 - { ticker: ZHIPU, name: 智谱 }
 - { ticker: MINIMAX, name: MiniMax }

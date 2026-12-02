@@ -36,11 +36,11 @@ const RAW: Record<string, InstrumentInfo> = {
   SQQQ: { brief: "纳指 3x 做空" },
   SOXL: { brief: "半导体 3x 做多" },
   SOXS: { brief: "半导体 3x 做空" },
-  MINIMAX: { brief: "大模型（未上市映射）" },
-  ZHIPU: { brief: "大模型（未上市映射）" },
+  MINIMAX: { brief: "多模态大模型（未上市映射）" },
+  ZHIPU: { brief: "智谱 GLM 大模型，已上市" },
   OPENAI: { brief: "大模型（未上市映射）" },
-  UNITREE: { brief: "机器人（未上市映射）" },
-  ANT: { brief: "AI 应用 / 金融科技（未上市映射）" },
+  UNITREE: { brief: "宇树科技，人形与四足机器人，已上市" },
+  ANT: { brief: "Anthropic，Claude 开发商" },
 
   // B1. 智能网络 / 模型层
   NEAR: { brief: "L1，「用户拥有的 AI」、智能体工具", mcap: "约 35–41 亿美元" },

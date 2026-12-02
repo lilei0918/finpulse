@@ -87,7 +87,12 @@ async def main() -> None:
     for key in by_symbol.values():
         item = items[key]
         symbol = str(item.get("symbol") or "")
-        base = symbol[:-4] if symbol.endswith("USDT") else symbol
+        if symbol.endswith("USDT"):
+            base = symbol[:-4]
+        elif symbol.isdigit() and len(symbol) == 5:
+            base = symbol[1:]
+        else:
+            base = symbol
         catalog = detail.get(symbol)
         cls = symbols_class.get(base, {})
         rows.append({

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPORT = ROOT / "exports/tboard-all-symbols.csv"
+EXPORT = ROOT / "exports/finpulse-all-symbols.csv"
 OUT = ROOT / "web/src/classification.generated.json"
 
 GROUPS: dict[str, dict[str, list[str]]] = {
@@ -143,11 +143,10 @@ CN = set("BABA PDD MEITUAN TENCENT KUAISHOU BYD 600519 300308 000001 510300".spl
 TW = {"TSM"}
 JP = set("EWJ SONY".split())
 OTHER = set("ASML NOK EWZ USDBRL".split())
-PRE_IPO = set("OPENAI ANTHROPIC ANT MINIMAX ZHIPU MOONSHOT UNITREE BOT SPCX SPCXUSD1 AGPU SHAZ".split())
+PRE_IPO = set("OPENAI MINIMAX MOONSHOT".split())
 NEEDS_REVIEW = set("BNC FWDI HK0625 ANT ANTHROPIC HK0700 TENCENT SKHYNIX SKHY SPCX SPCXUSD1 "
                    "MSTR STRC BZ COPPER NATGAS USDBRL SAMSUNG HANMI OPENAI MOONSHOT".split())
 RELATED = {
-    "ANT": ["ANTHROPIC"], "ANTHROPIC": ["ANT"],
     "HK0700": ["TENCENT"], "TENCENT": ["HK0700"],
     "SKHYNIX": ["SKHY"], "SKHY": ["SKHYNIX"],
     "SPCX": ["SPCXUSD1"], "SPCXUSD1": ["SPCX"],
@@ -177,7 +176,12 @@ def load_catalog() -> dict[str, dict[str, str]]:
 
 
 def base_of(symbol: str) -> str:
-    return symbol[:-4] if symbol.endswith("USDT") else symbol
+    if symbol.endswith("USDT"):
+        return symbol[:-4]
+    # 港股腾讯/阿里现货在 API 中使用 00700/09988，分类表使用 0700/9988。
+    if symbol.isdigit() and len(symbol) == 5:
+        return symbol[1:]
+    return symbol
 
 
 def market_of(base: str, primary: str) -> str:

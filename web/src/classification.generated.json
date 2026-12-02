@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T23:08:18+00:00",
+  "generated_at": "2026-12-02T00:30:00+00:00",
   "primary_order": [
     {
       "name": "AI芯片与半导体",
@@ -1317,7 +1317,7 @@
       "underlying_id": "AGPU",
       "issuer_id": "AGPU",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [
         "GPU租赁与算力价格"
       ],
@@ -1338,7 +1338,7 @@
       "underlying_id": "SHAZ",
       "issuer_id": "SHAZ",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [
         "GPU租赁与算力价格"
       ],
@@ -1370,29 +1370,6 @@
       "related_symbols": [],
       "metadata_status": "needs_review"
     },
-    "ANTHROPIC": {
-      "primary_category": "AI算力云、模型与软件",
-      "sub_category": "AI大模型",
-      "asset_type": "stock",
-      "instrument_type": "perp",
-      "exchange": "BINANCE",
-      "underlying_market": "US",
-      "underlying_id": "ANTHROPIC",
-      "issuer_id": "ANTHROPIC",
-      "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
-      "theme_tags": [
-        "AI大模型竞争"
-      ],
-      "leverage_factor": null,
-      "is_inverse": false,
-      "is_watchlist": null,
-      "description": "Anthropic",
-      "related_symbols": [
-        "ANT"
-      ],
-      "metadata_status": "needs_review"
-    },
     "ANT": {
       "primary_category": "AI算力云、模型与软件",
       "sub_category": "AI大模型",
@@ -1403,7 +1380,7 @@
       "underlying_id": "ANT",
       "issuer_id": "ANT",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [
         "AI大模型竞争"
       ],
@@ -1411,9 +1388,7 @@
       "is_inverse": false,
       "is_watchlist": null,
       "description": "Anthropic",
-      "related_symbols": [
-        "ANTHROPIC"
-      ],
+      "related_symbols": [],
       "metadata_status": "needs_review"
     },
     "MINIMAX": {
@@ -1447,7 +1422,7 @@
       "underlying_id": "ZHIPU",
       "issuer_id": "ZHIPU",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [
         "AI大模型竞争"
       ],
@@ -3981,7 +3956,7 @@
       "underlying_id": "SPCX",
       "issuer_id": "SPCX",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [],
       "leverage_factor": null,
       "is_inverse": false,
@@ -4002,7 +3977,7 @@
       "underlying_id": "SPCXUSD1",
       "issuer_id": "SPCXUSD1",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [],
       "leverage_factor": null,
       "is_inverse": false,
@@ -4101,7 +4076,7 @@
       "underlying_id": "UNITREE",
       "issuer_id": "UNITREE",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [
         "机器人与具身智能"
       ],
@@ -4122,7 +4097,7 @@
       "underlying_id": "BOT",
       "issuer_id": "BOT",
       "settlement_currency": "USDT",
-      "listing_status": "pre_ipo",
+      "listing_status": "listed",
       "theme_tags": [
         "机器人与具身智能"
       ],

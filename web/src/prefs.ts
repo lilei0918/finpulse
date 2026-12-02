@@ -5,7 +5,7 @@ export type Tab = "watch" | "all" | "tradfi";
 
 export const DEFAULT_CHART_KEYS = [
   "BTCUSDT.PERP",
-  "ANTUSDT.WATCH",
+  "ANTUSDT.PERP",
   "NVDAUSDT.PERP",
   "XAUUSDT.PERP",
 ];
