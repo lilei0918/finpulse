@@ -202,7 +202,7 @@ export const REGISTRY: Record<string, RegistryEntry> = {
 };
 
 /** 官方支持但 I1 未实现（I3 接入）。 */
-export const PLANNED = new Set(["oi", "cvd", "liquidation", "funding"]);
+export const PLANNED = new Set(["oi", "liquidation", "funding"]);
 
 export function capability(
   indicator: string,
@@ -211,9 +211,12 @@ export function capability(
   availableBars?: number,
   minBars?: number,
 ): { status: Capability; reason: string } {
-  if (dataSource === "okx-swap" || dataSource === "okx-spot") {
-    if (indicator === "cvd") {
-      return { status: "UNSUPPORTED", reason: "OKX K 线不提供主动买卖量" };
+  if (indicator === "cvd") {
+    if (
+      ["okx-swap", "okx-spot", "cn-tencent", "global-yahoo", "yahoo", "tencent"].includes(dataSource)
+      || ["cn_stock", "us_stock", "hk_stock"].includes(marketType)
+    ) {
+      return { status: "UNSUPPORTED", reason: "该数据源 K 线不提供主动买卖量" };
     }
   }
   if (PLANNED.has(indicator)) {

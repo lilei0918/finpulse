@@ -21,6 +21,8 @@ const OVERLAY_ADDS: { label: string; make: () => OverlayConfig }[] = [
   { label: "EMA21", make: () => ({ id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true }) },
   { label: "EMA50", make: () => ({ id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true }) },
   { label: "VWAP", make: () => ({ id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", market: "crypto", color: COLORS.vwap, visible: true }) },
+  { label: "Swing High", make: () => ({ id: "swing_high", name: "swing_high", color: "#f0b90b", visible: true }) },
+  { label: "Swing Low", make: () => ({ id: "swing_low", name: "swing_low", color: "#5ab8ff", visible: true }) },
   { label: "BOS", make: () => ({ id: "bos", name: "bos", color: "#f2683c", visible: true }) },
   { label: "CHoCH", make: () => ({ id: "choch", name: "choch", color: "#8f6bff", visible: true }) },
   { label: "FVG", make: () => ({ id: "fvg", name: "fvg", color: "#2fd0a8", visible: true }) },

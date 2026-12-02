@@ -4,7 +4,7 @@
 状态区分：
 
 - SUPPORTED：官方支持且项目已实现
-- NOT_IMPLEMENTED：官方支持但项目尚未接入（如 I1 阶段的 OI/CVD）
+- NOT_IMPLEMENTED：官方支持但项目尚未接入（OI / Liquidation / Funding）
 - UNSUPPORTED：数据源本身不提供
 - INSUFFICIENT：历史不足（运行时判定）
 - PARTIAL：数据可得但口径/覆盖不完整
@@ -252,24 +252,15 @@ REGISTRY: dict[str, RegistryEntry] = {
     ),
 }
 
-# 官方支持但 I1 未实现（I3 接入）
+# 官方支持但尚未接入指标引擎的衍生品指标（OI 由 derivatives 序列单独提供）
 PLANNED: dict[str, RegistryEntry] = {
     "oi": RegistryEntry(
         name="oi",
         label="Open Interest",
         category="derivatives",
-        factory=SMA,  # 占位，I3 替换
+        factory=SMA,  # 占位；图表 OI 副图读取 /api/derivatives/oi
         params=(ParamSpec("period", "周期", "int", 1, 1, 1440),),
-        description="未平仓合约量（I3 实现）",
-        implemented=False,
-    ),
-    "cvd": RegistryEntry(
-        name="cvd",
-        label="CVD",
-        category="derivatives",
-        factory=SMA,
-        params=(ParamSpec("period", "周期", "int", 1, 1, 1440),),
-        description="累计主动成交量差（I3 实现）",
+        description="未平仓合约量（衍生品序列提供）",
         implemented=False,
     ),
     "liquidation": RegistryEntry(
@@ -278,7 +269,7 @@ PLANNED: dict[str, RegistryEntry] = {
         category="derivatives",
         factory=SMA,
         params=(ParamSpec("period", "周期", "int", 1, 1, 1440),),
-        description="强平统计（I3 实现）",
+        description="强平统计（事件引擎提供）",
         implemented=False,
     ),
     "funding": RegistryEntry(
@@ -287,12 +278,12 @@ PLANNED: dict[str, RegistryEntry] = {
         category="derivatives",
         factory=SMA,
         params=(ParamSpec("period", "周期", "int", 1, 1, 1440),),
-        description="资金费率（I3 实现）",
+        description="资金费率（衍生品序列提供）",
         implemented=False,
     ),
 }
 
-_DERIVATIVES = {"oi", "cvd", "liquidation", "funding"}
+_DERIVATIVES = {"oi", "liquidation", "funding"}
 
 
 def capability(
@@ -306,9 +297,14 @@ def capability(
 ) -> tuple[str, str]:
     """返回 (status, reason)。"""
 
-    # 数据源层面先判定：即使官方支持，该源拿不到原始数据也必须标 UNSUPPORTED
-    if data_source in {"okx-swap", "okx-spot"} and indicator == "cvd":
-        return CAP_UNSUPPORTED, "OKX K 线不提供主动买卖量"
+    # 数据源层面先判定：即使官方支持，该源拿不到原始数据也必须标 UNSUPPORTED。
+    # CVD 依赖 K 线中的 taker buy base/quote；OKX、腾讯、Yahoo 都没有该字段。
+    if indicator == "cvd":
+        if (
+            data_source in {"okx-swap", "okx-spot", "cn-tencent", "global-yahoo", "yahoo", "tencent"}
+            or market_type in {"cn_stock", "us_stock", "hk_stock"}
+        ):
+            return CAP_UNSUPPORTED, "该数据源 K 线不提供主动买卖量"
 
     if indicator in PLANNED:
         if market_type != "crypto_perp":

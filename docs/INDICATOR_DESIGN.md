@@ -161,7 +161,7 @@ def apply_correction(candles, index):
 | 状态 | 含义 | 触发条件示例 |
 |---|---|---|
 | `SUPPORTED` | 官方支持且已实现，数据可用 | BTC 永续 EMA |
-| `NOT_IMPLEMENTED` | 官方支持，项目尚未接入 | I1 阶段的 OI / CVD / Liquidation / Funding |
+| `NOT_IMPLEMENTED` | 官方支持，项目尚未接入 | OI / Liquidation / Funding（CVD 已接入） |
 | `UNSUPPORTED` | 数据源本身不提供 | OKX 的 CVD；股票市场的 OI |
 | `INSUFFICIENT` | 历史长度不足 | 新合约算 SMA200 |
 | `PARTIAL` | 可得但口径/覆盖不完整 | Yahoo 的 VWAP；TradFi 永续的 VWAP 时段 |

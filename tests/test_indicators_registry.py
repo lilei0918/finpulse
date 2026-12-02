@@ -32,3 +32,17 @@ def test_registry_capability_supported():
 def test_registry_capability_unsupported_for_stocks():
     status, _reason = capability("cvd", "us_stock", "yahoo")
     assert status == "UNSUPPORTED"
+
+
+def test_registry_capability_cvd_supported_on_binance():
+    status, reason = capability("cvd", "crypto_perp", "binance-contract")
+    assert status == "SUPPORTED"
+    assert reason == ""
+
+
+def test_registry_payload_has_no_duplicate_names():
+    from app.indicators.registry import registry_payload, PLANNED
+
+    assert "cvd" not in PLANNED
+    names = [item["name"] for item in registry_payload()]
+    assert len(names) == len(set(names))

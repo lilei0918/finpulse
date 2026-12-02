@@ -217,6 +217,8 @@ test("capability matrix matches Python", () => {
   assert.equal(ind.capability("oi", "crypto_perp", "binance-contract").status, "NOT_IMPLEMENTED");
   assert.equal(ind.capability("oi", "us_stock", "yahoo").status, "UNSUPPORTED");
   assert.equal(ind.capability("cvd", "crypto_perp", "okx-swap").status, "UNSUPPORTED");
+  assert.equal(ind.capability("cvd", "crypto_perp", "binance-contract").status, "SUPPORTED");
+  assert.equal(ind.capability("cvd", "us_stock", "yahoo").status, "UNSUPPORTED");
   assert.equal(ind.capability("vwap", "us_stock", "yahoo").status, "PARTIAL");
   assert.equal(ind.capability("sma", "crypto_perp", "binance-contract", 10, 20).status, "INSUFFICIENT");
 });
