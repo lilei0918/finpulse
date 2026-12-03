@@ -19,6 +19,11 @@ from typing import Awaitable, Callable, Optional
 
 log = logging.getLogger(__name__)
 
+
+class BinanceRateLimitError(RuntimeError):
+    """封禁窗口超过调用方允许的等待时间，本次请求必须放弃。"""
+
+
 # 币安 USDⓈ-M 合约 weight limit 为 2400/min，保守留出余量。
 DEFAULT_WEIGHT_LIMIT = 1200
 DEFAULT_CONCURRENCY = 3
@@ -87,11 +92,17 @@ class BinanceRateLimit:
         self._unban.clear()
 
     # ------------------------------------------------------------ 请求入口
-    async def acquire(self, weight: int = 1) -> None:
-        """令牌入口：并发控制 + 封禁等待。失败由调用方决定是否放弃。"""
+    async def acquire(self, weight: int = 1, *, max_wait_s: float = 30.0) -> None:
+        """令牌入口：并发控制 + 封禁等待。
+
+        封禁超过 ``max_wait_s`` 时抛错，调用方必须走归档/本地数据或退避，
+        不能在没有解禁的情况下继续发请求。
+        """
         async with self._sem:
             if self.is_banned():
-                await self.wait_unavailable()
+                if not await self.wait_unavailable(max_wait_s=max_wait_s):
+                    raise BinanceRateLimitError(
+                        f"币安封禁剩余 {self.ban_remaining_s():.0f}s，超过等待上限 {max_wait_s:.0f}s")
             self.state.requests += 1
             self.state.updated_at = self._clock()
 

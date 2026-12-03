@@ -139,3 +139,14 @@ async def test_unban_watch_clears_expired_ban():
     await asyncio.sleep(0.2)
     task.cancel()
     assert limiter.is_banned() is False
+
+
+@pytest.mark.asyncio
+async def test_acquire_aborts_when_ban_exceeds_wait_budget():
+    from app.binance_ratelimit import BinanceRateLimitError
+
+    limiter = BinanceRateLimit()
+    limiter.observe_response(418, {}, "IP banned until 4000000000000")
+    with pytest.raises(BinanceRateLimitError):
+        await limiter.acquire(max_wait_s=0.01)
+    assert limiter.state.requests == 0

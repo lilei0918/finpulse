@@ -12,6 +12,7 @@ import httpx
 
 from .binance_futures import WS_MARKET
 from .binance_ws import BinanceWSConnection, ConnState
+from ..binance_ratelimit import BinanceRateLimit, BinanceRateLimitError
 from ..kline_integrity import analyze, period_start, expected_next, INTERVAL_MS
 
 log = logging.getLogger(__name__)
@@ -331,7 +332,11 @@ class FuturesKlines:
             if not await self.limiter.wait_unavailable(max_wait_s=5.0):
                 cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
                 return []
-            await self.limiter.acquire()
+            try:
+                await self.limiter.acquire()
+            except BinanceRateLimitError:
+                cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+                return []
         try:
             response = await self.client.get(
                 f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=10)
@@ -413,7 +418,8 @@ class FuturesKlines:
         # 本轮新增数据持久化到本地库，供增量同步与重启恢复复用。
         if self.db is not None and rows:
             try:
-                self.db.stage_bars(symbol, interval, rows, source="archive")
+                await asyncio.to_thread(
+                    self.db.stage_bars, symbol, interval, rows, source="archive")
             except Exception as exc:  # noqa: BLE001
                 log.debug("暂存 K 线失败 %s %s: %s", symbol, interval, exc)
         return {r[0]: r for r in rows}
@@ -439,7 +445,13 @@ class FuturesKlines:
                 "startTime": cursor, "endTime": end_ts,
                 "limit": chunk,
             }
-            await self.limiter.acquire() if self.limiter is not None else asyncio.sleep(0)
+            try:
+                if self.limiter is not None:
+                    await self.limiter.acquire()
+                else:
+                    await asyncio.sleep(0)
+            except BinanceRateLimitError:
+                return False
             try:
                 response = await self.client.get(
                     f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=15)
@@ -480,8 +492,10 @@ class FuturesKlines:
             # 上游确实没有数据（如上市前区间），视为已完成，避免无限重试。
             return True
         if self.db is not None:
-            self.db.stage_bars(symbol, interval, collected, source="rest")
-            self.db.flush()
+            await asyncio.to_thread(
+                self.db.stage_bars, symbol, interval, collected,
+                source="rest", closed=None)
+            await asyncio.to_thread(self.db.flush)
         cache = self.cache_for(symbol, interval)
         cache.history.update({r[0]: r for r in collected})
         self.stats["rest_filled"] += 1
@@ -504,7 +518,7 @@ class FuturesKlines:
         if self.repair is None or not rows:
             return 0
         try:
-            report = analyze(symbol, interval, rows)
+            report = analyze(symbol, interval, rows, check_trailing=True)
         except Exception as exc:  # noqa: BLE001
             log.debug("完整性检测失败 %s %s: %s", symbol, interval, exc)
             return 0

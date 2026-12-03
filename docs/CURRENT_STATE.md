@@ -28,7 +28,7 @@
 | 领域 | 待办内容 | 状态说明 |
 |---|---|---|
 | 跨进程缓存 | 归档 / K 线缓存目前仅进程内，重启后需重新下载；跨进程暖缓存未实现。 | 与内存上限策略需一起设计。 |
-| 性能验收 | T7 60 分钟长稳**未执行**；现有长稳数字仅来自 5 分钟稳定态替代运行。 | `docs/PROGRESS.md`、`docs/PERFORMANCE_ACCEPTANCE.md`；已由 QA 全量回归：`.venv/bin/python -m pytest -q` → 250 passed（2026-12-02）。 |
+| 性能验收 | T7 60 分钟长稳**未执行**；现有长稳数字仅来自 5 分钟稳定态替代运行。 | `docs/PROGRESS.md`、`docs/PERFORMANCE_ACCEPTANCE.md`；已由 QA 全量回归：`.venv/bin/python -m pytest -q` → 361 passed（2026-12-03）。 |
 
 ## 已废弃 / 不再成立的表述
 

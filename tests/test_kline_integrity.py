@@ -101,6 +101,16 @@ def test_pre_listing_time_is_not_a_gap():
     assert report.missing_count == 0
 
 
+def test_trailing_gap_to_current_period_is_counted():
+    start = base_ts()
+    step = 15 * MIN
+    bars = [row(start + i * step) for i in range(5)]
+    report = analyze("BTCUSDT", "15m", bars, now_ts=start + 10 * step, check_trailing=True)
+    assert report.missing_count == 5
+    assert not report.complete
+    assert report.completeness < 0.6
+
+
 def test_gap_after_listing_is_counted():
     start = base_ts()
     step = 15 * MIN
@@ -109,6 +119,19 @@ def test_gap_after_listing_is_counted():
     report = analyze("NEWUSDT", "15m", bars, now_ts=start + 40 * MIN,
                      listing_ts=start + 2 * step)
     assert report.missing_count == 3
+
+
+def test_monthly_gap_uses_calendar_count_not_fixed_30_days():
+    """2 月只有 28 天，不能用 30 天 step 除法把整月缺口算成 0。"""
+    import datetime as dt
+    jan1 = int(dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc).timestamp() * 1000)
+    feb1 = int(dt.datetime(2026, 2, 1, tzinfo=dt.timezone.utc).timestamp() * 1000)
+    mar1 = int(dt.datetime(2026, 3, 1, tzinfo=dt.timezone.utc).timestamp() * 1000)
+    report = analyze("BTCUSDT", "1M", [row(feb1), row(mar1)], now_ts=mar1 + 60_000)
+    # 只缺 1 月；2 月已存在，不能把 2 月算成缺失。
+    assert report.missing_count == 0
+    report = analyze("BTCUSDT", "1M", [row(jan1), row(mar1)], now_ts=mar1 + 60_000)
+    assert report.missing_count == 1
 
 
 def test_monthly_and_yearly_boundaries():
@@ -159,5 +182,5 @@ def test_all_common_intervals_detect_gap(interval):
     start = base_ts()
     bars = [row(start + i * step) for i in range(6)]
     bars += [row(start + (6 + 2) * step)]
-    report = analyze("BTCUSDT", interval, bars, now_ts=start + 20 * step)
+    report = analyze("BTCUSDT", interval, bars, now_ts=start + 9 * step)
     assert report.missing_count == 2

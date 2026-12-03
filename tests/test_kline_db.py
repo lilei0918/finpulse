@@ -68,6 +68,17 @@ def test_open_bar_keeps_updating_from_ws(tmp_path):
     assert store.load_bars("BTCUSDT", "15m")[BASE][4] == 10.9
 
 
+def test_closed_none_marks_current_period_as_open(tmp_path):
+    store = make_store(tmp_path)
+    now = int(time.time() * 1000)
+    step = 15 * MIN
+    current = now // step * step
+    old = current - step
+    store.stage_bars("BTCUSDT", "15m", [bar(old), bar(current)], source="rest", closed=None)
+    store.flush()
+    assert store.bar_stats("BTCUSDT", "15m")["open_bars"] == 1
+
+
 def test_missing_columns_are_null_not_zero(tmp_path):
     store = make_store(tmp_path)
     store.stage_bars("BTCUSDT", "15m", [bar(BASE, quote_volume=None, trades=None, taker_base=None)],

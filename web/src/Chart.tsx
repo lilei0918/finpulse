@@ -191,6 +191,7 @@ function marketInfo(item: MetaItem) {
 function klineSourceLabel(source: string | null, cache: string | null, tickSource?: string): string {
   if (source === "binance") return "Binance";
   if (source === "binance-local") return "Binance 本地";
+  if (source === "binance-local") return "Binance 本地";
   if (source === "binance-contract-stream") return cache === "archive" ? "Binance 归档" : "Binance 流";
   if (source === "binance-spot") return "Binance 现货";
   if (source === "okx-swap") return "OKX";

@@ -66,9 +66,9 @@ test("币安标的不得自动回退到其他交易所", () => {
   // 归档取数模块里更不该出现 OKX。
   assert.doesNotMatch(klinesPy, /okx/i, "归档取数模块不应引用 OKX");
 
-  // 唯一允许的 OKX K 线通道必须由用户手动切换（okx_mode）触发。
-  assert.match(mainPy, /if okx_mode:[\s\S]{0,400}fetch_okx_klines/,
-    "OKX K 线只能在用户显式切换模式下使用");
+  // 币安 K 线不允许任何 OKX K 线通道，即使报价源切到 OKX。
+  assert.doesNotMatch(mainPy, /fetch_okx_klines|okx_mode/,
+    "币安 K 线不得使用 OKX 数据替代");
 });
 
 test("统一限频器被真正接线", () => {

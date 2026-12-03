@@ -379,7 +379,7 @@
 
 ### 门禁结果（2026-12-03）
 
-`.venv/bin/python -m pytest -q` → **356 passed**（原 277 + 新增 79）；`tsc --noEmit` 通过；`npm run test:static` → **68/68**（原 57 + 新增 11）；`tsc -b && vite build` 成功。
+`.venv/bin/python -m pytest -q` → **361 passed**（原 277 + 新增 79）；`tsc --noEmit` 通过；`npm run test:static` → **68/68**（原 57 + 新增 11）；`tsc -b && vite build` 成功。
 
 ### 线上验证（重启后实测）
 

@@ -42,7 +42,7 @@ from .indicators.judge import JUDGE_PLANS, judge_snapshot
 from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
 from .kline_integrity import analyze
-from .binance_ratelimit import BinanceRateLimit
+from .binance_ratelimit import BinanceRateLimit, BinanceRateLimitError
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .live_news import EqnNews, OneMsNews
@@ -55,7 +55,6 @@ from .premium import premium_batch, premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import FuturesKlines
-from .sources.okx_klines import fetch as fetch_okx_klines
 from .sources.okx_market import OkxMarketSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.stock_global import GlobalStockSource, fetch_klines as fetch_global_klines
@@ -775,24 +774,10 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     key = (symbol, interval, limit, spot)
     hit = cache.get(key)
     ttl = 5 if limit <= 24 else KLINE_CACHE_TTL
-    okx_mode = (
-        getattr(getattr(app.state, "failover", None), "active", "binance") == "okx"
-        and item is not None and item.market == "crypto"
-    )
-    if hit and now - hit[0] < ttl and (not okx_mode or str(hit[2]).startswith("okx")):
+    # 币安标的的 K 线只允许币安 REST / WS / Vision 归档 / 本地库。
+    # 即使报价源自动切到 OKX，也不能拿 OKX K 线替代币安标的。
+    if hit and now - hit[0] < ttl and not str(hit[2]).startswith("okx"):
         return _kline_response(hit[1], hit[2], "hit")
-    if okx_mode:
-        try:
-            okx_bars = await fetch_okx_klines(
-                app.state.http, symbol, interval, limit, swap=not spot)
-            if interval == "1y":
-                okx_bars = _aggregate_yearly(okx_bars)
-            if okx_bars:
-                source = "okx-spot" if spot else "okx-swap"
-                cache.put(key, (now, okx_bars, source))
-                return _kline_response(okx_bars, source, "okx")
-        except Exception as exc:  # noqa: BLE001
-            log.warning("OKX 模式 K 线失败 %s %s: %r", symbol, interval, exc)
 
     if item is not None and item.source == "cn_stock":
         bars = await fetch_cn_klines(app.state.http, item.symbol, interval, limit)
@@ -877,6 +862,9 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                     r.raise_for_status()
                     data = r.json()
                     break
+                except BinanceRateLimitError as exc:
+                    upstream_error = exc
+                    break
                 except httpx.HTTPStatusError as exc:
                     code = exc.response.status_code
                     if code in (418, 429, 451):
@@ -916,7 +904,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             if db is not None:
                 try:
                     await asyncio.to_thread(db.stage_bars, symbol, interval, bars,
-                                            source="rest")
+                                            source="rest", closed=None)
                     await asyncio.to_thread(db.flush)
                 except Exception as exc:  # noqa: BLE001 - 落库失败不影响返回
                     log.debug("K 线落库失败 %s %s: %s", symbol, interval, exc)
@@ -1048,7 +1036,7 @@ async def api_indicator_series(
     if error is not None:
         return error
     candles = [IndicatorCandle.from_binance_row(row) for row in bars]
-    report = analyze(symbol, interval, bars)
+    report = analyze(symbol, interval, bars, check_trailing=True)
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
     identity = _series_identity(symbol, interval, source, spot)
     engine: IndicatorEngine = app.state.indicator_engine
@@ -1103,7 +1091,7 @@ async def api_indicator_snapshot(
             out.append({"symbol": symbol, "quality": "error", "detail": "取数失败"})
             continue
         candles = [IndicatorCandle.from_binance_row(row) for row in bars]
-        report = analyze(symbol, interval, bars)
+        report = analyze(symbol, interval, bars, check_trailing=True)
         kline_quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
         identity = _series_identity(symbol, interval, source, False)
         series = await asyncio.to_thread(
@@ -1189,7 +1177,8 @@ async def api_indicator_judge(symbol: str, limit: int = 400):
     degraded: list[str] = []
     for block, (plan, plan_bars, _series) in zip(payload["timeframes"], frames):
         rep = analyze(symbol, plan.interval,
-                      [[c.ts, c.open, c.high, c.low, c.close, c.volume] for c in plan_bars])
+                      [[c.ts, c.open, c.high, c.low, c.close, c.volume] for c in plan_bars],
+                      check_trailing=True)
         if rep.has_gap or rep.completeness < 0.999:
             worst_quality = "partial"
             degraded.append(f"{plan.label}(缺 {rep.missing_count} 根)")
@@ -1214,7 +1203,7 @@ async def api_indicator_events(
     if error is not None:
         return error
     candles = [IndicatorCandle.from_binance_row(row) for row in bars]
-    report = analyze(symbol, interval, bars)
+    report = analyze(symbol, interval, bars, check_trailing=True)
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
     identity = _series_identity(symbol, interval, source, False)
     engine: IndicatorEngine = app.state.indicator_engine
@@ -2130,7 +2119,7 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
     quotes_ws = True
     try:
         srcs = app.state.store.snapshot().get("sources") or {}
-        for name in ("binance_futures", "binance_tradifi", "binance_spot"):
+        for name in ("binance_futures", "binance_us_perps", "binance_spot"):
             st = srcs.get(name)
             if st is not None and not st.get("connected"):
                 quotes_ws = False
@@ -2156,7 +2145,7 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
                 rows.update(cache.history)
             if not rows:
                 continue
-            report = analyze(sym, iv, list(rows.values()))
+            report = analyze(sym, iv, list(rows.values()), check_trailing=True)
             feed = engine.feeds.get((sym, iv)) if engine is not None else None
             ws_state = feed.connection.state if feed is not None else None
             items.append({
@@ -2171,7 +2160,7 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
             })
 
     payload = {
-        "quality": "ok" if all(i["quality"] == "ok" for i in items) else "partial",
+        "quality": "ok" if items and all(i["quality"] == "ok" for i in items) else "partial",
         "source": "binance",
         "coverage_start": min((i["coverage_start"] for i in items if i["coverage_start"]), default=None),
         "server_ts": int(time.time() * 1000),

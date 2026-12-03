@@ -22,9 +22,20 @@ export function KlineHealthBadge({ symbol, interval }: { symbol: string; interva
       </span>
     );
   }
-  const missing = item?.missing_count ?? 0;
-  const complete = item ? item.completeness : 1;
-  const state = item && item.complete ? "ok" : "partial";
+  if (!item) {
+    return (
+      <span className="kline-health" data-kline-health="unknown">
+        数据健康 <em>无数据</em>
+        <span className="kline-health-pop">
+          <b>K 线数据健康</b>
+          <span><i>状态</i><span>尚未建立本地 K 线</span></span>
+        </span>
+      </span>
+    );
+  }
+  const missing = item.missing_count;
+  const complete = item.completeness;
+  const state = item.complete ? "ok" : "partial";
   const rows: Array<[string, string]> = [
     ["数据来源", item?.source === "binance" ? "Binance" : (item?.source || payload.source || "—")],
     ["行情 WS", item?.quotes_ws_connected === false ? "未连接" : "已连接"],

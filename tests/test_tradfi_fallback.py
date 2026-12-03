@@ -23,8 +23,6 @@ async def test_crypto_ban_uses_binance_archive_not_okx(monkeypatch):
     feed = AsyncMock()
     bar = [1000, 10, 11, 9, 10.5, 200]
     feed.bars.return_value = ([bar], True)
-    okx = AsyncMock(return_value=[bar])
-    monkeypatch.setattr("app.main.fetch_okx_klines", okx)
     for name, value in dict(store=store, http=upstream, kline_cache=KlineCache(),
                             contract_retry_at=time.time() + 100,
                             binance_ban_until=0, contract_klines=feed).items():
@@ -34,7 +32,25 @@ async def test_crypto_ban_uses_binance_archive_not_okx(monkeypatch):
     assert response.status_code == 200
     assert json.loads(response.body) == [bar]
     assert response.headers["X-Tboard-Kline-Source"] == "binance-contract-stream"
-    okx.assert_not_awaited()
+    feed.bars.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_okx_quote_mode_never_serves_binance_klines(monkeypatch):
+    """切到 OKX 报价模式也只影响 ticker，币安 K 线仍走币安归档。"""
+    item = DisplayItem("BTCUSDT.PERP", "BTC", "crypto", "binance_futures", "BTCUSDT")
+    store = SimpleNamespace(config=SimpleNamespace(items={item.key: item}))
+    feed = AsyncMock()
+    bar = [1000, 10, 11, 9, 10.5, 200]
+    feed.bars.return_value = ([bar], True)
+    for name, value in dict(store=store, http=AsyncMock(), kline_cache=KlineCache(),
+                            contract_retry_at=time.time() + 100,
+                            binance_ban_until=0, contract_klines=feed,
+                            kline_db=None, failover=SimpleNamespace(active="okx")).items():
+        monkeypatch.setattr(app.state, name, value, raising=False)
+    response = await api_klines(item.symbol, "15m", 24)
+    assert response.status_code == 200
+    assert response.headers["X-Tboard-Kline-Source"] == "binance-contract-stream"
     feed.bars.assert_awaited_once()
 
 

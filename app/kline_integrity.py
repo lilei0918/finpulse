@@ -133,7 +133,8 @@ class IntegrityReport:
 
 def analyze(symbol: str, interval: str, bars: Sequence[Sequence], *,
             now_ts: Optional[int] = None,
-            listing_ts: Optional[int] = None) -> IntegrityReport:
+            listing_ts: Optional[int] = None,
+            check_trailing: bool = False) -> IntegrityReport:
     """分析一批 K 线（行格式至少含 ts 与 OHLC）。
 
     Args:
@@ -224,6 +225,14 @@ def analyze(symbol: str, interval: str, bars: Sequence[Sequence], *,
             report.gaps.append((cursor, min(b, expected_next(cursor, interval))))
             cursor = expected_next(cursor, interval)
 
+    # 尾部缺口：最后已收盘根之后、当前周期之前如果还有完整周期，也是真缺口。
+    # 若数据本身包含未来/未收盘根，则 current_start 不会大于 last_closed，不误报。
+    current_start = period_start(now, interval)
+    if check_trailing and report.last_closed_ts is not None:
+        cursor = expected_next(report.last_closed_ts, interval)
+        if cursor < current_start:
+            report.gaps.append((cursor, current_start))
+
     # 合并相邻缺口区间，减少任务队列噪音。
     merged: list[tuple[int, int]] = []
     for start, end in report.gaps:
@@ -233,9 +242,23 @@ def analyze(symbol: str, interval: str, bars: Sequence[Sequence], *,
             merged.append((start, end))
     report.gaps = merged
     # 缺失根数 = 合并区间覆盖的周期数（区间右端是"下一根"的开盘点，不计入）。
-    report.missing_count = sum(
-        max(0, (end - start) // step) for start, end in merged
-    ) if merged else 0
+    # 1M/1y 的周期长度随日历变化，不能用固定 step 做除法。
+    if merged:
+        if interval in ("1M", "1y"):
+            total = 0
+            for start, end in merged:
+                cursor = start
+                while cursor < end:
+                    nxt = expected_next(cursor, interval)
+                    if nxt <= cursor:
+                        break
+                    total += 1
+                    cursor = nxt
+            report.missing_count = total
+        else:
+            report.missing_count = sum(max(0, (end - start) // step) for start, end in merged)
+    else:
+        report.missing_count = 0
 
     notes = []
     if report.has_gap:

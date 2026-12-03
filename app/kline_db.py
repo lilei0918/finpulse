@@ -133,37 +133,47 @@ class KlineStore:
     # ---------------------------------------------------------------- bars
 
     def stage_bars(self, symbol: str, interval: str, rows: Iterable[list], *,
-                   source: str = "archive", closed: bool = True,
+                   source: str = "archive", closed: Optional[bool] = True,
                    updated_at: Optional[int] = None) -> int:
         """把行暂存到写缓冲区。行格式为币安 12 列数组（至少 6 列）。
 
+        `closed=None` 时按 K 线周期自动判断：当前周期尚未走完的根写 0，
+        避免 REST 返回的末根未收盘 K 线被误标为已收盘而拒绝后续 WS 更新。
         缺失的可选列写 None，不写 0，遵守数据真实性约束。
         """
+        from .kline_integrity import expected_next
+
         rank = SOURCE_RANK.get(source, 0)
         stamp = updated_at if updated_at is not None else _now_ms()
+        now = _now_ms()
         count = 0
-        for row in rows:
-            if not row or row[0] is None:
-                continue
-            ts = int(row[0])
+        with self._lock:
+            for row in rows:
+                if not row or row[0] is None:
+                    continue
+                ts = int(row[0])
+                if closed is None:
+                    is_closed = expected_next(ts, interval) <= now
+                else:
+                    is_closed = bool(closed)
 
-            def col(idx: int):
-                if idx >= len(row) or row[idx] in (None, ""):
-                    return None
-                try:
-                    return float(row[idx])
-                except (TypeError, ValueError):
-                    return None
+                def col(idx: int):
+                    if idx >= len(row) or row[idx] in (None, ""):
+                        return None
+                    try:
+                        return float(row[idx])
+                    except (TypeError, ValueError):
+                        return None
 
-            values = (
-                symbol, interval, ts,
-                col(1), col(2), col(3), col(4), col(5),
-                col(7), col(9), col(10),
-                int(row[8]) if len(row) > 8 and row[8] not in (None, "") else None,
-                source, rank, 1 if closed else 0, stamp,
-            )
-            self._staged[(symbol, interval, ts)] = values
-            count += 1
+                values = (
+                    symbol, interval, ts,
+                    col(1), col(2), col(3), col(4), col(5),
+                    col(7), col(9), col(10),
+                    int(row[8]) if len(row) > 8 and row[8] not in (None, "") else None,
+                    source, rank, 1 if is_closed else 0, stamp,
+                )
+                self._staged[(symbol, interval, ts)] = values
+                count += 1
         return count
 
     def flush(self) -> int:
