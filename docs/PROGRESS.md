@@ -321,3 +321,42 @@
 **验收**：新增 `tests/test_futures_rest_gapfill.py` 4 例（补齐范围、默认关闭、限频退避、补齐窗口）。全量 pytest **277 passed**；前端 `tsc --noEmit` 与 `test:static` 57/57 通过。重启后端后线上抽查 7 个合约（NVDA/ANT/AAPL/TSLA/MSFT/XAU/BTC）15m 500 根全部 `gaps=0`；指标接口 `/api/indicators/series` 同得 500 根。
 
 **说明**：REST 解禁时 `api_klines` 本就走币安 REST 主路径、数据完整；归档补齐针对「REST 限频 + 归档未发布」的最坏组合，单元覆盖，未在线上制造该组合复现。
+
+## K 线数据生命周期工程（2026-12-03）
+
+**目标**：从整个数据生命周期解决 K 线缺失、重复、延迟、断线、限频与数据不一致，不做针对单次故障的临时补丁。**所有币安标的只使用币安官方数据（REST / WebSocket / Binance Vision 归档），禁止用其他交易所数据自动替代。**
+
+### 审查结论（既有缺陷）
+
+| 缺陷 | 位置 |
+|---|---|
+| 无任何 K 线本地持久化，每次前端请求重拉完整历史 | 全链路 |
+| 5 套各自为政的限频状态（`binance_ban_until` / `_binance_ban_until` / 模块自管） | `app/main.py` 及各源 |
+| WS 断线重连后不回补历史 K 线 | `app/sources/binance_ws.py` |
+| 无统一完整性检测（缺失/重复/乱序/时间戳/OHLC/未收盘） | 无 |
+| 归档分片 404 无统一退避与补齐 | `app/sources/futures_klines.py` |
+| OKX 会自动顶替币安 K 线 | `app/main.py` `_fallback_klines` / `contract_fallback` |
+| 指标引擎对缺口静默出值 | `app/indicators/*` |
+
+### 新增模块（纯增量，复用已有 SQLite 与 `paths.cache_dir()`，无新依赖/服务）
+
+| 文件 | 职责 |
+|---|---|
+| `app/kline_db.py` | SQLite 持久化。bars 幂等 upsert：`SOURCE_RANK` archive30 > rest20 > ws10，**已收盘根不被旧数据覆盖**，未收盘根持续更新，缺失列写 `null` 不写 0；shards 表存分片状态（跨重启免重下）；repair_tasks 表存修复队列 |
+| `app/kline_integrity.py` | 纯函数 `analyze()`：检缺失/重复/乱序/时间戳错位/OHLC 矛盾/未收盘根。误判防护：只在 `[coverage_start, 最后已收盘根]` 内判缺失、上市前不算、周期边界按 UTC 对齐、末根未收盘单列不计入。输出 `completeness` 完整率 |
+| `app/kline_merge.py` | `MergeBuffer` 统一 ZIP/REST/WS 合并规则：幂等、去重、已收盘根拒绝 WS 覆盖、迟到数据按 ts 归位 |
+| `app/binance_ratelimit.py` | 全局限频器：统一权重、并发（3）、418/429/451、`Retry-After`、`X-MBX-USED-WEIGHT`；`unban_watch()` 到期唤醒等待者 |
+| `app/kline_repair.py` | 持久化修复队列：去重合并、优先级、指数退避（30s→30min）、重启恢复（`reset_stale_running`）、封禁期跳过 |
+
+### 链路接线
+
+- `app/sources/futures_klines.py`：注入 `limiter` / `kline_db` / `repair`；REST 补齐改走统一限频；新增 `detect_gaps()` 入队；`ContractFeed._on_ws_state` 按「最后一根已确认收盘的 K 线 + 断线时刻 + 当前时刻」计算**真实缺失区间**回补（不是固定根数）；`on_kline` 记录 `last_closed_ts`；`maintain()` 周期巡检 + 批量 flush + 分片状态落库。
+- `app/main.py`：lifespan 装配 db/limiter/repair/worker/unban_watch，关停时 flush + close；**移除对 `market == "crypto"` 的 OKX 自动兜底**（用户显式切 OKX 模式保留）；新增 `/api/kline-health`；指标四端点（`series`/`snapshot`/`events`/`judge`）统一返回 `quality` / `completeness` / `missing_count` / `coverage_start`，数据不完整时标记 `partial`，不静默出可信值。
+
+### 提交
+
+`dd97c5e` 持久化+完整性+合并规则 · `b002d1a` 限频器 · `0d2ccb4` 修复队列 · `3bdee1d` 链路接入 · `6c9b2ab` 前端健康类型与接口 · `f072380` 设计文档（`docs/KLINE_LIFECYCLE_DESIGN.md`）。
+
+**门禁**：`.venv/bin/python -m pytest -q` → **277 passed**；`tsc --noEmit` 通过。
+
+**未完成**：前端健康状态 UI 未接入；组合故障测试未编写；新模块直接单测未写；本批改动尚未重启上线。
