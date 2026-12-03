@@ -408,3 +408,127 @@ test("cvd applyCorrection resets state for later updates", () => {
   };
   assert.equal(indicator.update(extra, true).value, expected[expected.length - 1] + 40);
 });
+
+// ---------------------------------------------------------------- W2：数据版本 / quality
+
+const ENGINE_IDENTITY = {
+  exchange: "binance",
+  marketType: "crypto_perp",
+  instrumentId: "BTCUSDT",
+  timeframe: "15m",
+  dataSource: "binance-contract",
+};
+
+function longCandles(count = 480) {
+  const base = candlesOf(payload.cases.find((c) => c.name === "trend_up"));
+  const out = [];
+  for (let i = 0; i < count; i += 1) {
+    const candle = base[i % base.length];
+    out.push({ ...candle, ts: base[0].ts + i * 900000 });
+  }
+  return out;
+}
+
+test("engine data version covers mid-history corrections", () => {
+  const candles = longCandles();
+  const engine = new ind.IndicatorEngine();
+  const specs = [{ name: "ema", params: { period: 21 } }];
+  const first = engine.series(ENGINE_IDENTITY, specs, candles)["ema:21"];
+  engine.series(ENGINE_IDENTITY, specs, candles);
+  assert.equal(engine.stats().hits, 1, "未修正时应命中缓存");
+
+  const corrected = candles.slice();
+  const target = corrected[395];
+  corrected[395] = { ...target, close: target.close * 1.03 };
+  // 旧 dataVersion 只看根数与末根，这两项都没变 —— 旧实现会命中旧结果。
+  assert.equal(corrected.length, candles.length);
+  assert.deepEqual(corrected[corrected.length - 1], candles[candles.length - 1]);
+
+  const second = engine.series(ENGINE_IDENTITY, specs, corrected)["ema:21"];
+  assert.equal(engine.stats().misses, 2, "历史中段修正必须重算");
+  assert.notEqual(second.values.at(-1), first.values.at(-1), "修正后末值不得等于旧值");
+
+  const fresh = new ind.IndicatorEngine().series(ENGINE_IDENTITY, specs, corrected)["ema:21"];
+  assert.deepEqual(second.values, fresh.values);
+
+  const hitsBefore = engine.stats().hits;
+  engine.series(ENGINE_IDENTITY, specs, corrected);
+  assert.equal(engine.stats().hits, hitsBefore + 1, "修正后的数据应重新命中缓存");
+});
+
+test("engine quality: all-null -> insufficient, partial-null -> partial", () => {
+  const candles = longCandles(240);
+  const engine = new ind.IndicatorEngine();
+
+  const missingResult = engine.series(
+    ENGINE_IDENTITY,
+    [{ name: "vwap", params: { mode: "anchored" } }],
+    candles,
+  );
+  const missing = Object.values(missingResult)[0];
+  assert.equal(missing.quality, "insufficient", "全 null 不得报 ok");
+  assert.match(missing.detail, /anchorTs/);
+  assert.ok(missing.values.every((v) => v === null));
+
+  const result = engine.series(
+    ENGINE_IDENTITY,
+    [{ name: "vwap", params: { mode: "anchored", anchorTs: candles[120].ts } }],
+    candles,
+  );
+  const anchored = result[Object.keys(result)[0]];
+  assert.equal(anchored.quality, "partial", "锚点前无数据属于部分覆盖");
+  assert.equal(anchored.values[0], null);
+  assert.notEqual(anchored.values[120], null, "带合法 anchorTs 必须返回非空值");
+  assert.notEqual(anchored.values.at(-1), null);
+});
+
+test("engine quality: session fallback is partial with detail", () => {
+  const candles = longCandles(240);
+  const engine = new ind.IndicatorEngine();
+  const fallbackResult = engine.series(
+    ENGINE_IDENTITY,
+    [{ name: "vwap", params: { mode: "session" } }],
+    candles,
+  );
+  const fallback = Object.values(fallbackResult)[0];
+  assert.equal(fallback.quality, "partial", "session 缺市场日历不得报 ok");
+  assert.match(fallback.detail, /session_fallback/);
+});
+
+test("engine quality: unsupported capability passes through", () => {
+  const candles = longCandles(120);
+  const engine = new ind.IndicatorEngine();
+  const unsupported = engine.series(
+    { ...ENGINE_IDENTITY, dataSource: "okx-swap" },
+    [{ name: "cvd" }],
+    candles,
+  )["cvd"];
+  assert.equal(unsupported.quality, "unsupported", "UNSUPPORTED 不得降级为 partial");
+
+  const planned = engine.series(ENGINE_IDENTITY, [{ name: "oi" }], candles)["oi"];
+  assert.equal(planned.quality, "unsupported");
+  assert.match(planned.detail, /尚未接入/);
+});
+
+test("engine quality: sparse structure outputs stay ok", () => {
+  const candles = longCandles(240);
+  const engine = new ind.IndicatorEngine();
+  const result = engine.series(ENGINE_IDENTITY, [{ name: "bos" }, { name: "fvg" }], candles);
+  assert.equal(result["bos"].quality, "ok", "结构类稀疏输出不算 partial");
+  assert.equal(result["fvg"].quality, "ok");
+});
+
+test("vwap registry wires anchorTs / sessions and validates them", () => {
+  const anchored = ind.REGISTRY.vwap.build({ mode: "anchored", anchorTs: 1704067200000 });
+  assert.equal(anchored.anchorTs, 1704067200000);
+  assert.throws(() => ind.REGISTRY.vwap.build({ mode: "anchored", anchorTs: -1 }), /anchorTs/);
+  assert.throws(() => ind.REGISTRY.vwap.build({ mode: "nope" }), /mode/);
+  assert.throws(
+    () => ind.REGISTRY.vwap.build({ mode: "session", sessions: [[60, 60]] }),
+    /sessions/,
+  );
+  const session = ind.REGISTRY.vwap.build({ mode: "session", sessions: [[0, 60]] });
+  assert.equal(session.sessionFallback, false);
+  const fallback = ind.REGISTRY.vwap.build({ mode: "session" });
+  assert.equal(fallback.sessionFallback, true);
+});
