@@ -1,0 +1,54 @@
+"""统一 Binance REST 网关：去重、scope 隔离与封禁守卫。"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+
+import httpx
+import pytest
+
+from app.binance_gateway import BinanceRequestGateway, scope_for_url
+from app.binance_ratelimit import BinanceRateLimitError
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def get(self, url, *, params=None, timeout=None):
+        self.calls.append(url)
+        await asyncio.sleep(0.01)
+        return httpx.Response(200, json={"ok": True}, request=httpx.Request("GET", url))
+
+
+def test_scope_routing_separates_spot_futures_and_data():
+    assert scope_for_url("https://fapi.binance.com/fapi/v1/klines") == "futures"
+    assert scope_for_url("https://data-api.binance.vision/api/v3/klines") == "spot"
+    assert scope_for_url("https://fapi.binance.com/futures/data/openInterestHist") == "futures_data"
+    assert scope_for_url("https://data.binance.vision/data/futures/um/x.zip") == "archive"
+
+
+@pytest.mark.asyncio
+async def test_identical_concurrent_gets_are_deduped():
+    client = FakeClient()
+    gateway = BinanceRequestGateway(client)
+    results = await asyncio.gather(
+        gateway.get("https://fapi.binance.com/fapi/v1/exchangeInfo"),
+        gateway.get("https://fapi.binance.com/fapi/v1/exchangeInfo"),
+        gateway.get("https://fapi.binance.com/fapi/v1/exchangeInfo"),
+    )
+    assert len(client.calls) == 1
+    assert gateway.deduped == 2
+    assert all(r.json() == {"ok": True} for r in results)
+
+
+@pytest.mark.asyncio
+async def test_gateway_refuses_requests_while_banned():
+    client = FakeClient()
+    gateway = BinanceRequestGateway(client)
+    limiter = gateway.limiter("futures")
+    limiter.state.ban_until_ms = int(time.time() * 1000) + 60_000
+    with pytest.raises(BinanceRateLimitError):
+        await gateway.get("https://fapi.binance.com/fapi/v1/klines", max_wait_s=0.01)
+    assert client.calls == []

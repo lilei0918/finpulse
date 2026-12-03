@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
@@ -16,6 +16,7 @@ import {
 } from "./indicators/config";
 import { IndicatorPicker } from "./components/IndicatorPicker";
 import { KlineHealthBadge } from "./components/KlineHealthBadge";
+import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
 export const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "1D", "1w": "1W", "1M": "1M", "1y": "1Y" };
@@ -250,14 +251,29 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const [indicatorValues, setIndicatorValues] = useState<Record<string, number | null>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [judgeOpen, setJudgeOpen] = useState(false);
+  const subscribeHealth = useCallback(
+    (cb: () => void) => subscribeKlineHealth(item.symbol, interval, cb),
+    [item.symbol, interval],
+  );
+  const getHealthSnapshot = useCallback(
+    () => getKlineHealthSnapshot(item.symbol, interval),
+    [item.symbol, interval],
+  );
+  const healthEntry = useSyncExternalStore(subscribeHealth, getHealthSnapshot);
+  const healthItem = pickIntegrity(healthEntry.payload, item.symbol, interval);
+  const dataQuality: "ok" | "partial" | "unknown" =
+    !healthItem ? "unknown" : healthItem.complete ? "ok" : "partial";
+  const qualityRef = useRef(dataQuality);
+  qualityRef.current = dataQuality;
 
   configRef.current = indicatorConfig;
 
   useEffect(() => {
     layerRef.current?.setIntervalMs(INTERVAL_MS[interval]);
+    layerRef.current?.setQuality(dataQuality);
     layerRef.current?.applyConfig(indicatorConfig);
     setIndicatorValues(layerRef.current?.latest() ?? {});
-  }, [indicatorConfig, interval]);
+  }, [indicatorConfig, interval, dataQuality]);
 
   useEffect(() => {
     saveConfig(slot, item.key, mode, interval, indicatorConfig);
@@ -343,6 +359,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     volRef.current = vol;
     const layer = new ChartIndicatorLayer(chart, INTERVAL_MS[interval]);
     layerRef.current = layer;
+    layer.setQuality(qualityRef.current);
     layer.applyConfig(configRef.current);
     followLatestRef.current = true;
     const ts = chart.timeScale();
@@ -638,7 +655,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const statusMetrics = useMemo(() => {
     const candles = candleListRef.current;
     const last = candles[candles.length - 1];
-    if (!last) return null;
+    if (!last || dataQuality === "partial") return null;
     const price = tick?.price != null && Number.isFinite(tick.price) ? tick.price : last.close;
     const mark = tick?.extra?.mark_price;
     const premium = mark ? (price - mark) / mark : null;
@@ -667,7 +684,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       atr: status.atr.update(forming, false).value,
       premium,
     };
-  }, [latest, tick?.price, tick?.extra?.mark_price, interval, feedSource, item.key]);
+  }, [latest, tick?.price, tick?.extra?.mark_price, interval, feedSource, item.key, dataQuality]);
 
   const positionSummary = useMemo(() => {
     const relevant = paperPositions.filter((p) => p.symbol === item.symbol && p.qty);

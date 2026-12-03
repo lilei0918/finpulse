@@ -52,7 +52,8 @@ def _binance_name_map() -> dict[str, str]:
     return names
 
 
-async def binance_universe(client: httpx.AsyncClient, ttl: float = 3600) -> list[dict]:
+async def binance_universe(client: httpx.AsyncClient, ttl: float = 3600,
+                           gateway=None) -> list[dict]:
     """Binance 官方 exchangeInfo 的美股/商品/港股/A股/盘前 + 加密永续（缓存 1 小时）。"""
     global _binance_cache, _binance_ban_until
     now = time.time()
@@ -62,7 +63,10 @@ async def binance_universe(client: httpx.AsyncClient, ttl: float = 3600) -> list
             return cached
         if _binance_ban_until > now:
             raise RuntimeError("binance rate limited")
-        r = await client.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo")
+        if gateway is not None:
+            r = await gateway.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo", scope="futures")
+        else:
+            r = await client.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo")
         if r.status_code in (418, 429, 451):
             match = re.search(r"banned until (\d{10,})", r.text or "", re.IGNORECASE)
             if match:
@@ -110,11 +114,12 @@ def _score(query: str, ticker: str, name: str) -> int:
     return 9
 
 
-async def search_binance(client: httpx.AsyncClient, query: str, limit: int = 12) -> list[dict]:
+async def search_binance(client: httpx.AsyncClient, query: str, limit: int = 12,
+                         gateway=None) -> list[dict]:
     q = query.strip()
     if not q:
         return []
-    universe = await binance_universe(client)
+    universe = await binance_universe(client, gateway=gateway)
     names = _binance_name_map()
     hits = []
     for row in universe:

@@ -43,6 +43,7 @@ from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
 from .kline_integrity import analyze
 from .binance_ratelimit import BinanceRateLimit, BinanceRateLimitError
+from .binance_gateway import BinanceRequestGateway
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .live_news import EqnNews, OneMsNews
@@ -195,6 +196,11 @@ async def _drain_pending_news_reindex(state, news_store) -> None:
 async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
     client = app.state.http
     params = {"symbol": symbol, "interval": interval, "limit": max(10, min(limit, 1000))}
+    gateway = getattr(app.state, "binance_gateway", None)
+    if gateway is not None:
+        r = await gateway.get(f"{BINANCE_VISION}/api/v3/klines", params=params, scope="spot")
+        data = r.json()
+        return data if isinstance(data, list) else []
     limiter: BinanceRateLimit | None = getattr(app.state, "binance_limiter", None)
     if limiter is not None:
         await limiter.acquire()
@@ -243,11 +249,11 @@ def _kline_response(bars: list, source: str, cache_state: str | None = None):
     return JSONResponse(bars, headers=headers)
 
 
-def build_sources(cfg, store: SnapshotStore):
+def build_sources(cfg, store: SnapshotStore, gateway=None):
     items = list(cfg.items.values())
-    futures = BinanceFuturesSource(items, store.update_status)
-    spot = BinanceSpotSource(items, store.update_status)
-    us_perps = BinanceUsPerpsSource(items, store.update_status)
+    futures = BinanceFuturesSource(items, store.update_status, gateway=gateway)
+    spot = BinanceSpotSource(items, store.update_status, gateway=gateway)
+    us_perps = BinanceUsPerpsSource(items, store.update_status, gateway=gateway)
     okx = OkxMarketSource(items, store.update_status)
     cn_stock = CnStockSource(items, store.update_status)
     global_stock = GlobalStockSource(items, store.update_status)
@@ -352,7 +358,8 @@ async def lifespan(app: FastAPI):
     # 不阻塞 /healthz 和第一个行情快照。
     app.state.http = httpx.AsyncClient(timeout=15)
     # 全局币安 REST 限频器：统一权重/并发/封禁状态，取代各模块独立退避。
-    app.state.binance_limiter = BinanceRateLimit()
+    app.state.binance_gateway = BinanceRequestGateway(app.state.http)
+    app.state.binance_limiter = app.state.binance_gateway.limiter("futures")
     app.state.binance_ban_until = 0
     # K 线本地持久化 + 缺口修复队列；由 contract_klines 与指标链路共用。
     app.state.kline_db = KlineStore()
@@ -362,6 +369,7 @@ async def lifespan(app: FastAPI):
     app.state.contract_klines = FuturesKlines(
         app.state.http, rest_fill=True,
         limiter=app.state.binance_limiter,
+        gateway=app.state.binance_gateway,
         kline_db=app.state.kline_db,
         repair=app.state.kline_repair,
     )
@@ -375,7 +383,7 @@ async def lifespan(app: FastAPI):
     app.state.coin_info_ts = 0
     app.state.started_at = time.time()
 
-    app.state.sources = build_sources(cfg, store)
+    app.state.sources = build_sources(cfg, store, app.state.binance_gateway)
     app.state.okx_source = next((s for s in app.state.sources if s.name == "okx"), None)
     app.state.failover = None
     for src in app.state.sources:
@@ -430,7 +438,8 @@ async def lifespan(app: FastAPI):
             it.symbol for it in store.config.items.values() if it.source == "binance_futures"
         })
         app.state.derivatives = DerivativeCollector(
-            app.state.derivative_store, app.state.http, perp_symbols
+            app.state.derivative_store, app.state.http, perp_symbols,
+            gateway=app.state.binance_gateway,
         )
         await app.state.derivatives.start()
         log.info("衍生品采集已启动：%d 个永续标的", len(perp_symbols))
@@ -851,19 +860,25 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             for attempt in range(3):
                 try:
                     url = f"{BINANCE_VISION}/api/v3/klines" if spot else f"{BINANCE_FAPI}/fapi/v1/klines"
-                    if limiter is not None:
-                        await limiter.acquire()
-                    r = await client.get(url, params=params)
-                    if limiter is not None:
-                        limited = limiter.observe_response(
-                            r.status_code, getattr(r, "headers", None), getattr(r, "text", ""))
-                        if limited and not spot:
-                            app.state.binance_ban_until = limiter.state.ban_until_ms
-                    r.raise_for_status()
+                    gateway = getattr(app.state, "binance_gateway", None)
+                    if gateway is not None:
+                        r = await gateway.get(url, params=params, scope="spot" if spot else "futures")
+                    else:
+                        if limiter is not None:
+                            await limiter.acquire()
+                        r = await client.get(url, params=params)
+                        if limiter is not None:
+                            limited = limiter.observe_response(
+                                r.status_code, getattr(r, "headers", None), getattr(r, "text", ""))
+                            if limited and not spot:
+                                app.state.binance_ban_until = limiter.state.ban_until_ms
+                        r.raise_for_status()
                     data = r.json()
                     break
                 except BinanceRateLimitError as exc:
                     upstream_error = exc
+                    if limiter is not None:
+                        app.state.binance_ban_until = limiter.state.ban_until_ms
                     break
                 except httpx.HTTPStatusError as exc:
                     code = exc.response.status_code
@@ -910,7 +925,11 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                     log.debug("K 线落库失败 %s %s: %s", symbol, interval, exc)
         return _kline_response(bars, source)
 
-    if contract_eligible and isinstance(upstream_error, httpx.HTTPStatusError) and upstream_error.response.status_code in (418, 429, 451):
+    if contract_eligible and (
+        isinstance(upstream_error, BinanceRateLimitError)
+        or (isinstance(upstream_error, httpx.HTTPStatusError)
+            and upstream_error.response.status_code in (418, 429, 451))
+    ):
         app.state.contract_retry_at = time.time() + 120
         return await contract_fallback()
 
@@ -1279,7 +1298,7 @@ async def api_search(q: str, limit: int = 12):
         return JSONResponse({"q": query, "items": [], "errors": []})
 
     store: SnapshotStore = app.state.store
-    tasks = [search_binance(app.state.http, query, limit)]
+    tasks = [search_binance(app.state.http, query, limit, gateway=getattr(app.state, "binance_gateway", None))]
     labels = ["binance"]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -1518,7 +1537,8 @@ async def api_watchlist_add(payload: dict):
         if not re.fullmatch(r"[A-Z0-9]{1,12}", ticker):
             return JSONResponse({"error": "invalid binance ticker"}, status_code=400)
         try:
-            universe = await binance_universe(app.state.http)
+            universe = await binance_universe(
+                app.state.http, gateway=getattr(app.state, "binance_gateway", None))
         except Exception as exc:  # noqa: BLE001
             return JSONResponse({"error": f"binance: {type(exc).__name__}"}, status_code=502)
         row = next((r for r in universe if r["ticker"] == ticker), None)

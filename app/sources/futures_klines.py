@@ -13,6 +13,7 @@ import httpx
 from .binance_futures import WS_MARKET
 from .binance_ws import BinanceWSConnection, ConnState
 from ..binance_ratelimit import BinanceRateLimit, BinanceRateLimitError
+from ..kline_merge import MergeBuffer
 from ..kline_integrity import analyze, period_start, expected_next, INTERVAL_MS
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,8 @@ class FeedCache:
         # 但补齐数据不会在每次巡检时重复请求 REST。
         self.rest_filled: dict[tuple[str, str, str], float] = {}
         self.history: dict[int, list] = {}
+        # 每根 K 线的合并元数据：source / closed / rank。用于内存视图与 DB 一致的优先级。
+        self.meta: dict[int, tuple[str, bool, int]] = {}
         self.last_used = time.monotonic()
 
     def retry_allowed(self, part: tuple[str, str, str], now: float) -> bool:
@@ -129,11 +132,13 @@ class FeedCache:
 
 class FuturesKlines:
     def __init__(self, client: httpx.AsyncClient, fapi_base: str = FAPI,
-                 rest_fill: bool = False, limiter=None, kline_db=None, repair=None):
+                 rest_fill: bool = False, limiter=None, gateway=None,
+                 kline_db=None, repair=None):
         self.client = client
         self.fapi_base = fapi_base.rstrip("/")
         # 全局限频器：所有币安 REST 请求共用，禁止各模块独立重试。
         self.limiter = limiter
+        self.gateway = gateway
         # 持久化与缺口队列（由 main.lifespan 注入）。
         self.db = kline_db
         self.repair = repair
@@ -245,14 +250,17 @@ class FuturesKlines:
         self.stats["requests"] += 1
         try:
             async with self.downloads:
-                response = await self.client.get(url)
+                if self.gateway is not None:
+                    response = await self.gateway.get(url, scope="archive", weight=1)
+                else:
+                    response = await self.client.get(url)
             self.stats["download_s"] += time.perf_counter() - t0
             if response.status_code == 404:
                 self.stats["missing"] += 1
                 return [], "missing"
             response.raise_for_status()
             content = response.content
-        except (httpx.HTTPError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, OSError, ValueError, BinanceRateLimitError) as exc:
             self.stats["download_s"] += time.perf_counter() - t0
             self.stats["errors"] += 1
             log.debug("K线归档下载失败 %s: %s", url, exc)
@@ -328,27 +336,33 @@ class FuturesKlines:
             "limit": min(1500, 86_400_000 // step + 1),
         }
         self.stats["requests"] += 1
-        if self.limiter is not None:
-            if not await self.limiter.wait_unavailable(max_wait_s=5.0):
-                cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
-                return []
-            try:
-                await self.limiter.acquire()
-            except BinanceRateLimitError:
-                cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
-                return []
-        try:
-            response = await self.client.get(
-                f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=10)
+        if self.gateway is None:
             if self.limiter is not None:
-                limited = self.limiter.observe_response(
-                    response.status_code,
-                    getattr(response, "headers", None),
-                    getattr(response, "text", ""))
-                if limited:
-                    log.debug("REST 补齐受限 %s %s: HTTP %s", symbol, stamp, response.status_code)
+                if not await self.limiter.wait_unavailable(max_wait_s=5.0):
                     cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
                     return []
+                try:
+                    await self.limiter.acquire()
+                except BinanceRateLimitError:
+                    cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+                    return []
+        try:
+            if self.gateway is not None:
+                response = await self.gateway.get(
+                    f"{self.fapi_base}/fapi/v1/klines", params=params,
+                    scope="futures", timeout=10)
+            else:
+                response = await self.client.get(
+                    f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=10)
+                if self.limiter is not None:
+                    limited = self.limiter.observe_response(
+                        response.status_code,
+                        getattr(response, "headers", None),
+                        getattr(response, "text", ""))
+                    if limited:
+                        log.debug("REST 补齐受限 %s %s: HTTP %s", symbol, stamp, response.status_code)
+                        cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+                        return []
             # 限频/封禁：保留缺失状态，等待原有退避机制重试，不记已补齐。
             if response.status_code in (418, 429, 451):
                 log.debug("REST 补齐受限 %s %s: HTTP %s", symbol, stamp, response.status_code)
@@ -356,7 +370,7 @@ class FuturesKlines:
                 return []
             response.raise_for_status()
             data = response.json()
-        except (httpx.HTTPError, OSError, ValueError) as exc:
+        except (httpx.HTTPError, OSError, ValueError, BinanceRateLimitError) as exc:
             log.debug("REST 补齐失败 %s %s: %s", symbol, stamp, exc)
             cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
             return []
@@ -422,7 +436,10 @@ class FuturesKlines:
                     self.db.stage_bars, symbol, interval, rows, source="archive")
             except Exception as exc:  # noqa: BLE001
                 log.debug("暂存 K 线失败 %s %s: %s", symbol, interval, exc)
-        return {r[0]: r for r in rows}
+        out = {r[0]: r for r in rows}
+        for ts in out:
+            cache.meta[ts] = ("archive", True, 30)
+        return out
 
     async def fetch_repair_range(self, symbol: str, interval: str,
                                  start_ts: int, end_ts: int) -> bool:
@@ -430,7 +447,7 @@ class FuturesKlines:
 
         全程币安数据；封禁期间直接失败，由队列退避后重试。
         """
-        if self.limiter is not None and not await self.limiter.wait_unavailable(max_wait_s=5.0):
+        if self.gateway is None and self.limiter is not None and not await self.limiter.wait_unavailable(max_wait_s=5.0):
             return False
         step = INTERVAL_MS.get(interval, 60_000)
         cursor = start_ts
@@ -446,22 +463,24 @@ class FuturesKlines:
                 "limit": chunk,
             }
             try:
-                if self.limiter is not None:
-                    await self.limiter.acquire()
+                if self.gateway is not None:
+                    response = await self.gateway.get(
+                        f"{self.fapi_base}/fapi/v1/klines", params=params,
+                        scope="futures", timeout=15)
                 else:
-                    await asyncio.sleep(0)
-            except BinanceRateLimitError:
-                return False
-            try:
-                response = await self.client.get(
-                    f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=15)
-                if self.limiter is not None:
-                    limited = self.limiter.observe_response(
-                        response.status_code,
-                        getattr(response, "headers", None),
-                        getattr(response, "text", ""))
-                    if limited:
-                        return False
+                    if self.limiter is not None:
+                        await self.limiter.acquire()
+                    else:
+                        await asyncio.sleep(0)
+                    response = await self.client.get(
+                        f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=15)
+                    if self.limiter is not None:
+                        limited = self.limiter.observe_response(
+                            response.status_code,
+                            getattr(response, "headers", None),
+                            getattr(response, "text", ""))
+                        if limited:
+                            return False
                 response.raise_for_status()
                 data = response.json()
             except Exception as exc:  # noqa: BLE001
@@ -567,10 +586,11 @@ class ContractFeed:
         # 历史优先从本地库读取；冷启动直接用持久化数据，不必重下全部归档。
         if self.db is not None:
             try:
-                local = self.db.load_bars(symbol, interval)
+                local = self.db.load_bars_with_meta(symbol, interval)
                 if local:
-                    self.cache.history.update(local)
-                    log.info("本地 K 线底座 %s %s：%d 根", symbol, interval, len(local))
+                    self.cache.history.update(local[0])
+                    self.cache.meta.update(local[1])
+                    log.info("本地 K 线底座 %s %s：%d 根", symbol, interval, len(local[0]))
             except Exception as exc:  # noqa: BLE001
                 log.debug("读取本地 K 线失败 %s %s: %s", symbol, interval, exc)
         shards = self.db.load_shards(symbol, interval) if self.db is not None else None
@@ -582,6 +602,7 @@ class ContractFeed:
         self.history = self.cache.history
         self.loaded_parts = self.cache.loaded_parts
         self.live = {}
+        self.live_closed: set[int] = set()
         self.last_use = time.monotonic()
         self.ready = asyncio.Event()
         # WS 断线回补状态：断开时刻、最后确认收盘的 K 线。
@@ -654,17 +675,22 @@ class ContractFeed:
             step = INTERVAL_MS.get(self.interval, 60_000)
             if k.get("x"):
                 # 币安直接标记收盘：立即推进游标。
+                self.live_closed.add(t)
                 if self.last_closed_ts is None or t > self.last_closed_ts:
                     self.last_closed_ts = t
             else:
                 # 新根到达说明上一根已收盘。
                 for old_ts in list(self.live):
-                    if old_ts + step <= t and (self.last_closed_ts is None
-                                               or old_ts > self.last_closed_ts):
-                        self.last_closed_ts = old_ts
+                    if old_ts + step <= t:
+                        self.live_closed.add(old_ts)
+                        if self.last_closed_ts is None or old_ts > self.last_closed_ts:
+                            self.last_closed_ts = old_ts
             if self.db is not None:
                 self.db.stage_bars(self.symbol, self.interval, [row],
                                    source="ws", closed=bool(k.get("x", False)))
+                # 达到 staging 阈值时异步批量落盘；正常定时 flush 仍然保留。
+                if self.db.staged_count >= self.db.stage_limit:
+                    asyncio.create_task(asyncio.to_thread(self.db.flush))
             if len(self.live) > 5000:
                 del self.live[min(self.live)]
 
@@ -712,15 +738,24 @@ class ContractFeed:
             self.owner._evict_inactive()
             await self.connection.stop()
 
+    def _merged_rows(self) -> list[list]:
+        """按 source/rank/closed 统一合并 history + live（生产路径）。"""
+        buffer = MergeBuffer()
+        groups: dict[tuple[str, bool], list[list]] = {}
+        for ts, row in self.history.items():
+            source, closed, _rank = self.cache.meta.get(ts, ("archive", True, 30))
+            groups.setdefault((source, closed), []).append(row)
+        for (source, closed), rows in groups.items():
+            buffer.merge(rows, source=source, closed=closed)
+        groups = {}
+        for ts, row in self.live.items():
+            groups.setdefault(("ws", ts in self.live_closed), []).append(row)
+        for (source, closed), rows in groups.items():
+            buffer.merge(rows, source=source, closed=closed)
+        return buffer.snapshot()
+
     def bars(self, limit):
-        history = sorted(self.history.values())
-        if self.interval == "1y" and self.live:
-            # The live monthly candle already includes the archived days of that month.
-            history = [r for r in history if period_start(r[0], "1M") not in self.live]
-            history = group_days(sorted(history + list(self.live.values())), "1y")
-            return history[-limit:]
+        rows = self._merged_rows()
         if self.interval in {"1w", "3d", "1M", "1y"}:
-            history = group_days(history, self.interval)
-        combined = {r[0]: r for r in history}
-        combined.update(self.live)
-        return sorted(combined.values())[-limit:]
+            rows = group_days(rows, self.interval)
+        return rows[-limit:]

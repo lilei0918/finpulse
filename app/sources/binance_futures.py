@@ -51,8 +51,9 @@ class BinanceFapiSource(DataSource):
     def __init__(self, items, status_cb, *, name: str, source_kinds: tuple[str, ...],
                  perp_symbols: set[str], trade_symbols: set[str] | None = None,
                  book_symbols: set[str] | None = None, with_ratios: bool = True,
-                 batch_ticker: bool = False):
+                 batch_ticker: bool = False, gateway=None):
         self.name = name
+        self.gateway = gateway
         self.source_kinds = source_kinds
         self.perp_symbols = perp_symbols
         self.trade_symbols = perp_symbols if trade_symbols is None else trade_symbols
@@ -299,6 +300,9 @@ class BinanceFapiSource(DataSource):
     # ---------------- REST 轮询 ----------------
 
     async def _get(self, path: str):
+        if self.gateway is not None:
+            return await self.gateway.json(REST_BASE + path, scope="futures",
+                                           weight=5 if "/futures/data/" in path else 1)
         assert self._client is not None
         r = await self._client.get(REST_BASE + path)
         if r.status_code in (418, 429, 451):
@@ -446,10 +450,11 @@ class BinanceFapiSource(DataSource):
 class BinanceFuturesSource(BinanceFapiSource):
     """加密永续（BTC/ETH）：含成交、盘口、持仓量、多空比。"""
 
-    def __init__(self, items, status_cb):
+    def __init__(self, items, status_cb, gateway=None):
         super().__init__(
             items, status_cb,
             name="binance_futures",
+            gateway=gateway,
             source_kinds=("binance_futures",),
             perp_symbols=PERP_SYMBOLS,
             trade_symbols={it.symbol for it in items if it.source == "binance_futures"},
@@ -462,7 +467,7 @@ class BinanceUsPerpsSource(BinanceFapiSource):
     只订阅 markPrice + aggTrade，24h 涨跌用一次批量 ticker；不轮询持仓量/多空比。
     """
 
-    def __init__(self, items, status_cb):
+    def __init__(self, items, status_cb, gateway=None):
         us_items = [it for it in items if it.source == "binance_tradifi"]
         symbols = {it.symbol for it in us_items}
         super().__init__(
@@ -474,4 +479,5 @@ class BinanceUsPerpsSource(BinanceFapiSource):
             book_symbols=set(),
             with_ratios=False,
             batch_ticker=True,
+            gateway=gateway,
         )

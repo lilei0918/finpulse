@@ -281,8 +281,10 @@ class DerivativeCollector:
         oi_interval_s: int = 300,
         funding_interval_s: int = 900,
         enable_liquidation: bool = True,
+        gateway=None,
     ) -> None:
         self.store = store
+        self.gateway = gateway
         self.client = client
         self.symbols = list(dict.fromkeys(symbols))
         self.oi_interval_s = oi_interval_s
@@ -359,11 +361,15 @@ class DerivativeCollector:
             await asyncio.sleep(0.1)
 
     async def _fetch_oi_hist(self, symbol: str, limit: int = 2) -> list[tuple[int, float, Optional[float]]]:
-        r = await self.client.get(
-            f"{REST_BASE}/futures/data/openInterestHist",
-            params={"symbol": symbol, "period": "5m", "limit": limit},
-            timeout=10,
-        )
+        params = {"symbol": symbol, "period": "5m", "limit": limit}
+        if self.gateway is not None:
+            r = await self.gateway.get(
+                f"{REST_BASE}/futures/data/openInterestHist",
+                params=params, scope="futures_data", timeout=10)
+        else:
+            r = await self.client.get(
+                f"{REST_BASE}/futures/data/openInterestHist",
+                params=params, timeout=10)
         if r.status_code in (418, 429, 451):
             raise RuntimeError(f"rate limited: {r.status_code}")
         r.raise_for_status()
@@ -395,11 +401,15 @@ class DerivativeCollector:
     async def _poll_funding(self) -> None:
         for symbol in self.symbols:
             try:
-                r = await self.client.get(
-                    f"{REST_BASE}/fapi/v1/fundingRate",
-                    params={"symbol": symbol, "limit": 2},
-                    timeout=10,
-                )
+                params = {"symbol": symbol, "limit": 2}
+                if self.gateway is not None:
+                    r = await self.gateway.get(
+                        f"{REST_BASE}/fapi/v1/fundingRate",
+                        params=params, scope="futures", timeout=10)
+                else:
+                    r = await self.client.get(
+                        f"{REST_BASE}/fapi/v1/fundingRate",
+                        params=params, timeout=10)
                 if r.status_code in (418, 429, 451):
                     return
                 r.raise_for_status()

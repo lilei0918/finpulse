@@ -117,7 +117,8 @@ class KlineStore:
     或使用 `stage_bars()` + `flush()` 批量提交。
     """
 
-    def __init__(self, path: Optional[Path] = None, *, stage_limit: int = 5000) -> None:
+    def __init__(self, path: Optional[Path] = None, *, stage_limit: int = 5000,
+                 max_repair_tasks: int = 2000) -> None:
         self.path = Path(path) if path is not None else (cache_dir() / DB_FILE)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -127,10 +128,16 @@ class KlineStore:
         self._conn.executescript(SCHEMA)
         self._conn.commit()
         self.stage_limit = stage_limit
+        self.max_repair_tasks = max_repair_tasks
         # 待提交的 bar 行：key = (symbol, interval, ts)，后写覆盖先写。
         self._staged: dict[tuple[str, str, int], tuple] = {}
 
     # ---------------------------------------------------------------- bars
+
+    @property
+    def staged_count(self) -> int:
+        with self._lock:
+            return len(self._staged)
 
     def stage_bars(self, symbol: str, interval: str, rows: Iterable[list], *,
                    source: str = "archive", closed: Optional[bool] = True,
@@ -219,6 +226,36 @@ class KlineStore:
                         r[6], r[9], r[7], r[8], None]
             for r in rows
         }
+
+    def load_bars_with_meta(
+        self, symbol: str, interval: str,
+        start_ts: Optional[int] = None, end_ts: Optional[int] = None,
+    ) -> tuple[dict[int, list], dict[int, tuple[str, bool, int]]]:
+        """读取历史并返回合并元数据：(源, 是否收盘, rank)。
+
+        只在启动/健康路径读取全量历史时使用；普通图表仍走 load_recent。
+        """
+        sql = ("SELECT ts, o, h, l, c, v, quote_volume, taker_buy_base, "
+               "taker_buy_quote, trades, source, rank, closed FROM bars "
+               "WHERE symbol=? AND interval=?")
+        params: list = [symbol, interval]
+        if start_ts is not None:
+            sql += " AND ts>=?"
+            params.append(start_ts)
+        if end_ts is not None:
+            sql += " AND ts<=?"
+            params.append(end_ts)
+        sql += " ORDER BY ts"
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        bars: dict[int, list] = {}
+        meta: dict[int, tuple[str, bool, int]] = {}
+        for r in rows:
+            ts = int(r[0])
+            bars[ts] = [ts, r[1], r[2], r[3], r[4], r[5], None,
+                        r[6], r[9], r[7], r[8], None]
+            meta[ts] = (str(r[10] or "local"), bool(r[12]), int(r[11] or 0))
+        return bars, meta
 
     def load_recent(self, symbol: str, interval: str, limit: int) -> dict[int, list]:
         """读取最近 limit 根（按 ts 升序返回）。
@@ -309,21 +346,42 @@ class KlineStore:
             return False
         now = _now_ms()
         with self._lock:
-            existing = self._conn.execute(
-                "SELECT id, start_ts, end_ts, priority FROM repair_tasks "
-                "WHERE symbol=? AND interval=? AND status IN ('pending','running') "
+            # 只合并尚未执行的 pending；正在执行的任务是 immutable snapshot，
+            # 新缺口只能生成后续 pending，避免 worker 执行到被改写的区间。
+            pending = self._conn.execute(
+                "SELECT id FROM repair_tasks "
+                "WHERE symbol=? AND interval=? AND status='pending' "
                 "AND start_ts<=? AND end_ts>=? ORDER BY priority DESC LIMIT 1",
                 (symbol, interval, end_ts, start_ts),
             ).fetchone()
-            if existing is not None:
-                # 合并区间、提升优先级；attempts 重置让新缺口立即有机会重试。
+            if pending is not None:
                 self._conn.execute(
                     "UPDATE repair_tasks SET start_ts=MIN(start_ts,?), end_ts=MAX(end_ts,?), "
                     "priority=MAX(priority,?), attempts=0, next_ts=0, updated_at=?, detail=? "
                     "WHERE id=?",
-                    (start_ts, end_ts, priority, now, detail, existing[0]),
+                    (start_ts, end_ts, priority, now, detail, pending[0]),
                 )
                 self._conn.commit()
+                return False
+            running = self._conn.execute(
+                "SELECT 1 FROM repair_tasks WHERE symbol=? AND interval=? "
+                "AND status='running' AND start_ts<=? AND end_ts>=? LIMIT 1",
+                (symbol, interval, end_ts, start_ts),
+            ).fetchone()
+            if running is not None:
+                # 同一个完整窗口已经在执行：无需重复排队。
+                same = self._conn.execute(
+                    "SELECT 1 FROM repair_tasks WHERE symbol=? AND interval=? "
+                    "AND status='running' AND start_ts=? AND end_ts=? LIMIT 1",
+                    (symbol, interval, start_ts, end_ts),
+                ).fetchone()
+                if same is not None:
+                    return False
+            total = self._conn.execute(
+                "SELECT COUNT(*) FROM repair_tasks WHERE status IN ('pending','running')"
+            ).fetchone()[0]
+            if total >= self.max_repair_tasks:
+                # 背压：低优先级新任务直接拒绝，调用方会保留本地缺口并稍后重试。
                 return False
             self._conn.execute(
                 "INSERT INTO repair_tasks (symbol, interval, start_ts, end_ts, reason, "

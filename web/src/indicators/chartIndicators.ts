@@ -81,6 +81,7 @@ export class ChartIndicatorLayer {
   private instances = new Map<string, Indicator>();
   private oiPoints: OiPoint[] = [];
   private intervalMs?: number;
+  private quality: "ok" | "partial" | "unknown" = "unknown";
 
   constructor(chart: IChartApi, intervalMs?: number) {
     this.chart = chart;
@@ -89,6 +90,14 @@ export class ChartIndicatorLayer {
 
   setIntervalMs(intervalMs?: number): void {
     this.intervalMs = intervalMs;
+  }
+
+  setQuality(quality: "ok" | "partial" | "unknown"): void {
+    if (this.quality === quality) return;
+    this.quality = quality;
+    this.syncOverlays();
+    this.syncPanes();
+    if (this.candles.length) this.setData(this.candles);
   }
 
   applyConfig(config: ChartIndicatorConfig): void {
@@ -203,13 +212,13 @@ export class ChartIndicatorLayer {
           lastValueVisible: false,
           crosshairMarkerVisible: false,
           priceScaleId: "right",
-          visible: overlay.visible,
+          visible: overlay.visible && this.quality !== "partial",
         });
         this.overlaySeries.set(overlay.id, series);
       }
       this.overlaySeries.get(overlay.id)?.applyOptions({
         color: overlay.color,
-        visible: overlay.visible,
+        visible: overlay.visible && this.quality !== "partial",
       });
       this.ensureInstance(overlay.id, overlay.name, overlay.period, overlay.mode, overlay.output, overlay.market, undefined, overlay.flatMode);
     }
@@ -234,11 +243,14 @@ export class ChartIndicatorLayer {
           lastValueVisible: false,
           crosshairMarkerVisible: false,
           priceScaleId: scaleId,
-          visible: pane.visible,
+          visible: pane.visible && this.quality !== "partial",
         });
         this.paneSeries.set(pane.id, series);
       }
-      this.paneSeries.get(pane.id)?.applyOptions({ color: pane.color, visible: pane.visible });
+      this.paneSeries.get(pane.id)?.applyOptions({
+        color: pane.color,
+        visible: pane.visible && this.quality !== "partial",
+      });
       if (pane.name !== "oi") {
         this.ensureInstance(pane.id, pane.name, pane.period, pane.mode, pane.output, pane.market, pane.basis, pane.flatMode);
       }

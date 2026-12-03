@@ -70,7 +70,9 @@ class MergeBuffer:
                 if _same_ohlcv(current, incoming) and self.sources.get(ts) == source:
                     self.idempotent_hits += 1
                     continue
-                if rank < self.ranks.get(ts, 0):
+                # 未收盘的当前根允许实时流覆盖 REST/归档的临时值；
+                # 已收盘根才严格按来源优先级保护。
+                if self.closed.get(ts, False) and rank < self.ranks.get(ts, 0):
                     self.rejected_stale += 1
                     continue
             self.rows[ts] = incoming

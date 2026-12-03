@@ -23,7 +23,8 @@ WS_SPOT = "wss://data-stream.binance.vision/stream"
 class BinanceSpotSource(DataSource):
     name = "binance_spot"
 
-    def __init__(self, items, status_cb):
+    def __init__(self, items, status_cb, gateway=None):
+        self.gateway = gateway
         self.items = [it for it in items if it.source == "binance_spot"]
         self.by_symbol = {it.symbol: it for it in self.items}
         self.status_cb = status_cb
@@ -97,9 +98,14 @@ class BinanceSpotSource(DataSource):
             try:
                 assert self._client is not None
                 for sym in symbols:
-                    r = await self._client.get(f"{SPOT_REST}/api/v3/ticker/price?symbol={sym}")
-                    r.raise_for_status()
-                    d = r.json()
+                    if self.gateway is not None:
+                        d = await self.gateway.json(
+                            f"{SPOT_REST}/api/v3/ticker/price", params={"symbol": sym},
+                            scope="spot")
+                    else:
+                        r = await self._client.get(f"{SPOT_REST}/api/v3/ticker/price?symbol={sym}")
+                        r.raise_for_status()
+                        d = r.json()
                     item = self.by_symbol[sym]
                     if self._emit:
                         self._emit(Tick(

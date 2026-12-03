@@ -204,3 +204,25 @@ def test_meta_roundtrip(tmp_path):
     store.set_meta("coverage_start", "12345")
     assert store.get_meta("coverage_start") == "12345"
     assert store.get_meta("missing", "fallback") == "fallback"
+
+
+def test_running_task_is_immutable_and_new_gap_creates_pending(tmp_path):
+    store = make_store(tmp_path)
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + 10 * MIN, "integrity")
+    running = store.next_repair()
+    assert running is not None
+    # 新缺口覆盖运行中窗口的一部分并向右延展：不得改写运行中的 start/end。
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE + 5 * MIN, BASE + 20 * MIN, "integrity") is True
+    tasks = store.pending_repairs()
+    assert len(tasks) == 2
+    active = next(t for t in tasks if t["status"] == "running")
+    pending = next(t for t in tasks if t["status"] == "pending")
+    assert (active["start_ts"], active["end_ts"]) == (BASE, BASE + 10 * MIN)
+    assert (pending["start_ts"], pending["end_ts"]) == (BASE + 5 * MIN, BASE + 20 * MIN)
+
+
+def test_repair_backpressure_rejects_when_capacity_exhausted(tmp_path):
+    store = KlineStore(path=tmp_path / "kline.db", max_repair_tasks=2)
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "a") is True
+    assert store.enqueue_repair("ETHUSDT", "15m", BASE, BASE + MIN, "b") is True
+    assert store.enqueue_repair("SOLUSDT", "15m", BASE, BASE + MIN, "c") is False

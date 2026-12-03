@@ -18,7 +18,7 @@
 
 ## 验证
 
-- `pytest -q` → **361 passed**
+- `pytest -q` → **367 passed**
 - 前端静态门禁 → **68/68**
 - 指标 TS 测试 → **23/23**
 - `tsc --noEmit` → 0 error
@@ -26,19 +26,41 @@
 - 线上低频只读验证：`/api/kline-health?symbol=BTCUSDT&interval=15m` 返回 `quality=ok`、20003 根、missing 0；`/api/health` 正常。
 - 未进行真实 418/429 故障注入；组合故障仍全部是 Mock。
 
-## 尚未解决 / 需后续处理
+## 原审核时未解决、现已处理
 
-1. **`MergeBuffer` 未接入生产**：`app/kline_merge.py` 只有单元测试使用；`ContractFeed.bars()` 仍是 `history dict + live update`。DB 的 upsert 守卫保护了持久层，但内存视图仍可能让 WS 覆盖已归档根。需要给 `FeedCache` 增加 per-ts `closed/source/rank` 元数据后再接线。
-2. **限频器接入范围未全覆盖**：`api_klines`、归档 REST 已接入；搜索、衍生品采集及其他 Binance REST 调用仍需逐一核对并迁移，`api_klines` 内部仍有自己的 3 次重试循环。
-3. **权重只观测不预算**：limiter 读取 `X-MBX-USED-WEIGHT`，但没有在请求前按权重做预算拒绝/排队。
-4. **本地优先只覆盖合约**：spot K 线尚未持久化/本地优先。
-5. **健康端点成本**：每次 poll 对每个标的/周期全量 `load_bars + analyze`，标的多、周期多时会放大 SQLite/CPU；应限制窗口或按周期缓存。
-6. **本地优先无 feed 时 `ws_connected=false`**：健康面板显示 K 线流未连接，但实际是由本地库供数；语义需要区分“本地命中”和“K 线流断开”。
-7. **指标图层面未消费 K 线健康**：`IndicatorJudge` 有质量提示，但 `ChartIndicatorLayer` 直接基于当前 Candle 计算，未因 K 线缺口暂停/降级。
-8. **修复队列**：运行中的任务被新缺口合并时会改写 start/end，worker 可能仍执行旧窗口；队列也缺少总量上限。
-9. **崩溃窗口**：WS bar 先进入 staging，`maintain()` 每约 60s flush；异常断电最多丢一个 flush 周期。
-10. **`stage_limit` 未生效**：`KlineStore` 定义了容量参数但未执行，只是 `_staged` 上限的风险提示。
+- MergeBuffer 已接入 `ContractFeed.bars()` / `FeedCache.meta` / SQLite 元数据。
+- 主要公共 Binance REST 已迁移到 `BinanceRequestGateway`。
+- 修复队列 running 任务已改为不可变快照，并增加容量上限。
+- `stage_limit` 已触发异步 flush。
+- 图表指标层与判读已消费 K 线健康状态。
 
-## 结论
+## 仍需单独验收
 
-本轮修复消除了 4 个 P0 级数据一致性问题（OKX 替代、staging 竞态、未收盘根误标、封禁期继续请求），并补上尾部缺口与日历周期计数。距离需求中的“完备生命周期”仍差生产级三源合并接线、全 REST 限频覆盖和指标图层面质量门控，建议作为下一阶段而不是宣称全部完成。
+- Spot 本地优先（bars 表需要 market 维度）。
+- 请求前权重预算与严格优先级调度。
+- 修复完成后的区间重查。
+- 真实 418/429 故障注入。
+
+## 2026-12-03 后续接入（本轮）
+
+| 项目 | 状态 | 生产路径 | 说明 |
+|---|---|---|---|
+| MergeBuffer | **WIRED** | `ContractFeed.bars()` / `FeedCache.meta` / `KlineStore.load_bars_with_meta()` | history + live 按 source/rank/closed 合并；已收盘归档根不被 WS 覆盖；未收盘根允许实时更新 |
+| REST 网关 | **WIRED（主要公共链路）** | `BinanceRequestGateway` → K 线 / 归档 REST / search / derivatives / futures & spot source | 按 futures/spot/futures_data/archive 分 scope，并发去重，封禁守卫；签名账户接口除外 |
+| 修复队列竞态 | **WIRED** | `KlineStore.enqueue_repair()` | 只合并 pending；running 任务保持 immutable snapshot；新增缺口生成 pending；容量上限 2000 |
+| staging 阈值 | **WIRED** | `ContractFeed.on_kline()` | 达到 `stage_limit` 异步 flush；定时/退出 flush 保留 |
+| 指标质量门控 | **WIRED（图表 + 判读）** | `KlineHealthBadge` → `useSyncExternalStore` → `ChartIndicatorLayer.setQuality()` / `IndicatorJudge` | K 线不完整时隐藏覆盖线/副图并停止状态栏指标；判读返回 partial 提示 |
+| Spot 本地优先 | **NOT_WIRED** | — | 仍只覆盖合约；需要 bars 表增加 market 维度后才能安全隔离 |
+| REST 网关优先级/权重预算 | **PARTIAL** | — | 已有 scope 隔离、去重、封禁；尚未实现优先队列和请求前权重预留 |
+| 修复后重查实际缺口 | **NOT_WIRED** | — | 当前成功即标记 done，尚未在完成后重新 analyze 区间 |
+| 真实故障注入 | **NOT_VERIFIED** | — | 全部故障仍为 Mock；线上仅低频只读健康检查 |
+
+### 最新验证
+
+- `pytest -q` → **367 passed**
+- 静态门禁 → **68/68**
+- 指标测试 → **23/23**
+- `tsc --noEmit` / `vite build` → 成功
+- 线上低频只读：`/api/kline-health?symbol=BTCUSDT&interval=15m` → `quality=ok`，20003 根，missing 0
+
+结论修正：MergeBuffer、网关主要公共链路、修复队列竞态、staging 阈值和图表指标质量门控已真正接入生产。Spot 本地优先、请求前权重预算、修复后重查、真实故障注入仍未完成，不能宣称“全部 13 项生产闭环”。

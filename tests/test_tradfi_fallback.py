@@ -84,13 +84,26 @@ def test_intraday_archive_uses_requested_interval_for_current_month():
 
 
 @pytest.mark.asyncio
-async def test_same_contract_live_kline_replaces_archived_volume():
+async def test_same_contract_live_kline_replaces_open_archived_volume():
     feed = ContractFeed(None, "NVDAUSDT", "15m")
     feed.history = {1000: [1000, 10, 11, 9, 10, 20]}
+    # 当前根尚未收盘：实时流允许覆盖 REST 写入的临时值。
+    feed.cache.meta[1000] = ("rest", False, 20)
     await feed.on_kline({"s": "NVDAUSDT", "k": dict(t=1000, o="10", h="13", l="9", c="12", v="35")})
     bars = feed.bars(24)
     # 保留币安 12 列，避免成交额/主动成交量在最新一根上缺失（CVD 等依赖）。
     assert bars[0][:6] == [1000, 10, 13, 9, 12, 35]
+
+
+@pytest.mark.asyncio
+async def test_closed_archive_bar_is_not_overwritten_by_live_stream():
+    feed = ContractFeed(None, "NVDAUSDT", "15m")
+    feed.history = {1000: [1000, 10, 11, 9, 10, 20]}
+    feed.cache.meta[1000] = ("archive", True, 30)
+    await feed.on_kline({"s": "NVDAUSDT", "k": dict(t=1000, o="10", h="13", l="9", c="12", v="35", x=True)})
+    bars = feed.bars(24)
+    # 已收盘归档根优先级高于 WS；WS 只能更新未收盘根。
+    assert bars[0][:6] == [1000, 10, 11, 9, 10, 20]
     assert len(bars[0]) == 12
 
 
