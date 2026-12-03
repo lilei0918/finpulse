@@ -1138,6 +1138,25 @@ def parse_indicator_names(raw: str) -> list[IndicatorSpec]:
     return specs
 
 
+def _indicator_candles(bars: list) -> tuple[list, int]:
+    """只把 OHLCV 完整的行交给指标引擎，返回 (candles, 丢弃数)。
+
+    股票/备用源可能缺少成交量；缺失行不补 0，也不算进指标序列，
+    由调用方把 quality 降为 partial 并在响应里报告 dropped_bars。
+    """
+    candles: list = []
+    dropped = 0
+    for row in bars:
+        if len(row) < 6 or any(row[i] in (None, "") for i in range(1, 6)):
+            dropped += 1
+            continue
+        try:
+            candles.append(IndicatorCandle.from_binance_row(row))
+        except (TypeError, ValueError, IndexError):
+            dropped += 1
+    return candles, dropped
+
+
 def _is_spot_symbol(symbol: str) -> bool:
     """按配置判断标的属于现货，供指标端点推导取数市场，避免硬编码合约。"""
     try:
@@ -1198,9 +1217,11 @@ async def api_indicator_series(
     bars, source, error = await _load_bars(symbol, interval, limit, spot)
     if error is not None:
         return error
-    candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+    candles, dropped = _indicator_candles(bars)
     report = analyze(symbol, interval, bars, check_trailing=True)
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
+    if dropped:
+        quality = "partial"
     identity = _series_identity(symbol, interval, source, spot)
     engine: IndicatorEngine = app.state.indicator_engine
     try:
@@ -1214,6 +1235,7 @@ async def api_indicator_series(
         "interval": interval,
         "source": source,
         "count": len(candles),
+        "dropped_bars": dropped,
         "quality": quality,
         "completeness": report.completeness,
         "missing_count": report.missing_count,
@@ -1260,9 +1282,11 @@ async def api_indicator_snapshot(
         if error is not None:
             out.append({"symbol": symbol, "quality": "error", "detail": "取数失败"})
             continue
-        candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+        candles, dropped = _indicator_candles(bars)
         report = analyze(symbol, interval, bars, check_trailing=True)
         kline_quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
+        if dropped:
+            kline_quality = "partial"
         identity = _series_identity(symbol, interval, source, spot)
         try:
             series = await asyncio.to_thread(
@@ -1285,6 +1309,7 @@ async def api_indicator_snapshot(
             "ts": candles[-1].ts if candles else None,
             "source": source,
             "kline_quality": kline_quality,
+            "dropped_bars": dropped,
             "coverage_start": report.coverage_start,
             "completeness": report.completeness,
             "missing_count": report.missing_count,
@@ -1333,7 +1358,10 @@ async def api_indicator_judge(symbol: str, limit: int = 400):
         if error is not None:
             errors.append({"interval": plan.interval, "detail": "取数失败"})
             continue
-        candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+        candles, dropped = _indicator_candles(bars)
+        if dropped:
+            errors.append({"interval": plan.interval,
+                           "detail": f"忽略 {dropped} 根缺 OHLCV 的 K 线"})
         if not candles:
             errors.append({"interval": plan.interval, "detail": "没有 K 线数据"})
             continue
@@ -1391,9 +1419,11 @@ async def api_indicator_events(
     bars, source, error = await _load_bars(symbol, interval, limit, spot)
     if error is not None:
         return error
-    candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+    candles, dropped = _indicator_candles(bars)
     report = analyze(symbol, interval, bars, check_trailing=True)
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
+    if dropped:
+        quality = "partial"
     identity = _series_identity(symbol, interval, source, spot)
     engine: IndicatorEngine = app.state.indicator_engine
     event_engine: EventEngine = app.state.event_engine
@@ -1410,6 +1440,7 @@ async def api_indicator_events(
         "interval": interval,
         "source": source,
         "coverage_start": report.coverage_start,
+        "dropped_bars": dropped,
         "count": len(events),
         "quality": quality,
         "completeness": report.completeness,
