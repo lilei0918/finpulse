@@ -202,10 +202,29 @@ class KlineStore:
             rows = self._conn.execute(sql, params).fetchall()
         # 列顺序对齐币安 12 列：0=ts,1..5=OHLCV,6=收盘时间(本地无),7=成交额,
         # 8=笔数,9/10=主动买卖。第 6 列由调用方按需用 ts+step 补齐。
+        # 注意 SELECT 里的顺序是 quote_volume, taker_buy_base, taker_buy_quote, trades，
+        # 与 12 列布局不同，这里按 12 列语义重新排（trades 在 8，taker_buy_base 在 9）。
         return {
             int(r[0]): [int(r[0]), r[1], r[2], r[3], r[4], r[5], None,
-                        r[6], r[8], r[7], r[9], None]
+                        r[6], r[9], r[7], r[8], None]
             for r in rows
+        }
+
+    def load_recent(self, symbol: str, interval: str, limit: int) -> dict[int, list]:
+        """读取最近 limit 根（按 ts 升序返回）。
+
+        用于「历史优先从本地读取」：只取尾部窗口，不把整段历史搬进内存。
+        """
+        limit = max(1, int(limit))
+        sql = ("SELECT ts, o, h, l, c, v, quote_volume, taker_buy_base, "
+               "taker_buy_quote, trades FROM bars "
+               "WHERE symbol=? AND interval=? ORDER BY ts DESC LIMIT ?")
+        with self._lock:
+            rows = self._conn.execute(sql, (symbol, interval, limit)).fetchall()
+        return {
+            int(r[0]): [int(r[0]), r[1], r[2], r[3], r[4], r[5], None,
+                        r[6], r[9], r[7], r[8], None]
+            for r in reversed(rows)
         }
 
     def bar_stats(self, symbol: str, interval: str) -> dict:

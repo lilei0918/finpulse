@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 
 INTERVAL_MS = {
@@ -23,7 +23,13 @@ INTERVAL_MS = {
 
 
 def period_start(ts: int, interval: str) -> int:
-    """把时间戳对齐到周期起点（UTC）。与归档模块保持同一口径。"""
+    """把时间戳对齐到周期起点（UTC）。
+
+    与归档模块 `app/sources/futures_klines.py::period_start` 保持同一口径：
+    1w 按周一（ISO 周）、1M 按月初、1y 按年初、3d 按 epoch 三日桶，
+    其余按固定步长向下取整。两处必须一致，否则完整性检测会把
+    归档数据全部误判成"时间戳异常"。
+    """
     if interval == "1M":
         d = datetime.fromtimestamp(ts / 1000, timezone.utc).replace(day=1, hour=0, minute=0,
                                                                     second=0, microsecond=0)
@@ -32,6 +38,11 @@ def period_start(ts: int, interval: str) -> int:
         d = datetime.fromtimestamp(ts / 1000, timezone.utc).replace(month=1, day=1,
                                                                     hour=0, minute=0,
                                                                     second=0, microsecond=0)
+        return int(d.timestamp() * 1000)
+    if interval == "1w":
+        d = datetime.fromtimestamp(ts / 1000, timezone.utc)
+        d = d - timedelta(days=d.weekday())
+        d = d.replace(hour=0, minute=0, second=0, microsecond=0)
         return int(d.timestamp() * 1000)
     step = INTERVAL_MS.get(interval, 60_000)
     return ts // step * step
@@ -49,6 +60,9 @@ def expected_next(ts: int, interval: str) -> int:
                                                                     hour=0, minute=0,
                                                                     second=0, microsecond=0)
         return int(d.replace(year=d.year + 1).timestamp() * 1000)
+    if interval == "1w":
+        # 周一为周起点：无论传入的是周内哪一天，都落到下一个周一。
+        return period_start(ts, interval) + INTERVAL_MS["1w"]
     return ts + INTERVAL_MS.get(interval, 60_000)
 
 
@@ -77,13 +91,17 @@ class IntegrityReport:
 
     @property
     def complete(self) -> bool:
-        return (not self.has_gap and not self.duplicates and not self.out_of_order
-                and not self.bad_timestamps and not self.bad_ohlc)
+        # 一根数据都没有不算"完整"——那是没有数据，不是数据没问题。
+        return (self.count > 0 and not self.has_gap and not self.duplicates
+                and not self.out_of_order and not self.bad_timestamps
+                and not self.bad_ohlc)
 
     @property
     def completeness(self) -> float:
         """完整率：实际根数 / 期望根数，范围 [0, 1]。"""
         expected = self.count + self.missing_count
+        if not self.count:
+            return 0.0
         return round(self.count / expected, 4) if expected else 1.0
 
     def to_dict(self) -> dict:
@@ -191,14 +209,20 @@ def analyze(symbol: str, interval: str, bars: Sequence[Sequence], *,
         report.last_closed_ts = last
 
     # 缺口检测：只在覆盖区间内检查；上市前不算缺口。
+    #
+    # 注意：末根未收盘不影响缺口判断——缺口指的是"两根已存在 K 线之间"
+    # 少了若干根已收盘 K 线，那段区间无论末根是否收盘都是真缺口。
+    # 末根自身未收盘由 open_bars / last_closed_ts 单独表达。
     scan_from = max(ts_list[0], listing_ts or 0)
-    scan_to = report.last_closed_ts or ts_list[0]
     for a, b in zip(ts_list, ts_list[1:]):
-        if b <= scan_to and a >= scan_from:
-            cursor = expected_next(a, interval)
-            while cursor < b:
-                report.gaps.append((cursor, min(b, expected_next(cursor, interval))))
-                cursor = expected_next(cursor, interval)
+        if b <= scan_from:
+            continue
+        # 起点取「上一根之后」与「覆盖起点」的较大者：上市时间落在缺口中间时，
+        # 只统计上市之后的部分。
+        cursor = max(expected_next(a, interval), scan_from)
+        while cursor < b:
+            report.gaps.append((cursor, min(b, expected_next(cursor, interval))))
+            cursor = expected_next(cursor, interval)
 
     # 合并相邻缺口区间，减少任务队列噪音。
     merged: list[tuple[int, int]] = []
@@ -208,8 +232,9 @@ def analyze(symbol: str, interval: str, bars: Sequence[Sequence], *,
         else:
             merged.append((start, end))
     report.gaps = merged
+    # 缺失根数 = 合并区间覆盖的周期数（区间右端是"下一根"的开盘点，不计入）。
     report.missing_count = sum(
-        (expected_next(s, interval) - s) // step for s, _ in merged
+        max(0, (end - start) // step) for start, end in merged
     ) if merged else 0
 
     notes = []
