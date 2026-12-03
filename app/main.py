@@ -78,6 +78,10 @@ BINANCE_FAPI = "https://fapi.binance.com"
 BINANCE_VISION = "https://data-api.binance.vision"
 KLINE_CACHE_TTL = 30
 KLINE_STALE_TTL = 900
+# 本地优先命中后的尾部增量同步节流（秒）。
+# 前端图表按秒级轮询 K 线；不节流会把币安请求权重打满，
+# 节流后同一标的同一周期最多 20 秒同步一次尾部。
+KLINE_SYNC_INTERVAL_S = 20
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"}
 
 
@@ -706,8 +710,9 @@ async def _local_contract_bars(symbol: str, interval: str, limit: int) -> list:
     step = INTERVAL_MS.get(interval, 60_000)
     now_ms = int(time.time() * 1000)
     newest = max(rows)
-    # 最新一根必须落在当前或紧邻上一个周期；长期离线后不继续用旧数据兜底。
-    if newest + 2 * step < now_ms:
+    # 最新一根必须是当前周期或紧邻上一个周期；同步失败导致本地数据过期时
+    # 不再拿旧数据兜底，回落到上游取数。
+    if newest + step < now_ms:
         return []
     return [rows[ts] for ts in sorted(rows)]
 
@@ -715,7 +720,7 @@ async def _local_contract_bars(symbol: str, interval: str, limit: int) -> list:
 def _schedule_local_sync(symbol: str, interval: str, rows: list) -> None:
     """本地优先命中后：后台增量同步尾部 + 对本地数据做缺口检测入队。
 
-    不阻塞响应；重复调用由事件循环里的任务去重（同一 key 已有在跑的任务就跳过）。
+    不阻塞响应；按 (symbol, interval) 节流，避免前端高频轮询把币安请求权重打满。
     """
     engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
     if engine is None:
@@ -727,6 +732,14 @@ def _schedule_local_sync(symbol: str, interval: str, rows: list) -> None:
         pending = app.state.kline_sync_tasks = {}
     if key in pending and not pending[key].done():
         return
+    # 节流：同一标的同一周期在窗口内只同步一次尾部。
+    last = getattr(app.state, "kline_sync_at", None)
+    if last is None:
+        last = app.state.kline_sync_at = {}
+    now = time.monotonic()
+    if now - last.get(key, 0.0) < KLINE_SYNC_INTERVAL_S:
+        return
+    last[key] = now
 
     async def sync() -> None:
         try:
