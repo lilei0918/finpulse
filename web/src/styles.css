@@ -556,13 +556,15 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-stats .cs-item em.up { color: var(--up-red); }
 .chart-stats .cs-item em.down { color: var(--down-green); }
 .chart-info { flex: none; padding: 2px 8px; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: var(--text-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chart-indicators { flex: none; height: 24px; display: flex; align-items: center; gap: 3px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.chart-indicators { flex: none; height: 22px; display: flex; align-items: center; gap: 3px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .chart-indicators .ci-label { font-size: var(--text-2xs); color: var(--dim); margin-right: 2px; }
-.chart-indicators button { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 3px; padding: 1px 4px; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.2; }
-.chart-indicators button.on { border-color: var(--line-2); background: var(--panel-2); color: var(--text-2); }
-.chart-indicators button.ci-log.on { color: var(--accent); border-color: rgba(var(--accent-rgb),.38); background: rgba(var(--accent-rgb),.08); }
+.chart-indicators button { border: 0; background: transparent; color: var(--dim); border-radius: 3px; padding: 1px 4px; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.2; }
+.chart-indicators button:hover { color: var(--text-2); background: var(--panel-2); }
+.chart-indicators button.ci-log { color: var(--muted); }
+.chart-indicators button.ci-log.on { color: var(--accent); }
 .chart-indicators .ci-hint { margin-left: auto; font-size: var(--text-2xs); color: var(--dim); }
-.chart-ohlc { position: absolute; z-index: 6; top: 80px; left: 8px; max-width: calc(100% - 16px); pointer-events: none; padding: 4px 6px; border: 1px solid rgba(120,140,170,.22); border-radius: 5px; background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(3px); box-shadow: 0 4px 14px rgba(0,0,0,.08); font-family: var(--mono); font-size: var(--text-xs); line-height: 1.35; }
+/* 光标 K 线读数：贴在图表区左上角，纯文字、无卡片、无阴影，避免遮挡蜡烛又抢视线。 */
+.chart-ohlc { position: absolute; z-index: 6; top: 4px; left: 8px; max-width: calc(100% - 16px); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; padding: 0; border: 0; background: none; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.4; text-shadow: 0 1px 2px var(--bg), 0 0 5px var(--bg); }
 .ohlc-head { display: flex; align-items: baseline; gap: 6px; color: var(--muted); white-space: nowrap; }
 .ohlc-head b { color: var(--text-2); font-family: var(--ui); font-size: var(--text-2xs); }
 .ohlc-head em { font-style: normal; font-weight: 700; }
@@ -572,10 +574,10 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-ohlc .up { color: var(--up-red); }
 .chart-ohlc .down { color: var(--down-green); }
 .chart-sym { font-size: var(--text-lg); font-weight: 600; }
-.chart-note { width: auto; flex: 0 0 auto; max-width: min(520px, 55vw); overflow: hidden; text-overflow: clip; white-space: nowrap; text-align: left; border: 1px dashed var(--line); border-radius: 4px; background: transparent; color: var(--muted); font-family: "LXGW WenKai", var(--ui); font-size: var(--text-md); font-weight: 700; line-height: 1.35; padding: 1px 6px; cursor: text; }
-.chart-note:not(.has) { min-width: 10em; }
-.chart-note.has { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 42%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
-.chart-note:hover { border-color: var(--amber); color: var(--amber); }
+.chart-note { width: auto; flex: 0 0 auto; max-width: min(360px, 45vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; border-radius: 3px; background: transparent; color: var(--dim); font-family: "LXGW WenKai", var(--ui); font-size: var(--text-md); font-weight: 700; line-height: 1.35; padding: 0 2px; cursor: text; }
+.chart-note:not(.has) { font-family: var(--ui); font-size: inherit; font-weight: 400; }
+.chart-note.has { color: var(--amber); }
+.chart-note:hover { color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, transparent); }
 .chart-note-input { width: auto; flex: 0 0 auto; max-width: min(520px, 55vw); border: 1px solid var(--amber); border-radius: 4px; background: var(--bg); color: var(--amber); font-family: "LXGW WenKai", var(--ui); font-size: var(--text-md); font-weight: 700; line-height: 1.35; padding: 1px 6px; outline: none; }
 .intervals { display: flex; gap: 1px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
 .intervals button { border: 0; background: transparent; color: var(--muted); padding: 2px 5px; font-size: var(--text-2xs); }
@@ -583,7 +585,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .interval-select { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text-2); font-family: var(--mono); font-size: var(--text-sm); padding: 2px 4px; outline: none; }
 .chart-grid .chart-toolbar { gap: 5px; padding: 0 6px; }
 .chart-grid .chart-info { font-size: var(--text-2xs); }
-.chart-grid .chart-ohlc { top: 80px; }
+.chart-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chart-host { flex: 1; min-height: 0; }
 .chart-source { border: 1px solid color-mix(in srgb, var(--amber) 42%, transparent); color: var(--amber); border-radius: 4px; padding: 1px 5px; font-size: var(--text-2xs); white-space: nowrap; }
 .chart-load, .chart-error { margin-left: auto; font-size: var(--text-2xs); color: var(--muted); display: flex; gap: 3px; align-items: center; }
@@ -686,27 +688,37 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-grid.single-chart { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
 .single-chart .chart-slot:not(.active) { display: none; }
 .chart-slot.active { border-color: var(--blue); box-shadow: none; }
-/* 图卡头部：主信息 / 上下文 / 操作三组。四图固定两行、单图一行，不再随机折行。 */
-.quote-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; user-select: none; }
-.qh-main { order: 1; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+/* 图卡头部只保留两行：第一行身份/价格/操作，第二行低调的状态与读数。
+   来源、时段、健康度、备注、指标读数都收进第二行；不再用彩色边框芯片和第三条状态栏。 */
+.quote-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 4px 8px 2px; border-bottom: 1px solid var(--line); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; user-select: none; }
+.qh-main { order: 1; flex: 1 1 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .qh-id { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
 .qh-id .chart-sym { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qh-price { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .qh-price > span { white-space: nowrap; }
-.qh-meta { order: 3; flex: 1 0 100%; display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
-.qh-meta .market-state { overflow: hidden; text-overflow: ellipsis; }
 .qh-actions { order: 2; display: flex; align-items: center; gap: 5px; margin-left: auto; flex: none; }
 .qh-actions .chart-menu-buttons { margin-left: 0; }
-.single-chart .quote-head .qh-meta { order: 2; flex: 0 1 auto; margin-left: 12px; }
-.single-chart .quote-head .qh-actions { order: 3; }
+.qh-sub { order: 3; flex: 1 0 100%; display: flex; align-items: center; gap: 0 9px; min-width: 0; min-height: 16px; color: var(--muted); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qh-sub > * { flex: none; min-width: 0; }
+.qh-sub time { opacity: .72; }
+.qh-sub strong, .qh-sub .archive-status { color: var(--amber); font-weight: 500; }
+.qh-sub-end { margin-left: auto; display: flex; align-items: center; gap: 9px; }
+.qh-sub .cs-item { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; }
+.qh-sub .cs-item i { font-style: normal; color: var(--dim); font-size: var(--text-2xs); }
+.qh-sub .cs-item em { font-style: normal; color: var(--text-2); font-size: var(--text-2xs); font-weight: 600; }
+.qh-sub .cs-item em.up { color: var(--up-red); }
+.qh-sub .cs-item em.down { color: var(--down-green); }
 .quote-head small { color: var(--muted); }
 .quote-price { color: var(--text); font-size: var(--text-xl); }
-.quote-source, .market-state { font-family: var(--ui); font-size: var(--text-2xs); line-height: 1.35; padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; white-space: nowrap; }
-.quote-source { color: var(--blue); border-color: rgba(var(--blue-rgb),.3); background: rgba(var(--blue-rgb),.07); }
-.market-state { color: var(--muted); }
-.market-state.open { color: var(--accent); border-color: rgba(var(--accent-rgb),.35); background: rgba(var(--accent-rgb),.07); }
+.quote-source, .market-state, .quote-premium { font-family: var(--ui); font-size: inherit; line-height: 1.2; padding: 0; border: 0; border-radius: 0; background: none; white-space: nowrap; }
+.quote-source { color: var(--blue); opacity: .9; }
+.market-state { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
+.market-state::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.market-state.open { color: var(--accent); }
 .market-state.closed { color: var(--dim); }
-.quote-premium { font-size: var(--text-2xs); padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; cursor: help; white-space: nowrap; }
+.quote-premium { color: var(--muted); cursor: help; }
+.quote-premium.up { color: var(--up-red); }
+.quote-premium.down { color: var(--down-green); }
 .chart-menu-buttons { display: flex; align-items: center; gap: 3px; margin-left: auto; }
 .chart-menu-buttons button { font-family: var(--ui); }
 .chart-trade-btns { display: flex; gap: 3px; }
@@ -714,20 +726,15 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-trade-btns .mini.long { background: rgba(var(--up-rgb),.15); color: var(--up); border-color: rgba(var(--up-rgb),.35); }
 .chart-trade-btns .mini.short { background: rgba(var(--down-rgb),.15); color: var(--down); border-color: rgba(var(--down-rgb),.35); }
 .chart-trade-btns .mini:hover { filter: brightness(1.15); }
-.chart-status { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px 7px; min-height: 15px; padding: 1px 8px; color: var(--muted); font: var(--text-xs) var(--mono); overflow: hidden; }
-.chart-status > * { flex: none; min-width: 0; }
-.chart-status .chart-note { flex: 0 1 auto; max-width: 140px; }
-.single-chart .chart-status .chart-note { max-width: 300px; }
+/* 四图空间有限：只留状态事实，隐藏可推断的指标读数。 */
 .chart-grid:not(.single-chart) .chart-metric, .chart-grid:not(.single-chart) .archive-status { display: none; }
-.chart-status time { opacity: .78; }
-.chart-status strong, .chart-status .archive-status { color: var(--amber); }
 .chart-position-summary {
   margin-left: auto; padding: 1px 6px; border-radius: 3px;
   background: rgba(var(--accent-rgb),.10); color: var(--accent);
   font-size: var(--text-2xs); white-space: nowrap;
 }
+.qh-sub-end .chart-position-summary { margin-left: 0; }
 .chart-details { height: auto; min-height: 26px; flex-wrap: wrap; padding-block: 4px; }
-.chart-grid .chart-ohlc { top: auto; bottom: 30px; }
 .focus-mode .live-news, .focus-mode .clock-row, .focus-mode .spot-ticker { display: none; }
 .focus-mode .toolbar-right { grid-column: 3; }
 .live.on { color: var(--status-ok); border-color: color-mix(in srgb, var(--status-ok) 45%, transparent); }
@@ -766,7 +773,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; }
   .toolbar .spot-ticker { display: none; }
   .watch-side .live-news { min-height: 90px; }
-  .quote-head { gap: 3px 5px; padding: 4px; }
+  .quote-head { gap: 0 5px; padding: 4px 4px 2px; }
 }
 .quote-warning { display: block; font: var(--text-2xs) var(--ui); color: var(--amber); }
 .quote-list .wl-row.offline { opacity: .82; filter: none; }
@@ -895,16 +902,13 @@ html[data-motion=off] [data-tip]:focus-visible::after { animation: none; }
 .kline-health {
   position: relative;
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 1px 6px; border-radius: 3px;
-  border: 1px solid var(--line); background: transparent;
-  color: var(--muted); font: var(--text-2xs) var(--mono); white-space: nowrap;
+  padding: 0; border: 0; background: transparent;
+  color: var(--dim); font: inherit; white-space: nowrap;
   cursor: default;
 }
 .kline-health em { font-style: normal; }
-.kline-health[data-kline-health="ok"] { color: var(--muted); }
-.kline-health[data-kline-health="partial"] {
-  color: var(--amber); border-color: color-mix(in srgb, var(--amber) 42%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent);
-}
+.kline-health[data-kline-health="ok"] { color: var(--dim); }
+.kline-health[data-kline-health="partial"] { color: var(--amber); }
 .kline-health[data-kline-health="unknown"] { opacity: .6; }
 .kline-health-pop {
   display: none;

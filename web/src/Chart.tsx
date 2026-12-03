@@ -809,9 +809,27 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
             <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
           </div>
         </div>
-        <div className="qh-meta">
+        <div className="qh-actions">
+          <div className="chart-trade-btns">
+            <button className="mini long" data-tip="买入" aria-label="买入" onClick={() => useApp.getState().openTradingDock(item.symbol, "buy")}>B</button>
+            <button className="mini short" data-tip="卖出" aria-label="卖出" onClick={() => useApp.getState().openTradingDock(item.symbol, "sell")}>S</button>
+          </div>
+          <div className="chart-menu-buttons">
+            {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
+            <button className="mini judge-btn" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}>判读</button>
+          </div>
+        </div>
+        {/* 第二行只放上下文与状态：数据源、时段、健康度、备注、指标读数。
+            一行读完，不再重复「来源芯片 + 状态栏」，也不再给每项加边框。 */}
+        <div className="qh-sub">
+          <time title={quoteTime ? new Date(quoteTime).toLocaleString("zh-CN", { hour12: false }) : "行情时间"}>
+            {quoteTime
+              ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })
+              : "—"}
+          </time>
+          {loading && <RefreshCw size={10} className="spin" aria-label="加载中" />}
           <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
-          <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} · {market.state}</span>
+          <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} {market.state}</span>
           {premium?.available && premium.premium_pct != null && (
             <span
               className={`quote-premium ${premium.premium_pct >= 0 ? "up" : "down"}`}
@@ -832,16 +850,84 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
               正股溢价 {fmtPct(premium.premium_pct)}
             </span>
           )}
-        </div>
-        <div className="qh-actions">
-          <div className="chart-trade-btns">
-            <button className="mini long" data-tip="买入" aria-label="买入" onClick={() => useApp.getState().openTradingDock(item.symbol, "buy")}>B</button>
-            <button className="mini short" data-tip="卖出" aria-label="卖出" onClick={() => useApp.getState().openTradingDock(item.symbol, "sell")}>S</button>
-          </div>
-          <div className="chart-menu-buttons">
-            {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
-            <button className="mini judge-btn" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}>判读</button>
-          </div>
+          <KlineHealthBadge
+            symbol={item.symbol}
+            interval={interval}
+            market={item.source === "binance_spot" ? "spot" : "futures"}
+          />
+          {quoteStatus && <strong>{quoteStatus}</strong>}
+          {feedCache === "stale" && <strong>历史缓存</strong>}
+          {feedSource === "binance-contract-stream" && feedCache !== "stream" && <span className="archive-status">合约历史 · 等待实时流</span>}
+          {feedSource === "binance-spot" && <strong>现货备用</strong>}
+          {feedSource === "okx-swap" && <strong>OKX 备用</strong>}
+          {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
+          {noteEditing ? (
+            <input
+              className="chart-note-input"
+              autoFocus
+              value={noteDraft}
+              maxLength={60}
+              size={Math.min(48, Math.max(10, noteDraft.length + 2))}
+              aria-label="合约备注"
+              placeholder="备注"
+              style={{ fontSize: `calc(${noteSize.toFixed(2)}px * var(--font-scale))` }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onChange={(e) => setNoteDraft(e.target.value)}
+              onBlur={() => {
+                if (noteCancelRef.current) { noteCancelRef.current = false; return; }
+                onEditNote?.(item.key, noteDraft);
+                setNoteEditing(false);
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") {
+                  noteCancelRef.current = true;
+                  setNoteEditing(false);
+                }
+              }}
+            />
+          ) : (
+            <button
+              className={`chart-note ${note ? "has" : ""}`}
+              style={note ? { fontSize: `calc(${noteSize.toFixed(2)}px * var(--font-scale))` } : undefined}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!onEditNote) return;
+                noteCancelRef.current = false;
+                setNoteDraft(note || "");
+                setNoteEditing(true);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              title={note ? `${note}（点击编辑）` : "点击添加该合约的备注提醒"}
+            >
+              {note || "＋备注"}
+            </button>
+          )}
+          <span className="qh-sub-end">
+            {positionSummary && <span className="chart-position-summary" title="模拟持仓">{positionSummary}</span>}
+            {statusMetrics?.rvol != null && (
+              <span className={`cs-item chart-metric ${statusMetrics.rvol >= 2 ? "up" : ""}`} title="相对成交量（20周期）">
+                <i>RVOL20</i><em>{statusMetrics.rvol.toFixed(2)}</em>
+              </span>
+            )}
+            {statusMetrics?.atr != null && (
+              <span className="cs-item chart-metric" title="真实波幅（14周期）">
+                <i>ATR14</i><em>{fmtPrice(statusMetrics.atr)}</em>
+              </span>
+            )}
+            {funding != null && fundingText !== "—" && (
+              <span className={`cs-item chart-metric ${funding > 0 ? "up" : "down"}`} title="资金费率">
+                <i>Funding</i><em>{fundingText}</em>
+              </span>
+            )}
+            {statusMetrics?.premium != null && (
+              <span className={`cs-item chart-metric ${statusMetrics.premium >= 0 ? "up" : "down"}`} title="合约标记价格溢价">
+                <i>Premium</i><em>{`${(statusMetrics.premium * 100).toFixed(3)}%`}</em>
+              </span>
+            )}
+          </span>
         </div>
       </div>
       {menu === "指标" && <div className="chart-indicators">
@@ -882,107 +968,26 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>
         {onAlert && <button className="mini" onClick={() => onAlert(item.key)}>设提醒</button>}
       </div>}
-      <div className="chart-status">
-        {loading && <RefreshCw size={11} className="spin" aria-label="加载中" />}
-        <time>{quoteTime ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false }) : ""}</time>
-        {noteEditing ? (
-          <input
-            className="chart-note-input"
-            autoFocus
-            value={noteDraft}
-            maxLength={60}
-            size={Math.min(48, Math.max(10, noteDraft.length + 2))}
-            aria-label="合约备注"
-            style={{ fontSize: `calc(${noteSize.toFixed(2)}px * var(--font-scale))` }}
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onChange={(e) => setNoteDraft(e.target.value)}
-            onBlur={() => {
-              if (noteCancelRef.current) { noteCancelRef.current = false; return; }
-              onEditNote?.(item.key, noteDraft);
-              setNoteEditing(false);
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") {
-                noteCancelRef.current = true;
-                setNoteEditing(false);
-              }
-            }}
-          />
-        ) : (
-          <button
-            className={`chart-note ${note ? "has" : ""}`}
-            style={{ fontSize: `calc(${noteSize.toFixed(2)}px * var(--font-scale))` }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!onEditNote) return;
-              noteCancelRef.current = false;
-              setNoteDraft(note || "");
-              setNoteEditing(true);
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            title={note ? `${note}（点击编辑）` : "点击添加该合约的备注提醒"}
-          >
-            {note || "点击添加备注"}
-          </button>
-        )}
-        {quoteStatus && <strong>{quoteStatus}</strong>}
-        {feedCache === "stale" && <strong>历史缓存</strong>}
-        {feedSource === "binance-contract-stream" && <span className={feedCache === "stream" ? "" : "archive-status"}>{feedCache === "stream" ? "合约归档 + 实时流" : "合约历史 · 等待实时流"}</span>}
-        {feedSource === "binance-local" && <span>本地库 · 增量同步</span>}
-        {feedSource === "binance-spot-local" && <span>现货本地库 · 增量同步</span>}
-        {feedSource === "binance-spot" && <strong>现货备用</strong>}
-        {feedSource === "okx-swap" && <strong>OKX 备用</strong>}
-        {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
-        {feedSource === "cn-tencent" && <strong>腾讯 A股</strong>}
-        {feedSource === "global-yahoo" && <strong>Yahoo 股票</strong>}
-        <KlineHealthBadge
-          symbol={item.symbol}
-          interval={interval}
-          market={item.source === "binance_spot" ? "spot" : "futures"}
-        />
-        {positionSummary && <span className="chart-position-summary" title="模拟持仓">{positionSummary}</span>}
-        {statusMetrics?.rvol != null && (
-          <span className={`cs-item chart-metric ${statusMetrics.rvol >= 2 ? "up" : ""}`} title="相对成交量（20周期）">
-            <i>RVOL20</i><em>{statusMetrics.rvol.toFixed(2)}</em>
-          </span>
-        )}
-        {statusMetrics?.atr != null && (
-          <span className="cs-item chart-metric" title="真实波幅（14周期）">
-            <i>ATR14</i><em>{fmtPrice(statusMetrics.atr)}</em>
-          </span>
-        )}
-        {funding != null && fundingText !== "—" && (
-          <span className={`cs-item chart-metric ${funding > 0 ? "up" : funding < 0 ? "down" : ""}`} title="资金费率">
-            <i>Funding</i><em>{fundingText}</em>
-          </span>
-        )}
-        {statusMetrics?.premium != null && (
-          <span className={`cs-item chart-metric ${statusMetrics.premium >= 0 ? "up" : "down"}`} title="合约标记价格溢价">
-            <i>Premium</i><em>{`${(statusMetrics.premium * 100).toFixed(3)}%`}</em>
-          </span>
+      {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}>重试</button></div>}
+      <div className="chart-body">
+        <div className="chart-host" ref={host} style={height ? { height } : undefined} />
+        {shown && hovered && (
+          <div className="chart-ohlc" title="光标所在 K 线">
+            <div className="ohlc-head">
+              <b>光标</b>
+              <span>{candleTimeText(shown.time, interval)}</span>
+              <em className={candleClass} title="较前收涨跌幅">{changePct >= 0 ? "+" : ""}{changePct.toFixed(2)}%</em>
+            </div>
+            <div className="ohlc-row">
+              <span>O<b>{fmtPrice(shown.open)}</b></span>
+              <span>H<b>{fmtPrice(shown.high)}</b></span>
+              <span>L<b>{fmtPrice(shown.low)}</b></span>
+              {hovered.time !== latest?.time && <span>C<b className={candleClass}>{fmtPrice(shown.close)}</b></span>}
+              <span>Vol<b>{fmtCompact(shown.volume)}</b></span>
+            </div>
+          </div>
         )}
       </div>
-      {shown && hovered && (
-        <div className="chart-ohlc" title={hovered ? "光标所在 K 线" : "最新 K 线"}>
-          <div className="ohlc-head">
-            <b>{hovered ? "光标" : "最新"}</b>
-            <span>{candleTimeText(shown.time, interval)}</span>
-            <em className={candleClass} title="较前收涨跌幅">{changePct >= 0 ? "+" : ""}{changePct.toFixed(2)}%</em>
-          </div>
-          <div className="ohlc-row">
-            <span>O<b>{fmtPrice(shown.open)}</b></span>
-            <span>H<b>{fmtPrice(shown.high)}</b></span>
-            <span>L<b>{fmtPrice(shown.low)}</b></span>
-            {hovered && hovered.time !== latest?.time && <span>C<b className={candleClass}>{fmtPrice(shown.close)}</b></span>}
-            <span>Vol<b>{fmtCompact(shown.volume)}</b></span>
-          </div>
-        </div>
-      )}
-      {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}>重试</button></div>}
-      <div className="chart-host" ref={host} style={height ? { height } : undefined} />
       {pickerOpen && (
         <IndicatorPicker
           config={indicatorConfig}
