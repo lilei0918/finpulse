@@ -275,7 +275,42 @@ export const SESSION_LABEL: Record<string, string> = {
   overnight: "夜盘",
   closed: "休市",
   "24x7": "24h",
+  unknown: "未知",
 };
+
+/**
+ * 交易时段枚举。
+ *
+ * 与后端 `app/models.py` 的 `SESSION_*` 常量、`app/market_sessions.py` 的返回值
+ * **逐字一致**——两处各写一份映射表迟早漂移，因此前端不再做值转换。
+ */
+export type SessionCode = "24x7" | "pre" | "regular" | "post" | "overnight" | "closed" | "unknown";
+
+/** `GET /api/market-sessions` 的单行：一个市场的时段判定结果。 */
+export interface MarketSessionRow {
+  market: "crypto" | "us" | "cn" | "hk";
+  label: string;
+  session: SessionCode;
+  /** 下一个时段边界的绝对 epoch ms；null = 无边界（24x7）或无法判定。 */
+  next_change_ts: number | null;
+  /** IANA 时区名，前端格式化时间用。 */
+  timezone: string;
+  /** 判定依据来源：binance / rules:us_equity / rules:a_share / rules:hk_equity。 */
+  source: string;
+  /** derived = 规则推算（不含节假日日历）；unknown = 无法判定。 */
+  quality: "derived" | "unknown";
+  /** 该行判定所依据规则的覆盖起点；24x7 市场没有规则表，为 null。 */
+  coverage_start: number | null;
+  detail: string | null;
+}
+
+/** `GET /api/market-sessions` 的响应体。 */
+export interface MarketSessionsPayload {
+  /** 服务端毫秒时间戳，前端用它校正时钟偏移。 */
+  server_ts: number;
+  coverage_start: number;
+  items: MarketSessionRow[];
+}
 
 export type JudgeDirection = "long" | "short" | "neutral" | "info";
 

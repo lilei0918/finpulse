@@ -13,6 +13,7 @@ import {
   deleteAlert,
   fetchAlerts,
   fetchHealth,
+  fetchMarketSessions,
   fetchPaperAccount,
   fetchPaperOrders,
   fetchPaperPositions,
@@ -28,7 +29,7 @@ import {
 } from "./api";
 import { readUiPrefs } from "./prefs";
 import { STORAGE_KEYS, readJson, writeJson } from "./storage";
-import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem, CryptoMode, HealthPayload, PaperAccount, PaperOrder, PaperPosition } from "./types";
+import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem, CryptoMode, HealthPayload, PaperAccount, PaperOrder, PaperPosition, MarketSessionRow } from "./types";
 
 export const WATCH_GROUP_ORDER = [
   "加密货币·主流",
@@ -76,6 +77,17 @@ interface AppState {
   quoteClock: number;
   sortEveryMs: number;
   sortFrozen: boolean;
+  /**
+   * 命令面板打开时冻结行情渲染：`applySnapshot` 只写 `pendingSnapshot`，不 `setState`。
+   *
+   * 与 `sortFrozen`（冻结列表排序，鼠标悬停时用）**不是一回事**：前者冻结整条
+   * 行情更新链路，后者只冻结一次排序结果。
+   */
+  snapshotPaused: boolean;
+  /** 各市场时段（`/api/market-sessions`），30 秒轮询；失败时保留上一次结果。 */
+  marketSessions: MarketSessionRow[] | null;
+  /** 最近一次 `/api/market-sessions` 的 `server_ts`，供顶栏校正时钟偏移。 */
+  marketSessionsTs: number;
   watchKeys: string[];
   futuKeys: string[];
   order: string[];
@@ -122,6 +134,8 @@ interface AppState {
   setManualOrder: (order: string[]) => void;
   setSortEveryMs: (ms: number) => void;
   setSortFrozen: (frozen: boolean) => void;
+  setSnapshotPaused: (paused: boolean) => void;
+  refreshMarketSessions: () => Promise<void>;
   setSettingsOpen: (open: boolean) => void;
   setAlertOpen: (open: boolean) => void;
   setAlertsOpen: (open: boolean) => void;
@@ -189,6 +203,64 @@ function fiveMinuteChanges(snapshot: Snapshot): Record<string, number> {
   return changes;
 }
 
+/**
+ * 在下一帧把 `pendingSnapshot` 应用进 store（一帧内多次快照自动合并）。
+ *
+ * 冻结期间（`snapshotPaused`）不排帧；解冻时由 `setSnapshotPaused(false)`
+ * 调一次 `scheduleFlush()` 把最新一帧补上，不补放历史帧。
+ */
+function flushPendingSnapshot(): void {
+  const next = pendingSnapshot;
+  pendingSnapshot = null;
+  snapshotTimer = undefined;
+  if (!next) return;
+  const current = useApp.getState();
+  const incoming = next.ticks || {};
+  const merged = mergeTicks(current.ticks, current.tickQuality, incoming);
+  const ticks = merged.ticks;
+  const tickQuality = merged.quality;
+  const changed = merged.changed;
+  const sources = mergeSources(current.sources, next.sources || {});
+  const incomingMode = next.crypto_mode;
+  const modeChanged = !!incomingMode && (
+    incomingMode.mode !== current.cryptoMode.mode
+    || incomingMode.active !== current.cryptoMode.active
+    || incomingMode.reason !== current.cryptoMode.reason
+  );
+  const cryptoMode = modeChanged ? incomingMode! : current.cryptoMode;
+
+  const fromServer: Record<string, number> = {};
+  for (const [key, tick] of Object.entries(incoming)) {
+    const value = (tick as any).extra?.change_5m;
+    if (value != null && Number.isFinite(Number(value))) fromServer[key] = Number(value);
+  }
+  const fiveMinute = { ...fiveMinuteChanges(next), ...fromServer };
+  const now = Date.now();
+  let quoteClock = current.quoteClock;
+  let turnover = current.turnover;
+  if (!current.sortFrozen && now - lastSortAt >= current.sortEveryMs) {
+    quoteClock += 1;
+    lastSortAt = now;
+    const snapshotTurnover: Record<string, number> = {};
+    for (const [key, tick] of Object.entries(ticks)) {
+      const v = tick?.extra?.turnover;
+      if (v != null) snapshotTurnover[key] = Number(v);
+    }
+    turnover = snapshotTurnover;
+  }
+  markSnapshot(Number(next.server_ts || 0), Object.keys(incoming).length, changed);
+  if (changed || tickQuality !== current.tickQuality || sources !== current.sources
+    || modeChanged || quoteClock !== current.quoteClock || turnover !== current.turnover) {
+    useApp.setState({ ticks, tickQuality, fiveMinute, sources, cryptoMode, quoteClock, turnover });
+  }
+}
+
+/** 排一帧；`snapshotTimer` 去重，保证一个 rAF 内最多应用一次。 */
+function scheduleFlush(): void {
+  if (snapshotTimer) return;
+  snapshotTimer = window.requestAnimationFrame(flushPendingSnapshot);
+}
+
 export const useApp = create<AppState>((set, get) => ({
   meta: null,
   ticks: {},
@@ -203,6 +275,9 @@ export const useApp = create<AppState>((set, get) => ({
   quoteClock: 0,
   sortEveryMs: 4000,
   sortFrozen: false,
+  snapshotPaused: false,
+  marketSessions: null,
+  marketSessionsTs: 0,
   order: [],
   manual: readManual().length > 0,
   tab: initialUi.tab,
@@ -242,6 +317,7 @@ export const useApp = create<AppState>((set, get) => ({
     let closed = false;
     let retry: number | undefined;
     let healthTimer: number | undefined;
+    let sessionsTimer: number | undefined;
     const pollHealth = async () => {
       try {
         const payload = await fetchHealth();
@@ -310,10 +386,14 @@ export const useApp = create<AppState>((set, get) => ({
     get().reloadWatchlist();
     pollHealth();
     healthTimer = window.setInterval(pollHealth, 5000);
+    // 市场时段：30 秒轮询一次（时段边界最小粒度是分钟），失败保留上一次结果。
+    void get().refreshMarketSessions();
+    sessionsTimer = window.setInterval(() => { void get().refreshMarketSessions(); }, 30_000);
     return () => {
       closed = true;
       if (retry) window.clearTimeout(retry);
       if (healthTimer) window.clearInterval(healthTimer);
+      if (sessionsTimer) window.clearInterval(sessionsTimer);
       if (snapshotTimer) window.cancelAnimationFrame(snapshotTimer);
       snapshotTimer = undefined;
       pendingSnapshot = null;
@@ -349,53 +429,10 @@ export const useApp = create<AppState>((set, get) => ({
 
   applySnapshot: (snap) => {
     pendingSnapshot = snap;
-    if (snapshotTimer) return;
-    snapshotTimer = window.requestAnimationFrame(() => {
-      const next = pendingSnapshot;
-      pendingSnapshot = null;
-      snapshotTimer = undefined;
-      if (next) {
-        const current = useApp.getState();
-        const incoming = next.ticks || {};
-        const merged = mergeTicks(current.ticks, current.tickQuality, incoming);
-        const ticks = merged.ticks;
-        const tickQuality = merged.quality;
-        const changed = merged.changed;
-        const sources = mergeSources(current.sources, next.sources || {});
-        const incomingMode = next.crypto_mode;
-        const modeChanged = !!incomingMode && (
-          incomingMode.mode !== current.cryptoMode.mode
-          || incomingMode.active !== current.cryptoMode.active
-          || incomingMode.reason !== current.cryptoMode.reason
-        );
-        const cryptoMode = modeChanged ? incomingMode! : current.cryptoMode;
-
-        const fromServer: Record<string, number> = {};
-        for (const [key, tick] of Object.entries(incoming)) {
-          const value = (tick as any).extra?.change_5m;
-          if (value != null && Number.isFinite(Number(value))) fromServer[key] = Number(value);
-        }
-        const fiveMinute = { ...fiveMinuteChanges(next), ...fromServer };
-        const now = Date.now();
-        let quoteClock = current.quoteClock;
-        let turnover = current.turnover;
-        if (!current.sortFrozen && now - lastSortAt >= current.sortEveryMs) {
-          quoteClock += 1;
-          lastSortAt = now;
-          const next: Record<string, number> = {};
-          for (const [key, tick] of Object.entries(ticks)) {
-            const v = tick?.extra?.turnover;
-            if (v != null) next[key] = Number(v);
-          }
-          turnover = next;
-        }
-        markSnapshot(Number(next.server_ts || 0), Object.keys(incoming).length, changed);
-        if (changed || tickQuality !== current.tickQuality || sources !== current.sources
-          || modeChanged || quoteClock !== current.quoteClock || turnover !== current.turnover) {
-          useApp.setState({ ticks, tickQuality, fiveMinute, sources, cryptoMode, quoteClock, turnover });
-        }
-      }
-    });
+    // 冻结期（命令面板打开）：只留最新一帧，不排 rAF、不 setState，
+    // 于是 ticks / quoteClock / turnover 全部不变，列表不会每秒跳动。
+    if (get().snapshotPaused) return;
+    scheduleFlush();
   },
 
   setTab: (tab) => set({ tab }),
@@ -420,6 +457,23 @@ export const useApp = create<AppState>((set, get) => ({
     set({ sortEveryMs: value });
   },
   setSortFrozen: (sortFrozen) => set({ sortFrozen }),
+  setSnapshotPaused: (snapshotPaused) => {
+    set({ snapshotPaused });
+    // 解冻：把冻结期间留下的最新一帧补上（一次 rAF 合并，不补放历史帧）。
+    if (!snapshotPaused && pendingSnapshot) scheduleFlush();
+  },
+  refreshMarketSessions: async () => {
+    try {
+      const payload = await fetchMarketSessions();
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      set({
+        marketSessions: items,
+        marketSessionsTs: Number(payload.server_ts) || Date.now(),
+      });
+    } catch {
+      /* 后端不可用时保留上一次结果，不把时段清空成 unknown */
+    }
+  },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setAlertOpen: (alertOpen) => set({ alertOpen }),
   setAlertsOpen: (alertsOpen) => set({ alertsOpen }),

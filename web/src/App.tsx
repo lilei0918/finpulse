@@ -20,6 +20,10 @@ import { EmptyState } from "./components/EmptyState";
 import { ScannerModal } from "./components/ScannerModal";
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
+import { CommandPalette, type PaletteActionId } from "./components/CommandPalette";
+import { MoversStrip } from "./components/MoversStrip";
+import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
+import { pushRecentKey, readMarketFocusPrefs, writeMarketFocusPrefs } from "./uxPrefs";
 import { STORAGE_KEYS, readFlag, readJson, readText, writeFlag, writeJson, writeText } from "./storage";
 import { Header } from "./components/Header";
 import { infoFor, TV_SLUG } from "./info";
@@ -550,6 +554,23 @@ function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectM
   );
 }
 
+/**
+ * 市场过滤 chip：显示当前「仅 X」过滤并提供一键清除。
+ *
+ * Esc 只清过滤词、不清市场过滤，所以这个 chip 是市场过滤的唯一出口。
+ */
+function MarketFocusChip({ focus, onClear }: { focus: MarketFocus; onClear: () => void }) {
+  return (
+    <button
+      className="market-focus-chip"
+      data-tip="清除市场过滤，显示全部市场"
+      onClick={onClear}
+    >
+      仅 {bucketLabel(focus.market)} · 显示全部市场
+    </button>
+  );
+}
+
 // 标的标志：加密用币安图标 CDN（失败回退首字母色块），股票/其它用首字母色块。
 function logoHue(s: string): number {
   let h = 0;
@@ -711,13 +732,15 @@ type VirtualListRow =
   | { kind: "sub"; sub: WatchSubsection; pins: number }
   | { kind: "row"; key: string; sectionId: string };
 
-function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, showRemove = false, dragEnabled = true, motion = true }: {
+function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, scrollToBucket = null, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, showRemove = false, dragEnabled = true, motion = true }: {
   sections: WatchSection[];
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
   watchSet: Set<string>;
   favSet: Set<string>;
   notes: Record<string, string>;
   scrollRef: React.RefObject<HTMLDivElement | null>;
+  /** 市场胶囊的定位请求（`nonce` 变化即触发一次滚动，不改用户的分组视图）。 */
+  scrollToBucket?: { bucket: MarketBucket; nonce: number } | null;
   hideSectionHeaders?: boolean;
   onToggleSelect: (key: string) => void; onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void; onReorder: (from: string, to: string) => void;
@@ -803,6 +826,20 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
       setFrozen(new Map(visible.flatMap((section) => section.keys.map((k, i) => [k, i] as const))));
     }
   };
+
+  // 市场胶囊定位：用谓词找第一条属于该市场的行，滚到它。
+  // 找不到（分组被折叠 / 过滤后没有该市场标的）就不滚，也不抛错；
+  // 不展开用户折叠过的分组，也不改写 `allView`。
+  useEffect(() => {
+    if (!scrollToBucket || !meta) return;
+    const index = flatItems.findIndex((row) => {
+      if (row.kind !== "row") return false;
+      const item = meta.items[row.key];
+      return item ? bucketOf(item) === scrollToBucket.bucket : false;
+    });
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: "start" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在 nonce 变化时滚一次
+  }, [scrollToBucket?.nonce]);
 
   if (!meta) return <div className="empty">等待元数据…</div>;
   const renderRow = (k: string) => {
@@ -1354,6 +1391,12 @@ export default function App() {
   const [newsHeight, setNewsHeight] = useState(initialWorkspace.newsHeight);
   const [dockHeight, setDockHeight] = useState(initialWorkspace.dockHeight);
   const [query, setQuery] = useState("");
+  /** 市场胶囊的过滤焦点；`solo` 为 true 时持久化（Alt+点击）。 */
+  const [marketFocus, setMarketFocus] = useState<MarketFocus | null>(() => readMarketFocusPrefs().focus);
+  /** 胶囊定位请求：`nonce` 自增即触发 `GroupedList` 滚到该市场第一行。 */
+  const [scrollReq, setScrollReq] = useState<{ bucket: MarketBucket; nonce: number } | null>(null);
+  const scrollNonceRef = useRef(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [chartKeys, setChartKeys] = useState<string[]>(initialUi.chartKeys);
   const [chartInterval, setChartInterval] = useState(initialUi.chartInterval);
   const [activeChart, setActiveChart] = useState(initialUi.activeChart);
@@ -1408,9 +1451,20 @@ export default function App() {
   const [bulkGroup, setBulkGroup] = useState(DEFAULT_GROUP);
   const [toasts, setToasts] = useState<{ alert: Alert; value: number }[]>([]);
   const activeChartRef = useRef(activeChart);
+  const paletteOpenRef = useRef(paletteOpen);
   const watchScrollRef = useRef<HTMLDivElement | null>(null);
   const filterRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => { activeChartRef.current = activeChart; }, [activeChart]);
+  useEffect(() => { paletteOpenRef.current = paletteOpen; }, [paletteOpen]);
+
+  // 命令面板打开即冻结行情（applySnapshot 只留最新一帧），关闭时补上最新一帧。
+  // 冻结/恢复都放在这里而不是面板内部：面板异常卸载也不会忘记恢复。
+  useEffect(() => {
+    useApp.getState().setSnapshotPaused(paletteOpen);
+    return () => {
+      if (paletteOpen) useApp.getState().setSnapshotPaused(false);
+    };
+  }, [paletteOpen]);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
@@ -1422,6 +1476,14 @@ export default function App() {
   }, [mode, sidebarWidth, newsHeight, dockHeight, singleChart, focusMode]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      // ⌘K / Ctrl+K 必须在 INPUT 早退分支之前处理，否则在过滤框里按不出来。
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      // 面板打开时其余快捷键交给面板自己处理（↑↓ / ↵ / ⇧↵ / ⇥ / Esc）。
+      if (paletteOpenRef.current) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if (event.key === "/") {
@@ -1432,6 +1494,7 @@ export default function App() {
       } else if (event.key.toLowerCase() === "f") {
         setFocusMode((value) => !value);
       } else if (event.key === "Escape") {
+        // Esc 只清过滤词，不清 marketFocus——市场过滤的清除入口是 chip。
         setQuery("");
         setFocusMode(false);
       }
@@ -1545,6 +1608,14 @@ export default function App() {
     : tradfiKeys;
   const filtered = useMemo(() => {
     let keys = sourceKeys;
+    // 先按市场过滤，再按过滤词——两个条件叠加生效，chip 是市场过滤的唯一清除入口。
+    if (marketFocus && meta) {
+      const bucket = marketFocus.market;
+      keys = keys.filter((k) => {
+        const it = meta.items[k];
+        return it ? bucketOf(it) === bucket : false;
+      });
+    }
     if (query.trim()) {
       const q = query.trim().toLowerCase();
       keys = keys.filter((k) => {
@@ -1563,7 +1634,7 @@ export default function App() {
       });
     }
     return keys;
-  }, [sourceKeys, query, tab, manual, meta, turnover]);
+  }, [sourceKeys, query, tab, manual, meta, turnover, marketFocus]);
 
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
@@ -1852,7 +1923,68 @@ export default function App() {
   const openCard = useCallback((key: string) => {
     selectKey(key);
     setChartKeys((prev) => prev.map((k, i) => (i === activeChartRef.current ? key : k)));
+    // 命令面板的「最近」分组：去重、最多 5 个。
+    pushRecentKey(key);
   }, [selectKey]);
+
+  /**
+   * 市场胶囊：普通点击 = 会话内过滤；Alt+点击 = 只保留该市场并持久化。
+   *
+   * - 点击会切到「全部」（否则过滤落在「收藏」里容易迷路），但**不改 `allView`**，
+   *   定位靠 `GroupedList` 的谓词滚动；
+   * - 再点同一个胶囊（同样的 solo 状态）= 取消过滤；
+   * - `solo: false` 不落盘，`solo: true` 写 `uxPrefs`（下次启动仍只保留该市场）。
+   */
+  const handleMarketFocus = useCallback((market: RibbonMarket, solo: boolean) => {
+    const same = marketFocus != null && marketFocus.market === market && marketFocus.solo === solo;
+    const next: MarketFocus | null = same ? null : { market, solo };
+    setMarketFocus(next);
+    writeMarketFocusPrefs(next && next.solo ? next : null);
+    if (next) {
+      scrollNonceRef.current += 1;
+      setScrollReq({ bucket: next.market, nonce: scrollNonceRef.current });
+      setTab("all");
+    }
+  }, [marketFocus, setTab]);
+
+  const clearMarketFocus = useCallback(() => {
+    writeMarketFocusPrefs(null);
+    setMarketFocus(null);
+  }, []);
+
+  /** 面板里 ↵ / 点击行：加载到当前激活槽位，`single` 时顺带切成单图。 */
+  const pickFromPalette = useCallback((key: string, opts?: { single?: boolean }) => {
+    openCard(key);
+    if (opts?.single) setSingleChart(true);
+    setPaletteOpen(false);
+  }, [openCard]);
+
+  const runPaletteAction = useCallback((id: PaletteActionId) => {
+    setPaletteOpen(false);
+    switch (id) {
+      case "scanner":
+        setScannerOpen(true);
+        break;
+      case "alerts":
+        useApp.getState().setAlertsOpen(true);
+        break;
+      case "settings":
+        setSettingsOpen(true);
+        break;
+      case "layout":
+        setSingleChart((value) => !value);
+        break;
+      case "theme":
+        useApp.getState().setTheme(useApp.getState().theme === "light" ? readLastDark() : "light");
+        break;
+      default:
+        break;
+    }
+  }, [setSettingsOpen]);
+
+  const cycleChartSlot = useCallback(() => {
+    setActiveChart((index) => (index + 1) % 4);
+  }, []);
 
   const currentPeriod = syncPeriods ? chartInterval : slotPeriods[activeChart];
   const changeInterval = (value: string) => {
@@ -1879,7 +2011,7 @@ export default function App() {
 
   return (
     <div className={`app ${focusMode ? "focus-mode" : ""}`}>
-      <Header />
+      <Header onMarketFocus={handleMarketFocus} marketFocus={marketFocus} />
       <div className="page">
         <div className="toolbar">
           <div className="chart-controls">
@@ -1978,6 +2110,7 @@ export default function App() {
               <div className="watch-tools">
                 <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} data-tip={groups.groupView ? "切换为平铺卡片" : "切换为列表"}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
+                {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
                 <span className="dim">{favKeys.length} 个收藏 · 星标取消收藏</span>
               </div>
             )}
@@ -1991,6 +2124,7 @@ export default function App() {
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
                 <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
+                {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
                 {hiddenSymbols.size > 0 && (
                   <button onClick={() => setHiddenSymbols(new Set())} data-tip="恢复全部已隐藏的标的">恢复隐藏 {hiddenSymbols.size}</button>
                 )}
@@ -2001,6 +2135,7 @@ export default function App() {
               <div className="watch-tools">
                 <button onClick={() => setTradfiCollapsed(new Set(TRADFI_GROUPS.map((g) => `tradfi:${g.id}`)))}>全部折叠</button>
                 <button onClick={() => setTradfiCollapsed(new Set())}>全部展开</button>
+                {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
                 <span className="dim">{TRADFI_GROUPS.length} 个板块 · 双击简介可编辑</span>
               </div>
             )}
@@ -2023,6 +2158,7 @@ export default function App() {
               </div>
             )}
             {tab === "watch" && deleteResult && <div className="bulk-result" role="status">{deleteResult}<button className="mini" onClick={() => setDeleteResult("")}>关闭</button></div>}
+            <MoversStrip onPick={openCard} onOpenScanner={() => setScannerOpen(true)} />
             <div className="watch-scroll" ref={watchScrollRef}>
               {(tab === "watch" || tab === "all") && filtered.length === 0 ? (
                 query.trim() ? (
@@ -2046,6 +2182,7 @@ export default function App() {
                       sections={sections}
                       pinned={pinned}
                       scrollRef={watchScrollRef}
+                      scrollToBucket={scrollReq}
                       selected={selectedCards}
                       selectMode={bulkMode}
                       watchSet={watchSet}
@@ -2082,6 +2219,7 @@ export default function App() {
                     sections={sections}
                     pinned={pinned}
                     scrollRef={watchScrollRef}
+                    scrollToBucket={scrollReq}
                     selected={selectedCards}
                     selectMode={bulkMode}
                     watchSet={watchSet}
@@ -2127,6 +2265,16 @@ export default function App() {
 
       {scannerOpen && (
         <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
+      )}
+      {paletteOpen && (
+        <CommandPalette
+          activeChart={activeChart}
+          slotCount={4}
+          onClose={() => setPaletteOpen(false)}
+          onPick={pickFromPalette}
+          onAction={runPaletteAction}
+          onCycleSlot={cycleChartSlot}
+        />
       )}
       <HealthDashboard />
       <AlertModal />

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { Bell, Briefcase, ChevronDown, Moon, Server, Sun } from "lucide-react";
 import { useApp } from "../store";
 import { readLastDark } from "../theme";
+import { MarketRibbon } from "./MarketRibbon";
+import type { MarketFocus, RibbonMarket } from "../marketBuckets";
 
 const CLOCKS: [string, string | null][] = [
   ["本地", null],
@@ -240,7 +242,11 @@ function ClockHub() {
   );
 }
 
-export function Header() {
+export function Header({ onMarketFocus, marketFocus }: {
+  /** 胶囊点击回调：`solo` 为 true 表示 Alt+点击（只保留该市场并持久化）。 */
+  onMarketFocus: (market: RibbonMarket, solo: boolean) => void;
+  marketFocus: MarketFocus | null;
+}) {
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
   const alerts = useApp((s) => s.alerts);
@@ -254,6 +260,7 @@ export function Header() {
         <BrandMark />
         <span className="topbar-sep" />
         <StatusHub />
+        <MarketRibbon focus={marketFocus} onFocus={onMarketFocus} />
       </div>
       <div className="topbar-right">
         <ClockHub />

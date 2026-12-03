@@ -85,6 +85,15 @@ export function fetchHealth() {
   return json<HealthPayload>("/api/health", { cache: "no-store" });
 }
 
+/**
+ * 各市场交易时段（后端纯规则推算，无网络无 IO）。
+ *
+ * 30 秒轮询一次即可：时段边界最小粒度是分钟，且 `server_ts` 用于前端校正时钟偏移。
+ */
+export function fetchMarketSessions() {
+  return json<import("./types").MarketSessionsPayload>("/api/market-sessions", { cache: "no-store" });
+}
+
 export function fetchNews(symbol: string, days = 200, limit = 80, offset = 0) {
   return json<{
     symbol: string;

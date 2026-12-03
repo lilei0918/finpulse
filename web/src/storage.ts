@@ -17,6 +17,12 @@ export const STORAGE_KEYS = {
   subCollapsedMigrated: "tboard_sub_default_collapsed_v1",
   /** 在「全部」中手动隐藏的标的（symbol 级别，不删除行情订阅） */
   hiddenSymbols: "finpulse_hidden_symbols_v1",
+  /** 异动条偏好：pin / lastSeenAt / 折叠态（读写统一走 uxPrefs.ts） */
+  movers: "finpulse_movers_v1",
+  /** 命令面板偏好：最近加载过的标的（读写统一走 uxPrefs.ts） */
+  palette: "finpulse_palette_v1",
+  /** 市场状态条过滤焦点（Alt+点击持久化，读写统一走 uxPrefs.ts） */
+  marketFocus: "finpulse_market_focus_v1",
 } as const;
 
 export function readJson<T>(key: string, fallback: T): T {
