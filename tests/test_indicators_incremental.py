@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 
 import pytest
 
+from app.indicators.cvd import CVD
 from app.indicators.momentum import RSI
 from app.indicators.trend import EMA, SMA
 from app.indicators.types import Candle, OutOfOrderCandle
@@ -186,3 +188,148 @@ def test_vwap_anchored_returns_none_before_anchor():
     values = VWAP(mode="anchored", anchor_ts=anchor).warmup(candles)
     assert all(v is None for v in values[:30])
     assert values[30] is not None
+
+
+# ---------------------------------------------------------------- CVD 纯函数状态
+
+CVD_INTERVAL = 900_000
+
+
+def _cvd_candles(count: int = 10) -> list[Candle]:
+    """构造带 taker 列的 K 线：taker 在 60..100 之间循环，成交量为 100。"""
+    candles: list[Candle] = []
+    price = 2.0
+    for i in range(count):
+        taker = 60.0 + (i % 5) * 10.0
+        volume = 100.0
+        candles.append(
+            Candle(
+                ts=i * CVD_INTERVAL,
+                open=price,
+                high=price,
+                low=price,
+                close=price,
+                volume=volume,
+                quote_volume=volume * price,
+                taker_buy_base=taker,
+                taker_buy_quote=taker * price,
+            )
+        )
+    return candles
+
+
+@pytest.mark.parametrize("basis", ["base", "quote"])
+def test_cvd_provisional_then_commit_equals_batch(basis):
+    """逐根 provisional + commit 必须与一次性批量结果完全一致。"""
+    candles = _cvd_candles(10)
+    batch = CVD(basis).warmup(candles)
+
+    indicator = CVD(basis)
+    values = []
+    for candle in candles:
+        provisional = indicator.update(candle, closed=False)
+        assert provisional.provisional is True
+        assert provisional.committed is False
+        committed = indicator.update(candle, closed=True)
+        assert committed.committed is True
+        values.append(committed.value)
+
+    assert values == batch
+    assert indicator.get_series() == batch
+    if basis == "base":
+        # 每根 delta 依次 +20/+40/+60/+80/+100，十根累计 600（旧实现会翻倍到 1200）。
+        assert values[-1] == 600.0
+
+
+def test_cvd_provisional_ticks_do_not_accumulate():
+    """同一根 K 线的重复 tick 只派生，不推进正式状态。"""
+    candles = _cvd_candles(10)
+    indicator = CVD("base")
+    for candle in candles[:-1]:
+        indicator.update(candle, closed=True)
+    assert indicator.get_series()[-1] == 500.0
+
+    forming = candles[-1]
+    tick = replace(forming, taker_buy_base=95.0)
+    values = [indicator.update(tick, closed=False).value for _ in range(5)]
+    assert all(v == values[0] for v in values)
+    assert indicator.get_series()[-1] == 500.0, "tick 不得回写正式序列"
+    assert indicator._confirmed_ts == candles[-2].ts, "tick 不得推进正式状态"
+
+    final = indicator.update(forming, closed=True)
+    assert final.committed is True
+    assert final.value == 600.0
+
+
+def test_cvd_last_tick_correction_equals_batch():
+    """末根 tick 修正必须从 state_prev 重算，等于批量重算。"""
+    candles = _cvd_candles(10)
+    indicator = CVD("base")
+    for candle in candles[:-1]:
+        indicator.update(candle, closed=True)
+
+    last = candles[-1]
+    # 先收到一个 provisional tick，再收盘提交，最后又收到一个 tick 修正。
+    indicator.update(replace(last, taker_buy_base=95.0), closed=False)
+    assert indicator.update(last, closed=True).value == 600.0
+
+    tick = replace(last, taker_buy_base=105.0)  # OHLCV 相同，taker 变化
+    result = indicator.update(tick, closed=True)
+    assert result.corrected is True
+    assert result.value == 610.0
+    expected = CVD("base").warmup(candles[:-1] + [tick])
+    assert indicator.get_series() == expected
+
+
+def test_cvd_taker_change_with_same_ohlcv_triggers_correction():
+    """OHLCV 相同但 taker 变化必须走 corrected，而不是幂等短路。"""
+    candles = _cvd_candles(10)
+    indicator = CVD("base")
+    indicator.warmup(candles)
+
+    last = candles[-1]
+    fixed = replace(last, taker_buy_base=last.taker_buy_base + 10.0)
+    result = indicator.update(fixed, closed=True)
+    assert result.corrected is True
+    assert result.value == 620.0
+    assert indicator.get_series() == CVD("base").warmup(candles[:-1] + [fixed])
+
+    # 修正后的同一根完全一致时恢复幂等。
+    repeated = indicator.update(fixed, closed=True)
+    assert repeated.committed is False
+    assert repeated.corrected is False
+
+
+def test_cvd_apply_correction_resets_state_for_later_updates():
+    """整段修正后必须同步 state，后续新 K 线继续从修正后的累计值推进。"""
+    candles = _cvd_candles(6)
+    indicator = CVD("base")
+    indicator.warmup(candles)
+
+    modified = list(candles)
+    modified[3] = replace(modified[3], taker_buy_base=100.0)
+    indicator.apply_correction(modified, 3)
+    expected = CVD("base").warmup(modified)
+    assert indicator.get_series() == expected
+    assert indicator._state == expected[-1]
+
+    extra = Candle(
+        ts=6 * CVD_INTERVAL, open=2, high=2, low=2, close=2, volume=100,
+        quote_volume=200, taker_buy_base=70, taker_buy_quote=140,
+    )
+    result = indicator.update(extra, closed=True)
+    assert result.value == expected[-1] + 40.0
+
+
+def test_cvd_same_bar_includes_taker_columns():
+    """same_bar 必须比较 quote_volume / taker_buy_base / taker_buy_quote。"""
+    candle = _cvd_candles(1)[0]
+    assert candle.same_bar(replace(candle))
+    assert candle.same_bar(replace(candle, open=3.0)) is False
+    assert candle.same_bar(replace(candle, quote_volume=999.0)) is False
+    assert candle.same_bar(replace(candle, taker_buy_base=0.0)) is False
+    assert candle.same_bar(replace(candle, taker_buy_quote=0.0)) is False
+
+
+def test_cvd_version_bumped():
+    assert CVD.version == 2

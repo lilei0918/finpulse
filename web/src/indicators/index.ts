@@ -7,6 +7,8 @@ export { ATR, ATRPercent, trueRange } from "./compute/volatility";
 export { VolumeMA, RVOL } from "./compute/volume";
 export { VWAP, sessionStartMs } from "./compute/vwap";
 export type { VwapMode, VwapOptions } from "./compute/vwap";
+export { CVD, cvdSeries, deltaOf } from "./compute/cvd";
+export type { CvdBasis } from "./compute/cvd";
 export { REGISTRY, PLANNED, capability } from "./registry";
 export type { Capability, RegistryEntry, ParamSpec } from "./registry";
 export { IndicatorEngine, paramsHash, specLabel, identityKey } from "./engine";

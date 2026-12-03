@@ -86,8 +86,17 @@ class Candle:
         return (self.open, self.high, self.low, self.close, self.volume)
 
     def same_bar(self, other: "Candle") -> bool:
-        """用于收盘幂等判断：同一根 K 线的最终 OHLCV 是否完全一致。"""
-        return self.ohlcv() == other.ohlcv()
+        """用于收盘幂等判断：同一根 K 线的最终 OHLCV 与成交量口径字段是否一致。
+
+        `quote_volume / taker_buy_base / taker_buy_quote` 必须参与比较：CVD 等
+        指标依赖 taker 主动买量，OHLCV 相同但 taker 变化时必须走修正路径。
+        """
+        return (
+            self.ohlcv() == other.ohlcv()
+            and self.quote_volume == other.quote_volume
+            and self.taker_buy_base == other.taker_buy_base
+            and self.taker_buy_quote == other.taker_buy_quote
+        )
 
 
 @dataclass(frozen=True)

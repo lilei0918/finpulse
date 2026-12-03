@@ -288,3 +288,123 @@ test("vwap bands are symmetric and ordered", () => {
     assert.ok(Math.abs(upper1[i] - vwap[i] - (vwap[i] - lower1[i])) < 1e-12, `band symmetry ${i}`);
   }
 });
+
+// ---------------------------------------------------------------- CVD 纯函数状态
+
+function cvdCandles(count = 10) {
+  const price = 2;
+  const out = [];
+  for (let i = 0; i < count; i += 1) {
+    const taker = 60 + (i % 5) * 10;
+    const volume = 100;
+    out.push({
+      ts: i * 900000,
+      open: price,
+      high: price,
+      low: price,
+      close: price,
+      volume,
+      quoteVolume: volume * price,
+      takerBuyBase: taker,
+      takerBuyQuote: taker * price,
+    });
+  }
+  return out;
+}
+
+test("cvd version bumped", () => {
+  assert.equal(new ind.CVD({}).version, 2);
+});
+
+test("cvd batch equals incremental with provisional updates", () => {
+  const candles = cvdCandles(10);
+  const batch = new ind.CVD({}).warmup(candles);
+
+  const indicator = new ind.CVD({});
+  const values = [];
+  for (const candle of candles) {
+    const provisional = indicator.update(candle, false);
+    assert.equal(provisional.provisional, true);
+    assert.equal(provisional.committed, false);
+    const committed = indicator.update(candle, true);
+    assert.equal(committed.committed, true);
+    values.push(committed.value);
+  }
+  assert.deepEqual(values, batch);
+  assert.deepEqual(indicator.getSeries(), batch);
+  // 每根 delta 依次 +20/+40/+60/+80/+100，十根累计 600（旧实现会翻倍到 1200）。
+  assert.equal(values[values.length - 1], 600);
+});
+
+test("cvd provisional ticks do not accumulate", () => {
+  const candles = cvdCandles(10);
+  const indicator = new ind.CVD({});
+  candles.slice(0, -1).forEach((c) => indicator.update(c, true));
+  assert.equal(indicator.getSeries()[indicator.getSeries().length - 1], 500);
+
+  const forming = candles[candles.length - 1];
+  const tick = { ...forming, takerBuyBase: 95 };
+  const values = [];
+  for (let i = 0; i < 5; i += 1) values.push(indicator.update(tick, false).value);
+  assert.ok(values.every((v) => v === values[0]));
+  assert.equal(indicator.getSeries()[indicator.getSeries().length - 1], 500);
+  assert.equal(indicator.confirmedTimestamp, candles[candles.length - 2].ts);
+
+  assert.equal(indicator.update(forming, true).value, 600);
+});
+
+test("cvd last tick correction equals batch", () => {
+  const candles = cvdCandles(10);
+  const indicator = new ind.CVD({});
+  candles.slice(0, -1).forEach((c) => indicator.update(c, true));
+
+  const last = candles[candles.length - 1];
+  indicator.update({ ...last, takerBuyBase: 95 }, false);
+  assert.equal(indicator.update(last, true).value, 600);
+
+  const tick = { ...last, takerBuyBase: 105 };
+  const result = indicator.update(tick, true);
+  assert.equal(result.corrected, true);
+  assert.equal(result.value, 610);
+
+  const expected = new ind.CVD({}).warmup([...candles.slice(0, -1), tick]);
+  assert.deepEqual(indicator.getSeries(), expected);
+});
+
+test("cvd taker change with same OHLCV triggers correction", () => {
+  const candles = cvdCandles(10);
+  const indicator = new ind.CVD({});
+  indicator.warmup(candles);
+
+  const last = candles[candles.length - 1];
+  const fixed = { ...last, takerBuyBase: last.takerBuyBase + 10 };
+  const result = indicator.update(fixed, true);
+  assert.equal(result.corrected, true);
+  assert.equal(result.value, 620);
+  assert.deepEqual(
+    indicator.getSeries(),
+    new ind.CVD({}).warmup([...candles.slice(0, -1), fixed]),
+  );
+
+  const repeated = indicator.update(fixed, true);
+  assert.equal(repeated.committed, false);
+  assert.equal(repeated.corrected, false);
+});
+
+test("cvd applyCorrection resets state for later updates", () => {
+  const candles = cvdCandles(6);
+  const indicator = new ind.CVD({});
+  indicator.warmup(candles);
+
+  const modified = candles.slice();
+  modified[3] = { ...modified[3], takerBuyBase: 100 };
+  indicator.applyCorrection(modified, 3);
+  const expected = new ind.CVD({}).warmup(modified);
+  assert.deepEqual(indicator.getSeries(), expected);
+
+  const extra = {
+    ts: 6 * 900000, open: 2, high: 2, low: 2, close: 2, volume: 100,
+    quoteVolume: 200, takerBuyBase: 70, takerBuyQuote: 140,
+  };
+  assert.equal(indicator.update(extra, true).value, expected[expected.length - 1] + 40);
+});

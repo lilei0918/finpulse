@@ -1,6 +1,6 @@
 # 指标公式规范（I1）
 
-版本：1
+版本：2（2026-12-03：新增第 10 节 CVD；CVD 指标 `version` 升至 2。各指标公式版本以各小节为准）
 适用代码：`app/indicators/`（Python）、`web/src/indicators/`（TypeScript）
 校验数据：`tests/fixtures/indicator_golden.json`（由 `scripts/gen_indicator_fixture.py` 的独立参考实现生成）
 
@@ -191,3 +191,36 @@
 - 交叉校验：19,571 个数据点，最大绝对偏差 `2.27e-13`（`volatile/sma:20`），属于 float64 求和顺序差异。
 - fixture 由独立参考实现生成：SMA/VolumeMA/RVOL 用 numpy 滑窗；EMA 用闭式加权和；RSI/ATR 用 O(n²) 从头重算；VWAP 用分组 cumsum。**不使用待测实现生成期望值**。
 - 未安装 TA-Lib（无 C 依赖），因此未做 TA-Lib 逐点比对；EMA 的 SMA 种子规则与 TA-Lib 一致，RSI 横盘取 50 为显式约定（TA-Lib 此处返回 0），已在第 3 节标注。
+
+---
+
+## 10. CVD（累计主动成交量差）
+
+> 2026-12-03 修复：CVD 指标 `version` 由 1 升至 2。旧实现把累计值放在实例字段并在
+> `_step` 里直接累加，provisional / 收盘 / 末根修正三条路径会重复累加（10 根 K 线实测
+> 40.0，而批量参考为 20.0；末根 tick 修正实测 22.0，而应为 21.0）。v2 改为纯函数状态：
+> `_initial_state()` 返回 `0.0`，`_step(state, candle)` 返回
+> `(state + delta, state + delta)`，不读也不写实例字段。
+
+- **公式**：
+  - `Delta_t = 2 × TakerBuy_t − Total_t`（等价于 `主动买 − 主动卖`）
+  - `CVD_t = Σ_{i=0..t} Delta_i`（从传入序列起点累计）
+  - `basis=base`：`TakerBuy = taker_buy_base`、`Total = volume`（基础币量口径）
+  - `basis=quote`：`TakerBuy = taker_buy_quote`、`Total = quote_volume`（计价币口径）
+- **输入**：`volume`、`quote_volume`、`taker_buy_base`、`taker_buy_quote`（Binance K 线第 5/7/9/10 列）
+- **参数**：`basis ∈ {base, quote}`，默认 `base`
+- **缺失值**：taker 或对应总量为 `null` 时该根输出 `null`，累计状态保持不变（绝不按 0 计入）；
+  整段都缺失时 `quality = partial`
+- **初始值 / 预热长度**：第 1 根有完整 taker 数据的 K 线 / 1
+- **批量 / 增量**：状态只有一个累计值 `cum`，`step(cum, candle) -> (cum + Delta, cum + Delta)`；
+  `warmup` 逐根提交，结果与 `cvd_series` 一致
+- **未收盘（provisional）**：用 `confirmed_cum + Delta` 派生临时值，不追加序列、不推进
+  `confirmed_ts`，重复 tick 结果恒定
+- **收盘提交**：用最终 taker / 总量从 `confirmed_cum` 计算并提交
+- **幂等判定**：`same_bar` 比较 `open/high/low/close/volume + quote_volume + taker_buy_base + taker_buy_quote`；
+  OHLCV 相同但 taker 变化时必须走 corrected 路径（该判定对全部指标生效）
+- **末根修正**：从 `state_prev`（上一根确认后的累计值）重算该根，不重新初始化；结果等于用
+  修正后的 K 线批量重算
+- **历史修正**：`apply_correction(candles, index)` 全段重放并同步 `state`（CVD 无需 checkpoint）
+- **输出**：单序列
+- **版本**：2（2026-12-03：修复 provisional / 修正路径重复累计；`same_bar` 纳入 taker 字段）
