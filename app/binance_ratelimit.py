@@ -1,0 +1,156 @@
+"""币安 REST 全局限频管理（统一权重、并发、封禁与响应头）。
+
+设计要点：
+- 单例对象由 app.lifespan 创建并注入所有需要访问币安 REST 的模块，取代各自为政的
+  `binance_ban_until` / `_ban_until_ms` / `_binance_ban_until` 三套状态。
+- 统一解析 418/429/451 正文 `banned until <ms>`（币安返回毫秒）与 `Retry-After` 头。
+- 统一消费 `X-MBX-USED-WEIGHT` / `X-MBX-USED-WEIGHT-1M`，供健康面板展示。
+- 所有请求经 `acquire()` 获取令牌；封禁期统一 sleep 或直接抛错，禁止各模块独立重试。
+- 解禁时 `notify_unban()` 唤醒所有等待者（修复队列 worker 会监听）。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable, Optional
+
+log = logging.getLogger(__name__)
+
+# 币安 USDⓈ-M 合约 weight limit 为 2400/min，保守留出余量。
+DEFAULT_WEIGHT_LIMIT = 1200
+DEFAULT_CONCURRENCY = 3
+RATE_LIMIT_CODES = (418, 429, 451)
+_BAN_PATTERN = re.compile(r"banned until\s+(\d{10,})", re.IGNORECASE)
+
+
+@dataclass
+class RateLimitState:
+    ban_until_ms: int = 0
+    weight_used: int = 0
+    weight_limit: int = DEFAULT_WEIGHT_LIMIT
+    last_status: int = 0
+    retry_after_ms: int = 0
+    requests: int = 0
+    limited: int = 0
+    updated_at: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict:
+        return {
+            "banned": self.ban_until_ms > int(time.time() * 1000),
+            "ban_until": self.ban_until_ms or None,
+            "weight_used": self.weight_used,
+            "weight_limit": self.weight_limit,
+            "retry_after_ms": self.retry_after_ms or None,
+            "last_status": self.last_status,
+            "requests": self.requests,
+            "limited": self.limited,
+        }
+
+
+class BinanceRateLimit:
+    """全局限频器。纯异步接口，不依赖 httpx 具体实现以便测试。"""
+
+    def __init__(self, *, weight_limit: int = DEFAULT_WEIGHT_LIMIT,
+                 concurrency: int = DEFAULT_CONCURRENCY,
+                 sleep: Callable[[float], Awaitable[None]] | None = None) -> None:
+        self.state = RateLimitState(weight_limit=weight_limit)
+        self._sem = asyncio.Semaphore(concurrency)
+        self._unban = asyncio.Event()
+        self._sleep = sleep or asyncio.sleep
+        self._clock = time.time
+
+    # ------------------------------------------------------------ 状态判定
+    def is_banned(self) -> bool:
+        return self.state.ban_until_ms > int(self._clock() * 1000)
+
+    def ban_remaining_s(self) -> float:
+        return max(0.0, self.state.ban_until_ms / 1000 - self._clock())
+
+    async def wait_unavailable(self, *, max_wait_s: float = 30.0) -> bool:
+        """等待封禁解除。超过 max_wait_s 返回 False，调用方应改走归档/本地数据。"""
+        if not self.is_banned():
+            return True
+        wait = min(self.ban_remaining_s(), max_wait_s)
+        if wait <= 0:
+            return not self.is_banned()
+        try:
+            await asyncio.wait_for(self._unban.wait(), timeout=wait)
+        except asyncio.TimeoutError:
+            pass
+        return not self.is_banned()
+
+    def notify_unban(self) -> None:
+        self._unban.set()
+        self._unban.clear()
+
+    # ------------------------------------------------------------ 请求入口
+    async def acquire(self, weight: int = 1) -> None:
+        """令牌入口：并发控制 + 封禁等待。失败由调用方决定是否放弃。"""
+        async with self._sem:
+            if self.is_banned():
+                await self.wait_unavailable()
+            self.state.requests += 1
+            self.state.updated_at = self._clock()
+
+    def observe_response(self, status: int, headers=None, text: str = "") -> bool:
+        """观察一次响应，返回是否触发了限频。"""
+        self.state.last_status = status
+        self.state.updated_at = self._clock()
+        if headers is not None:
+            for name in ("X-MBX-USED-WEIGHT", "X-MBX-USED-WEIGHT-1M"):
+                raw = headers.get(name)
+                if raw is None:
+                    continue
+                try:
+                    self.state.weight_used = int(raw)
+                except (TypeError, ValueError):
+                    pass
+            retry_after = headers.get("Retry-After")
+            if retry_after:
+                try:
+                    self.state.retry_after_ms = int(float(retry_after) * 1000)
+                except (TypeError, ValueError):
+                    self.state.retry_after_ms = 0
+
+        if status not in RATE_LIMIT_CODES:
+            return False
+        self.state.limited += 1
+        self.state.updated_at = self._clock()
+        match = _BAN_PATTERN.search(text or "")
+        ban_until = int(match.group(1)) if match else 0
+        # Retry-After 优先；币安正文的 banned until 为毫秒，Retry-After 为秒。
+        if self.state.retry_after_ms:
+            ban_until = max(ban_until,
+                            int(self._clock() * 1000) + self.state.retry_after_ms)
+        if ban_until <= int(self._clock() * 1000):
+            # 无明确解禁时间：保守冷却 60 秒，避免高频硬重试。
+            ban_until = int(self._clock() * 1000) + 60_000
+        self.state.ban_until_ms = max(self.state.ban_until_ms, ban_until)
+        log.warning("[binance-limit] HTTP %d，全局冷却至 %d", status, self.state.ban_until_ms)
+        return True
+
+    def clear_ban(self) -> None:
+        """测试/解禁巡检用。"""
+        self.state.ban_until_ms = 0
+        self.state.retry_after_ms = 0
+        self.notify_unban()
+
+    async def unban_watch(self, *, interval_s: float = 5.0):
+        """后台巡检协程：封禁到期后主动唤醒等待者。"""
+        while True:
+            try:
+                if self.is_banned():
+                    await self._sleep(min(interval_s, max(0.2, self.ban_remaining_s())))
+                    if not self.is_banned():
+                        log.info("[binance-limit] 封禁解除，唤醒修复队列")
+                        self.clear_ban()
+                else:
+                    await self._sleep(interval_s)
+            except asyncio.CancelledError:
+                raise
+
+    def snapshot(self) -> dict:
+        return self.state.to_dict()
