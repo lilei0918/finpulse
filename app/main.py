@@ -41,6 +41,7 @@ from .indicators import (
 from .indicators.judge import JUDGE_PLANS, judge_snapshot
 from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
+from .kline_integrity import analyze
 from .binance_ratelimit import BinanceRateLimit
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
@@ -686,6 +687,57 @@ def _aggregate_yearly(bars: list) -> list:
     return out
 
 
+async def _local_contract_bars(symbol: str, interval: str, limit: int) -> list:
+    """从本地库读取最近的 K 线；覆盖不足或数据过旧时返回空列表。
+
+    只在币安合约标的（非现货）上启用：本地库的数据全部来自币安
+    官方通道（归档 / REST / WS），不涉及跨交易所口径问题。
+    """
+    db = getattr(app.state, "kline_db", None)
+    if db is None:
+        return []
+    try:
+        rows = await asyncio.to_thread(db.load_recent, symbol, interval, limit)
+    except Exception as exc:  # noqa: BLE001 - 本地库异常不应影响取数
+        log.debug("读取本地 K 线失败 %s %s: %s", symbol, interval, exc)
+        return []
+    if not rows or len(rows) < limit:
+        return []
+    step = INTERVAL_MS.get(interval, 60_000)
+    now_ms = int(time.time() * 1000)
+    newest = max(rows)
+    # 最新一根必须落在当前或紧邻上一个周期；长期离线后不继续用旧数据兜底。
+    if newest + 2 * step < now_ms:
+        return []
+    return [rows[ts] for ts in sorted(rows)]
+
+
+def _schedule_local_sync(symbol: str, interval: str, rows: list) -> None:
+    """本地优先命中后：后台增量同步尾部 + 对本地数据做缺口检测入队。
+
+    不阻塞响应；重复调用由事件循环里的任务去重（同一 key 已有在跑的任务就跳过）。
+    """
+    engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
+    if engine is None:
+        return
+    engine.detect_gaps_in(symbol, interval, rows, priority=1)
+    key = f"{symbol}|{interval}"
+    pending = getattr(app.state, "kline_sync_tasks", None)
+    if pending is None:
+        pending = app.state.kline_sync_tasks = {}
+    if key in pending and not pending[key].done():
+        return
+
+    async def sync() -> None:
+        try:
+            await engine.sync_tail(symbol, interval, count=30)
+        except Exception as exc:  # noqa: BLE001 - 同步失败不影响已有本地数据
+            log.debug("本地 K 线增量同步失败 %s %s: %s", symbol, interval, exc)
+
+    task = asyncio.create_task(sync(), name=f"kline-sync-{symbol}-{interval}")
+    pending[key] = task
+
+
 @app.get("/api/klines")
 async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot: bool = False):
     """Binance USDⓈ-M K 线，带缓存、限频友好提示和备用源。
@@ -745,6 +797,16 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     # 币安合约 REST 在部分网络会被 451；TradFi 和加密永续都改用
     # data.binance.vision 合约归档 + fstream kline 流，保证显示合约价。
     contract_eligible = not spot and item is not None and item.source in ("binance_tradifi", "binance_futures")
+
+    # 历史优先从本地库读取：覆盖足够且不陈旧时直接返回本地数据，
+    # 避免每次前端请求都重拉完整历史（省币安请求权重，也降低限频概率）。
+    # 尾部由后台增量同步补齐，本地数据过期时自然回落到上游路径。
+    if contract_eligible:
+        local_rows = await _local_contract_bars(symbol, interval, limit)
+        if local_rows:
+            _schedule_local_sync(symbol, interval, local_rows)
+            return _kline_response(local_rows, "binance-local", "local")
+
     async def contract_fallback():
         # 币安标的（含加密永续与 TradFi 永续）只用币安归档 + 本地库 + REST。
         # 不启用 OKX swap 自动替代，避免跨交易所口径混用。
@@ -835,6 +897,16 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             bars = _aggregate_yearly(bars)
         source = "spot" if spot else "binance"
         cache.put(key, (now, bars, source))
+        if not spot:
+            # 落库：后续同标的请求可以走本地优先，不必重拉完整历史。
+            db = getattr(app.state, "kline_db", None)
+            if db is not None:
+                try:
+                    await asyncio.to_thread(db.stage_bars, symbol, interval, bars,
+                                            source="rest")
+                    await asyncio.to_thread(db.flush)
+                except Exception as exc:  # noqa: BLE001 - 落库失败不影响返回
+                    log.debug("K 线落库失败 %s %s: %s", symbol, interval, exc)
         return _kline_response(bars, source)
 
     if contract_eligible and isinstance(upstream_error, httpx.HTTPStatusError) and upstream_error.response.status_code in (418, 429, 451):
@@ -963,7 +1035,6 @@ async def api_indicator_series(
     if error is not None:
         return error
     candles = [IndicatorCandle.from_binance_row(row) for row in bars]
-    from .kline_integrity import analyze
     report = analyze(symbol, interval, bars)
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
     identity = _series_identity(symbol, interval, source, spot)
@@ -1019,7 +1090,6 @@ async def api_indicator_snapshot(
             out.append({"symbol": symbol, "quality": "error", "detail": "取数失败"})
             continue
         candles = [IndicatorCandle.from_binance_row(row) for row in bars]
-        from .kline_integrity import analyze
         report = analyze(symbol, interval, bars)
         kline_quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
         identity = _series_identity(symbol, interval, source, False)
@@ -1102,7 +1172,6 @@ async def api_indicator_judge(symbol: str, limit: int = 400):
     payload = judge_snapshot(symbol, frames, derivatives, price_change_pct)
     # 数据质量门控：K 线有缺口的周期标记为 partial，并在汇总层说明，
     # 避免"缺口被静默当成真实走势"后给出看似可信的方向结论。
-    from .kline_integrity import analyze
     worst_quality = "ok"
     degraded: list[str] = []
     for block, (plan, plan_bars, _series) in zip(payload["timeframes"], frames):
@@ -1132,7 +1201,6 @@ async def api_indicator_events(
     if error is not None:
         return error
     candles = [IndicatorCandle.from_binance_row(row) for row in bars]
-    from .kline_integrity import analyze
     report = analyze(symbol, interval, bars)
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
     identity = _series_identity(symbol, interval, source, False)
@@ -2040,7 +2108,6 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
 
     新端点按 AGENTS.md 4.4 返回 quality / source / coverage_start。
     """
-    from .kline_integrity import analyze
     limiter: BinanceRateLimit | None = getattr(app.state, "binance_limiter", None)
     repair: KlineRepairQueue | None = getattr(app.state, "kline_repair", None)
     db: KlineStore | None = getattr(app.state, "kline_db", None)

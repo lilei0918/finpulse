@@ -12,6 +12,7 @@ import httpx
 
 from .binance_futures import WS_MARKET
 from .binance_ws import BinanceWSConnection, ConnState
+from ..kline_integrity import analyze, period_start, expected_next, INTERVAL_MS
 
 log = logging.getLogger(__name__)
 ARCHIVE = "https://data.binance.vision/data/futures/um"
@@ -19,12 +20,6 @@ ARCHIVE = "https://data.binance.vision/data/futures/um"
 # 全程币安数据源，不引入其他交易所。
 FAPI = "https://fapi.binance.com"
 DAY = timedelta(days=1)
-INTERVAL_MS = {
-    "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000,
-    "30m": 1_800_000, "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000,
-    "6h": 21_600_000, "8h": 28_800_000, "12h": 43_200_000,
-    "1d": 86_400_000, "3d": 259_200_000, "1w": 604_800_000,
-}
 # 进程内归档缓存：闲置 feed 退出后仍可复用，但总条目和单图历史都有上限。
 MAX_CACHE_ENTRIES = 64
 MAX_HISTORY_BARS = 20_000
@@ -32,19 +27,6 @@ MISSING_RETRY_S = (60, 120, 300, 600)
 # 归档 404 后先用 REST 补齐的等待时间：归档常在 UTC 凌晨才发布，
 # 首次命中 404 立即补，避免每天 00:00-04:00 整段缺口；后续按退避巡检。
 REST_FILL_INTERVAL_S = 300
-
-
-def period_start(timestamp: int, interval: str) -> int:
-    day = datetime.fromtimestamp(timestamp / 1000, timezone.utc)
-    if interval == "1w":
-        day -= timedelta(days=day.weekday())
-    elif interval == "1M":
-        day = day.replace(day=1)
-    elif interval == "1y":
-        day = day.replace(month=1, day=1)
-    elif interval == "3d":
-        return timestamp // 259200000 * 259200000
-    return int(day.timestamp() * 1000)
 
 
 def group_days(rows: list, interval: str) -> list:
@@ -510,14 +492,19 @@ class FuturesKlines:
     def detect_gaps(self, symbol: str, interval: str, *,
                     priority: int = 0) -> int:
         """对当前内存历史做完整性检测，发现的缺口入队。返回新增任务数。"""
-        if self.repair is None:
-            return 0
         cache = self.cache.get((symbol, interval))
         if cache is None or not cache.history:
             return 0
+        return self.detect_gaps_in(symbol, interval, list(cache.history.values()),
+                                   priority=priority)
+
+    def detect_gaps_in(self, symbol: str, interval: str, rows: list, *,
+                       priority: int = 0) -> int:
+        """对给定 K 线集合做完整性检测，缺口入队。返回新增任务数。"""
+        if self.repair is None or not rows:
+            return 0
         try:
-            from ..kline_integrity import analyze
-            report = analyze(symbol, interval, list(cache.history.values()))
+            report = analyze(symbol, interval, rows)
         except Exception as exc:  # noqa: BLE001
             log.debug("完整性检测失败 %s %s: %s", symbol, interval, exc)
             return 0
@@ -527,6 +514,16 @@ class FuturesKlines:
                                    reason="integrity", priority=priority):
                 added += 1
         return added
+
+    async def sync_tail(self, symbol: str, interval: str, count: int = 30) -> bool:
+        """增量同步尾部：用币安 REST 拉最近 count 根并 upsert 到本地库。
+
+        只补尾部窗口，不重拉完整历史——这是「历史读本地、增量同步」的落点。
+        """
+        step = INTERVAL_MS.get(interval, 60_000)
+        now = int(time.time() * 1000)
+        return await self.fetch_repair_range(
+            symbol, interval, now - count * step, now)
 
     async def bars(self, symbol, interval, limit):
         key = (symbol, interval)
@@ -601,7 +598,6 @@ class ContractFeed:
         disconnected = self.disconnected_at_ms
         self.disconnected_at_ms = None
         step = INTERVAL_MS.get(self.interval, 60_000)
-        from ..kline_integrity import expected_next, period_start
         # 起点：最后一根已确认收盘的 K 线之后；无记录时从断开时刻对齐的周期起点。
         if self.last_closed_ts is not None:
             gap_start = expected_next(self.last_closed_ts, self.interval)
@@ -640,11 +636,18 @@ class ContractFeed:
                     row.append(None)
             row.append(None)
             self.live[t] = row
-            # 新根到达说明上一根已收盘；记录其 ts 供断线回补计算。
+            # 记录最后一根已确认收盘的 K 线，供断线回补计算缺失区间。
             step = INTERVAL_MS.get(self.interval, 60_000)
-            for old_ts in list(self.live):
-                if old_ts + step <= t and (self.last_closed_ts is None or old_ts > self.last_closed_ts):
-                    self.last_closed_ts = old_ts
+            if k.get("x"):
+                # 币安直接标记收盘：立即推进游标。
+                if self.last_closed_ts is None or t > self.last_closed_ts:
+                    self.last_closed_ts = t
+            else:
+                # 新根到达说明上一根已收盘。
+                for old_ts in list(self.live):
+                    if old_ts + step <= t and (self.last_closed_ts is None
+                                               or old_ts > self.last_closed_ts):
+                        self.last_closed_ts = old_ts
             if self.db is not None:
                 self.db.stage_bars(self.symbol, self.interval, [row],
                                    source="ws", closed=bool(k.get("x", False)))

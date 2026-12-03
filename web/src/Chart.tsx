@@ -190,6 +190,7 @@ function marketInfo(item: MetaItem) {
 
 function klineSourceLabel(source: string | null, cache: string | null, tickSource?: string): string {
   if (source === "binance") return "Binance";
+  if (source === "binance-local") return "Binance 本地";
   if (source === "binance-contract-stream") return cache === "archive" ? "Binance 归档" : "Binance 流";
   if (source === "binance-spot") return "Binance 现货";
   if (source === "okx-swap") return "OKX";
@@ -865,6 +866,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         {quoteStatus && <strong>{quoteStatus}</strong>}
         {feedCache === "stale" && <strong>历史缓存</strong>}
         {feedSource === "binance-contract-stream" && <span className={feedCache === "stream" ? "" : "archive-status"}>{feedCache === "stream" ? "合约归档 + 实时流" : "合约历史 · 等待实时流"}</span>}
+        {feedSource === "binance-local" && <span>本地库 · 增量同步</span>}
         {feedSource === "binance-spot" && <strong>现货备用</strong>}
         {feedSource === "okx-swap" && <strong>OKX 备用</strong>}
         {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
