@@ -295,12 +295,14 @@ GET /api/klines?symbol=600519&interval=1d&limit=5
 | SMC 公式文档（Swing/BOS/CHoCH/FVG） | `26a7d1d` |
 | FeedCache.meta 随 history 裁剪；指标结果 LRU | 本轮 |
 
-### 仍未完成（下一轮）
+### 已知限制（不阻塞交付）
 
-- 60 分钟低负载 soak：已启动 `scripts/kline_soak_check.py`（60 分钟，每 60s ×4 标的），
-  需下一轮收集结果（当前 2 分钟 0 错误/0 封禁）。
+- **60 分钟低负载 soak：用户明确要求取消（2026-12-04），不作为验收项。**
+  22:04–23:15 窗口 journal 未出现 418/429/封禁；脚本 `scripts/kline_soak_check.py`
+  保留为可选工具，默认不执行。
 - 字体子集裁剪：dist 仍 11MB / 194 个 woff2（浏览器按 unicode-range 只加载需要的子集，
-  但安装包体积未优化）。
-- 跨进程暖缓存：进程内 FeedCache 重启即失效，属架构项。
+  但安装包体积未优化；中文字体无法只保留少量子集）。
+- 跨进程暖缓存：`shards` 表已持久化已加载分片，重启后不必重下同一批归档；
+  剩余优化空间在跨进程内存缓存，属架构项。
 - `IndicatorPool` 仍是独立组件、引擎未接入（有单测，不影响正确性）。
 - 股票 volume 缺失时前端图表仍按 0 柱渲染（指标侧已过滤并标 partial）。
