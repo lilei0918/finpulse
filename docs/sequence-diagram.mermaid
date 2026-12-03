@@ -1,0 +1,66 @@
+%% FinPulse UX P0 · 关键调用流程
+%% 来源：docs/UX_P0_IMPLEMENTATION.md §4
+
+%% ============ A. 点击市场胶囊 → 侧栏过滤 + 定位 ============
+sequenceDiagram
+  autonumber
+  actor U as 用户
+  participant R as MarketRibbon
+  participant H as Header
+  participant A as App
+  participant S as useApp(store)
+  participant G as GroupedList
+  participant V as virtualizer
+
+  Note over S: store.init 每 30s 调 refreshMarketSessions()<br/>GET /api/market-sessions → set({marketSessions})
+  S-->>R: marketSessions（订阅，30s 级）
+  R->>R: 本地 1s 计时器算「距收盘 N 分」<br/>remaining = next_change_ts - (Date.now() + skew)
+
+  U->>R: click「美股」(不带 Alt)
+  R->>R: onPointerEnter 时用 getState() 现算涨跌家数（不订阅 ticks）
+  R->>H: onMarketFocus("us", solo=false)
+  H->>A: onMarketFocus("us", false)
+  A->>A: setTab("all")<br/>setMarketFocus({market:"us", solo:false})<br/>setScrollReq({bucket:"us", nonce:n+1})
+  A->>S: tab / marketFocus 变化触发 filtered 重算
+  S-->>A: meta + ticks（A 只读一次 getState，不订阅 ticks）
+  A->>G: props: sections=过滤后结果, scrollToBucket={us, n+1}
+  G->>G: useEffect(nonce) → flatItems 找首条 bucketOf(item)==="us" 的 row
+  G->>V: scrollToIndex(idx, {align:"start"})
+  V-->>U: 侧栏滚到美股分组
+
+  U->>R: Alt+click「美股」
+  R->>A: onMarketFocus("us", solo=true)
+  A->>A: marketFocus.solo = true → uxPrefs 写入（跨会话保留）
+  A->>R: 其余三个胶囊渲染为「已隐藏」态
+
+%% ============ B. ⌘K → 输入 → ↵ 加载到激活槽位 ============
+sequenceDiagram
+  autonumber
+  actor U as 用户
+  participant A as App
+  participant P as CommandPalette
+  participant F as search/fuzzy
+  participant S as useApp(store)
+  participant W as WebSocket(onmessage)
+  participant C as ChartPanel
+
+  U->>A: keydown ⌘K / Ctrl+K
+  A->>A: 早于 INPUT 早退分支处理，preventDefault()
+  A->>S: setSnapshotPaused(true)
+  A->>P: 挂载 <CommandPalette activeChart chartKeys …/>
+  Note over S,W: 冻结期间 applySnapshot 只写 pendingSnapshot，<br/>ticks / quoteClock / turnover 全部不变 → 列表不跳动
+  P->>S: 读 meta.items（一次性）+ palettePrefs.recentKeys
+  U->>P: 输入「nvda」
+  P->>P: isComposing 守卫（输入法选词回车不执行）
+  P->>F: rankRows(rows, "nvda", 12)
+  F-->>P: 标的组 + 动作组 + 最近组
+  P-->>U: 分组渲染，↑↓ 改 selectedIndex（scrollIntoView block:nearest）
+  U->>P: ⇥（切换目标槽位）
+  P->>A: setActiveChart((activeChart+1)%4)
+  U->>P: ↵（或 ⇧↵）
+  P->>A: onPick(key, {single: false|true})
+  A->>A: openCard(key) → selectKey + chartKeys[activeChart]=key<br/>并写 recentKeys（最多 5）
+  A->>S: setSnapshotPaused(false)
+  S->>W: scheduleFlush() → rAF 内应用最新 pendingSnapshot
+  S-->>C: ticks 变化 → ChartPanel(memo) 增量 series.update()
+  A->>P: paletteOpen=false → 卸载

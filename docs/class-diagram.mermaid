@@ -1,0 +1,217 @@
+%% FinPulse UX P0 · 数据结构与接口
+%% 来源：docs/UX_P0_IMPLEMENTATION.md §3
+
+classDiagram
+  direction LR
+
+  %% ---------- 后端 ----------
+  class MarketSessionSpec {
+    +str market
+    +str label
+    +str timezone
+    +str mode
+    +str source
+  }
+
+  class SessionRule {
+    +int start_min
+    +int end_min
+    +str session
+  }
+
+  class MarketSessionsModule {
+    +int RULES_COVERAGE_START_MS
+    +session_for(market, now_ms) dict
+    +all_sessions(now_ms) list~dict~
+    -_boundary_ms(date, minutes, tz) int
+  }
+
+  class AppConfig {
+    +dict MARKET_FRESHNESS_MS
+    +dict MARKET_SESSION_SPECS
+    +dict MARKET_SESSION_RULES
+    +int MARKET_SESSION_RULES_COVERAGE_START_MS
+  }
+
+  class MarketSessionsEndpoint {
+    +GET /api/market-sessions
+    +returns MarketSessionsPayload
+  }
+
+  MarketSessionsModule ..> AppConfig : 读取规则表
+  MarketSessionsModule ..> MarketSessionSpec : 使用
+  MarketSessionsModule ..> SessionRule : 使用
+  MarketSessionsEndpoint ..> MarketSessionsModule : all_sessions()
+
+  %% ---------- 传输结构 ----------
+  class MarketSessionRow {
+    +str market
+    +str label
+    +SessionCode session
+    +int|null next_change_ts
+    +str timezone
+    +str source
+    +str quality
+    +int|null coverage_start
+    +str|null detail
+  }
+
+  class MarketSessionsPayload {
+    +int server_ts
+    +int coverage_start
+    +MarketSessionRow[] items
+  }
+
+  MarketSessionsPayload "1" o-- "4" MarketSessionRow
+
+  %% ---------- 前端 store ----------
+  class AppState {
+    +Record ticks
+    +Record tickQuality
+    +Record fiveMinute
+    +Record turnover
+    +int quoteClock
+    +int sortEveryMs
+    +boolean sortFrozen
+    +boolean snapshotPaused
+    +MarketSessionRow[]|null marketSessions
+    +int marketSessionsTs
+    +str tab
+    +str selectedKey
+    +applySnapshot(snap) void
+    -flushPendingSnapshot() void
+    +setSnapshotPaused(paused) void
+    +refreshMarketSessions() Promise~void~
+    +selectKey(key) void
+  }
+
+  class MarketSessionsApi {
+    +fetchMarketSessions() Promise~MarketSessionsPayload~
+  }
+
+  MarketSessionsApi ..> MarketSessionsPayload : GET
+  AppState ..> MarketSessionRow : 订阅（30s 级）
+
+  %% ---------- 纯逻辑层 ----------
+  class PinyinModule {
+    +PINYIN_OVERRIDES Map
+    +pinyinInitials(text) str
+  }
+
+  class FuzzyModule {
+    +scoreMatch(query, target) int|null
+    +rankRows(rows, query, limit) T[]
+  }
+
+  class MoversModule {
+    +TurnoverTracker tracker
+    +topMovers(rows, pins, up, surge) MoverRow[]
+  }
+
+  class TurnoverTracker {
+    -int windowMs
+    -int minGapMs
+    -Sample[] samples
+    +sample(ts, values) void
+    +delta(ts) Record~str,number~
+  }
+
+  class MoverInput {
+    +str key
+    +str symbol
+    +str label
+    +float|null change5m
+    +float|null turnover
+    +float|null surge
+  }
+
+  class MoverRow {
+    +str kind
+    +MoverInput input
+    +boolean pinned
+  }
+
+  class SearchTarget {
+    +str key
+    +str symbol
+    +str label
+    +str initials
+  }
+
+  FuzzyModule ..> PinyinModule : 首字母匹配
+  FuzzyModule ..> SearchTarget : 输入
+  MoversModule *-- TurnoverTracker
+  MoversModule ..> MoverInput : 输入
+  MoversModule ..> MoverRow : 输出
+
+  %% ---------- 持久化 ----------
+  class MoversPrefs {
+    +int version
+    +str[] pins
+    +int|null lastSeenAt
+    +boolean collapsed
+  }
+
+  class PalettePrefs {
+    +int version
+    +str[] recentKeys
+  }
+
+  class UxPrefs {
+    +readMoversPrefs() MoversPrefs
+    +writeMoversPrefs(patch) void
+    +readPalettePrefs() PalettePrefs
+    +writePalettePrefs(patch) void
+  }
+
+  UxPrefs ..> MoversPrefs : 校验 version===1
+  UxPrefs ..> PalettePrefs : 校验 version===1
+
+  %% ---------- 组件 ----------
+  class MarketRibbon {
+    +props onFocus(market, solo)
+    -int now
+    -hoverStats
+    +render() 4 胶囊
+  }
+
+  class CommandPalette {
+    +props activeChart chartKeys onPick onClose
+    -str query
+    -int selectedIndex
+    -isComposing 守卫
+    +render() 标的/动作/最近
+  }
+
+  class MoversStrip {
+    +props onPick onOpenScanner
+    -TurnoverTracker tracker
+    -MoversPrefs prefs
+    +render() 摘要|异动条
+  }
+
+  class App {
+    -marketFocus
+    -paletteOpen
+    -scrollReq
+    +openCard(key) void
+    +onMarketFocus(market, solo) void
+  }
+
+  class GroupedList {
+    +props scrollToBucket
+    -virtualizer
+    +scrollToBucketEffect() void
+  }
+
+  App --> MarketRibbon : 经 Header 传 onMarketFocus
+  App --> CommandPalette : paletteOpen 时挂载
+  App --> MoversStrip : 侧栏顶部
+  App --> GroupedList : scrollToBucket
+  MarketRibbon ..> AppState : marketSessions
+  CommandPalette ..> FuzzyModule : rankRows
+  CommandPalette ..> AppState : setSnapshotPaused
+  MoversStrip ..> MoversModule : topMovers
+  MoversStrip ..> AppState : quoteClock / turnover
+  MoversStrip ..> UxPrefs : pins / lastSeenAt
+  CommandPalette ..> UxPrefs : recentKeys

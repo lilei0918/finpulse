@@ -293,3 +293,19 @@
 ### 仍未完成
 
 跨进程暖缓存、T7 长稳复验。前端日内周期默认取 5,000 根，点击“全部”时按需补拉完整 20,000 根；T4–T6 按 T0 结果选取。
+
+---
+
+## UX P0 交互落地（2026-12-03）
+
+按 `docs/UX_P0_IMPLEMENTATION.md` 落地三项 P0，针对用户旅程中「扫全局」与「设护栏」两个情绪谷值。
+
+| 项 | 实现 | 验收 |
+|---|---|---|
+| 市场状态条 | `GET /api/market-sessions` 纯规则推算（4 市场，逐行 `quality`/`source`/`coverage_start`）+ 顶栏 4 胶囊；点击切「全部」并滚动定位，Alt+点击跨会话记住 | `tests/test_market_sessions.py` 含 DST 边界；端点冒烟 HTTP 200、4 行字段齐全；静态门禁断言胶囊只订阅 `marketSessions` |
+| 命令面板 ⌘K | 本地搜索（拼音首字母 + 8 档评分，零网络调用）；打开时冻结行情、关闭补最新帧；IME 选词守卫 | `tsc -p tsconfig.search-tests.json && node --test scripts/test-search-logic.cjs` → 15/15 |
+| 异动条 | `quoteClock`/`turnover` 4s 级派生，`change_5m` 前 3 + 无量纲成交额占比前 2；pin / 折叠 / 离开摘要持久化；`null` 不参与排序 | 搜索测试含窗口有界、基准过旧、`null` 跳过；静态门禁断言依赖仅 `[quoteClock, turnover]` |
+
+门禁（2026-12-03）：`.venv/bin/python -m pytest -q` → **273 passed**；`tsc --noEmit` 通过；`tsc -p tsconfig.indicator-tests.json` + `node --test scripts/indicator-tests.cjs` → **23/23**；`tsc -p tsconfig.search-tests.json` + `node --test scripts/test-search-logic.cjs` → **15/15**；`npm run test:static` → **57/57**；`tsc -b && vite build` 成功。
+
+**未验证项（需真机手工确认，不声称已通过）**：Electron 打包后 `Intl.Collator("zh-Hans-CN")` 的 ICU 行为、Windows 11 上 ⌘K 与系统菜单加速键冲突、`prefers-reduced-motion` 在 Electron 中的实际生效情况。
