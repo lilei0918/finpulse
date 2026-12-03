@@ -134,6 +134,12 @@
 - **内置市场日历**（`market` 参数）：`crypto`、`us`、`hk`、`cn`、`jp`、`tw`、`kr`；按固定 UTC 偏移生成每日重复时段，周末休市（不含节假日）。DST 期间可能有 1h 误差，精确时段请显式传入 `sessions`。
 - **输出线**（`output` 参数）：`vwap`（默认）、`upper_1/lower_1`、`upper_2/lower_2`、`upper_3/lower_3`
 - **参数**：`mode`、`output`、`market`、`tz_offset_minutes ∈ [-720, 840]`、`anchor_ts`、`sessions`
+- **参数校验（Python/TS registry 一致）**：`mode`、`output`、`market` 只接受枚举值；`anchor_ts` 为整数毫秒时间戳（`>= 0`）；`sessions` 为 `[[start, end], ...]`，start/end 是相对市场本地 00:00 的分钟数，要求 `0 <= start < end <= 1440`。非法参数抛 `ValueError`，不得静默忽略。
+- **质量语义**：
+  - `anchored` 缺 `anchor_ts`：无法确定锚点，quality=`insufficient`（detail 说明缺参），值为 `null`；
+  - `session` 同时缺 `market` 与 `sessions`：回退 `day_utc`，`session_fallback=true`，quality=`partial` 并在 detail 透出 `session_fallback`；
+  - 预热窗口之外的值全部为空 → quality=`insufficient`；部分为空（如锚点之前）→ quality=`partial`；
+  - 数据源能力为 `UNSUPPORTED` / `NOT_IMPLEMENTED` 时原样透传 quality=`unsupported`，不降级成 `partial`。
 - **初始值**：Session 内首根有成交量的 K 线
 - **预热长度**：1（但 Session 初期数值不稳定）
 - **零成交量**：`cum_volume = 0` 时返回 `null`；成交量为 0 的 K 线不改变累计值

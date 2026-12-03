@@ -6,7 +6,9 @@ import math
 
 import pytest
 
-from app.indicators.types import Candle
+from app.indicators.engine import IndicatorEngine, IndicatorSpec
+from app.indicators.registry import REGISTRY
+from app.indicators.types import Candle, SeriesIdentity
 from app.indicators.vwap import VWAP, session_start_ms
 
 DAY_MS = 86_400_000
@@ -109,3 +111,103 @@ def test_vwap_band_resets_on_session_boundary():
 
 def test_vwap_version_bump():
     assert VWAP.version == 2
+
+
+# ---------------------------------------------------------------- registry 参数接线
+
+def test_registry_vwap_exposes_anchor_and_sessions_params():
+    entry = REGISTRY["vwap"]
+    params = {p.name: p for p in entry.params}
+    assert params["anchor_ts"].type == "int"
+    assert params["anchor_ts"].default is None
+    assert params["anchor_ts"].minimum == 0
+    assert params["sessions"].type == "sessions"
+    assert params["sessions"].default is None
+    payload = {p["name"]: p for p in entry.to_dict()["params"]}
+    assert {"anchor_ts", "sessions"} <= set(payload)
+    assert payload["sessions"]["type"] == "sessions"
+
+
+def test_registry_build_passes_anchor_ts_to_anchored_vwap():
+    candles = [_candle(1_704_067_200_000 + i * 60_000, 100.0 + i) for i in range(60)]
+    anchor = candles[30].ts
+    indicator = REGISTRY["vwap"].build({"mode": "anchored", "anchor_ts": float(anchor)})
+    assert indicator.anchor_ts == anchor, "anchor_ts 必须透传到 VWAP 实例"
+    values = indicator.warmup(candles)
+    assert all(v is None for v in values[:30])
+    assert values[30] is not None and values[-1] is not None
+
+
+def test_engine_anchored_vwap_with_anchor_is_non_empty():
+    engine = IndicatorEngine()
+    identity = SeriesIdentity(
+        exchange="binance",
+        market_type="crypto_perp",
+        instrument_id="BTCUSDT",
+        timeframe="15m",
+        data_source="binance-contract",
+    )
+    candles = [
+        _candle(1_704_067_200_000 + i * 900_000, 100.0 + i, volume=1.0 + (i % 5))
+        for i in range(240)
+    ]
+    result = engine.series(
+        identity,
+        [IndicatorSpec("vwap", {"mode": "anchored", "anchor_ts": candles[120].ts})],
+        candles,
+    )
+    vwap = list(result.values())[0]
+    assert vwap.values[0] is None
+    assert vwap.values[120] is not None, "带合法 anchor_ts 必须返回非空值"
+    assert vwap.values[-1] is not None
+    # 锚点前无数据属于部分覆盖，不得报 ok。
+    assert vwap.quality == "partial"
+
+
+def test_engine_anchored_vwap_without_anchor_is_insufficient():
+    engine = IndicatorEngine()
+    identity = SeriesIdentity(
+        exchange="binance",
+        market_type="crypto_perp",
+        instrument_id="BTCUSDT",
+        timeframe="15m",
+        data_source="binance-contract",
+    )
+    candles = [_candle(1_704_067_200_000 + i * 900_000, 100.0 + i) for i in range(60)]
+    result = engine.series(identity, [IndicatorSpec("vwap", {"mode": "anchored"})], candles)
+    vwap = list(result.values())[0]
+    assert vwap.quality == "insufficient", "缺 anchor_ts 不得报 ok"
+    assert "anchor_ts" in vwap.detail
+    assert all(v is None for v in vwap.values)
+
+
+def test_registry_build_session_with_explicit_sessions():
+    ts = 1_704_067_200_000  # UTC 00:00
+    candles = [_candle(ts + i * 60_000, 100.0, volume=1.0) for i in range(120)]
+    indicator = REGISTRY["vwap"].build({"mode": "session", "sessions": ((0, 60),)})
+    assert indicator.session_fallback is False
+    values = indicator.warmup(candles)
+    assert values[0] is not None and values[59] is not None
+    assert all(v is None for v in values[60:]), "时段外不得输出值"
+
+
+def test_registry_build_session_without_market_falls_back():
+    indicator = REGISTRY["vwap"].build({"mode": "session"})
+    assert indicator.session_fallback is True
+
+
+def test_registry_rejects_invalid_vwap_params():
+    with pytest.raises(ValueError):
+        REGISTRY["vwap"].build({"mode": "anchored", "anchor_ts": -1})
+    with pytest.raises(ValueError):
+        REGISTRY["vwap"].build({"mode": "nope"})
+    with pytest.raises(ValueError):
+        REGISTRY["vwap"].build({"output": "nope"})
+    with pytest.raises(ValueError):
+        REGISTRY["vwap"].build({"mode": "session", "sessions": [[60, 60]]})
+    with pytest.raises(ValueError):
+        REGISTRY["vwap"].build({"mode": "session", "sessions": [[0, 1441]]})
+    with pytest.raises(ValueError):
+        REGISTRY["vwap"].build({"mode": "session", "sessions": "570-960"})
+    with pytest.raises(ValueError):
+        VWAP(mode="anchored", anchor_ts=-5)

@@ -1,7 +1,7 @@
 /** 前端指标引擎：结果缓存 + 多图共享。 */
 
 import type { Indicator } from "./base";
-import { REGISTRY, capability } from "./registry";
+import { REGISTRY, capability, type Capability } from "./registry";
 import type { Candle, IndicatorResult, SeriesIdentity } from "./types";
 
 export interface IndicatorSpec {
@@ -46,10 +46,72 @@ interface CacheEntry {
   result: IndicatorResult;
 }
 
+/** 能力枚举 → 结果质量。UNSUPPORTED / NOT_IMPLEMENTED 原样透传为 unsupported。 */
+const CAP_QUALITY: Record<Capability, IndicatorResult["quality"]> = {
+  SUPPORTED: "ok",
+  PARTIAL: "partial",
+  STALE: "stale",
+  INSUFFICIENT: "insufficient",
+  UNSUPPORTED: "unsupported",
+  NOT_IMPLEMENTED: "unsupported",
+  ERROR: "error",
+};
+
 /** 把末根 OHLCV 拼进版本串；null/undefined/NaN 统一用 "null" 占位。 */
 function versionField(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "null";
   return String(value);
+}
+
+/** 单根 K 线的指纹：OHLCV + 成交量口径列（CVD 依赖 taker 列）。 */
+function candleFingerprint(candle: Candle): string {
+  return [
+    String(candle.ts),
+    versionField(candle.open),
+    versionField(candle.high),
+    versionField(candle.low),
+    versionField(candle.close),
+    versionField(candle.volume),
+    versionField(candle.quoteVolume),
+    versionField(candle.takerBuyBase),
+    versionField(candle.takerBuyQuote),
+  ].join(",");
+}
+
+/** 整段历史的双路 FNV-1a 滚动摘要（O(n)，与 Python 侧同一思路）。 */
+function historyDigest(candles: Candle[]): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (const candle of candles) {
+    const text = candleFingerprint(candle);
+    for (let i = 0; i < text.length; i += 1) {
+      const code = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ code, 0x85ebca6b) >>> 0;
+    }
+    // 分隔符：避免 ["1","23"] 与 ["12","3"] 拼接后摘要相同。
+    h1 = Math.imul(h1 ^ 0x2f, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ 0x2f, 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16)}:${h2.toString(16)}`;
+}
+
+/** 数据版本：根数 + 首根 ts + 全历史摘要 + 末根 OHLCV。 */
+function dataVersionOf(candles: Candle[]): string {
+  if (!candles.length) return "0:0:0";
+  const first = candles[0];
+  const last = candles[candles.length - 1];
+  return [
+    String(candles.length),
+    String(first.ts),
+    historyDigest(candles),
+    versionField(last.ts),
+    versionField(last.open),
+    versionField(last.high),
+    versionField(last.low),
+    versionField(last.close),
+    versionField(last.volume),
+  ].join(":");
 }
 
 export class IndicatorEngine {
@@ -133,30 +195,25 @@ export class IndicatorEngine {
   ): IndicatorResult {
     const entry = REGISTRY[spec.name];
     if (!entry) {
+      // PLANNED 指标（oi/liquidation/funding）用能力判定拿可解释原因。
+      const cap = capability(spec.name, identity.marketType, identity.dataSource);
       return {
         name: spec.name,
         params: {},
         version: 0,
         times: [],
         values: [],
-        quality: "unsupported",
-        detail: "未知指标",
+        quality: CAP_QUALITY[cap.status] ?? "unsupported",
+        detail: cap.reason || "未知指标",
       };
     }
 
     const params = spec.params ?? {};
     const indicator = entry.build(params, intervalMs);
     const key = `${identityKey(identity)}|${spec.name}|${paramsHash(params)}|${indicator.version}`;
-    // 与后端 data_version 对齐：末根未收盘的 close/high/low/volume 变化必须重算。
-    const last = candles.length ? candles[candles.length - 1] : null;
-    const dataVersion = [
-      String(candles.length),
-      versionField(last?.ts ?? 0),
-      versionField(last?.close),
-      versionField(last?.high),
-      versionField(last?.low),
-      versionField(last?.volume),
-    ].join(":");
+    // 对整段历史取滚动摘要：历史中段修正、末根未收盘变化、taker 列变化
+    // 都会改变版本串，避免同长度同末根的旧缓存被误命中。
+    const dataVersion = dataVersionOf(candles);
     const cached = this.cache.get(key);
     if (cached && cached.dataVersion === dataVersion) {
       this.hits += 1;
@@ -171,18 +228,48 @@ export class IndicatorEngine {
       candles.length,
       indicator.minBars,
     );
-    let quality: IndicatorResult["quality"] = "ok";
-    let detail = "";
-    if (cap.status === "INSUFFICIENT") quality = "insufficient";
-    else if (cap.status !== "SUPPORTED") quality = "partial";
-    if (cap.status !== "SUPPORTED") detail = cap.reason;
+    let quality: IndicatorResult["quality"] = CAP_QUALITY[cap.status] ?? "partial";
+    let detail = cap.reason;
 
     let values = indicator.warmup(candles);
     if (candles.length < indicator.minBars) {
       values = candles.map(() => null);
-      if (quality === "ok") {
+      if (quality === "ok" || quality === "partial") {
         quality = "insufficient";
         detail = `历史不足：${candles.length} < ${indicator.minBars}`;
+      }
+    }
+
+    // 指标自身的质量提示（anchored 缺 anchor_ts、session 回退 day_utc 等）。
+    const hint = entry.qualityHint?.(indicator) ?? null;
+    if (hint) {
+      if (hint.quality === "insufficient" || quality === "ok") {
+        quality = hint.quality;
+        if (hint.detail) detail = hint.detail;
+      } else if (hint.detail && !detail.includes(hint.detail)) {
+        detail = detail ? `${detail}；${hint.detail}` : hint.detail;
+      }
+    }
+
+    // 值层面的质量升级：预热窗口之外的值全空 → insufficient；
+    // 部分为空 → partial。结构类指标只在确认点输出，sparse 跳过。
+    if (
+      candles.length > 0 &&
+      !entry.sparse &&
+      quality !== "unsupported" &&
+      quality !== "error" &&
+      quality !== "stale"
+    ) {
+      const start = Math.max(0, indicator.minBars - 1);
+      const eligible = values.slice(start);
+      const nulls = eligible.filter((value) => value === null || value === undefined).length;
+      if (eligible.length > 0 && nulls === eligible.length) {
+        quality = "insufficient";
+        if (!detail) detail = `无可计算值：${eligible.length} 根全部为空`;
+      } else if (nulls > 0) {
+        if (quality === "ok") quality = "partial";
+        const gap = `部分值为空：${nulls}/${eligible.length}`;
+        if (!detail.includes(gap)) detail = detail ? `${detail}；${gap}` : gap;
       }
     }
 

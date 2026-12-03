@@ -8,6 +8,7 @@ import { VWAP, type VwapOptions } from "./compute/vwap";
 import { CVD } from "./compute/cvd";
 import { BOS, CHoCH, FVG, SwingHigh, SwingLow } from "./compute/structure";
 import type { Indicator } from "./base";
+import type { IndicatorResult } from "./types";
 
 export type Capability =
   | "SUPPORTED"
@@ -18,14 +19,21 @@ export type Capability =
   | "STALE"
   | "ERROR";
 
+export type ParamType = "int" | "enum" | "choice" | "sessions";
+
 export interface ParamSpec {
   name: string;
   label: string;
-  type: "int" | "enum" | "choice";
-  default: number | string;
+  type: ParamType;
+  default?: number | string | null;
   min?: number;
   max?: number;
   options?: string[];
+}
+
+export interface QualityHint {
+  quality: IndicatorResult["quality"];
+  detail: string;
 }
 
 export interface RegistryEntry {
@@ -34,7 +42,67 @@ export interface RegistryEntry {
   category: "trend" | "momentum" | "volume" | "volatility" | "derivatives" | "structure";
   params: ParamSpec[];
   implemented: boolean;
+  /** 结构类指标只在确认点输出，缺值不代表质量下降。 */
+  sparse?: boolean;
+  /** 参数缺失/回退时的可解释质量降级（与 Python RegistryEntry.quality_hint 对齐）。 */
+  qualityHint?: (indicator: Indicator) => QualityHint | null;
   build: (params: Record<string, unknown>, intervalMs?: number) => Indicator;
+}
+
+const MAX_TS_MS = 253402300799999;
+const VWAP_MODES = ["day_utc", "day_local", "week_utc", "anchored", "session"];
+const VWAP_OUTPUTS = ["vwap", "upper_1", "lower_1", "upper_2", "lower_2", "upper_3", "lower_3"];
+const VWAP_MARKETS = ["crypto", "us", "hk", "cn", "jp", "tw", "kr"];
+
+function coerceVwapOptions(params: Record<string, unknown>): VwapOptions {
+  const mode = (params.mode as VwapOptions["mode"]) ?? "day_utc";
+  const output = (params.output as VwapOptions["output"]) ?? "vwap";
+  const market = (params.market as VwapOptions["market"]) || null;
+  if (!VWAP_MODES.includes(mode)) throw new Error(`vwap.mode 必须是 ${VWAP_MODES.join("/")}`);
+  if (!VWAP_OUTPUTS.includes(output)) throw new Error(`vwap.output 必须是 ${VWAP_OUTPUTS.join("/")}`);
+  if (market !== null && !VWAP_MARKETS.includes(market)) {
+    throw new Error(`vwap.market 必须是 ${VWAP_MARKETS.join("/")}`);
+  }
+  const rawAnchor = params.anchorTs;
+  let anchorTs: number | null = null;
+  if (rawAnchor !== undefined && rawAnchor !== null) {
+    anchorTs = Number(rawAnchor);
+    if (!Number.isFinite(anchorTs) || !Number.isInteger(anchorTs) || anchorTs < 0 || anchorTs > MAX_TS_MS) {
+      throw new Error("vwap.anchorTs 必须是 0..MAX_TS_MS 的整数毫秒时间戳");
+    }
+  }
+  let sessions: [number, number][] | null = null;
+  const rawSessions = params.sessions;
+  if (rawSessions !== undefined && rawSessions !== null) {
+    if (!Array.isArray(rawSessions)) throw new Error("vwap.sessions 必须是 [[start, end], ...]");
+    sessions = rawSessions.map((row) => {
+      if (!Array.isArray(row) || row.length !== 2) throw new Error("vwap.sessions 每项必须是 [start, end]");
+      const start = Number(row[0]);
+      const end = Number(row[1]);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= end || end > 1440) {
+        throw new Error("vwap.sessions 时段必须满足 0 <= start < end <= 1440");
+      }
+      return [start, end] as [number, number];
+    });
+    if (sessions.length === 0) sessions = null;
+  }
+  const tzOffsetMinutes = params.tzOffsetMinutes === undefined ? 0 : Number(params.tzOffsetMinutes);
+  if (!Number.isInteger(tzOffsetMinutes) || tzOffsetMinutes < -720 || tzOffsetMinutes > 840) {
+    throw new Error("vwap.tzOffsetMinutes 必须是 [-720, 840] 的整数");
+  }
+  return { mode, output, market, anchorTs, sessions, tzOffsetMinutes };
+}
+
+/** VWAP 参数缺失/回退时给出可解释的质量降级，而不是报 ok。 */
+function vwapQualityHint(indicator: Indicator): QualityHint | null {
+  const vwap = indicator as VWAP;
+  if (vwap.mode === "anchored" && (vwap.anchorTs === null || vwap.anchorTs === undefined)) {
+    return { quality: "insufficient", detail: "anchored 模式缺少 anchorTs，无法确定锚点" };
+  }
+  if (vwap.sessionFallback) {
+    return { quality: "partial", detail: "session 模式缺少 market/sessions，已回退 day_utc（session_fallback=true）" };
+  }
+  return null;
 }
 
 function buildSMA(params: Record<string, unknown>, intervalMs?: number): Indicator {
@@ -118,6 +186,7 @@ export const REGISTRY: Record<string, RegistryEntry> = {
       { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
     ],
     implemented: true,
+    sparse: true,
     build: (p, i) => new SwingHigh(Number(p.left ?? 5), Number(p.right ?? 5), i),
   },
   swing_low: {
@@ -129,6 +198,7 @@ export const REGISTRY: Record<string, RegistryEntry> = {
       { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
     ],
     implemented: true,
+    sparse: true,
     build: (p, i) => new SwingLow(Number(p.left ?? 5), Number(p.right ?? 5), i),
   },
   bos: {
@@ -140,6 +210,7 @@ export const REGISTRY: Record<string, RegistryEntry> = {
       { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
     ],
     implemented: true,
+    sparse: true,
     build: (p, i) => new BOS(Number(p.left ?? 5), Number(p.right ?? 5), i),
   },
   choch: {
@@ -151,6 +222,7 @@ export const REGISTRY: Record<string, RegistryEntry> = {
       { name: "right", label: "右侧确认", type: "int", default: 5, min: 1, max: 50 },
     ],
     implemented: true,
+    sparse: true,
     build: (p, i) => new CHoCH(Number(p.left ?? 5), Number(p.right ?? 5), i),
   },
   fvg: {
@@ -159,6 +231,7 @@ export const REGISTRY: Record<string, RegistryEntry> = {
     category: "structure",
     params: [],
     implemented: true,
+    sparse: true,
     build: (_p, i) => new FVG(i),
   },
   vwap: {
@@ -184,20 +257,16 @@ export const REGISTRY: Record<string, RegistryEntry> = {
         name: "market",
         label: "市场日历",
         type: "enum",
-        default: "crypto",
+        default: null,
         options: ["crypto", "us", "hk", "cn", "jp", "tw", "kr"],
       },
+      { name: "tzOffsetMinutes", label: "时区偏移(分钟)", type: "int", default: 0, min: -720, max: 840 },
+      { name: "anchorTs", label: "锚点时间(ms)", type: "int", default: null, min: 0, max: MAX_TS_MS },
+      { name: "sessions", label: "交易时段表", type: "sessions", default: null },
     ],
     implemented: true,
-    build: (p, i) =>
-      new VWAP(
-        {
-          mode: (p.mode as VwapOptions["mode"]) ?? "day_utc",
-          output: (p.output as VwapOptions["output"]) ?? "vwap",
-          market: (p.market as VwapOptions["market"]) || null,
-        },
-        i,
-      ),
+    qualityHint: vwapQualityHint,
+    build: (p, i) => new VWAP(coerceVwapOptions(p), i),
   },
 };
 

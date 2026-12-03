@@ -8,6 +8,18 @@ export type VwapMode = "day_utc" | "day_local" | "week_utc" | "anchored" | "sess
 export type VwapOutput = "vwap" | "upper_1" | "lower_1" | "upper_2" | "lower_2" | "upper_3" | "lower_3";
 export type VwapMarket = "crypto" | "us" | "hk" | "cn" | "jp" | "tw" | "kr";
 
+export const MODES: string[] = ["day_utc", "day_local", "week_utc", "anchored", "session"];
+export const OUTPUTS: string[] = [
+  "vwap",
+  "upper_1",
+  "lower_1",
+  "upper_2",
+  "lower_2",
+  "upper_3",
+  "lower_3",
+];
+export const MARKETS: string[] = ["crypto", "us", "hk", "cn", "jp", "tw", "kr"];
+
 export interface VwapOptions {
   mode?: VwapMode;
   tzOffsetMinutes?: number;
@@ -104,14 +116,30 @@ export class VWAP extends Indicator {
   constructor(options: VwapOptions = {}, intervalMs?: number) {
     const mode = options.mode ?? "day_utc";
     const output = options.output ?? "vwap";
-    super({ mode, output, market: options.market ?? null }, intervalMs);
+    if (!MODES.includes(mode)) throw new Error(`VWAP mode 必须是 ${MODES.join("/")}`);
+    if (!OUTPUTS.includes(output)) throw new Error(`VWAP output 必须是 ${OUTPUTS.join("/")}`);
+    const market = options.market ?? null;
+    if (market !== null && !MARKETS.includes(market)) {
+      throw new Error(`VWAP market 必须是 ${MARKETS.join("/")}`);
+    }
+    let anchorTs: number | null = options.anchorTs ?? null;
+    if (anchorTs !== null) {
+      anchorTs = Number(anchorTs);
+      if (!Number.isInteger(anchorTs) || anchorTs < 0) {
+        throw new Error("VWAP anchorTs 必须 >= 0（整数毫秒 UTC 时间戳）");
+      }
+    }
+    super({ mode, output, market }, intervalMs);
     this.mode = mode;
     this.tzOffsetMinutes = options.tzOffsetMinutes ?? 0;
-    this.anchorTs = options.anchorTs ?? null;
+    this.anchorTs = anchorTs;
     this.sessions = options.sessions ?? null;
-    this.market = options.market ?? null;
+    this.market = market;
     this.output = output;
-    this.sessionFallback = mode === "session" && !(options.sessions && options.sessions.length) && !this.market;
+    // session 模式缺少时段表和市场日历时回退 day_utc；registry 的 qualityHint
+    // 会把该结果降级为 partial 并透出 session_fallback。
+    this.sessionFallback =
+      mode === "session" && !(options.sessions && options.sessions.length) && !this.market;
   }
 
   get minBars(): number {

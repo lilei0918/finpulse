@@ -125,13 +125,18 @@ class VWAP(Indicator):
             raise ValueError(f"VWAP output 必须是 {OUTPUTS}")
         if market is not None and market not in MARKETS:
             raise ValueError(f"VWAP market 必须是 {MARKETS}")
+        if anchor_ts is not None:
+            anchor_ts = int(anchor_ts)
+            if anchor_ts < 0:
+                raise ValueError("VWAP anchor_ts 必须 >= 0（毫秒 UTC 时间戳）")
         self.mode = mode
         self.tz_offset_minutes = int(tz_offset_minutes)
         self.anchor_ts = anchor_ts
         self.sessions = sessions
         self.market = market if market else None
         self.output = output
-        # session 模式缺少时段表和市场日历时，回退到 day_utc
+        # session 模式缺少时段表和市场日历时，回退到 day_utc（由 registry 的
+        # quality_hint 降级为 partial 并在 detail 中透出 session_fallback）。
         self.session_fallback = mode == "session" and not sessions and not self.market
         super().__init__(
             interval_ms=interval_ms,

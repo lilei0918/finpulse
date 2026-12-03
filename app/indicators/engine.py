@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import struct
 import time
+import zlib
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional, Sequence
 
@@ -12,10 +14,19 @@ from .base import Indicator
 from .cache import IndicatorPool
 from .registry import REGISTRY, capability
 from .types import (
+    CAP_ERROR,
     CAP_INSUFFICIENT,
+    CAP_NOT_IMPLEMENTED,
+    CAP_PARTIAL,
+    CAP_STALE,
+    CAP_SUPPORTED,
+    CAP_UNSUPPORTED,
+    QUALITY_ERROR,
     QUALITY_INSUFFICIENT,
     QUALITY_OK,
     QUALITY_PARTIAL,
+    QUALITY_STALE,
+    QUALITY_UNSUPPORTED,
     Candle,
     SeriesIdentity,
     SeriesResult,
@@ -25,6 +36,69 @@ from .types import (
 def params_hash(params: dict[str, Any]) -> str:
     canonical = json.dumps(params, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+# 能力枚举 → 结果质量。UNSUPPORTED / NOT_IMPLEMENTED 必须原样透传为
+# unsupported，不能再被压成 partial（否则数据源根本不支持的指标看起来"只是不完整"）。
+_CAP_QUALITY: dict[str, str] = {
+    CAP_SUPPORTED: QUALITY_OK,
+    CAP_PARTIAL: QUALITY_PARTIAL,
+    CAP_STALE: QUALITY_STALE,
+    CAP_INSUFFICIENT: QUALITY_INSUFFICIENT,
+    CAP_UNSUPPORTED: QUALITY_UNSUPPORTED,
+    CAP_NOT_IMPLEMENTED: QUALITY_UNSUPPORTED,
+    CAP_ERROR: QUALITY_ERROR,
+}
+
+# ts + OHLCV + 成交量口径列（quote_volume / taker_buy_*）。CVD 依赖 taker 列，
+# 历史中段修正 taker 但 OHLCV 不变时也必须重算。
+_DATA_STRUCT = struct.Struct("<q8d")
+_NONE_AS = float("nan")
+
+
+def _opt_float(value: Optional[float]) -> float:
+    return _NONE_AS if value is None else float(value)
+
+
+def data_version(candles: Sequence[Candle]) -> tuple:
+    """整段历史的轻量数据版本（O(n)，序列已在内存）。
+
+    旧实现只看根数与末根 OHLCV，历史中段被修正时（长度、末根都不变）会
+    命中旧结果。这里对每一根做 CRC32 滚动摘要，任何一根 OHLCV/taker 变化
+    都会改变版本号；同时保留首根 ts 与末根 OHLCV，便于排查与快速比对。
+    """
+    if not candles:
+        return (0, 0, 0, 0, 0, 0, 0)
+    crc = 0
+    pack = _DATA_STRUCT.pack
+    for candle in candles:
+        crc = zlib.crc32(
+            pack(
+                candle.ts,
+                candle.open,
+                candle.high,
+                candle.low,
+                candle.close,
+                candle.volume,
+                _opt_float(candle.quote_volume),
+                _opt_float(candle.taker_buy_base),
+                _opt_float(candle.taker_buy_quote),
+            ),
+            crc,
+        )
+    first = candles[0]
+    last = candles[-1]
+    return (
+        len(candles),
+        first.ts,
+        crc,
+        last.ts,
+        last.open,
+        last.high,
+        last.low,
+        last.close,
+        last.volume,
+    )
 
 
 @dataclass(frozen=True)
@@ -53,8 +127,10 @@ class IndicatorSpec:
 class IndicatorEngine:
     """指标计算入口。
 
-    结果缓存 key 包含完整身份 + 参数 + 公式版本 + 数据版本（K 线长度与末根
-    OHLCV），数据源切换、历史修正与未收盘 K 线变动都会让旧条目自然失效。
+    结果缓存 key 包含完整身份 + 参数 + 公式版本 + 数据版本。数据版本是对
+    整段历史的滚动校验和（见 :func:`data_version`），因此数据源切换、历史
+    中段修正、未收盘 K 线变动都会让旧条目自然失效；`invalidate(identity)`
+    可在建立新序列时主动清理对应身份的全部结果。
     """
 
     def __init__(self, pool: Optional[IndicatorPool] = None, max_results: int = 256) -> None:
@@ -114,30 +190,27 @@ class IndicatorEngine:
     ) -> SeriesResult:
         entry = REGISTRY.get(spec.name)
         if entry is None:
+            # PLANNED 指标（oi/liquidation/funding）走能力判定拿到可解释原因；
+            # 真正的未知指标由 capability 返回 UNSUPPORTED。
+            status, reason = capability(
+                spec.name, identity.market_type, identity.data_source, exchange=identity.exchange
+            )
             return SeriesResult(
                 name=spec.name,
                 params=dict(spec.params),
                 version=0,
                 times=[],
                 values=[],
-                quality="unsupported",
-                detail="未知指标",
+                quality=_CAP_QUALITY.get(status, QUALITY_UNSUPPORTED),
+                detail=reason or "未知指标",
             )
 
         key = spec.cache_key(identity)
-        # 末根 K 线未收盘时 close/high/low/volume 会持续变化，仅看长度与 ts
-        # 会把上一根的指标值当成当前值返回，因此必须把 OHLCV 纳入版本。
-        last = candles[-1] if candles else None
-        data_version = (
-            len(candles),
-            last.ts if last is not None else 0,
-            last.close if last is not None else None,
-            last.high if last is not None else None,
-            last.low if last is not None else None,
-            last.volume if last is not None else None,
-        )
+        # 对整段历史做滚动摘要：历史中段修正、末根未收盘变化、taker 列变化
+        # 都会改变版本号，避免同长度同末根的旧缓存被误命中。
+        version = data_version(candles)
         cached = self._results.get(key)
-        if cached is not None and cached[0] == data_version:
+        if cached is not None and cached[0] == version:
             self.hits += 1
             result: SeriesResult = cached[1]
             return SeriesResult(
@@ -162,21 +235,44 @@ class IndicatorEngine:
             available_bars=len(candles),
             min_bars=indicator.min_bars,
         )
-        quality = QUALITY_OK
-        detail = ""
-        if status == CAP_INSUFFICIENT:
-            quality = QUALITY_INSUFFICIENT
-            detail = reason
-        elif status not in {"SUPPORTED"}:
-            quality = QUALITY_PARTIAL
-            detail = reason
+        quality = _CAP_QUALITY.get(status, QUALITY_PARTIAL)
+        detail = reason
 
         values = indicator.warmup(candles)
         if len(candles) < indicator.min_bars:
             values = [None] * len(candles)
-            if quality == QUALITY_OK:
+            if quality in (QUALITY_OK, QUALITY_PARTIAL):
                 quality = QUALITY_INSUFFICIENT
                 detail = f"历史不足：{len(candles)} < {indicator.min_bars}"
+
+        # 指标自身可解释的质量提示（例如 anchored VWAP 缺 anchor_ts、
+        # session 模式回退 day_utc）。参数问题比"看起来 ok"更严格。
+        hint = entry.quality_hint(indicator) if entry.quality_hint is not None else None
+        if hint is not None:
+            hint_quality, hint_detail = hint
+            if hint_quality == QUALITY_INSUFFICIENT or quality == QUALITY_OK:
+                quality = hint_quality
+                if hint_detail:
+                    detail = hint_detail
+            elif hint_detail and hint_detail not in detail:
+                detail = f"{detail}；{hint_detail}" if detail else hint_detail
+
+        # 值层面的质量升级：预热窗口之外的值为空是真问题，不能报 ok。
+        # 结构类指标（BOS/CHoCH/FVG/摆动点）只在确认点输出，属稀疏输出，跳过。
+        if candles and not entry.sparse and quality not in (QUALITY_UNSUPPORTED, QUALITY_ERROR, QUALITY_STALE):
+            start = max(0, indicator.min_bars - 1)
+            eligible = values[start:]
+            nulls = sum(1 for value in eligible if value is None)
+            if eligible and nulls == len(eligible):
+                quality = QUALITY_INSUFFICIENT
+                if not detail:
+                    detail = f"无可计算值：{len(eligible)} 根全部为空"
+            elif nulls:
+                if quality == QUALITY_OK:
+                    quality = QUALITY_PARTIAL
+                gap = f"部分值为空：{nulls}/{len(eligible)}"
+                if gap not in detail:
+                    detail = f"{detail}；{gap}" if detail else gap
 
         result = SeriesResult(
             name=spec.name,
@@ -189,7 +285,7 @@ class IndicatorEngine:
             coverage_start=candles[0].ts if candles else None,
             detail=detail,
         )
-        self._results[key] = (data_version, result)
+        self._results[key] = (version, result)
         self._evict()
         return SeriesResult(
             name=result.name,
