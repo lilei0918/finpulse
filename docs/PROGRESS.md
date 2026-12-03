@@ -350,8 +350,53 @@
 
 ### 链路接线
 
-- `app/sources/futures_klines.py`：注入 `limiter` / `kline_db` / `repair`；REST 补齐改走统一限频；新增 `detect_gaps()` 入队；`ContractFeed._on_ws_state` 按「最后一根已确认收盘的 K 线 + 断线时刻 + 当前时刻」计算**真实缺失区间**回补（不是固定根数）；`on_kline` 记录 `last_closed_ts`；`maintain()` 周期巡检 + 批量 flush + 分片状态落库。
-- `app/main.py`：lifespan 装配 db/limiter/repair/worker/unban_watch，关停时 flush + close；**移除对 `market == "crypto"` 的 OKX 自动兜底**（用户显式切 OKX 模式保留）；新增 `/api/kline-health`；指标四端点（`series`/`snapshot`/`events`/`judge`）统一返回 `quality` / `completeness` / `missing_count` / `coverage_start`，数据不完整时标记 `partial`，不静默出可信值。
+- `app/sources/futures_klines.py`：注入 `limiter` / `kline_db` / `repair`；REST 补齐改走统一限频；新增 `detect_gaps()` / `detect_gaps_in()` 入队；`ContractFeed._on_ws_state` 按「最后一根已确认收盘的 K 线 + 断线时刻 + 当前时刻」计算**真实缺失区间**回补（不是固定根数）；`on_kline` 直接用币安 `x` 标记推进 `last_closed_ts`；`maintain()` 周期巡检 + 批量 flush + 分片状态落库。
+- `app/main.py`：lifespan 装配 db/limiter/repair/worker/unban_watch，关停时 flush + close；**移除对 `market == "crypto"` 的 OKX 自动兜底**（用户显式切 OKX 模式保留，币安合约不可用时回退的是**币安现货**）；新增 `/api/kline-health`；指标四端点（`series`/`snapshot`/`events`/`judge`）统一返回 `quality` / `completeness` / `missing_count` / `coverage_start`，数据不完整时标记 `partial`，不静默出可信值。
+- **历史本地优先**：`_local_contract_bars()` 先查本地库，覆盖足够且最新根不陈旧时直接返回（`source=binance-local`），尾部由 `_schedule_local_sync()` 按标的周期节流增量同步（20 秒一次，只拉 30 根）；本地数据过期或不足时自动回落到币安 REST 主路径，落库后再切回本地。
+
+### 修复的真实缺陷（测试暴露）
+
+| 缺陷 | 位置 | 影响 |
+|---|---|---|
+| `missing_count` 按 `(end-start)//step` 少算一半 | `app/kline_integrity.py` | 缺口根数被低估，修复任务区间不对 |
+| `period_start` 对 `1w` 用 epoch 对齐而非 ISO 周一 | `app/kline_integrity.py` | 归档的全部周线被误判成「时间戳异常」 |
+| `period_start` 两处实现口径不一致 | `futures_klines.py` / `kline_integrity.py` | 同上；现统一由 `kline_integrity` 提供 |
+| 末根未收盘时其后的真缺口被跳过 | `app/kline_integrity.py` | 断线跨收盘边界产生的缺口检测不到 |
+| `load_bars` 把 trades 与 taker_buy_quote 装反 | `app/kline_db.py` | 落库回读后成交笔数与主动买入额互换 |
+| 空数据被判为「完整」 | `app/kline_integrity.py` | 没有任何数据也显示完整率 100% |
+| `on_kline` 收到已收盘根时不推进游标 | `app/sources/futures_klines.py` | 断线回补起点偏保守 |
+
+### 测试覆盖
+
+| 文件 | 覆盖 |
+|---|---|
+| `tests/test_kline_integrity.py`（20 例） | 缺失/重复/乱序/时间戳错位/OHLC 矛盾/未收盘/上市前不误判/各周期/边界一致性 |
+| `tests/test_kline_db.py`（16 例） | 幂等写入、已收盘不被低权重覆盖、未收盘持续更新、缺失列 null、分片状态跨重启、任务去重合并/优先级/退避/重启恢复 |
+| `tests/test_kline_merge.py`（10 例） | 幂等、去重、已收盘拒绝 WS 覆盖、迟到数据按 ts 归位、缺失写 None |
+| `tests/test_binance_ratelimit.py`（13 例） | 418/429/451、`banned until`、`Retry-After`、权重头、解禁唤醒、并发上限 |
+| `tests/test_kline_faults.py`（20 例） | 断线 3s/30s/5min/1h、跨收盘边界、ZIP 404、REST 429/418、**404+418+WS 断线三合一**、限频解除后自动补齐、进程异常退出重启、重复/乱序/迟到数据、多标的并发、前端缓存与库一致性、修复后指标重算 |
+| `web/scripts/test-kline-health.cjs`（11 例） | 禁止 OKX 自动替代、统一限频器接线、指标质量字段、健康端点字段、前端不订阅高频状态、缺失值不填 0、合并与回补规则 |
+
+### 门禁结果（2026-12-03）
+
+`.venv/bin/python -m pytest -q` → **356 passed**（原 277 + 新增 79）；`tsc --noEmit` 通过；`npm run test:static` → **68/68**（原 57 + 新增 11）；`tsc -b && vite build` 成功。
+
+### 线上验证（重启后实测）
+
+- 后端已重启，`/api/kline-health` HTTP 200；本地库 `/home/lilei/.local/share/finpulse/kline.db` 已生成。
+- 7 个合约 15m 500 根全部 `gaps=0`；健康面板：BTCUSDT 20001 根、ETHUSDT/NVDAUSDT 5001 根、ANTUSDT 1511 根，**缺失 0 根、完整率 1.0**。
+- 指标端点线上返回 `quality=ok`、`completeness=1.0`、`missing_count=0`；判读端点 `quality=ok`、`degraded_intervals=[]`。
+- 日志可见修复队列实际在跑：`缺口修复完成 BTCUSDT 15m [...]: 30 根`。
+
+**API 请求权重变化（实测）**：模拟前端 20.8 秒内 48 次 K 线请求（12 轮 × 4 标的），上游币安请求只增 **8 次**（4 标的 × 2 轮 20 秒节流同步），即**约 83% 的请求由本地库直接满足**；此前每次请求都要走币安 REST 分页（limit=20000 时单次即 14 个请求）。
+
+### 尚未完成 / 已知限制
+
+- 组合故障测试全部基于 Mock 与故障注入，**没有在线上制造真实的最坏组合**（如真的把币安 IP 打到 418）；限频解除后的自动补齐只在单测里以注入方式验证过。
+- 本地优先路径下 K 线专属 WS 流不常驻（行情报价 WS 仍常驻）；最新一根的实时性依赖 20 秒节流的尾部同步，最坏滞后约 20 秒。
+- 归档 T+1 延迟仍由币安侧决定，客户端只能在文件发布后自动切回归档数据。
+- 前端健康徽标与判读质量提示的**真机视觉与交互未做人工确认**。
+
 
 ### 提交
 
@@ -359,4 +404,4 @@
 
 **门禁**：`.venv/bin/python -m pytest -q` → **277 passed**；`tsc --noEmit` 通过。
 
-**未完成**：前端健康状态 UI 未接入；组合故障测试未编写；新模块直接单测未写；本批改动尚未重启上线。
+**状态**：前端健康状态 UI 已接入；组合故障测试与新模块单测已补齐；本批改动已重启上线并完成线上验证（见下节）。
