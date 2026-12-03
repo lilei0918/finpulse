@@ -1,6 +1,6 @@
 /** 指标选择与管理弹层（支持参数编辑）。 */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   COLORS, MAX_PANES, PRESETS, clone,
   overlayLabel, paneLabel,
@@ -68,6 +68,26 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
 
   const allItems: (OverlayConfig | PaneConfig)[] = [...config.overlays, ...config.panes];
   const editing = allItems.find((item) => item.id === editingId) ?? null;
+  const editingIsPane = editing ? config.panes.some((pane) => pane.id === editing.id) : false;
+  const allIds = new Set(allItems.map((item) => item.id));
+
+  // 参数变化可能改变 id（ema-9 → ema-10）；同步 editingId，否则编辑区会消失。
+  const commit = (patch: Partial<OverlayConfig> & Partial<PaneConfig>, nextId?: string) => {
+    if (!editing) return;
+    const id = nextId ?? editing.id;
+    if (nextId && nextId !== editing.id && allIds.has(nextId)) return;
+    if (editingIsPane) updatePane(editing.id, { ...patch, ...(nextId ? { id } : {}) });
+    else updateOverlay(editing.id, { ...patch, ...(nextId ? { id } : {}) });
+    if (nextId && nextId !== editing.id) setEditingId(nextId);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   return (
     <div className="ind-backdrop" role="dialog" aria-label="指标管理" onClick={onClose}>
@@ -182,7 +202,7 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                     onChange={(e) => {
                       const period = parseInt(e.target.value, 10);
                       if (Number.isNaN(period)) return;
-                      updateOverlay(editing.id, { period, id: `${editing.name}-${period}` });
+                      commit({ period }, `${editing.name}-${period}`);
                     }}
                   />
                 </label>
@@ -192,9 +212,8 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                   模式
                   <select
                     value={editing.mode}
-                    onChange={(e) =>
-                      updateOverlay(editing.id, { mode: e.target.value, id: `${editing.name}-${e.target.value}` })
-                    }
+                    onChange={(e) => commit({ mode: e.target.value },
+                      `${editing.name}-${e.target.value}`)}
                   >
                     <option value="day_utc">日 UTC</option>
                     <option value="session">交易时段</option>
@@ -208,9 +227,8 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                   输出线
                   <select
                     value={editing.output}
-                    onChange={(e) =>
-                      updateOverlay(editing.id, { output: e.target.value, id: `${editing.name}-${editing.mode ?? "day"}-${e.target.value}` })
-                    }
+                    onChange={(e) => commit({ output: e.target.value },
+                      `${editing.name}-${editing.mode ?? "day"}-${e.target.value}`)}
                   >
                     <option value="vwap">VWAP</option>
                     <option value="upper_1">+1σ</option>

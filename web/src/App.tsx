@@ -325,7 +325,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   }, [price, offline, motion]);
 
   return (
-    <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pinned ? "pinned" : ""} ${selected ? "selected" : ""} ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""} ${delayed ? "delayed" : ""} ${closed ? "closed" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}${statusText ? ` · ${statusText}` : ""}${pinned ? " · 已置顶" : ""}`} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={() => selectMode ? onToggleSelect?.(item.key) : onOpen(item.key)} data-key={item.key}>
+    <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pinned ? "pinned" : ""} ${selected ? "selected" : ""} ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""} ${delayed ? "delayed" : ""} ${closed ? "closed" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}${statusText ? ` · ${statusText}` : ""}${pinned ? " · 已置顶" : ""}`} role="button" tabIndex={0} aria-label={`${displaySymbol(item)} ${item.label}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectMode ? onToggleSelect?.(item.key) : onOpen(item.key); } }} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={() => selectMode ? onToggleSelect?.(item.key) : onOpen(item.key)} data-key={item.key}>
       <div className="card-head">
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>
@@ -657,6 +657,15 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
   return (
     <div
       className={`wl-row ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${pct != null && pct >= 0 ? "tier-up" : "tier-down"}` : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`${displaySymbol(item)} ${item.label}`}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectMode ? onToggleSelect(k) : onOpen(k);
+        }
+      }}
       draggable={dragEnabled && !selectMode}
       onClick={() => (selectMode ? onToggleSelect(k) : onOpen(k))}
       onDragStart={() => { if (dragEnabled && !selectMode) onDragStart(); }}
@@ -952,7 +961,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
   const tier = tierFor(premiumPct, item.market);
   const url = `https://www.binance.com/zh-CN/futures/${item.symbol}`;
   return (
-    <div className={`tf-row ${selected ? "selected" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${premiumPct != null && premiumPct >= 0 ? "tier-up" : "tier-down"}` : ""}`} onClick={() => onOpen(k)}>
+    <div className={`tf-row ${selected ? "selected" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${premiumPct != null && premiumPct >= 0 ? "tier-up" : "tier-down"}` : ""}`} role="button" tabIndex={0} aria-label={`${displaySymbol(item)} ${item.label}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(k); } }} onClick={() => onOpen(k)}>
       <div className="tf-main">
         <button
           className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
@@ -1327,7 +1336,7 @@ function playAlertSound() {
 
 function Toast({ alert, value, onClose }: { alert: Alert; value: number; onClose: () => void }) {
   return (
-    <div className="toast">
+    <div className="toast" role="status" aria-live="polite">
       <div className="toast-title">🔔 {alert.symbol} · {alert.label}</div>
       <div className="toast-body">
         {alert.kind === "price" ? `价格 ${alert.dir === "above" ? "≥" : "≤"} ${fmtPrice(alert.threshold)}，现价 ${fmtPrice(value)}` : `${alert.windowMin} 分钟${alert.dir === "above" ? "涨幅 ≥" : "跌幅 ≤"} ${alert.threshold}% ，当前 ${fmtPct(value)}`}
