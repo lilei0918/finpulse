@@ -91,6 +91,57 @@ export interface HealthPayload {
   websocket_clients: number;
 }
 
+export interface KlineIntegrityItem {
+  symbol: string;
+  interval: string;
+  count: number;
+  completeness: number;
+  missing_count: number;
+  complete: boolean;
+  has_gap: boolean;
+  quality: "ok" | "partial";
+  source: string;
+  ws_connected: boolean;
+  ws_reconnects: number;
+  reconnect_backfills: number;
+  coverage_start: number | null;
+  coverage_end: number | null;
+  detail: string;
+}
+
+export interface KlineHealthPayload {
+  quality: "ok" | "partial";
+  source: string;
+  coverage_start: number | null;
+  server_ts: number;
+  items: KlineIntegrityItem[];
+  rest: {
+    banned: boolean;
+    ban_until: number | null;
+    weight_used: number;
+    weight_limit: number;
+    retry_after_ms: number | null;
+    last_status: number;
+  };
+  repair: {
+    pending: number;
+    running: number;
+    done: number;
+    completed?: number;
+    failed?: number;
+    skipped_banned?: number;
+  };
+  pending_tasks: Array<{
+    symbol: string;
+    interval: string;
+    start_ts: number;
+    end_ts: number;
+    reason: string;
+    status: string;
+    attempts: number;
+  }>;
+}
+
 export interface Snapshot {
   type: "snapshot";
   server_ts: number;

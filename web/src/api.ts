@@ -1,4 +1,4 @@
-import type { Alert, AlertEvent, HealthPayload, NewsItem, PaperAccount, PaperOrder, PaperPosition, RealAccount, RealOrder, RealPosition, RealStatus, SearchItem, Tick } from "./types";
+import type { Alert, AlertEvent, HealthPayload, KlineHealthPayload, NewsItem, PaperAccount, PaperOrder, PaperPosition, RealAccount, RealOrder, RealPosition, RealStatus, SearchItem, Tick } from "./types";
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
@@ -137,6 +137,13 @@ export async function fetchKlines(
 export function toCandles(rows: number[][]): Tick[] {
   // helper kept for compatibility; chart converts directly
   return [];
+}
+
+export function fetchKlineHealth(symbol?: string, interval?: string) {
+  const params = new URLSearchParams();
+  if (symbol) params.set("symbol", symbol);
+  if (interval) params.set("interval", interval);
+  return json<KlineHealthPayload>(`/api/kline-health?${params.toString()}`, { cache: "no-store" });
 }
 
 export function fetchPaperAccount() {
