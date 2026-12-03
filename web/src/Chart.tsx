@@ -31,6 +31,13 @@ const INTERVAL_MS: Record<string, number> = {
 const INTRADAY_FAST = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h"]);
 const KLINE_LIMIT = 20000;
 const INTRADAY_LIMIT = 5000;
+// 日线及以上不需要 2 万根：Binance 实际也只有几千根，请求 20000 只会让
+// 后端分多批拉取、前端多解析。按周期给一个够用的上限，优先命中本地库。
+const HISTORY_LIMIT: Record<string, number> = {
+  "1d": 2000, "1w": 1200, "1M": 600, "1y": 300,
+};
+const historyLimit = (interval: string) =>
+  INTRADAY_FAST.has(interval) ? INTRADAY_LIMIT : (HISTORY_LIMIT[interval] ?? KLINE_LIMIT);
 // 默认视图：按图表宽度选择约 8px 一根 K 线，并在右侧留出 6 根空位。
 // 这样默认状态不会把 K 线压得过密，最新一根也不会贴着右边界。
 const DEFAULT_BAR_SPACING = 8;
@@ -502,7 +509,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
 
     const refresh = async (history: boolean) => {
       try {
-        const limit = history ? (INTRADAY_FAST.has(interval) ? INTRADAY_LIMIT : KLINE_LIMIT) : 24;
+        const limit = history ? historyLimit(interval) : 24;
         const result = await fetchKlines(item, interval, limit, controller.signal);
         if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
         if (!result.bars.length) throw new Error("暂无 K 线数据");
@@ -757,7 +764,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     followLatestRef.current = false;
     // 日内默认只取 5000 根；用户主动“全部”时再补一次完整历史。
     const list = candleListRef.current;
-    if (INTRADAY_FAST.has(interval) && list.length && list.length < KLINE_LIMIT) {
+    // 「全部」显式补全历史：日线及以上默认只取够用的窗口，
+    // 用户主动点「全部」时再拉 20000 根。
+    if (list.length && list.length < KLINE_LIMIT) {
       const selection = `${item.key}|${interval}`;
       setLoading(true);
       try {

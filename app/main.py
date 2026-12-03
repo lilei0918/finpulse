@@ -84,6 +84,10 @@ KLINE_STALE_TTL = 900
 # 前端图表按秒级轮询 K 线；不节流会把币安请求权重打满，
 # 节流后同一标的同一周期最多 20 秒同步一次尾部。
 KLINE_SYNC_INTERVAL_S = 20
+# 本地历史短于请求窗口时仍可先返回的最小根数。
+KLINE_MIN_LOCAL_BARS = 120
+# 后台补历史的节流窗口（秒）：避免每次切周期都为同一序列重拉全窗口。
+KLINE_BACKFILL_INTERVAL_S = 600
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"}
 
 
@@ -759,16 +763,57 @@ async def _local_bars(symbol: str, interval: str, limit: int,
     except Exception as exc:  # noqa: BLE001 - 本地库异常不应影响取数
         log.debug("读取本地 K 线失败 %s %s %s: %s", market, symbol, interval, exc)
         return []
-    if not rows or len(rows) < limit:
+    if not rows:
         return []
     step = INTERVAL_MS.get(interval, 60_000)
     now_ms = int(time.time() * 1000)
     newest = max(rows)
     # 最新一根必须是当前周期或紧邻上一个周期；同步失败导致本地数据过期时
     # 不再拿旧数据兜底，回落到上游取数。
-    if newest + step < now_ms:
+    # 允许一个周期 + 30 秒的尾部滞后：周期刚切换的瞬间最新一根尚未落库，
+    # 不应因此回源重拉整个窗口；后台 sync_tail 会在 20 秒内补上。
+    if newest + step + 30_000 < now_ms:
+        return []
+    # 新上市标的（或上游本来就只有这么多根）永远凑不满 limit；此时继续回源
+    # 只会让每次切换周期都等几秒。只要本地已有一段可用且新鲜的历史就先返回，
+    # 空档由后台补齐，前端可见范围（55~150 根）不受影响。
+    if len(rows) < min(limit, KLINE_MIN_LOCAL_BARS):
         return []
     return [rows[ts] for ts in sorted(rows)]
+
+
+def _schedule_history_backfill(symbol: str, interval: str, limit: int,
+                                market: str = "futures") -> None:
+    """本地历史不足请求窗口时，后台补齐，不阻塞本次响应。
+
+    新上市标的的上游本来就只有几百根；按窗口节流，避免反复空拉。
+    """
+    engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
+    if engine is None:
+        return
+    key = f"{market}|{symbol}|{interval}"
+    pending = getattr(app.state, "kline_backfill_tasks", None)
+    if pending is None:
+        pending = app.state.kline_backfill_tasks = {}
+    task = pending.get(key)
+    if task is not None and not task.done():
+        return
+    last = getattr(app.state, "kline_backfill_at", None)
+    if last is None:
+        last = app.state.kline_backfill_at = {}
+    now = time.monotonic()
+    if now - last.get(key, 0.0) < KLINE_BACKFILL_INTERVAL_S:
+        return
+    last[key] = now
+
+    async def backfill() -> None:
+        try:
+            await engine.sync_tail(symbol, interval, count=limit, market=market)
+        except Exception as exc:  # noqa: BLE001 - 补齐失败不影响已有历史
+            log.debug("K 线历史补齐失败 %s %s %s: %s", market, symbol, interval, exc)
+
+    pending[key] = asyncio.create_task(
+        backfill(), name=f"kline-backfill-{symbol}-{interval}")
 
 
 def _schedule_local_sync(symbol: str, interval: str, rows: list,
@@ -866,6 +911,8 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             except Exception as exc:  # noqa: BLE001
                 log.debug("启动 K 线 WS 失败 %s %s: %s", symbol, interval, exc)
             _schedule_local_sync(symbol, interval, local_rows, market="futures")
+            if len(local_rows) < limit:
+                _schedule_history_backfill(symbol, interval, limit, market="futures")
             return _kline_response(local_rows, "binance-local", "local")
 
     # Spot 也走本地优先：同一套 SQLite，但 market='spot' 与 Futures 严格隔离。
@@ -2236,23 +2283,27 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
         quotes_ws = True
 
     pairs: list[tuple[str, str]] = []
-    try:
-        known = await asyncio.to_thread(db.list_series, market, 80) if db is not None else []
-    except Exception:  # noqa: BLE001
-        known = []
-    if symbol:
-        if interval:
-            pairs = [(symbol, interval)]
-        else:
+    if symbol and interval:
+        # 图表徽标只关心自己这一条序列。此前无论如何都先跑
+        # `list_series`（全库 GROUP BY，百万行级），每次轮询都会占住
+        # SQLite 全局锁数百毫秒，把同周期的 K 线读取拖到数秒。
+        pairs = [(symbol, interval)]
+    else:
+        known: list[dict] = []
+        try:
+            known = await asyncio.to_thread(db.list_series, market, 80) if db is not None else []
+        except Exception:  # noqa: BLE001
+            known = []
+        if symbol:
             pairs = [(r["symbol"], r["interval"]) for r in known
                      if r["symbol"] == symbol][:6]
-        if not pairs and engine is not None and market == "futures":
-            pairs = [(symbol, iv) for (s, iv) in list(engine.cache)
-                     if s == symbol][:6]
-    else:
-        pairs = [(r["symbol"], r["interval"]) for r in known][:20]
-        if not pairs and engine is not None and market == "futures":
-            pairs = [(s, iv) for (s, iv) in list(engine.cache)[:20]]
+            if not pairs and engine is not None and market == "futures":
+                pairs = [(symbol, iv) for (s, iv) in list(engine.cache)
+                         if s == symbol][:6]
+        else:
+            pairs = [(r["symbol"], r["interval"]) for r in known][:20]
+            if not pairs and engine is not None and market == "futures":
+                pairs = [(s, iv) for (s, iv) in list(engine.cache)[:20]]
     items: list[dict] = []
     for sym, iv in pairs:
         cache = (engine.cache.get((sym, iv))
@@ -2294,7 +2345,9 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
         "rest": limiter.snapshot() if limiter is not None else {},
         "repair": repair.health() if repair is not None else {},
         "pending_tasks": db.pending_repairs(limit=20, market=market) if db is not None else [],
-        "storage": db.db_stats() if db is not None else {},
+        # 不在这里做 `db_stats()`：`GROUP BY market` 要扫全库并持有全局锁，
+        # 而图表每 10 秒轮询一次徽标，会把 K 线读取堵成秒级。库占用改为
+        # 由 `/api/kline-storage` 或维护任务按需读取。
         "subscriptions": engine.subscription_stats() if engine is not None else {},
     }
     health_cache[cache_key] = (time.monotonic(), payload)
@@ -2307,11 +2360,16 @@ async def api_kline_storage():
     db: KlineStore | None = getattr(app.state, "kline_db", None)
     if db is None:
         return JSONResponse({"error": "本地 K 线库未初始化"}, status_code=503)
-    return JSONResponse({
-        "storage": db.db_stats(),
-        "retention_plan": db.retention_plan(),
-        "note": "retention_plan 只是预览；删除必须显式 confirm。日线及以上周期永久保留。",
-    })
+
+    def _payload() -> dict:
+        return {
+            "storage": db.db_stats(),
+            "retention_plan": db.retention_plan(),
+            "note": "retention_plan 只是预览；删除必须显式 confirm。日线及以上周期永久保留。",
+        }
+
+    # 统计要扫全库；放到线程里，避免卡住事件循环与其他 K 线请求。
+    return JSONResponse(await asyncio.to_thread(_payload))
 
 
 @app.post("/api/kline-storage/retention")

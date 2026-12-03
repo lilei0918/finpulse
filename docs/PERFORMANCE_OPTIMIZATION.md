@@ -112,3 +112,44 @@ scripts/bench/a0_frontend.py
 - `ChartPanel` 仍会因自身 tick/extra 变化重渲染头部信息；chart 实例和 series 未重建，开销受控。
 - 真实 Electron renderer 的 CPU/RSS 和 T0 隔离场景需在阶段 E 复测。
 - 主题、监控/分析模式、工作区尚未开始，符合本轮“不得进入阶段 B”的要求。
+
+## 7. 2026-12-03：切换周期 5–6 秒延迟修复
+
+### 现象
+
+- 切换 K 线周期后，新周期要 5–6 秒才出现；四图同时切换时更久。
+- 后端常驻单核 100% CPU，`/api/klines` 在并发时出现 2–6 秒的 `db.load_recent` 等待。
+
+### 根因
+
+1. **健康接口的全库扫描**：`/api/kline-health` 每次未命中 10 秒缓存时都会执行
+   - `db.list_series()`：`GROUP BY market,symbol,interval` 全表扫描（约 200ms）；
+   - `db.db_stats()`：`SELECT COUNT(*)` + `GROUP BY market`（约 600ms），而且直接在事件循环里跑。
+   两者都持有 `KlineStore._lock`。图表每 10 秒轮询一次徽标，四张图 × 不同 key
+   → 连续 2–3 秒的锁占用，所有 K 线读取排在后面，形成锁车队。
+2. **单图布局仍在后台加载另外三张图**：`display:none` 只隐藏 DOM，React 组件仍挂载并请求 5000 根，切一次周期并发 4 份请求。
+3. **长周期固定请求 20000 根**：1d/1w/1M/1y 实际只有几千根，多出的分页/解析没有收益。
+4. **本地历史不足就回源**：新上市标的（如 ANTUSDT 1h 只有 388 根）永远凑不满 5000，导致每次切换都重拉 REST。
+
+### 修改
+
+- `/api/kline-health`：带 `symbol+interval` 时不再做 `list_series`；从 payload 移除 `db_stats`；
+  `/api/kline-storage` 的统计移到 `asyncio.to_thread`。
+- `_local_bars`：新鲜且 ≥120 根即先返回本地数据；允许“一个周期 + 30 秒”的尾部滞后；
+  不足请求窗口时由 `_schedule_history_backfill()` 在后台按 10 分钟节流补齐。
+- 前端：按周期设置历史窗口（1d 2000 / 1w 1200 / 1M 600 / 1y 300），点“全部”才拉 20000。
+- 前端：单图布局只挂载当前图，隐藏槽位不再发请求。
+
+### 实测（本机，1680×1000，本地库约 192 万根）
+
+| 场景 | 修复前 | 修复后 |
+|---|---|---|
+| 单图切换 15m→1h | 4–8s | 137–298ms |
+| 单图切换 15m→1m | 4s+ | 54–86ms |
+| 单图切换 →1d/1w | 0.9s / 16s | 48ms / 49ms |
+| 四图同时切换 →1h | 5–6s+ | 397–545ms |
+| 四图同时切换 →4h | 5s+ | 103–342ms |
+| `/api/klines` 本地 5000 根 | 2.5–6.6s（锁等待） | 37–93ms |
+| 后端空闲 CPU | ~100% 单核 | ≈0% |
+
+新增回归测试：`tests/test_kline_local_partial.py`（5 项）。

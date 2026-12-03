@@ -2066,7 +2066,11 @@ export default function App() {
                       }} data-tip="为当前标的设置价格提醒">设提醒</button>
                     </div>
                   )}
-                  {item ? (
+                  {item == null ? (
+                    <EmptyState compact title="未加载标的" hint="点击右侧自选卡片，或按 1–4 选择目标图" />
+                  ) : singleLayout && activeChart !== idx ? null : (
+                    // 单图布局只挂载当前图：此前 3 张隐藏图仍在后台取 5000 根 K 线，
+                    // 切一次周期会并发 4 份请求，既拖慢本次加载也占满后端。
                     <ErrorBoundary scope={item.symbol} compact>
                       <ChartPanel
                         onZoom={() => { setActiveChart(idx); changeLayout(singleLayout ? "four" : "one"); }}
@@ -2082,8 +2086,6 @@ export default function App() {
                         mode={mode}
                       />
                     </ErrorBoundary>
-                  ) : (
-                    <EmptyState compact title="未加载标的" hint="点击右侧自选卡片，或按 1–4 选择目标图" />
                   )}
                 </div>
               );
