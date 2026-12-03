@@ -49,6 +49,79 @@ SECTION_TITLES = {
 }
 SECTION_ORDER = ["crypto", "macro", "us", "cn"]
 
+# ---------------------------------------------------------------------------
+# 市场交易时段（`GET /api/market-sessions`）
+#
+# 这里只放**数据**：每个市场的时区 / 判定口径 / 依据来源，以及「本地时间的开收盘
+# 区间表」。换算逻辑集中在 `app/market_sessions.py`（纯函数、无 IO、无 await），
+# 端点只做一层 JSON 包装——与 `/api/market-mode`、`/api/health` 的写法一致。
+#
+# 规则表**不含节假日日历**，因此每行返回 `quality="derived"` 并在 `detail` 里写明；
+# 时区数据缺失或市场未知时返回 `session="unknown"` + `next_change_ts=None`。
+#
+# 注意：不要改动 `MARKET_FRESHNESS_MS`——它被 `store._threshold_ms` 用于行情新鲜度，
+# 与交易时段是两件不同的事。
+# ---------------------------------------------------------------------------
+
+# 规则表覆盖起点（模块常量，非运行时数据）：2025-12-01T00:00:00Z。
+MARKET_SESSION_RULES_COVERAGE_START_MS = 1_764_547_200_000
+
+# market -> 时区 / 口径 / 判定依据 / 中文名。顺序即 `/api/market-sessions` 的返回顺序。
+MARKET_SESSION_SPECS: dict[str, dict[str, str]] = {
+    "crypto": {
+        "label": "加密",
+        "timezone": "UTC",
+        "mode": "24x7",
+        "source": "binance",
+    },
+    "us": {
+        "label": "美股",
+        "timezone": "America/New_York",
+        "mode": "rules",
+        "source": "rules:us_equity",
+    },
+    "cn": {
+        "label": "A股",
+        "timezone": "Asia/Shanghai",
+        "mode": "rules",
+        "source": "rules:a_share",
+    },
+    "hk": {
+        "label": "港股",
+        "timezone": "Asia/Hong_Kong",
+        "mode": "rules",
+        "source": "rules:hk_equity",
+    },
+}
+
+# market -> 有序区间表（本地时间，含午休）。区间之间的空档即休市/午休，
+# 相邻区间的结束/开始就是「下一个时段边界」。周六周日一律休市。
+MARKET_SESSION_RULES: dict[str, list[dict[str, str]]] = {
+    # 美股：盘前 04:00–09:30 / 连续 09:30–16:00 / 盘后 16:00–20:00（ET）
+    "us": [
+        {"start": "04:00", "end": "09:30", "session": "pre"},
+        {"start": "09:30", "end": "16:00", "session": "regular"},
+        {"start": "16:00", "end": "20:00", "session": "post"},
+    ],
+    # A股：集合竞价 09:15–09:30 / 上午 09:30–11:30 / 午休 11:30–13:00 / 下午 13:00–15:00
+    "cn": [
+        {"start": "09:15", "end": "09:30", "session": "pre"},
+        {"start": "09:30", "end": "11:30", "session": "regular"},
+        {"start": "13:00", "end": "15:00", "session": "regular"},
+    ],
+    # 港股：开市前 09:00–09:30 / 上午 09:30–12:00 / 午休 12:00–13:00 /
+    #       下午 13:00–16:00 / 收市竞价 16:00–16:10
+    "hk": [
+        {"start": "09:00", "end": "09:30", "session": "pre"},
+        {"start": "09:30", "end": "12:00", "session": "regular"},
+        {"start": "13:00", "end": "16:00", "session": "regular"},
+        {"start": "16:00", "end": "16:10", "session": "post"},
+    ],
+    # 加密 24x7 恒真，没有区间表（mode="24x7"，next_change_ts 恒为 None）。
+    "crypto": [],
+}
+
+
 # 附加指标的过期阈值(ms)
 METRIC_FRESHNESS_MS = {
     "funding": 15_000,

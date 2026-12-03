@@ -23,7 +23,11 @@ from . import alerts as alert_store
 from . import watchlist
 from .alerts import AlertEngine
 from .binance_client import BinanceAPIError, BinanceClient, BinanceRealTradingDisabledError, build_client
-from .config import DisplayItem, load_config
+from .config import (
+    MARKET_SESSION_RULES_COVERAGE_START_MS,
+    DisplayItem,
+    load_config,
+)
 from .derivatives import DerivativeCollector, DerivativeStore
 from .failover import CryptoFailover
 from .indicators import (
@@ -38,6 +42,7 @@ from .indicators.judge import JUDGE_PLANS, judge_snapshot
 from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
 from .live_news import EqnNews, OneMsNews
+from .market_sessions import all_sessions
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .paper_trading import PaperTradingEngine
@@ -1213,6 +1218,21 @@ async def api_premium_batch(payload: dict):
     except Exception as exc:  # noqa: BLE001
         log.warning("批量溢价计算失败: %r", exc)
         return JSONResponse({"items": {}})
+
+
+@app.get("/api/market-sessions")
+async def api_market_sessions():
+    """各市场交易时段与下一个时段边界（纯规则推算：无网络、无 IO、无 await）。
+
+    每行都带 `quality` / `source` / `coverage_start`，方便前端标注「规则推算、
+    未含节假日日历」，而不是把推算结果说成交易所官方状态。
+    """
+    now_ms = int(time.time() * 1000)
+    return JSONResponse({
+        "server_ts": now_ms,
+        "coverage_start": MARKET_SESSION_RULES_COVERAGE_START_MS,
+        "items": all_sessions(now_ms),
+    })
 
 
 @app.get("/api/market-mode")
