@@ -57,7 +57,7 @@ from .paths import cache_dir, env, web_dist
 from .premium import premium_batch, premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
-from .sources.futures_klines import FuturesKlines
+from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.stock_global import GlobalStockSource, fetch_klines as fetch_global_klines
@@ -85,7 +85,9 @@ KLINE_STALE_TTL = 900
 # 节流后同一标的同一周期最多 20 秒同步一次尾部。
 KLINE_SYNC_INTERVAL_S = 20
 # 本地历史短于请求窗口时仍可先返回的最小根数。
+# 长周期天然根数少（BTC 的 1y 只有 8 根），按周期给下限。
 KLINE_MIN_LOCAL_BARS = 120
+KLINE_MIN_LOCAL_BARS_BY_INTERVAL = {"3d": 30, "1w": 30, "1M": 12, "1y": 5}
 # 后台补历史的节流窗口（秒）：避免每次切周期都为同一序列重拉全窗口。
 KLINE_BACKFILL_INTERVAL_S = 600
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"}
@@ -777,8 +779,13 @@ async def _local_bars(symbol: str, interval: str, limit: int,
     # 新上市标的（或上游本来就只有这么多根）永远凑不满 limit；此时继续回源
     # 只会让每次切换周期都等几秒。只要本地已有一段可用且新鲜的历史就先返回，
     # 空档由后台补齐，前端可见范围（55~150 根）不受影响。
-    if len(rows) < min(limit, KLINE_MIN_LOCAL_BARS):
+    floor = KLINE_MIN_LOCAL_BARS_BY_INTERVAL.get(interval, KLINE_MIN_LOCAL_BARS)
+    if len(rows) < min(limit, floor):
         return []
+    # 读取侧统一聚合：既兜底旧版本"日线写进周/月/年"的脏数据，也把
+    # Binance 原生 1y（从上市月起算）规整到自然年桶。已聚合的数据再聚合是幂等的。
+    if interval in DAY_AGG_INTERVALS:
+        return aggregate_rows([rows[ts] for ts in sorted(rows)], interval)
     return [rows[ts] for ts in sorted(rows)]
 
 

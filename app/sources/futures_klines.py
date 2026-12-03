@@ -38,19 +38,81 @@ MISSING_RETRY_S = (60, 120, 300, 600)
 REST_FILL_INTERVAL_S = 300
 
 
+# 归档只为这些周期提供日线分片（1d/3d/1w/1M/1y 共用 source_interval=1d），
+# 落库/返回前必须按目标周期聚合，否则周线会被写成日线。
+DAY_AGG_INTERVALS = frozenset({"3d", "1w", "1M", "1y"})
+
+
+def _cell(row: list, idx: int):
+    return row[idx] if len(row) > idx else None
+
+
+def _sum_or_none(values: list):
+    """任一子周期缺失则返回 None：宁可标缺口，也不把不完整的聚合当真。"""
+    if not values or any(value is None for value in values):
+        return None
+    return sum(values)
+
+
+def aggregate_rows(rows: list, interval: str) -> list:
+    """把细粒度 K 线聚合到 interval 的周期桶（UTC）。
+
+    - OHLC：开=首、高=max、低=min、收=末；
+    - 成交量/成交额/笔数/主动买入：求和；任一子周期缺失则整列为 None；
+    - 收盘时间按桶尾计算（1M/1y 用真实日历边界）；
+    - 输出仍为币安 12 列，缺失列保持 None，不填 0。
+    """
+    if not rows:
+        return []
+    ordered = sorted(rows, key=lambda row: int(row[0]))
+    out: list[list] = []
+    start: int | None = None
+    acc: dict | None = None
+
+    def flush() -> None:
+        if acc is None:
+            return
+        out.append([
+            acc["start"], acc["open"], acc["high"], acc["low"], acc["close"],
+            _sum_or_none(acc["vol"]), expected_next(acc["start"], interval) - 1,
+            _sum_or_none(acc["qvol"]), _sum_or_none(acc["trades"]),
+            _sum_or_none(acc["taker"]), _sum_or_none(acc["taker_q"]), None,
+        ])
+
+    for row in ordered:
+        bucket = period_start(int(row[0]), interval)
+        if acc is None or bucket != start:
+            flush()
+            start = bucket
+            acc = {
+                "start": bucket,
+                "open": _cell(row, 1),
+                "high": _cell(row, 2),
+                "low": _cell(row, 3),
+                "close": _cell(row, 4),
+                "vol": [_cell(row, 5)],
+                "qvol": [_cell(row, 7)],
+                "trades": [_cell(row, 8)],
+                "taker": [_cell(row, 9)],
+                "taker_q": [_cell(row, 10)],
+            }
+            continue
+        high, low = _cell(row, 2), _cell(row, 3)
+        acc["high"] = None if acc["high"] is None or high is None else max(acc["high"], high)
+        acc["low"] = None if acc["low"] is None or low is None else min(acc["low"], low)
+        acc["close"] = _cell(row, 4)
+        acc["vol"].append(_cell(row, 5))
+        acc["qvol"].append(_cell(row, 7))
+        acc["trades"].append(_cell(row, 8))
+        acc["taker"].append(_cell(row, 9))
+        acc["taker_q"].append(_cell(row, 10))
+    flush()
+    return out
+
+
 def group_days(rows: list, interval: str) -> list:
-    grouped = []
-    for row in rows:
-        start = period_start(row[0], interval)
-        if not grouped or start != grouped[-1][0]:
-            grouped.append([start, *row[1:]])
-        else:
-            bar = grouped[-1]
-            bar[2] = max(bar[2], row[2])
-            bar[3] = min(bar[3], row[3])
-            bar[4] = row[4]
-            bar[5] += row[5]
-    return grouped
+    """兼容旧名：日线聚合到 3d/1w/1M/1y。"""
+    return aggregate_rows(rows, interval)
 
 
 def archive_parts(interval: str, today: date):
@@ -444,8 +506,11 @@ class FuturesKlines:
         # 本轮新增数据持久化到本地库，供增量同步与重启恢复复用。
         if self.db is not None and rows:
             try:
+                # 关键：归档对 3d/1w/1M/1y 只有日线分片，必须聚合后再落库，
+                # 否则本地优先会把日线当成周/月/年线返回。
+                stored = aggregate_rows(rows, interval) if interval in DAY_AGG_INTERVALS else rows
                 await asyncio.to_thread(
-                    self.db.stage_bars, symbol, interval, rows, source="archive")
+                    self.db.stage_bars, symbol, interval, stored, source="archive")
             except Exception as exc:  # noqa: BLE001
                 log.debug("暂存 K 线失败 %s %s: %s", symbol, interval, exc)
         out = {r[0]: r for r in rows}
@@ -461,6 +526,9 @@ class FuturesKlines:
         全程币安数据；Spot 与 Futures 使用不同 endpoint/scope，落库时写入
         对应 market，避免两条序列互相覆盖。
         """
+        # 币安 REST 没有 1y 周期；年线统一由 1d 聚合，修复任务视为无需执行。
+        if interval == "1y":
+            return True
         if self.gateway is None and self.limiter is not None and not await self.limiter.wait_unavailable(max_wait_s=5.0):
             return False
         is_spot = market == "spot"
@@ -588,6 +656,9 @@ class FuturesKlines:
 
         只补尾部窗口，不重拉完整历史——这是「历史读本地、增量同步」的落点。
         """
+        # 币安 REST 没有 1y 周期；1y 序列由 1d 聚合维护，不能走原生 1y 请求。
+        if interval == "1y":
+            return True
         step = INTERVAL_MS.get(interval, 60_000)
         now = int(time.time() * 1000)
         return await self.fetch_repair_range(
@@ -768,6 +839,10 @@ class ContractFeed:
         if event.get("s") != self.symbol or k.get("t") is None:
             return
         if k.get("i") not in (None, stream_interval):
+            return
+        # 1y 没有原生流：订阅的是 1M，若把月线按 1y 落库/广播会污染年线。
+        # 年线由 1d 聚合结果与轮询维护，这里直接忽略。
+        if self.interval == "1y":
             return
         t = int(k["t"])
         exchange_ts = int(event.get("E") or k.get("T") or 0)
