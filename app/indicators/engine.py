@@ -212,6 +212,9 @@ class IndicatorEngine:
         cached = self._results.get(key)
         if cached is not None and cached[0] == version:
             self.hits += 1
+            # 命中后移到队尾，让 _evict 按 LRU 而不是 FIFO 淘汰。
+            self._results.pop(key, None)
+            self._results[key] = cached
             result: SeriesResult = cached[1]
             return SeriesResult(
                 name=result.name,

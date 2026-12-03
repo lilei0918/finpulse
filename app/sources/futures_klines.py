@@ -257,6 +257,8 @@ class FuturesKlines:
             return
         for key in sorted(cache.history)[:extra]:
             del cache.history[key]
+            # meta 与 history 同步裁剪，否则长跑时每根 K 线的合并元数据只增不减。
+            cache.meta.pop(key, None)
 
     @staticmethod
     def prune_cache(cache: FeedCache, interval: str,

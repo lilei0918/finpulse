@@ -284,14 +284,21 @@ GET /api/klines?symbol=600519&interval=1d&limit=5
 | OI 副图切周期空白 | `bfa0137` |
 | IndicatorPicker 改周期编辑态 | `7124732` |
 | 列表/Toast 键盘可达、Esc 关闭 | `7124732` |
+| 弹窗焦点陷阱（Tab 循环/恢复焦点） | `71df652` |
+| Scanner / CommandPalette 懒加载 | `71df652`（首屏再少约 11KB） |
 | 版本号统一 + `/healthz` version/build | `3823ee8` |
+| 缺 OHLCV 的 K 线不再进指标（dropped_bars + partial） | `c606915` |
+| SMC 公式文档（Swing/BOS/CHoCH/FVG） | `26a7d1d` |
+| FeedCache.meta 随 history 裁剪；指标结果 LRU | 本轮 |
 
 ### 仍未完成（下一轮）
 
-- 60 分钟低负载 soak 复跑（418 验收）。
-- 备份 timer 实际安装与一次恢复演练（脚本与 unit 已就绪，未安装）。
-- systemd 加固实际落地（`NoNewPrivileges`/`PrivateTmp`/`ProtectSystem`/`LimitNOFILE`）。
-- 弹窗焦点陷阱（仅做了 Esc）、字体子集裁剪（dist 11MB）、弹层 `React.lazy`。
-- WS snapshot 增量（当前 179KB/s/客户端）、跨进程暖缓存。
-- `Candle.from_binance_row` 对缺失 OHLCV 仍写 0；股票 volume 缺失时图表按 0 柱渲染。
-- 文档：`INDICATOR_FORMULAS` 已补 CVD/VWAP，SMC/CVD 其他章节仍需补齐。
+- 60 分钟低负载 soak：已启动 `scripts/kline_soak_check.py`（60 分钟，每 60s ×4 标的），
+  需下一轮收集结果（当前 2 分钟 0 错误/0 封禁）。
+- 字体子集裁剪：dist 仍 11MB / 194 个 woff2（浏览器按 unicode-range 只加载需要的子集，
+  但安装包体积未优化）。
+- WS snapshot 增量：当前 179KB/s/客户端；涉及服务端 delta + 前端合并协议，风险较高，
+  单独设计后再做。
+- 跨进程暖缓存：进程内 FeedCache 重启即失效，属架构项。
+- `IndicatorPool` 仍是独立组件、引擎未接入（有单测，不影响正确性）。
+- 股票 volume 缺失时前端图表仍按 0 柱渲染（指标侧已过滤并标 partial）。
