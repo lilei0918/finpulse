@@ -1,0 +1,51 @@
+/**
+ * P0 快赢门禁：内联图例、区间预设、收盘倒计时、图表设置、周期补齐、旗标、详情卡。
+ */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const chart = read("web/src/Chart.tsx");
+const css = read("web/src/styles.css");
+const app = read("web/src/App.tsx");
+const prefs = read("web/src/prefs.ts");
+
+test("周期列表与后端能力一致", () => {
+  for (const interval of ["30m", "2h", "6h", "12h", "3d"]) {
+    assert.match(chart, new RegExp(`"${interval}"`), `Chart.tsx 缺少 ${interval}`);
+    assert.match(prefs, new RegExp(`"${interval}"`), `prefs 兼容列表缺少 ${interval}`);
+  }
+  assert.match(chart, /const INTERVALS = \[[^\]]*"30m"/);
+});
+
+test("图上图例 / 收盘倒计时 / 区间预设", () => {
+  assert.match(chart, /className="chart-legend"/);
+  assert.match(chart, /function CloseCountdown/);
+  assert.match(chart, /chart-ranges/);
+  assert.match(chart, /RANGE_KEYS/);
+  assert.match(css, /\.chart-legend \{/);
+  assert.match(css, /\.chart-ranges \{/);
+  assert.match(css, /\.qh-countdown/);
+});
+
+test("图表设置可持久化开关", () => {
+  const prefsModule = read("web/src/chartPrefs.ts");
+  assert.match(prefsModule, /legend: true/);
+  assert.match(prefsModule, /countdown: true/);
+  assert.match(prefsModule, /rangePresets: true/);
+  assert.match(app, /useChartPrefs\(\)/);
+  assert.match(app, /setChartPrefs\(\{ legend:/);
+});
+
+test("5 色旗标与过滤、标的详情卡", () => {
+  const flags = read("web/src/flags.ts");
+  assert.equal((flags.match(/id: "(red|blue|green|orange|purple)"/g) || []).length, 5);
+  assert.match(app, /FlagButton/);
+  assert.match(app, /flagFilter/);
+  assert.match(app, /SymbolDetails/);
+  assert.match(css, /\.flag-btn/);
+  assert.match(css, /\.symbol-details/);
+});

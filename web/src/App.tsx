@@ -21,6 +21,10 @@ const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => 
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
 import type { PaletteActionId } from "./components/CommandPalette";
+import { setChartPrefs, useChartPrefs } from "./chartPrefs";
+import { FLAG_COLORS, useFlags, type FlagId } from "./flags";
+import { FlagButton } from "./components/FlagButton";
+import { SymbolDetails } from "./components/SymbolDetails";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { MoversStrip } from "./components/MoversStrip";
 import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
@@ -330,6 +334,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
       <div className="card-head">
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>
+        <FlagButton itemKey={item.key} />
         {statusText && <span className={`state-dot ${offline ? "offline" : delayed ? "delayed" : "closed"}`} title={statusText} />}
         {dragEnabled && <span className="drag" data-tip="拖动排序"><GripVertical size={12} /></span>}
         {removable && <button className="remove" data-tip="移除" onClick={(e) => { e.stopPropagation(); onRemove(item.key); }}><X size={11} /></button>}
@@ -679,6 +684,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       onDragEnd={onDragEnd}
     >
       {selectMode && <span className="wl-check">{selected ? "✓" : ""}</span>}
+      <FlagButton itemKey={k} />
       <button
         className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
         data-tip={starred ? "取消收藏" : "设为收藏"}
@@ -964,6 +970,7 @@ const TradFiRow = memo(function TradFiRowImpl({ k, item, name, brief, selected, 
   return (
     <div className={`tf-row ${selected ? "selected" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${premiumPct != null && premiumPct >= 0 ? "tier-up" : "tier-down"}` : ""}`} role="button" tabIndex={0} aria-label={`${displaySymbol(item)} ${item.label}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(k); } }} onClick={() => onOpen(k)}>
       <div className="tf-main">
+        <FlagButton itemKey={k} />
         <button
           className={`wl-star ${starred ? "on" : ""} ${inWatch ? "" : "add"}`}
           data-tip={starred ? "取消收藏" : "设为收藏"}
@@ -1269,6 +1276,7 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
   const setTheme = useApp((s) => s.setTheme);
   const updown = useApp((s) => s.updown);
   const setUpdown = useApp((s) => s.setUpdown);
+  const chartPrefs = useChartPrefs();
   if (!open) return null;
   return (
     <div className="modal" onClick={() => setOpen(false)}>
@@ -1301,6 +1309,18 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
           <div className="setting-row"><span>价格动效</span><div className="seg">
             <button className={motion ? "on" : ""} onClick={() => setMotion(true)}>闪烁</button>
             <button className={!motion ? "on" : ""} onClick={() => setMotion(false)}>关闭</button>
+          </div></div>
+          <div className="setting-row"><span>图上指标图例</span><div className="seg">
+            <button className={chartPrefs.legend ? "on" : ""} onClick={() => setChartPrefs({ legend: true })}>显示</button>
+            <button className={!chartPrefs.legend ? "on" : ""} onClick={() => setChartPrefs({ legend: false })}>隐藏</button>
+          </div></div>
+          <div className="setting-row"><span>K 线收盘倒计时</span><div className="seg">
+            <button className={chartPrefs.countdown ? "on" : ""} onClick={() => setChartPrefs({ countdown: true })}>显示</button>
+            <button className={!chartPrefs.countdown ? "on" : ""} onClick={() => setChartPrefs({ countdown: false })}>隐藏</button>
+          </div></div>
+          <div className="setting-row"><span>区间预设条</span><div className="seg">
+            <button className={chartPrefs.rangePresets ? "on" : ""} onClick={() => setChartPrefs({ rangePresets: true })}>显示</button>
+            <button className={!chartPrefs.rangePresets ? "on" : ""} onClick={() => setChartPrefs({ rangePresets: false })}>隐藏</button>
           </div></div>
           <div className="setting-row"><span>默认 K 线</span><b className="mono">15m · 无 MA</b></div>
           <div className="setting-note">默认 TradingView 主题；Hyperliquid 与 Light 均保留。涨跌颜色与连接/警告状态颜色相互独立。备注统一使用已打包的 LXGW WenKai。</div>
@@ -1403,6 +1423,8 @@ export default function App() {
   const [query, setQuery] = useState("");
   /** 市场胶囊的过滤焦点；`solo` 为 true 时持久化（Alt+点击）。 */
   const [marketFocus, setMarketFocus] = useState<MarketFocus | null>(() => readMarketFocusPrefs().focus);
+  const [flagFilter, setFlagFilter] = useState<FlagId | null>(null);
+  const flags = useFlags();
   /** 胶囊定位请求：`nonce` 自增即触发 `GroupedList` 滚到该市场第一行。 */
   const [scrollReq, setScrollReq] = useState<{ bucket: MarketBucket; nonce: number } | null>(null);
   const scrollNonceRef = useRef(0);
@@ -1626,6 +1648,9 @@ export default function App() {
         return it ? bucketOf(it) === bucket : false;
       });
     }
+    if (flagFilter && tab === "watch") {
+      keys = keys.filter((k) => flags[k] === flagFilter);
+    }
     if (query.trim()) {
       const q = query.trim().toLowerCase();
       keys = keys.filter((k) => {
@@ -1644,7 +1669,7 @@ export default function App() {
       });
     }
     return keys;
-  }, [sourceKeys, query, tab, manual, meta, turnover, marketFocus]);
+  }, [sourceKeys, query, tab, manual, meta, turnover, marketFocus, flagFilter, flags]);
 
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
@@ -2122,6 +2147,19 @@ export default function App() {
               <div className="watch-tools">
                 <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} data-tip={groups.groupView ? "切换为平铺卡片" : "切换为列表"}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
+                <span className="flag-filter" role="group" aria-label="按旗标过滤">
+                  <button className={!flagFilter ? "on" : ""} onClick={() => setFlagFilter(null)}>全部</button>
+                  {FLAG_COLORS.map((flag) => (
+                    <button
+                      key={flag.id}
+                      className={flagFilter === flag.id ? "on" : ""}
+                      style={{ color: flag.color }}
+                      title={`只看${flag.label}色旗标`}
+                      aria-label={`只看${flag.label}色旗标`}
+                      onClick={() => setFlagFilter(flagFilter === flag.id ? null : flag.id)}
+                    >●</button>
+                  ))}
+                </span>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
                 <span className="dim">{favKeys.length} 个收藏 · 星标取消收藏</span>
               </div>
@@ -2263,6 +2301,7 @@ export default function App() {
                   />
                 )}
             </div>
+            <SymbolDetails />
             {tradingDockOpen && (
               <>
                 <TradingDock activeSymbol={chartItems[activeChart]?.symbol} />

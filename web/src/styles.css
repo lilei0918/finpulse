@@ -415,6 +415,25 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   content: ""; position: absolute; left: 50%; top: 50%;
   width: 24px; height: 24px; transform: translate(-50%, -50%);
 }
+/* 5 色旗标：小圆点按钮，颜色由行内 style 覆盖。 */
+.flag-btn { flex: 0 0 auto; width: 14px; height: 14px; display: inline-grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--line-2); font-size: 7px; line-height: 1; cursor: pointer; }
+.flag-btn:hover { border-color: var(--line-2); }
+.flag-btn.on { border-color: currentColor; background: color-mix(in srgb, currentColor 16%, transparent); }
+.flag-filter { display: inline-flex; align-items: center; gap: 1px; }
+.flag-filter button { border: 1px solid transparent; background: transparent; color: var(--dim); padding: 0 3px; border-radius: 3px; font-size: var(--text-2xs); line-height: 1.4; }
+.flag-filter button.on { border-color: var(--line-2); background: var(--panel-2); }
+/* 自选底部标的速览卡 */
+.symbol-details { flex: none; border-top: 1px solid var(--line); background: var(--panel); padding: 3px 7px 5px; font-family: var(--mono); }
+.sd-head { display: flex; align-items: baseline; gap: 6px; width: 100%; border: 0; background: transparent; color: var(--muted); padding: 0; cursor: pointer; text-align: left; }
+.sd-sym { color: var(--text); font-size: var(--text-sm); }
+.sd-price { color: var(--text); font-size: var(--text-sm); margin-left: auto; }
+.sd-head .up { color: var(--up-red); }
+.sd-head .down { color: var(--down-green); }
+.sd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; padding: 3px 0 0 17px; }
+.sd-grid span { display: flex; justify-content: space-between; gap: 6px; min-width: 0; }
+.sd-grid i { font-style: normal; color: var(--dim); font-size: var(--text-2xs); }
+.sd-grid b { color: var(--text-2); font-size: var(--text-2xs); font-weight: 600; }
+
 /* 价格闪动：只动 opacity（合成层动画），避免每帧重绘背景色 */
 .wl-price, .price { position: relative; isolation: isolate; }
 .wl-price::before, .price::before { content: ""; position: absolute; inset: 0 -2px; border-radius: 3px; opacity: 0; pointer-events: none; z-index: -1; }
@@ -564,7 +583,16 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-indicators button.ci-log.on { color: var(--accent); }
 .chart-indicators .ci-hint { margin-left: auto; font-size: var(--text-2xs); color: var(--dim); }
 /* 光标 K 线读数：贴在图表区左上角，纯文字、无卡片、无阴影，避免遮挡蜡烛又抢视线。 */
-.chart-ohlc { position: absolute; z-index: 6; top: 4px; left: 8px; max-width: calc(100% - 16px); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; padding: 0; border: 0; background: none; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.4; text-shadow: 0 1px 2px var(--bg), 0 0 5px var(--bg); }
+/* 图上内联指标图例：参数 + 当前值，颜色跟随对应 series。 */
+.chart-legend { position: absolute; z-index: 7; top: 3px; left: 8px; max-width: calc(100% - 16px); display: flex; flex-wrap: nowrap; gap: 0 10px; overflow: hidden; pointer-events: none; font: var(--text-2xs) var(--mono); line-height: 1.35; white-space: nowrap; text-shadow: 0 1px 2px var(--bg), 0 0 5px var(--bg); }
+.chart-legend span { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.chart-legend b { font-weight: 600; }
+.chart-legend em { font-style: normal; opacity: .92; }
+/* 区间预设：图表底部独立一窄行，避免盖住成交量与时间轴。 */
+.chart-ranges { flex: none; height: 22px; display: flex; align-items: center; gap: 1px; padding: 0 7px; border-top: 1px solid var(--line); background: var(--panel-2); }
+.chart-ranges button { border: 0; background: transparent; color: var(--text-2); font: var(--text-xs) var(--mono); padding: 0 5px; line-height: 1.4; border-radius: 3px; }
+.chart-ranges button:hover { color: var(--text); background: var(--panel-2); }
+.chart-ohlc { position: absolute; z-index: 6; top: 22px; left: 8px; max-width: calc(100% - 16px); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; padding: 0; border: 0; background: none; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.4; text-shadow: 0 1px 2px var(--bg), 0 0 5px var(--bg); }
 .ohlc-head { display: flex; align-items: baseline; gap: 6px; color: var(--muted); white-space: nowrap; }
 .ohlc-head b { color: var(--text-2); font-family: var(--ui); font-size: var(--text-2xs); }
 .ohlc-head em { font-style: normal; font-weight: 700; }
@@ -701,6 +729,8 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .qh-sub { order: 3; flex: 1 0 100%; display: flex; align-items: center; gap: 0 9px; min-width: 0; min-height: 16px; color: var(--muted); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qh-sub > * { flex: none; min-width: 0; }
 .qh-sub time { opacity: .72; }
+.qh-countdown { display: inline-flex; align-items: baseline; gap: 4px; }
+.qh-countdown i { font-style: normal; color: var(--dim); margin-right: 2px; }
 .qh-sub strong, .qh-sub .archive-status { color: var(--amber); font-weight: 500; }
 .qh-sub-end { margin-left: auto; display: flex; align-items: center; gap: 9px; }
 .qh-sub .cs-item { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; }
@@ -747,14 +777,14 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 
 /* The header and every quote share the same price and percentage tracks. */
 .quote-list .wl-row, .quote-list .wl-cols {
-  display: grid; grid-template-columns: 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px;
+  display: grid; grid-template-columns: 14px 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px;
   gap: 4px; align-items: center; padding-inline: 6px;
 }
-.quote-list.selecting :is(.wl-row,.wl-cols) { grid-template-columns: 12px 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px; }
+.quote-list.selecting :is(.wl-row,.wl-cols) { grid-template-columns: 12px 14px 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px; }
 .quote-list .wl-row { height: 34px; }
 .quote-list .wl-cols { height: 25px; }
-.quote-caption { grid-column: span 3; }
-.selecting .quote-caption { grid-column: span 4; }
+.quote-caption { grid-column: span 4; }
+.selecting .quote-caption { grid-column: span 5; }
 .quote-list .wl-cols button, .quote-note { border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--text-xs); text-align: right; cursor: pointer; }
 .quote-list .wl-cols button.sorted { color: var(--blue); }
 .quote-symbol { display: grid; min-width: 0; gap: 1px; }

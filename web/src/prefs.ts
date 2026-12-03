@@ -40,7 +40,7 @@ const FONT_MIGRATION_KEY = "tboard_font_default_v2";
 const INTERVAL_15M_KEY = "tboard_default_15m_v1";
 const FOUR_CHART_DEFAULT_KEY = "tboard_default_4charts_v1";
 const FOUR_CHART_DEFAULT_KEY_V2 = "tboard_default_4charts_v2";
-const INTERVALS = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"]);
+const INTERVALS = new Set(["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"]);
 const DEFAULTS: UiPrefs = {
   chartTop: null,
   chartBottom: null,

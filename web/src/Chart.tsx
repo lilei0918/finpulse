@@ -17,9 +17,13 @@ import {
 import { IndicatorPicker } from "./components/IndicatorPicker";
 import { KlineHealthBadge } from "./components/KlineHealthBadge";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
+import { useChartPrefs } from "./chartPrefs";
 
-export const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
-export const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "1D", "1w": "1W", "1M": "1M", "1y": "1Y" };
+export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"] as const;
+export const INTERVAL_LABEL: Record<string, string> = {
+  "30m": "30M", "2h": "2H", "6h": "6H", "8h": "8H", "12h": "12H",
+  "1d": "1D", "3d": "3D", "1w": "1W", "1M": "1M", "1y": "1Y",
+};
 const INTERVAL_MS: Record<string, number> = {
   "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000,
   "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000, "6h": 21_600_000, "8h": 28_800_000,
@@ -28,7 +32,7 @@ const INTERVAL_MS: Record<string, number> = {
 };
 // 日内周期默认只取 5000 根，长周期才拉全历史（上限 20000）。
 // 15m 默认图也在此列：20k 根会让四图暖重载的传输/解析/绘制多花约 250ms。
-const INTRADAY_FAST = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h"]);
+const INTRADAY_FAST = new Set(["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h"]);
 const KLINE_LIMIT = 20000;
 const INTRADAY_LIMIT = 5000;
 // 自动回补只对 24/7 的币安/OKX 连续行情启用：股票有交易时段/节假日缺口，
@@ -37,7 +41,7 @@ const BACKFILL_INTERVALS = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h", "
 // 日线及以上不需要 2 万根：Binance 实际也只有几千根，请求 20000 只会让
 // 后端分多批拉取、前端多解析。按周期给一个够用的上限，优先命中本地库。
 const HISTORY_LIMIT: Record<string, number> = {
-  "1d": 2000, "1w": 1200, "1M": 600, "1y": 300,
+  "1d": 2000, "3d": 1200, "1w": 1200, "1M": 600, "1y": 300,
 };
 const historyLimit = (interval: string) =>
   INTRADAY_FAST.has(interval) ? INTRADAY_LIMIT : (HISTORY_LIMIT[interval] ?? KLINE_LIMIT);
@@ -45,6 +49,8 @@ const historyLimit = (interval: string) =>
 // 这样默认状态不会把 K 线压得过密，最新一根也不会贴着右边界。
 const DEFAULT_BAR_SPACING = 8;
 const RIGHT_OFFSET_BARS = 6;
+const RANGE_DAYS: Record<string, number> = { "1D": 1, "5D": 5, "1M": 30, "3M": 90, "6M": 180, "1Y": 365 };
+const RANGE_KEYS = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "ALL"] as const;
 const MIN_VISIBLE_BARS = 55;
 const MAX_VISIBLE_BARS = 150;
 // 主图下方 28% 预留给成交量，成交量自己使用独立价格轴并自动缩放。
@@ -271,6 +277,25 @@ function klineSourceLabel(source: string | null, cache: string | null, tickSourc
   return source || "—";
 }
 
+function CloseCountdown({ lastTime, interval }: { lastTime: number | null; interval: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  if (lastTime == null) return null;
+  const step = INTERVAL_MS[interval] || 60_000;
+  let close = lastTime * 1000 + step;
+  // 数据可能落后一个周期：向后找到下一个收盘点，避免显示负数。
+  while (close < now) close += step;
+  const remain = Math.max(0, close - now);
+  const seconds = Math.floor(remain / 1000);
+  const text = seconds >= 3600
+    ? `${Math.floor(seconds / 3600)}h${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}m`
+    : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
+}
+
 function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote, slot, mode }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void;
   height?: number; mcap?: number; onAlert?: (key: string) => void;
@@ -391,6 +416,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   // 自动跟随最新 K 线；用户向左滚动后暂停跟随，回到最右侧时恢复。
   const followLatestRef = useRef(true);
   const theme = useApp((s) => s.theme);
+  const chartPrefs = useChartPrefs();
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
   const connected = useApp(s => s.connected);
@@ -853,6 +879,54 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       .map((p) => `${p.side === "buy" ? "多" : "空"}${fmtQty(p.qty)} 均${fmtPrice(p.avg_price)}`)
       .join(" · ");
   }, [paperPositions, item.symbol]);
+  const legendItems = useMemo(() => {
+    const items: { id: string; label: string; value: number | null; color: string; digits: number }[] = [];
+    for (const overlay of indicatorConfig.overlays) {
+      if (!overlay.visible) continue;
+      items.push({
+        id: overlay.id, label: overlayLabel(overlay),
+        value: indicatorValues[overlay.id] ?? null, color: overlay.color, digits: 0,
+      });
+    }
+    for (const pane of indicatorConfig.panes) {
+      if (!pane.visible) continue;
+      items.push({
+        id: pane.id, label: paneLabel(pane),
+        value: indicatorValues[pane.id] ?? null, color: pane.color, digits: 2,
+      });
+    }
+    return items;
+  }, [indicatorConfig, indicatorValues]);
+
+  /** 区间预设：按最后一根 K 线的时间回推，All 用 fitContent。 */
+  const applyRange = useCallback((key: string) => {
+    const list = candleListRef.current;
+    const chart = chartRef.current;
+    if (!list.length || !chart) return;
+    const last = list[list.length - 1];
+    if (key === "ALL") {
+      chart.timeScale().fitContent();
+      followLatestRef.current = false;
+      setShowAll(true);
+      return;
+    }
+    let fromTime: number;
+    if (key === "YTD") {
+      const d = new Date(last.time * 1000);
+      fromTime = Date.UTC(d.getUTCFullYear(), 0, 1) / 1000;
+    } else {
+      fromTime = last.time - (RANGE_DAYS[key] || 1) * 86_400;
+    }
+    let index = list.findIndex((candle) => candle.time >= fromTime);
+    if (index < 0) index = 0;
+    setShowAll(false);
+    followLatestRef.current = false;
+    chart.timeScale().setVisibleLogicalRange({
+      from: index,
+      to: list.length - 1 + RIGHT_OFFSET_BARS,
+    });
+  }, []);
+
   // 备注框宽度随文字伸缩；过长时逐步缩小字号，避免把图头撑开。
   const noteSize = Math.max(8, 12 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
 
@@ -940,6 +1014,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
               ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })
               : "—"}
           </time>
+          {chartPrefs.countdown && <CloseCountdown lastTime={latest?.time ?? null} interval={interval} />}
           {loading && <RefreshCw size={10} className="spin" aria-label="加载中" />}
           <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
           <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} {market.state}</span>
@@ -1084,6 +1159,16 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       <div className="chart-body">
         <div className="chart-host" ref={host} style={height ? { height } : undefined} />
+        {chartPrefs.legend && legendItems.length > 0 && (
+          <div className="chart-legend" aria-label="指标图例">
+            {legendItems.map((item) => (
+              <span key={item.id} style={{ color: item.color }}>
+                <b>{item.label}</b>
+                <em>{item.value == null ? "—" : item.digits ? Number(item.value).toFixed(item.digits) : fmtPrice(item.value)}</em>
+              </span>
+            ))}
+          </div>
+        )}
         {shown && hovered && (
           <div className="chart-ohlc" title="光标所在 K 线">
             <div className="ohlc-head">
@@ -1101,6 +1186,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           </div>
         )}
       </div>
+      {chartPrefs.rangePresets && (
+        <div className="chart-ranges" role="group" aria-label="区间预设">
+          {RANGE_KEYS.map((key) => (
+            <button key={key} onClick={() => applyRange(key)}>{key === "ALL" ? "全部" : key}</button>
+          ))}
+        </div>
+      )}
       {pickerOpen && (
         <IndicatorPicker
           config={indicatorConfig}

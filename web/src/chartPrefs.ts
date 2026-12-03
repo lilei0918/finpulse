@@ -1,0 +1,57 @@
+/** 图表级偏好：图例、收盘倒计时、区间预设。与全局 UI 偏好分开，避免互相覆盖。 */
+import { useSyncExternalStore } from "react";
+import { readJson, writeJson } from "./storage";
+
+export interface ChartPrefs {
+  /** 图上内联指标图例 */
+  legend: boolean;
+  /** 状态行 K 线收盘倒计时 */
+  countdown: boolean;
+  /** 图表底部区间预设 */
+  rangePresets: boolean;
+}
+
+const KEY = "finpulse_chart_prefs_v1";
+const DEFAULTS: ChartPrefs = { legend: true, countdown: true, rangePresets: true };
+
+let current: ChartPrefs | null = null;
+const listeners = new Set<() => void>();
+let snapshot: ChartPrefs = DEFAULTS;
+
+function ensure(): ChartPrefs {
+  if (current) return current;
+  const raw = readJson<Partial<ChartPrefs>>(KEY, {});
+  current = {
+    legend: raw.legend !== false,
+    countdown: raw.countdown !== false,
+    rangePresets: raw.rangePresets !== false,
+  };
+  snapshot = current;
+  return current;
+}
+
+export function getChartPrefs(): ChartPrefs {
+  return ensure();
+}
+
+export function setChartPrefs(patch: Partial<ChartPrefs>): void {
+  const next = { ...ensure(), ...patch };
+  current = next;
+  snapshot = next;
+  writeJson(KEY, next);
+  for (const listener of listeners) listener();
+}
+
+export function useChartPrefs(): ChartPrefs {
+  return useSyncExternalStore(
+    (onChange) => {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+    () => {
+      ensure();
+      return snapshot;
+    },
+    () => DEFAULTS,
+  );
+}
