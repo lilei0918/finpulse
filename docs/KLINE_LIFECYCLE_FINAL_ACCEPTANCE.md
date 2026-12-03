@@ -40,8 +40,8 @@ UNVERIFIED               未执行或无法执行
 | 队列容量超限恢复 | WIRED / UNIT_VERIFIED | `queue_full` 计数；容量释放后可重新入队；`test_queue_full_recovers_after_capacity_freed` |
 | SQLite 体积/WAL/磁盘监控 | WIRED / LIVE_VERIFIED | `/api/kline-storage` 返回 db/wal/shm/disk_free；30 分钟 checkpoint 维护任务 |
 | 分周期保留策略 | WIRED / UNIT_VERIFIED | 默认只预览；`confirm=True` 才删除；日线及以上永久保留；`test_retention_plan_never_deletes_without_confirmation` |
-| 真实故障注入 | FAULT_INJECTION_VERIFIED | `tests/test_kline_production_mock.py`：真实 httpx + 网关 + 队列 + 本地 HTTP Mock |
-| 60 分钟 T7 长稳 | 见第 4 节 | `scripts/bench/t7_soak.py` 真实自选/多周期/切换/指标/WS |
+| 真实故障注入 | FAULT_INJECTION_VERIFIED（本地 Mock） | `tests/test_kline_production_mock.py`：真实 httpx + 网关 + 队列 + 本地 HTTP Mock；另有 T7 意外触发的真实 418 事故记录 |
+| 60 分钟 T7 长稳 | 已执行 / 未通过 | 运行 3,601 秒后触发真实 418；权重估算缺陷已修，完整复跑未执行；见 `docs/KLINE_T7_60MIN_RESULT.md` |
 | 分段延迟 | MEASURED | 浏览器真实页面 45s 样本，四段分别统计 |
 | Windows 发布门禁 | 见第 5 节 | CI 增加打包后端启动/健康/前端/重启保留数据 smoke |
 
@@ -100,16 +100,19 @@ Spot 修复实测：从线上库删除 1 根近期 Spot K 线 → 请求本地�
 
 工具：`scripts/bench/t7_soak.py`
 
-负载：
+实际运行：**3,601 秒**，真实自选 79 个标的，4 个活跃序列，30 秒切换标的、
+周期轮换、每 20 秒指标计算、30 秒健康扫描、Spot 交替、WS 长连。
 
-- 真实本机后端与真实自选列表（非隔离 Mock 行情）
-- 4 个活跃序列，每 30 秒切换标的，每 4 轮切换周期（1m/5m/15m/1h/4h）
-- 每秒 4 个 `/api/klines` 请求；每 20 秒指标计算；每 30 秒健康扫描
-- 保持 `/ws` 连接，采集后端分段延迟
-- 第二个序列交替请求 Spot，覆盖 Spot 本地优先与修复
+资源结果：后端 RSS p50 1002.5 MB / p95 1087.3 MB，30–60 分钟进入平台期；
+后端 CPU mean 0.444 核；Electron 窗口内存 p50 1095.6 MB、p95 1191.5 MB；
+收到 96,082 条 K 线 WS 消息；`queue_full=0`，订阅 8–20 个。
 
-结果见 `build/t7/t7-60min.json`（运行完成后由本文档补充摘要）。
-本轮不把浏览器四图切换纳入该脚本；浏览器渲染分段由第 6 节单独实测。
+**未通过原因**：约第 52 分钟触发真实币安 418。根因是 K 线权重按 1 预留，
+而 1,001–1,500 根请求实际权重为 10。已修复权重分档、跨 scope 封禁同步、
+持久化封禁状态与归档预算；但为避免再次封禁，修复后的完整 60 分钟复跑未执行。
+
+完整数据与时间线：`docs/KLINE_T7_60MIN_RESULT.md`。
+本轮 T7 脚本不驱动浏览器四图切换；浏览器渲染分段由第 6 节单独实测。
 
 ## 5. Windows 发布门禁
 
@@ -142,7 +145,7 @@ Spot 修复实测：从线上库删除 1 根近期 Spot K 线 → 请求本地�
 
 ## 7. 测试与构建
 
-- `.venv/bin/python -m pytest -q`：**384 passed**
+- `.venv/bin/python -m pytest -q`：**387 passed**
 - `cd web && ./node_modules/.bin/tsc --noEmit`：通过
 - `tsc -p tsconfig.indicator-tests.json`：通过
 - `node --test web/scripts/indicator-tests.cjs`：23/23

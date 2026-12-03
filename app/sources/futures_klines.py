@@ -12,7 +12,9 @@ import httpx
 
 from .binance_futures import WS_MARKET
 from .binance_ws import BinanceWSConnection, ConnState
-from ..binance_ratelimit import BinanceRateLimit, BinanceRateLimitError
+from ..binance_ratelimit import (
+    BinanceRateLimit, BinanceRateLimitError, kline_request_weight,
+)
 from ..kline_merge import MergeBuffer
 from ..kline_integrity import analyze, period_start, expected_next, INTERVAL_MS
 
@@ -359,7 +361,8 @@ class FuturesKlines:
             if self.gateway is not None:
                 response = await self.gateway.get(
                     f"{self.fapi_base}/fapi/v1/klines", params=params,
-                    scope="futures", timeout=10)
+                    scope="futures", timeout=10,
+                    weight=kline_request_weight(params["limit"]))
             else:
                 response = await self.client.get(
                     f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=10)
@@ -483,7 +486,8 @@ class FuturesKlines:
                 if self.gateway is not None:
                     response = await self.gateway.get(
                         f"{base}{path}", params=params,
-                        scope=scope, timeout=15)
+                        scope=scope, timeout=15,
+                        weight=kline_request_weight(chunk))
                 else:
                     if self.limiter is not None:
                         await self.limiter.acquire()

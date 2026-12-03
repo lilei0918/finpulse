@@ -12,8 +12,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
@@ -23,11 +25,13 @@ from .binance_ratelimit import BinanceRateLimit, BinanceRateLimitError
 
 log = logging.getLogger(__name__)
 
+# 保守预算：币安实际权重按 limit 分档，归档 Vision 没有公开权重，
+# 过高的 archive/spot 预算曾在高压回放中触发真实 418。这里留足安全余量。
 SCOPE_LIMITS = {
-    "futures": 1200,
-    "spot": 3000,
-    "futures_data": 600,
-    "archive": 600,
+    "futures": 900,
+    "spot": 1500,
+    "futures_data": 300,
+    "archive": 120,
 }
 
 
@@ -48,7 +52,8 @@ class BinanceRequestGateway:
 
     def __init__(self, client: httpx.AsyncClient, *,
                  limits: Optional[dict[str, int]] = None,
-                 concurrency: int = 3) -> None:
+                 concurrency: int = 3,
+                 ban_state_path: Path | str | None = None) -> None:
         self.client = client
         self.limiters = {
             scope: BinanceRateLimit(weight_limit=limit, concurrency=concurrency)
@@ -60,11 +65,43 @@ class BinanceRequestGateway:
         self._seq = 0
         self.worker_count = concurrency
         self.max_queue = 1000
+        self.ban_state_path = Path(ban_state_path) if ban_state_path else None
         self.requests = 0
         self.deduped = 0
+        self._restore_ban()
 
     def limiter(self, scope: str) -> BinanceRateLimit:
         return self.limiters.setdefault(scope, BinanceRateLimit(weight_limit=1200))
+
+    # ------------------------------------------------------- 封禁状态
+    def _apply_ban(self, until_ms: int) -> None:
+        """币安封禁是出口 IP 级，必须同步到所有 scope，避免 spot 继续打。"""
+        if until_ms <= int(time.time() * 1000):
+            return
+        for limiter in self.limiters.values():
+            limiter.state.ban_until_ms = max(limiter.state.ban_until_ms, until_ms)
+
+    def _restore_ban(self) -> None:
+        if self.ban_state_path is None:
+            return
+        try:
+            data = json.loads(self.ban_state_path.read_text(encoding="utf-8"))
+            until = int(data.get("ban_until_ms") or 0)
+        except Exception:  # noqa: BLE001 - 状态文件损坏不应阻止启动
+            return
+        if until > int(time.time() * 1000):
+            self._apply_ban(until)
+            log.warning("恢复币安封禁状态：剩余 %d 秒", max(0, until // 1000 - int(time.time())))
+
+    def _persist_ban(self, until_ms: int) -> None:
+        if self.ban_state_path is None:
+            return
+        try:
+            self.ban_state_path.parent.mkdir(parents=True, exist_ok=True)
+            self.ban_state_path.write_text(
+                json.dumps({"ban_until_ms": int(until_ms)}), encoding="utf-8")
+        except OSError as exc:
+            log.debug("写入币安封禁状态失败: %s", exc)
 
     def _ensure_workers(self, scope: str) -> None:
         if scope in self._workers:
@@ -91,11 +128,16 @@ class BinanceRequestGateway:
                         response = await self.client.get(url, params=params, timeout=timeout)
                     finally:
                         limiter.release(weight)
-                    limiter.observe_response(
+                    limited = limiter.observe_response(
                         response.status_code,
                         getattr(response, "headers", None),
                         getattr(response, "text", ""),
                     )
+                    if limited and limiter.state.ban_until_ms:
+                        # 418/429 是 IP 级封禁：同步所有 scope 并持久化，
+                        # 防止 spot/futures 另一条队列继续请求延长封禁。
+                        self._apply_ban(limiter.state.ban_until_ms)
+                        self._persist_ban(limiter.state.ban_until_ms)
                     if response.status_code in (418, 429, 451):
                         raise BinanceRateLimitError(
                             f"Binance HTTP {response.status_code} in scope {scope}")

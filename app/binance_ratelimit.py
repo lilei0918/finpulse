@@ -31,6 +31,22 @@ RATE_LIMIT_CODES = (418, 429, 451)
 _BAN_PATTERN = re.compile(r"banned until\s+(\d{10,})", re.IGNORECASE)
 
 
+def kline_request_weight(limit: int) -> int:
+    """币安 K 线 REST 权重（按 limit 分档）。
+
+    历史上网关按每请求 1 计算，5000 根历史会被拆成多个 1500 根请求，
+    每个实际权重 10，严重低估后仍可能触发 418。这里显式按分档预留。
+    """
+    limit = max(1, int(limit))
+    if limit <= 100:
+        return 1
+    if limit <= 500:
+        return 2
+    if limit <= 1000:
+        return 5
+    return 10
+
+
 @dataclass
 class RateLimitState:
     ban_until_ms: int = 0
@@ -82,7 +98,12 @@ class BinanceRateLimit:
         """等待封禁解除。超过 max_wait_s 返回 False，调用方应改走归档/本地数据。"""
         if not self.is_banned():
             return True
-        wait = min(self.ban_remaining_s(), max_wait_s)
+        remaining = self.ban_remaining_s()
+        # 长封禁不要占住启动/调用方 max_wait_s 秒：直接判定不可用，
+        # 让调用方立刻走本地/归档路径。
+        if remaining > max_wait_s:
+            return False
+        wait = remaining
         if wait <= 0:
             return not self.is_banned()
         try:
@@ -109,10 +130,10 @@ class BinanceRateLimit:
                 self.state.weight_reserved = 0
             if self.is_banned():
                 remaining = self.ban_remaining_s()
-                if waited >= max_wait_s:
+                if remaining > max_wait_s - waited:
                     raise BinanceRateLimitError(
                         f"币安封禁剩余 {remaining:.0f}s，超过等待上限 {max_wait_s:.0f}s")
-                step = min(max(0.2, remaining), max_wait_s - waited)
+                step = max(0.2, remaining)
                 await self._sleep(step)
                 waited += step
                 continue

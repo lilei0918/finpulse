@@ -31,7 +31,7 @@
 | 领域 | 待办内容 | 状态说明 |
 |---|---|---|
 | 跨进程缓存 | 归档 / K 线缓存目前仅进程内，重启后需重新下载；跨进程暖缓存未实现。 | 与内存上限策略需一起设计。 |
-| 性能验收 | K 线 60 分钟 T7 已由 `scripts/bench/t7_soak.py` 对真实本机后端执行，摘要见 `docs/KLINE_PERFORMANCE_BENCHMARK.md`；它不驱动浏览器四图，浏览器长稳仍以 60 秒 T0 为准。 | `.venv/bin/python -m pytest -q` → **384 passed**（2026-12-03）；`tsc` / `vite build` 通过。 |
+| 性能验收 | 60 分钟 T7 已实际运行，但第 52 分钟触发真实 418，**未通过**；根因（K 线权重低估）已修复，完整复跑未执行。详见 `docs/KLINE_T7_60MIN_RESULT.md`。 | `.venv/bin/python -m pytest -q` → **387 passed**（2026-12-03）；`tsc` / `vite build` 通过。 |
 | Windows 实机 | 自动化门禁覆盖打包后端启动/健康/前端/重启保留数据；真实 Win11 桌面安装、窗口显示与人工升级未验证。 | `.github/workflows/build-windows.yml` |
 
 ## 已废弃 / 不再成立的表述

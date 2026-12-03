@@ -92,3 +92,31 @@ async def test_queue_capacity_rejects_instead_of_growing_unbounded():
         (0, 0, dummy, "x", None, None, 1, 30.0))
     with pytest.raises(BinanceRateLimitError):
         await gateway.get("https://fapi.binance.com/second")
+
+
+@pytest.mark.asyncio
+async def test_ban_propagates_across_scopes_and_persists(tmp_path):
+    ban_ms = int(time.time() * 1000) + 60_000
+
+    class BannedClient:
+        async def get(self, url, *, params=None, timeout=None):
+            return httpx.Response(
+                418, text=f"banned until {ban_ms}",
+                request=httpx.Request("GET", url))
+
+    state = tmp_path / "binance_ban.json"
+    gateway = BinanceRequestGateway(BannedClient(), ban_state_path=state)
+    with pytest.raises(BinanceRateLimitError):
+        await gateway.get("https://fapi.binance.com/fapi/v1/klines")
+    # IP 级封禁必须同步到 spot/archive，不能只封 futures。
+    assert gateway.limiter("futures").is_banned()
+    assert gateway.limiter("spot").is_banned()
+    assert gateway.limiter("archive").is_banned()
+    assert state.exists()
+
+    # 重启后从磁盘恢复封禁，避免立刻再次请求币安。
+    restored = BinanceRequestGateway(FakeClient(), ban_state_path=state)
+    assert restored.limiter("futures").is_banned()
+    assert restored.limiter("spot").is_banned()
+    await gateway.close()
+    await restored.close()

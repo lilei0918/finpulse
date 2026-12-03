@@ -78,8 +78,8 @@
 | ZIP 404 → REST 回填 | **WIRED / INTEGRATION_VERIFIED** | 修复网关吞掉 404 的真实缺陷；本地 HTTP Mock 真实链路验证 |
 | WS 订阅累积 | **WIRED** | 共享 feed + 32 上限 LRU + 120s 空闲释放 + 过期消息不广播 |
 | 真实故障注入 | **FAULT_INJECTION_VERIFIED（本地 Mock 真实链路）** | `tests/test_kline_production_mock.py` |
-| 60 分钟 T7 | 已执行（后端真实自选负载） | `scripts/bench/t7_soak.py`、`docs/KLINE_PERFORMANCE_BENCHMARK.md` |
+| 60 分钟 T7 | 已执行但未通过（第 52 分钟真实 418） | `scripts/bench/t7_soak.py`、`docs/KLINE_T7_60MIN_RESULT.md` |
 | 真实 Win11 桌面 | **UNVERIFIED** | CI 只覆盖自动化启动/健康/前端/数据保留 |
 
-最新验证：`pytest -q` → **384 passed**；`tsc --noEmit`、`tsc -b && vite build` 通过；
+最新验证：`pytest -q` → **387 passed**；`tsc --noEmit`、`tsc -b && vite build` 通过；
 指标 TS 测试 23/23。

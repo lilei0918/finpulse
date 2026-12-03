@@ -162,6 +162,8 @@ class KlineRepairQueue:
                     except Exception as exc:  # noqa: BLE001
                         remaining = 1
                         detail = f"复核失败: {type(exc).__name__}: {exc}"
+                if not ok and not detail:
+                    detail = "执行器返回失败" if self._fetcher is not None else detail
                 if ok and remaining > 0:
                     # 部分成功：把仍缺的连续区间拆成新任务，旧任务直接关闭，
                     # 避免用同一个大窗口反复重拉已经成功的部分。

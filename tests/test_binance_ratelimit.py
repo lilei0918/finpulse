@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 
@@ -178,3 +179,26 @@ def test_response_weight_header_raises_used_weight():
     # 响应头反馈后，剩余预算不足以再预留 200（90% 上限为 1080）。
     with pytest.raises(Exception):
         asyncio.run(limiter.reserve(200, max_wait_s=0.01))
+
+
+def test_kline_request_weight_matches_binance_tiers():
+    from app.binance_ratelimit import kline_request_weight
+    assert kline_request_weight(1) == 1
+    assert kline_request_weight(100) == 1
+    assert kline_request_weight(101) == 2
+    assert kline_request_weight(500) == 2
+    assert kline_request_weight(501) == 5
+    assert kline_request_weight(1000) == 5
+    assert kline_request_weight(1001) == 10
+    assert kline_request_weight(1500) == 10
+
+
+@pytest.mark.asyncio
+async def test_long_ban_fails_fast_instead_of_blocking_startup():
+    limiter = BinanceRateLimit()
+    limiter.state.ban_until_ms = int(time.time() * 1000) + 3_600_000
+    started = time.monotonic()
+    assert await limiter.wait_unavailable(max_wait_s=1.0) is False
+    with pytest.raises(Exception):
+        await limiter.reserve(1, max_wait_s=1.0)
+    assert time.monotonic() - started < 0.5

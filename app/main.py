@@ -42,7 +42,9 @@ from .indicators.judge import JUDGE_PLANS, judge_snapshot
 from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
 from .kline_integrity import analyze
-from .binance_ratelimit import BinanceRateLimit, BinanceRateLimitError
+from .binance_ratelimit import (
+    BinanceRateLimit, BinanceRateLimitError, kline_request_weight,
+)
 from .binance_gateway import BinanceRequestGateway
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
@@ -51,7 +53,7 @@ from .market_sessions import all_sessions
 from .news import NewsCollector, NewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .paper_trading import PaperTradingEngine
-from .paths import env, web_dist
+from .paths import cache_dir, env, web_dist
 from .premium import premium_batch, premium_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
@@ -198,7 +200,9 @@ async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
     params = {"symbol": symbol, "interval": interval, "limit": max(10, min(limit, 1000))}
     gateway = getattr(app.state, "binance_gateway", None)
     if gateway is not None:
-        r = await gateway.get(f"{BINANCE_VISION}/api/v3/klines", params=params, scope="spot")
+        r = await gateway.get(
+            f"{BINANCE_VISION}/api/v3/klines", params=params, scope="spot",
+            weight=kline_request_weight(params["limit"]))
         data = r.json()
         return data if isinstance(data, list) else []
     limiter: BinanceRateLimit | None = getattr(app.state, "binance_limiter", None)
@@ -217,7 +221,8 @@ async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
 
 async def _fallback_klines(item, symbol: str, interval: str, limit: int,
                            spot: bool = False) -> tuple[list, str] | None:
-    if item is not None and item.market == "crypto":
+    # Spot 请求的备用源仍是同一个 Spot 端点，失败时重试没有意义。
+    if not spot and item is not None and item.market == "crypto":
         # 币安标的只用币安官方数据：不启用 OKX/Gate 等跨交易所替代。
         # 合约被限频时优先走归档+本地库+REST 修复队列（见 contract_fallback）。
         try:
@@ -358,7 +363,10 @@ async def lifespan(app: FastAPI):
     # 不阻塞 /healthz 和第一个行情快照。
     app.state.http = httpx.AsyncClient(timeout=15)
     # 全局币安 REST 限频器：统一权重/并发/封禁状态，取代各模块独立退避。
-    app.state.binance_gateway = BinanceRequestGateway(app.state.http)
+    app.state.binance_gateway = BinanceRequestGateway(
+        app.state.http,
+        ban_state_path=cache_dir() / "binance_ban.json",
+    )
     app.state.binance_limiter = app.state.binance_gateway.limiter("futures")
     app.state.binance_ban_until = 0
     # K 线本地持久化 + 缺口修复队列；由 contract_klines 与指标链路共用。
@@ -916,7 +924,9 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                     url = f"{BINANCE_VISION}/api/v3/klines" if spot else f"{BINANCE_FAPI}/fapi/v1/klines"
                     gateway = getattr(app.state, "binance_gateway", None)
                     if gateway is not None:
-                        r = await gateway.get(url, params=params, scope="spot" if spot else "futures")
+                        r = await gateway.get(
+                            url, params=params, scope="spot" if spot else "futures",
+                            weight=kline_request_weight(chunk))
                     else:
                         if limiter is not None:
                             await limiter.acquire()
@@ -943,6 +953,10 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                         if ban and not spot:
                             app.state.binance_ban_until = ban
                         raise
+                    if code == 400:
+                        # 标的在该市场不存在/参数无效，重试不会成功。
+                        upstream_error = exc
+                        break
                     if attempt == 2:
                         raise
                     await asyncio.sleep(0.5)

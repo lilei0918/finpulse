@@ -170,7 +170,7 @@ async def run(args) -> dict:
                     params = {
                         "symbol": symbol,
                         "interval": intervals[idx],
-                        "limit": 1500 if tick % 3 else 5000,
+                        "limit": args.limit,
                         "spot": "true" if args.spot and idx == 1 else "false",
                     }
                     try:
@@ -279,6 +279,8 @@ def main() -> None:
     parser.add_argument("--seconds", type=int, default=3600)
     parser.add_argument("--interval-s", type=float, default=2.0)
     parser.add_argument("--spot", action="store_true", help="第二张图交替请求 Spot")
+    parser.add_argument("--limit", type=int, default=1500,
+                        help="K 线请求根数；5000 会拆成多个 1500 根请求，权重更高")
     parser.add_argument("--no-signal", action="store_false", dest="signal_stop")
     parser.add_argument("--report", default=None)
     args = parser.parse_args()
