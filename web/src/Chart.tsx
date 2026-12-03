@@ -20,6 +20,9 @@ import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./k
 import { useChartPrefs } from "./chartPrefs";
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"] as const;
+/** 每张图内的快捷周期条（与顶部工具栏的 16 个周期独立）。 */
+export const QUICK_INTERVALS = ["1m", "3m", "15m", "1h", "4h", "8h", "1d", "1w", "1M"] as const;
+
 export const INTERVAL_LABEL: Record<string, string> = {
   "30m": "30M", "2h": "2H", "6h": "6H", "8h": "8H", "12h": "12H",
   "1d": "1D", "3d": "3D", "1w": "1W", "1M": "1M", "1y": "1Y",
@@ -301,8 +304,8 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
   return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert, onQuickAlert, note, onEditNote, slot, mode }: {
-  item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void;
+function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onAlert, onQuickAlert, note, onEditNote, slot, mode }: {
+  item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
   height?: number; mcap?: number; onAlert?: (key: string) => void;
   onQuickAlert?: (price: number) => void;
   note?: string;
@@ -1174,6 +1177,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
             )}
           </span>
         </div>
+      </div>
+      <div className="chart-periods" role="group" aria-label="本图周期">
+        {QUICK_INTERVALS.map((value) => (
+          <button
+            key={value}
+            className={value === interval ? "on" : ""}
+            aria-pressed={value === interval}
+            title={`切换本图周期为 ${INTERVAL_LABEL[value] || value}（会关闭周期联动）`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onIntervalChange?.(value);
+            }}
+          >{INTERVAL_LABEL[value] || value}</button>
+        ))}
       </div>
       {menu === "指标" && <div className="chart-indicators">
         {indicatorConfig.overlays.map((overlay) => (

@@ -21,6 +21,14 @@ test("周期列表与后端能力一致", () => {
   assert.match(chart, /const INTERVALS = \[[^\]]*"30m"/);
 });
 
+test("每张图独立的 9 个快捷周期", () => {
+  assert.match(chart, /QUICK_INTERVALS = \["1m", "3m", "15m", "1h", "4h", "8h", "1d", "1w", "1M"\]/);
+  assert.match(chart, /className="chart-periods"/);
+  assert.match(app, /changeChartInterval/);
+  assert.match(app, /onIntervalChange=/);
+  assert.match(css, /\.chart-periods \{/);
+});
+
 test("图上图例 / 收盘倒计时 / 区间预设", () => {
   assert.match(chart, /className="chart-legend"/);
   assert.match(chart, /function CloseCountdown/);

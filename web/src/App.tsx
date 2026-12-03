@@ -2034,6 +2034,11 @@ export default function App() {
     if (syncPeriods) setChartInterval(value);
     else setSlotPeriods(prev => prev.map((v, i) => i === activeChart ? value : v));
   };
+  // 图内周期条：改这一张图，并自动关闭「周期联动」，避免其它三张被一起改掉。
+  const changeChartInterval = (index: number, value: string) => {
+    setSyncPeriods(false);
+    setSlotPeriods(prev => prev.map((v, i) => i === index ? value : v));
+  };
 
   // 「监控/分析」描述工作语境，「四图/单图/专注」描述布局。
   // 分析语境固定为单图并展示判读辅助条；切回四图时自动回到监控，避免两个控件语义冲突。
@@ -2120,6 +2125,7 @@ export default function App() {
                         item={item}
                         alerts={alerts}
                         interval={syncPeriods ? chartInterval : slotPeriods[idx]}
+                        onIntervalChange={(value) => changeChartInterval(idx, value)}
                         mcap={marketCapFor(item.key)}
                         note={notes[item.key]}
                         onEditNote={editNote}
