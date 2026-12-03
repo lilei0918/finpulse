@@ -1,6 +1,7 @@
 /** 指标选择与管理弹层（支持参数编辑）。 */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTrap } from "./useFocusTrap";
 import {
   COLORS, MAX_PANES, PRESETS, clone,
   overlayLabel, paneLabel,
@@ -37,6 +38,8 @@ const PANE_ADDS: { label: string; make: () => PaneConfig }[] = [
 
 export function IndicatorPicker({ config, onChange, onClose }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef);
   const overlayIds = useMemo(() => new Set(config.overlays.map((o) => o.id)), [config.overlays]);
   const paneIds = useMemo(() => new Set(config.panes.map((p) => p.id)), [config.panes]);
 
@@ -91,7 +94,7 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
 
   return (
     <div className="ind-backdrop" role="dialog" aria-label="指标管理" onClick={onClose}>
-      <div className="ind-picker" onClick={(e) => e.stopPropagation()}>
+      <div className="ind-picker" ref={panelRef} onClick={(e) => e.stopPropagation()}>
         <header>
           <strong>指标管理</strong>
           <span className="ind-hint">副图最多 {MAX_PANES} 个</span>

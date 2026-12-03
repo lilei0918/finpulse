@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { useFocusTrap } from "./useFocusTrap";
 import { useApp } from "../store";
 import { fmtCompact, fmtPct, fmtPrice } from "../store";
 
@@ -99,11 +100,14 @@ export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
     return rows.sort((a, b) => value(b) - value(a)).slice(0, 120);
   }, [ticks, meta, metric]);
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, open);
+
   if (!open) return null;
 
   return (
     <div className="modal" onClick={onClose}>
-      <div className="modal-panel scanner-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-panel scanner-panel" ref={panelRef} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>扫描器</h3>
           <button className="icon-btn" onClick={onClose}><X size={14} /></button>

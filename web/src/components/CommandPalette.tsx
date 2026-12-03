@@ -3,6 +3,7 @@ import { useApp, useWatchTick, displaySymbol, fmtPct, fmtPrice } from "../store"
 import { pinyinInitials } from "../search/pinyin";
 import { rankRows, scoreMatch, type SearchTarget } from "../search/fuzzy";
 import { readPalettePrefs } from "../uxPrefs";
+import { useFocusTrap } from "./useFocusTrap";
 
 /**
  * 命令面板（⌘K / Ctrl+K）。
@@ -231,10 +232,14 @@ export function CommandPalette({ activeChart, slotCount = 4, onClose, onPick, on
   const activeDescendant = activeEntry
     ? `cmdk-opt-${activeEntry.kind === "item" ? activeEntry.key : activeEntry.action.id}`
     : undefined;
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef);
+
   return (
     <div className="cmdk-backdrop" onClick={onClose} role="presentation">
       <div
         className="cmdk-panel"
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="命令面板"

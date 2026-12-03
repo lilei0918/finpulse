@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
@@ -17,10 +17,11 @@ import { DOCK_MAX, DOCK_MIN, readWorkspace, writeWorkspace, type WorkspaceMode }
 import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
-import { ScannerModal } from "./components/ScannerModal";
+const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
-import { CommandPalette, type PaletteActionId } from "./components/CommandPalette";
+import type { PaletteActionId } from "./components/CommandPalette";
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { MoversStrip } from "./components/MoversStrip";
 import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
 import { pushRecentKey, readMarketFocusPrefs, writeMarketFocusPrefs } from "./uxPrefs";
@@ -2275,9 +2276,12 @@ export default function App() {
       </div>
 
       {scannerOpen && (
-        <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
+        <Suspense fallback={null}>
+          <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
+        </Suspense>
       )}
       {paletteOpen && (
+        <Suspense fallback={null}>
         <CommandPalette
           activeChart={activeChart}
           slotCount={4}
@@ -2286,6 +2290,7 @@ export default function App() {
           onAction={runPaletteAction}
           onCycleSlot={cycleChartSlot}
         />
+        </Suspense>
       )}
       <HealthDashboard />
       <AlertModal />
