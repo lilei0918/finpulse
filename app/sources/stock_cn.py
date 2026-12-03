@@ -59,6 +59,17 @@ def _num(value) -> Optional[float]:
         return None
 
 
+def _stock_row(ts: int, open_, high, low, close, volume) -> list:
+    """构造与币安原始数组同序的 12 列 K 线行。
+
+    腾讯接口只提供 OHLCV：closeTime / quote_volume / trades /
+    主动买入量都不可得，一律写 None，禁止用 0 占位（AGENTS §3.2）。
+    volume 缺失同样写 None，由上层标 insufficient。
+    """
+    return [ts, open_, high, low, close, volume,
+            None, None, None, None, None, None]
+
+
 def parse_quotes(text: str) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for line in text.strip().split(";"):
@@ -126,13 +137,14 @@ def _group(rows: list, target_ms: int) -> list:
     for row in sorted(rows, key=lambda x: x[0]):
         start = row[0] // target_ms * target_ms
         if not out or out[-1][0] != start:
-            out.append([start, row[1], row[2], row[3], row[4], row[5], start + target_ms - 1, 0, 0, 0, 0, 0])
+            out.append(_stock_row(start, row[1], row[2], row[3], row[4], row[5]))
         else:
             bar = out[-1]
             bar[2] = max(bar[2], row[2])
             bar[3] = min(bar[3], row[3])
             bar[4] = row[4]
-            bar[5] += row[5]
+            # 任一分根成交量缺失时，聚合成交量不可知，保持 None 而不是部分和。
+            bar[5] = None if bar[5] is None or row[5] is None else bar[5] + row[5]
     return out
 
 
@@ -173,10 +185,10 @@ async def fetch_klines(client: httpx.AsyncClient, code: str, interval: str, limi
                     ts = int(stamp.timestamp() * 1000)
                     open_, close = _num(item[1]), _num(item[2])
                     high, low = _num(item[3]), _num(item[4])
-                    volume = _num(item[5]) or 0.0
+                    volume = _num(item[5]) if len(item) > 5 else None
                     if None in (open_, close, high, low):
                         continue
-                    rows.append([ts, open_, high, low, close, volume, ts + 60_000, 0, 0, 0, 0, 0])
+                    rows.append(_stock_row(ts, open_, high, low, close, volume))
                 except (TypeError, ValueError, IndexError):
                     continue
             if not rows:

@@ -34,6 +34,17 @@ def _num(value) -> Optional[float]:
         return None
 
 
+def _stock_row(ts: int, open_, high, low, close, volume) -> list:
+    """构造与币安原始数组同序的 12 列 K 线行。
+
+    Yahoo chart 只提供 OHLCV：closeTime / quote_volume / trades /
+    主动买入量都不可得，一律写 None，禁止用 0 占位（AGENTS §3.2）。
+    volume 缺失同样写 None，由上层标 insufficient。
+    """
+    return [ts, open_, high, low, close, volume,
+            None, None, None, None, None, None]
+
+
 def yahoo_symbol(item) -> str:
     symbol = str(item.symbol or "").upper()
     if item.market == "hk":
@@ -122,13 +133,14 @@ def _group(rows: list, target_ms: int) -> list:
     for row in sorted(rows, key=lambda x: x[0]):
         start = row[0] // target_ms * target_ms
         if not out or out[-1][0] != start:
-            out.append([start, row[1], row[2], row[3], row[4], row[5], start + target_ms - 1, 0, 0, 0, 0, 0])
+            out.append(_stock_row(start, row[1], row[2], row[3], row[4], row[5]))
         else:
             bar = out[-1]
             bar[2] = max(bar[2], row[2])
             bar[3] = min(bar[3], row[3])
             bar[4] = row[4]
-            bar[5] += row[5]
+            # 任一分根成交量缺失时，聚合成交量不可知，保持 None 而不是部分和。
+            bar[5] = None if bar[5] is None or row[5] is None else bar[5] + row[5]
     return out
 
 
@@ -154,11 +166,11 @@ async def fetch_klines(client: httpx.AsyncClient, item, interval: str, limit: in
             open_ = _num((quote.get("open") or [None] * len(timestamps))[i])
             high = _num((quote.get("high") or [None] * len(timestamps))[i])
             low = _num((quote.get("low") or [None] * len(timestamps))[i])
-            volume = _num((quote.get("volume") or [0] * len(timestamps))[i]) or 0.0
+            volume = _num((quote.get("volume") or [None] * len(timestamps))[i])
             if None in (open_, high, low):
                 continue
             ms = int(ts) * 1000
-            rows.append([ms, open_, high, low, close, volume, ms + 60_000, 0, 0, 0, 0, 0])
+            rows.append(_stock_row(ms, open_, high, low, close, volume))
         if target_ms:
             rows = _group(rows, target_ms)
         return rows[-int(limit):]

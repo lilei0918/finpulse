@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from typing import Optional
 
 import httpx
 
@@ -41,20 +42,39 @@ def _bar_for(interval: str) -> tuple[str, int | None]:
     return BAR.get(interval, "1m"), None
 
 
+def _num(value) -> Optional[float]:
+    try:
+        number = float(value)
+        return number if number == number else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _row(ts: int, open_, high, low, close, volume) -> list:
+    """构造与币安原始数组同序的 12 列 K 线行。
+
+    OKX 只提供 OHLCV：closeTime / quote_volume / trades / 主动买入量
+    都不可得，一律写 None，禁止用 0 占位（AGENTS §3.2）。
+    volume 缺失同样写 None，由上层标 insufficient。
+    """
+    return [ts, open_, high, low, close, volume,
+            None, None, None, None, None, None]
+
+
 def _parse_rows(raw: list, interval: str, swap: bool) -> list:
     rows: list = []
-    step = STEP_MS.get(interval, 60_000)
     for item in raw:
         if len(item) < 6:
             continue
         try:
             ts = int(item[0])
             open_, high, low, close = (float(x) for x in item[1:5])
-            # 合约用 volCcy（基础币数量）更接近 Binance 的 base volume。
-            volume = float(item[6] if swap and len(item) > 6 else item[5])
         except (TypeError, ValueError):
             continue
-        rows.append([ts, open_, high, low, close, volume, ts + step - 1, 0, 0, 0, 0, 0])
+        # 合约用 volCcy（基础币数量）更接近 Binance 的 base volume；
+        # 缺失/非法时写 None，不混用其它口径、也不补 0。
+        volume = _num(item[6] if swap and len(item) > 6 else item[5])
+        rows.append(_row(ts, open_, high, low, close, volume))
     return rows
 
 
@@ -63,14 +83,14 @@ def _group(rows: list, target_ms: int) -> list:
     for row in sorted(rows, key=lambda r: r[0]):
         start = row[0] // target_ms * target_ms
         if not out or out[-1][0] != start:
-            out.append([start, row[1], row[2], row[3], row[4], row[5],
-                        start + target_ms - 1, 0, 0, 0, 0, 0])
+            out.append(_row(start, row[1], row[2], row[3], row[4], row[5]))
         else:
             bar = out[-1]
             bar[2] = max(bar[2], row[2])
             bar[3] = min(bar[3], row[3])
             bar[4] = row[4]
-            bar[5] += row[5]
+            # 任一分根成交量缺失时，聚合成交量不可知，保持 None 而不是部分和。
+            bar[5] = None if bar[5] is None or row[5] is None else bar[5] + row[5]
     return out
 
 
