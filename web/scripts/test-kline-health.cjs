@@ -72,7 +72,7 @@ test("币安标的不得自动回退到其他交易所", () => {
 });
 
 test("统一限频器被真正接线", () => {
-  assert.match(mainPy, /from \.binance_ratelimit import BinanceRateLimit/);
+  assert.match(mainPy, /from \.binance_ratelimit import \(?\s*BinanceRateLimit/);
   assert.match(mainPy, /app\.state\.binance_limiter\s*=/,
     "lifespan 必须创建全局限频器");
   assert.match(klinesPy, /limiter\.observe_response|self\.limiter/,
