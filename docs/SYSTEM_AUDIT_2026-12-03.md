@@ -274,6 +274,9 @@ GET /api/klines?symbol=600519&interval=1d&limit=5
 | 前端超时/退避/隐藏页暂停 | `dcf11c5` |
 | API 400 契约、snapshot/events quality/source/coverage、现货推导 | `20b060a` |
 | 备份脚本 + CI 测试 + 结构化日志 | `d7a5bb5` |
+| 每日备份 timer 安装 + integrity_check 恢复演练 | 本机已安装，`verify_backup.sh` OK |
+| systemd 加固实际落地（NOFILE 524288） | `34ad3e4` + 已安装 drop-in |
+| `/metrics`（进程/行情/WS/缓存/修复队列） | `5942ac5` |
 
 ### W4 — 部分完成
 
