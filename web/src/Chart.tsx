@@ -11,7 +11,7 @@ import { IndicatorJudge } from "./components/IndicatorJudge";
 import { RVOL } from "./indicators/compute/volume";
 import { ATR } from "./indicators/compute/volatility";
 import {
-  loadConfig, saveConfig, PRESETS, clone, overlayLabel, paneLabel, MAX_PANES,
+  loadConfig, saveConfig, configKey, PRESETS, clone, overlayLabel, paneLabel, MAX_PANES,
   type ChartIndicatorConfig,
 } from "./indicators/config";
 import { IndicatorPicker } from "./components/IndicatorPicker";
@@ -31,6 +31,9 @@ const INTERVAL_MS: Record<string, number> = {
 const INTRADAY_FAST = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h"]);
 const KLINE_LIMIT = 20000;
 const INTRADAY_LIMIT = 5000;
+// 自动回补只对 24/7 的币安/OKX 连续行情启用：股票有交易时段/节假日缺口，
+// 用固定 interval 判跳根会误报；1M/1y 由聚合产生，相邻间隔不固定。
+const BACKFILL_INTERVALS = new Set(["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w"]);
 // 日线及以上不需要 2 万根：Binance 实际也只有几千根，请求 20000 只会让
 // 后端分多批拉取、前端多解析。按周期给一个够用的上限，优先命中本地库。
 const HISTORY_LIMIT: Record<string, number> = {
@@ -58,6 +61,7 @@ type Candle = {
   volume: number;
   quoteVolume?: number | null;
   takerBuyBase?: number | null;
+  takerBuyQuote?: number | null;
 };
 
 type Premium = {
@@ -136,15 +140,53 @@ function localTimeText(time: Time): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function palette(_theme: string) {
-  const style = getComputedStyle(document.documentElement);
+type Palette = {
+  bg: string;
+  text: string;
+  border: string;
+  up: string;
+  down: string;
+  accent: string;
+  dim: string;
+  info: string;
+  error: string;
+};
+
+/**
+ * 主题/涨跌配色取色。getComputedStyle 很贵而 WS 每根 K 线都会取色，
+ * 因此按「主题 + data-theme + data-updown」做模块级缓存；三者在切主题/
+ * 绿涨红跌时都会变，缓存键随之失效。
+ */
+let paletteCache: { key: string; value: Palette } | null = null;
+function palette(theme: string): Palette {
+  const root = document.documentElement;
+  const key = `${theme}|${root.dataset.theme ?? ""}|${root.dataset.updown ?? ""}`;
+  if (paletteCache && paletteCache.key === key) return paletteCache.value;
+  const style = getComputedStyle(root);
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-  return {
+  const value: Palette = {
     bg: read("--panel", "#1e222d"),
     text: read("--muted", "#8a93a6"),
     border: read("--line", "#2a2e39"),
+    // --up-red / --down-green 由 market.css 按 data-updown 重映射：
+    // red-up 时 up=红、green-up 时 up=绿，K 线与列表语义天然一致。
     up: read("--up-red", "#f6465d"),
     down: read("--down-green", "#0ecb81"),
+    accent: read("--accent", "#50d2c1"),
+    dim: read("--dim", "#657072"),
+    info: read("--blue", "#5ab8ff"),
+    error: read("--error", "#f6465d"),
+  };
+  paletteCache = { key, value };
+  return value;
+}
+
+/** 成交量柱颜色：涨跌按语义色烘焙进每根数据，需随主题/涨跌配置重新着色。 */
+function volumeBar(candle: Candle, p: Palette) {
+  return {
+    time: candle.time as any,
+    value: candle.volume,
+    color: candle.close >= candle.open ? `${p.up}66` : `${p.down}66`,
   };
 }
 
@@ -159,7 +201,7 @@ function toIndicatorCandle(candle: Candle) {
     volume: candle.volume,
     quoteVolume: candle.quoteVolume,
     takerBuyBase: candle.takerBuyBase,
-    takerBuyQuote: undefined,
+    takerBuyQuote: candle.takerBuyQuote,
   };
 }
 
@@ -179,15 +221,29 @@ const MARKET_SESSIONS: Record<string, { tz: string; ranges: [number, number][] }
   JP: { tz: "Asia/Tokyo", ranges: [[9 * 60, 11 * 60 + 30], [12 * 60 + 30, 15 * 60 + 30]] },
 };
 
+/**
+ * 每个行情 tick 都会调用 marketInfo()，Intl.DateTimeFormat 构造很贵；
+ * 按 timeZone 复用 formatter 实例（格式固定，时区是唯一变量）。
+ */
+const SESSION_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+function sessionFormatter(tz: string): Intl.DateTimeFormat {
+  let formatter = SESSION_FORMATTERS.get(tz);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    });
+    SESSION_FORMATTERS.set(tz, formatter);
+  }
+  return formatter;
+}
+
 function marketInfo(item: MetaItem) {
   const underlying = classificationFor(item.symbol)?.underlying_market
     || (item.market === "crypto" ? "CRYPTO" : item.market.toUpperCase());
   const name = underlying === "CRYPTO" ? "加密" : marketLabel(underlying);
   const cfg = MARKET_SESSIONS[underlying];
   if (!cfg) return { name, state: underlying === "CRYPTO" ? "24/7" : "—", open: underlying === "CRYPTO" };
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: cfg.tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(new Date());
+  const parts = sessionFormatter(cfg.tz).formatToParts(new Date());
   const get = (type: string) => parts.find((part) => part.type === type)?.value || "";
   const weekday = get("weekday");
   const minutes = Number(get("hour")) * 60 + Number(get("minute"));
@@ -258,6 +314,22 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const [indicatorValues, setIndicatorValues] = useState<Record<string, number | null>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [judgeOpen, setJudgeOpen] = useState(false);
+  /**
+   * 切标的/周期时 ChartPanel 复用：必须按新 key 重新 loadConfig，并跳过紧随其后的
+   * 自动 save，否则旧 key 的配置会静默覆盖新 key 已存的配置。
+   */
+  const configKeyRef = useRef(configKey(slot, item.key, mode, interval));
+  const skipConfigSaveRef = useRef(false);
+  /** 跳根/乱序（WS 漏根、REST 缺口）时请求一次整段历史重载。 */
+  const [klineEpoch, setKlineEpoch] = useState(0);
+  const backfillAtRef = useRef(0);
+  const requestBackfill = useCallback(() => {
+    const now = Date.now();
+    // 冷却 30s：避免后端真实缺口导致重载风暴。
+    if (now - backfillAtRef.current < 30_000) return;
+    backfillAtRef.current = now;
+    setKlineEpoch((epoch) => epoch + 1);
+  }, []);
   const subscribeHealth = useCallback(
     (cb: () => void) => subscribeKlineHealth(item.symbol, interval, cb),
     [item.symbol, interval],
@@ -283,6 +355,19 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   }, [indicatorConfig, interval, dataQuality]);
 
   useEffect(() => {
+    const nextKey = configKey(slot, item.key, mode, interval);
+    if (configKeyRef.current === nextKey) return;
+    configKeyRef.current = nextKey;
+    skipConfigSaveRef.current = true;
+    setIndicatorConfig(loadConfig(slot, item.key, mode, interval));
+  }, [slot, item.key, mode, interval]);
+
+  useEffect(() => {
+    if (skipConfigSaveRef.current) {
+      // 本次变化来自 key 切换后的配置重载，不能用旧配置覆盖新 key。
+      skipConfigSaveRef.current = false;
+      return;
+    }
     saveConfig(slot, item.key, mode, interval, indicatorConfig);
   }, [slot, item.key, mode, interval, indicatorConfig]);
 
@@ -300,12 +385,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       })
       .catch(() => { /* 无 OI 数据时保持空白，不伪造 */ });
     return () => { alive = false; };
-  }, [hasOiPane, item.symbol]);
+  }, [hasOiPane, item.symbol, interval]);
   const [logScale, setLogScale] = useState(false);
   const [showAll, setShowAll] = useState(false);
   // 自动跟随最新 K 线；用户向左滚动后暂停跟随，回到最右侧时恢复。
   const followLatestRef = useRef(true);
   const theme = useApp((s) => s.theme);
+  // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
+  const updown = useApp((s) => s.updown);
   const connected = useApp(s => s.connected);
   const tick = useApp((s) => s.ticks[item.key]);
   const paperPositions = useApp((s) => s.paperPositions);
@@ -313,6 +400,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
 
   const quality = useTickQuality(item.key);
   const liveKline = useLiveKline(item.symbol, interval);
+  const autoBackfill = (item.source.startsWith("binance") || item.source.startsWith("okx"))
+    && BACKFILL_INTERVALS.has(interval);
   const market = marketInfo(item);
   const sourceLabel = klineSourceLabel(feedSource, feedCache, tick?.source);
   const quoteTime = quality?.ts_exchange ?? quality?.ts_recv ?? tick?.ts_exchange ?? tick?.ts_recv;
@@ -407,7 +496,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       rightPriceScale: { borderColor: p.border },
     });
     candleRef.current?.applyOptions({ upColor: p.up, downColor: p.down, borderUpColor: p.up, borderDownColor: p.down, wickUpColor: p.up, wickDownColor: p.down });
-  }, [theme]);
+    // 成交量柱颜色逐根烘焙在数据里，主题/涨跌配置变化必须重新着色（不重建 chart）。
+    if (volRef.current) volRef.current.setData(candleListRef.current.map((d) => volumeBar(d, p)));
+  }, [theme, updown]);
 
   useEffect(() => {
     const apply = () => {
@@ -518,22 +609,16 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           low: +r[3], close: +r[4], volume: +r[5],
           quoteVolume: r[7] == null ? null : Number(r[7]),
           takerBuyBase: r[9] == null ? null : Number(r[9]),
+          takerBuyQuote: r[10] == null ? null : Number(r[10]),
         }));
-        const list = candleListRef.current;
-        const previous = list[list.length - 1];
-        if (!history && (historySource !== result.source || !data.some(d => d.time === previous?.time))) {
-          // 数据源切换或休眠期间错过多根柱，重新载入一段连续历史。
-          timer = window.setTimeout(() => refresh(true), 5000);
-          return;
-        }
         const p = palette(useApp.getState().theme);
-        const volumeBar = (d: Candle) => ({ time: d.time as any, value: d.volume, color: d.close >= d.open ? `${p.up}66` : `${p.down}66` });
         if (history) {
           historySource = result.source;
           candleRef.current.setData(data as any);
-          volRef.current.setData(data.map(volumeBar));
+          volRef.current.setData(data.map((d) => volumeBar(d, p)));
           candleListRef.current = data;
           candleMapRef.current = new Map(data.map(d => [d.time, d]));
+          // 指标层：历史全部按已收盘 warmup，末根按 provisional 派生。
           layerRef.current?.setData(data);
           setIndicatorValues(layerRef.current?.latest() ?? {});
           const width = host.current?.clientWidth || 700;
@@ -548,16 +633,33 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           });
           followLatestRef.current = true;
         } else {
-          for (const d of data) {
-            if (d.time < previous.time) continue;
+          const list = candleListRef.current;
+          const previous = list[list.length - 1];
+          if (historySource !== result.source || !previous || !data.some((d) => d.time === previous.time)) {
+            // 数据源切换或休眠期间错过多根柱，重新载入一段连续历史。
+            timer = window.setTimeout(() => refresh(true), 5000);
+            return;
+          }
+          let needsBackfill = false;
+          for (let index = 0; index < data.length; index += 1) {
+            const d = data[index];
+            if (d.time < previous.time) {
+              // 晚到的旧根：不能回退指标状态机；若本地从未收录，说明存在跳根。
+              if (!candleMapRef.current.has(d.time)) needsBackfill = true;
+              continue;
+            }
+            // REST 轮询的末根是正在形成的 K 线（closed=false），其余按已收盘提交。
+            const closed = index < data.length - 1;
             if (d.time === previous.time) list[list.length - 1] = d;
             else list.push(d);
             candleMapRef.current.set(d.time, d);
             candleRef.current.update(d as any);
-            volRef.current.update(volumeBar(d));
-            layerRef.current?.update(d);
+            volRef.current.update(volumeBar(d, p));
+            const applied = layerRef.current?.update(d, closed);
+            if (applied?.needsBackfill) needsBackfill = true;
             setIndicatorValues(layerRef.current?.latest() ?? {});
           }
+          if (needsBackfill && autoBackfill) requestBackfill();
           if (followLatestRef.current && chartRef.current) {
             chartRef.current.timeScale().scrollToRealTime();
           }
@@ -577,7 +679,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     };
     void refresh(true);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [item.key, item.symbol, item.source, interval, retry]);
+  }, [item.key, item.symbol, item.source, interval, retry, klineEpoch, autoBackfill, requestBackfill]);
 
   // Binance K 线 WS 增量更新：不等待 REST 轮询/SQLite flush，直接 update 末根。
   useEffect(() => {
@@ -590,10 +692,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     if (!Number.isFinite(time)) return;
     const last = list[list.length - 1];
     if (time < last.time) return;
+    // 后端 WS 行保留币安 12 列：成交额与主动买卖量不能丢，否则 CVD 等指标断档。
     const d: Candle = {
       time,
       open: Number(row[1]), high: Number(row[2]), low: Number(row[3]),
       close: Number(row[4]), volume: Number(row[5]),
+      quoteVolume: row[7] == null ? null : Number(row[7]),
+      takerBuyBase: row[9] == null ? null : Number(row[9]),
+      takerBuyQuote: row[10] == null ? null : Number(row[10]),
     };
     if (![d.open, d.high, d.low, d.close, d.volume].every(Number.isFinite)) return;
     const replacing = time === last.time;
@@ -603,12 +709,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     candleMapRef.current.set(time, d);
     candleRef.current.update(d as any);
     const p = palette(useApp.getState().theme);
-    volRef.current.update({
-      time: time as any,
-      value: d.volume,
-      color: d.close >= d.open ? `${p.up}66` : `${p.down}66`,
-    });
-    layerRef.current?.update(d as any);
+    volRef.current.update(volumeBar(d, p));
+    // WS 的 x 标记就是收盘事件：closed=false 走 provisional，closed=true 才提交状态。
+    const applied = layerRef.current?.update(d, liveKline.closed);
+    if (applied?.needsBackfill && autoBackfill) requestBackfill();
     setLatest(d);
     if (isNew && followLatestRef.current) chartRef.current?.timeScale().scrollToRealTime();
     // Zustand → 实际渲染完成：用下一帧近似，避免把浏览器接收/解析算进这一段。
@@ -623,12 +727,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       list.push(value);
       if (list.length > 500) list.shift();
     });
-  }, [liveKline, item.key, interval]);
+  }, [liveKline, item.key, interval, autoBackfill, requestBackfill]);
 
   // price alert horizontal lines
   useEffect(() => {
     const candles = candleRef.current;
     if (!candles) return;
+    const p = palette(theme);
     for (const line of linesRef.current) {
       try { candles.removePriceLine(line); } catch { /* ignore */ }
     }
@@ -637,19 +742,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       if (!Number.isFinite(a.threshold)) continue;
       linesRef.current.push(candles.createPriceLine({
         price: a.threshold,
-        color: a.enabled ? "#50d2c1" : "#657072",
+        color: a.enabled ? p.accent : p.dim,
         lineWidth: 1,
         lineStyle: a.enabled ? LineStyle.Dashed : LineStyle.Dotted,
         axisLabelVisible: true,
         title: `${a.enabled ? "提醒" : "已触发"} ${a.dir === "above" ? "≥" : "≤"}`,
       }));
     }
-  }, [priceAlerts, item.key, interval]);
+  }, [priceAlerts, item.key, interval, theme, updown]);
 
   // paper position cost / estimated liquidation price lines
   useEffect(() => {
     const candles = candleRef.current;
     if (!candles) return;
+    const colors = palette(theme);
     for (const line of positionLinesRef.current) {
       try { candles.removePriceLine(line); } catch { /* ignore */ }
     }
@@ -660,7 +766,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     for (const p of relevant) {
       positionLinesRef.current.push(candles.createPriceLine({
         price: p.avg_price,
-        color: "#5ab8ff",
+        color: colors.info,
         lineWidth: 1,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
@@ -670,7 +776,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       if (liq != null && liq > 0) {
         positionLinesRef.current.push(candles.createPriceLine({
           price: liq,
-          color: "#ff5a5a",
+          color: colors.error,
           lineWidth: 1,
           lineStyle: LineStyle.LargeDashed,
           axisLabelVisible: true,
@@ -684,7 +790,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       }
       positionLinesRef.current = [];
     };
-  }, [paperPositions, paperAccount, item.symbol, item.key, interval]);
+  }, [paperPositions, paperAccount, item.symbol, item.key, interval, theme, updown]);
 
   const binanceUrl = String(item.source).startsWith("binance")
     ? `https://www.binance.com/zh-CN/futures/${encodeURIComponent(item.symbol)}`
@@ -777,14 +883,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
           low: +r[3], close: +r[4], volume: +r[5],
           quoteVolume: r[7] == null ? null : Number(r[7]),
           takerBuyBase: r[9] == null ? null : Number(r[9]),
+          takerBuyQuote: r[10] == null ? null : Number(r[10]),
         }));
         if (data.length > list.length && candleRef.current && volRef.current) {
           const p = palette(useApp.getState().theme);
           candleRef.current.setData(data as any);
-          volRef.current.setData(data.map((d) => ({
-            time: d.time as any, value: d.volume,
-            color: d.close >= d.open ? `${p.up}66` : `${p.down}66`,
-          })));
+          volRef.current.setData(data.map((d) => volumeBar(d, p)));
           candleListRef.current = data;
           candleMapRef.current = new Map(data.map((d) => [d.time, d]));
           layerRef.current?.setData(data);
