@@ -1,0 +1,38 @@
+/**
+ * 合约正股联动门禁：
+ * - 生成映射包含美股/港股/A股代表；
+ * - 正股已注册到 sources/watchlist；
+ * - 前端按映射把正股加入合约所在自定义分组。
+ */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const map = JSON.parse(read("web/src/underlying-map.generated.json"));
+const groups = read("web/src/groups.ts");
+const sources = read("config/sources.yaml");
+const watch = read("config/watchlist.yaml");
+
+test("合约到正股映射覆盖美股/港股/A股", () => {
+  assert.equal(map["NVDAUSDT.PERP"], "NVDA.US");
+  assert.equal(map["TSLAUSDT.PERP"], "TSLA.US");
+  assert.equal(map["TENCENTUSDT.WATCH"], "0700.HK");
+  assert.equal(map["ZHONGJIUSDT.WATCH"], "300308.SZ");
+  assert.ok(Object.keys(map).length >= 30);
+});
+
+test("正股已注册来源与自选展示", () => {
+  for (const key of ["TSLA.US", "0700.HK", "300308.SZ"]) {
+    assert.match(sources, new RegExp(`\\n  ${key.replace(".", "\\.")}:`));
+    assert.match(watch, new RegExp(`key: ${key.replace(".", "\\.")}`));
+  }
+});
+
+test("自定义分组跟随合约", () => {
+  assert.match(groups, /underlying-map\.generated\.json/);
+  assert.match(groups, /applyUnderlyingGroups/);
+  assert.match(groups, /assignments\[stockKey\] = group/);
+});

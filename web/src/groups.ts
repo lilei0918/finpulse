@@ -1,4 +1,5 @@
 import { STORAGE_KEYS, readFlag, readJson, writeFlag, writeJson } from "./storage";
+import underlyingMap from "./underlying-map.generated.json";
 
 export interface CustomGroup {
   id: string;
@@ -192,6 +193,28 @@ function defaults(): GroupConfig {
   };
 }
 
+/**
+ * 正股跟随合约分组：合约在自定义分组里时，对应正股放进同一分组。
+ * 只补空缺，不覆盖用户后来手动调整的正股分组。
+ */
+function applyUnderlyingGroups(cfg: GroupConfig): GroupConfig {
+  let assignments = cfg.assignments;
+  let changed = false;
+  for (const [contractKey, stockKey] of Object.entries(underlyingMap as Record<string, string>)) {
+    const group = assignments[contractKey];
+    if (!group || group === DEFAULT_GROUP) continue;
+    if (!assignments[stockKey]) {
+      if (!changed) assignments = { ...assignments };
+      assignments[stockKey] = group;
+      changed = true;
+    }
+  }
+  if (!changed) return cfg;
+  const next = { ...cfg, assignments };
+  writeGroups(next);
+  return next;
+}
+
 export function readGroups(): GroupConfig {
   let cfg: GroupConfig;
   try {
@@ -212,7 +235,7 @@ export function readGroups(): GroupConfig {
   } catch {
     cfg = defaults();
   }
-  cfg = applyFavMigration(applySeed(cfg));
+  cfg = applyUnderlyingGroups(applyFavMigration(applySeed(cfg)));
   if (cfg.groups.some((g) => LEGACY_AUTO_GROUPS.has(g.id))) {
     cfg = { ...cfg, groups: cfg.groups.filter((g) => !LEGACY_AUTO_GROUPS.has(g.id)) };
     writeGroups(cfg);

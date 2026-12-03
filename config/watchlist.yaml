@@ -32,6 +32,88 @@ us:
         label: 阿里巴巴
         market: hk
 
+      - key: AVGO.US
+        label: 博通·正股
+        market: us
+      - key: GOOGL.US
+        label: 谷歌·正股
+        market: us
+      - key: TSM.US
+        label: 台积电·正股
+        market: us
+      - key: LITE.US
+        label: Lumentum光模块·正股
+        market: us
+      - key: SOXS.US
+        label: 半导体 3 倍做空 ETF·正股
+        market: us
+      - key: MU.US
+        label: 美光·正股
+        market: us
+      - key: SOXL.US
+        label: 半导体3倍做多·正股
+        market: us
+      - key: SQQQ.US
+        label: 纳指 100 3 倍做空 ETF·正股
+        market: us
+      - key: MUU.US
+        label: 美光 2 倍做多 ETF·正股
+        market: us
+      - key: MSTR.US
+        label: Strategy（MSTR）·正股
+        market: us
+      - key: TQQQ.US
+        label: 纳指 100 3 倍做多 ETF·正股
+        market: us
+      - key: TSLA.US
+        label: 特斯拉·正股
+        market: us
+      - key: NBIS.US
+        label: Nebius AI云·正股
+        market: us
+      - key: CRCL.US
+        label: Circle·正股
+        market: us
+      - key: AMD.US
+        label: AMD（超威半导体）·正股
+        market: us
+      - key: AAOI.US
+        label: Applied Optoelectronics·正股
+        market: us
+      - key: SNDK.US
+        label: SanDisk（闪迪）·正股
+        market: us
+      - key: TEM.US
+        label: Tempus·正股
+        market: us
+      - key: AMZN.US
+        label: 亚马逊·正股
+        market: us
+      - key: META.US
+        label: Meta·正股
+        market: us
+      - key: UVXY.US
+        label: VIX 短期期货波动率 ETF·正股
+        market: us
+      - key: QQQ.US
+        label: QQQ·正股
+        market: us
+      - key: DELL.US
+        label: 戴尔·正股
+        market: us
+      - key: ORCL.US
+        label: 甲骨文·正股
+        market: us
+      - key: KSTR.US
+        label: 上证科创板 50 ETF·正股
+        market: us
+      - key: INTC.US
+        label: 英特尔·正股
+        market: us
+      - key: CRWV.US
+        label: CoreWeave·正股
+        market: us
+
 # ---- A股现货 ----
 cn:
   items:
