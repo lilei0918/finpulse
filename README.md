@@ -414,6 +414,24 @@ systemctl --user disable --now finpulse-backend.service
 systemctl --user disable finpulse-window.service
 ```
 
+### 备份与运维（W3）
+
+```bash
+# 在线备份 K 线库 + alerts/watchlist/paper 配置；默认 7 天，失败非 0 退出
+bash scripts/backup_kline.sh
+bash scripts/verify_backup.sh          # integrity_check + bars 根数
+
+# 定时备份示例（仓库不自动安装）
+cp desktop/finpulse-backup.service desktop/finpulse-backup.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now finpulse-backup.timer
+```
+
+- 默认备份目录 `~/.local/share/finpulse/backups`，可用 `FINPULSE_BACKUP_DIR` / `--backup-dir` 覆盖。
+- 30 天前的 `kline.db.bak-*` 默认只 dry-run 提示，确认后加 `--purge-stale-bak` 才删除。
+- 恢复演练、健康检查、journald 轮转（建议 `SystemMaxUse=1G`）、systemd 加固、升级/回滚 5 步与版本可见性限制见 [`docs/OPS.md`](docs/OPS.md)。
+- 结构化日志：`FINPULSE_LOG_JSON=1`（`run_backend.py`，输出 `ts/level/logger/msg`）。
+
 ---
 
 ## 配置

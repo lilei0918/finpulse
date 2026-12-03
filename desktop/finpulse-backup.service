@@ -1,0 +1,24 @@
+[Unit]
+# FinPulse 每日备份（示例，仓库不自动安装）。
+# 安装前先确认 sqlite3 在服务 PATH 中，否则设置 Environment=SQLITE3=/path/to/sqlite3。
+# 文档：docs/OPS.md
+Description=FinPulse 每日备份（K 线库 + 用户配置）
+Documentation=file:///home/lilei/Documents/finpulse/docs/OPS.md
+After=finpulse-backend.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/lilei/Documents/finpulse
+Environment=HOME=/home/lilei
+# nix profile / 系统路径；按本机实际调整。sqlite3 缺失时脚本会回退 .venv Python。
+Environment=PATH=/home/lilei/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin
+# 可选：无 sqlite3 时手动指定：
+# Environment=SQLITE3=/run/current-system/sw/bin/sqlite3
+ExecStart=/usr/bin/env bash /home/lilei/Documents/finpulse/scripts/backup_kline.sh
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/lilei/.local/share/finpulse
