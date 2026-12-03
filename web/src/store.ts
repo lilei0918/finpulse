@@ -336,6 +336,8 @@ export const useApp = create<AppState>((set, get) => ({
     let healthTimer: number | undefined;
     let sessionsTimer: number | undefined;
     const pollHealth = async () => {
+      // 页面隐藏时不轮询，避免后台标签页持续占用后端与电量。
+      if (document.hidden) return;
       try {
         const payload = await fetchHealth();
         set({ healthPayload: payload });
@@ -343,10 +345,12 @@ export const useApp = create<AppState>((set, get) => ({
         /* keep previous payload on transient errors */
       }
     };
+    let retryDelay = 2000;
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${proto}://${location.host}/ws`);
       ws.onopen = () => {
+        retryDelay = 2000;
         set({ connected: true });
         get().loadAlerts();
       };
@@ -354,7 +358,11 @@ export const useApp = create<AppState>((set, get) => ({
         samples.length = 0;
         pendingSnapshot = null;
         set({ connected: false, fiveMinute: {} });
-        if (!closed) retry = window.setTimeout(connect, 2000);
+        if (!closed) {
+          // 指数退避 + 上限：网络/后端长时间不可用时不要每 2 秒重连。
+          retry = window.setTimeout(connect, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 30_000);
+        }
       };
       ws.onerror = () => { try { ws?.close(); } catch { /* ignore */ } };
       ws.onmessage = (ev) => {
@@ -412,8 +420,18 @@ export const useApp = create<AppState>((set, get) => ({
     healthTimer = window.setInterval(pollHealth, 5000);
     // 市场时段：30 秒轮询一次（时段边界最小粒度是分钟），失败保留上一次结果。
     void get().refreshMarketSessions();
-    sessionsTimer = window.setInterval(() => { void get().refreshMarketSessions(); }, 30_000);
+    sessionsTimer = window.setInterval(() => {
+      if (document.hidden) return;
+      void get().refreshMarketSessions();
+    }, 30_000);
+    const onVisible = () => {
+      if (document.hidden) return;
+      void pollHealth();
+      void get().refreshMarketSessions();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       closed = true;
       if (retry) window.clearTimeout(retry);
       if (healthTimer) window.clearInterval(healthTimer);

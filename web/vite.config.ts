@@ -14,5 +14,16 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // 主包 764KB 里一半是图表/虚拟滚动库；拆出来让首次加载与升级缓存更稳。
+        manualChunks: {
+          react: ["react", "react-dom", "zustand"],
+          charts: ["lightweight-charts"],
+          virtual: ["@tanstack/react-virtual"],
+          icons: ["lucide-react"],
+        },
+      },
+    },
   },
 });

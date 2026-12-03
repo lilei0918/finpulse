@@ -118,18 +118,20 @@ export async function fetchKlines(
   limit = 500,
   signal?: AbortSignal,
 ): Promise<KlineResult> {
-  const futu = item.source === "futu";
-  const iv = futu && interval === "3m" ? "5m" : interval;
-  const path = futu ? "/api/futu-klines" : "/api/klines";
+  // futu 数据源已在后端配置层移除；保留类型兼容，但不再请求不存在的路由。
+  const iv = interval === "3m" && item.source === "futu" ? "5m" : interval;
+  // 请求必须有超时：后端卡死时不能靠 5 秒轮询无限堆积。
+  const timeout = AbortSignal.timeout(15_000);
+  const merged = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const r = await fetch(
-    `${path}?symbol=${encodeURIComponent(item.symbol)}&interval=${encodeURIComponent(iv)}&limit=${limit}&spot=${item.source === "binance_spot"}`,
-    { signal, cache: "no-store" },
+    `/api/klines?symbol=${encodeURIComponent(item.symbol)}&interval=${encodeURIComponent(iv)}&limit=${limit}&spot=${item.source === "binance_spot"}`,
+    { signal: merged, cache: "no-store" },
   );
   const data = await r.json();
   if (!r.ok || !Array.isArray(data)) throw new Error(data?.error || `HTTP ${r.status}`);
   return {
     bars: data as number[][],
-    source: r.headers.get("X-Tboard-Kline-Source") || (futu ? "futu" : "binance"),
+    source: r.headers.get("X-Tboard-Kline-Source") || "binance",
     cache: r.headers.get("X-Tboard-Kline-Cache"),
   };
 }
