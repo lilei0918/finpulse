@@ -41,6 +41,9 @@ from .indicators import (
 from .indicators.judge import JUDGE_PLANS, judge_snapshot
 from .indicators.types import Candle as IndicatorCandle
 from .kline_cache import KlineCache
+from .binance_ratelimit import BinanceRateLimit
+from .kline_db import KlineStore
+from .kline_repair import KlineRepairQueue
 from .live_news import EqnNews, OneMsNews
 from .market_sessions import all_sessions
 from .news import NewsCollector, NewsStore
@@ -188,7 +191,15 @@ async def _drain_pending_news_reindex(state, news_store) -> None:
 async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
     client = app.state.http
     params = {"symbol": symbol, "interval": interval, "limit": max(10, min(limit, 1000))}
+    limiter: BinanceRateLimit | None = getattr(app.state, "binance_limiter", None)
+    if limiter is not None:
+        await limiter.acquire()
     r = await client.get(f"{BINANCE_VISION}/api/v3/klines", params=params)
+    if limiter is not None:
+        limited = limiter.observe_response(
+            r.status_code, getattr(r, "headers", None), getattr(r, "text", ""))
+        if limited:
+            app.state.binance_ban_until = limiter.state.ban_until_ms
     r.raise_for_status()
     data = r.json()
     return data if isinstance(data, list) else []
@@ -197,18 +208,8 @@ async def _fetch_spot_klines(symbol: str, interval: str, limit: int) -> list:
 async def _fallback_klines(item, symbol: str, interval: str, limit: int,
                            spot: bool = False) -> tuple[list, str] | None:
     if item is not None and item.market == "crypto":
-        # OKX 公共 K 线作为币安 REST 的跨交易所备用源。
-        try:
-            bars = await fetch_okx_klines(
-                app.state.http, symbol, interval, limit, swap=not spot)
-            if interval == "1y":
-                bars = _aggregate_yearly(bars)
-            if bars:
-                source = "okx-spot" if spot else "okx-swap"
-                log.info("OKX 备用 K 线 %s %s %s", symbol, interval, source)
-                return bars, source
-        except Exception as exc:  # noqa: BLE001
-            log.warning("OKX 备用 K 线失败 %s %s: %r", symbol, interval, exc)
+        # 币安标的只用币安官方数据：不启用 OKX/Gate 等跨交易所替代。
+        # 合约被限频时优先走归档+本地库+REST 修复队列（见 contract_fallback）。
         try:
             bars = await _fetch_spot_klines(symbol, "1M" if interval == "1y" else interval, limit)
             if interval == "1y":
@@ -346,11 +347,26 @@ async def lifespan(app: FastAPI):
     # 行情与 WebSocket 先就绪；资讯（1ms/EQN/归档/RSS）在后台初始化，
     # 不阻塞 /healthz 和第一个行情快照。
     app.state.http = httpx.AsyncClient(timeout=15)
+    # 全局币安 REST 限频器：统一权重/并发/封禁状态，取代各模块独立退避。
+    app.state.binance_limiter = BinanceRateLimit()
+    app.state.binance_ban_until = 0
+    # K 线本地持久化 + 缺口修复队列；由 contract_klines 与指标链路共用。
+    app.state.kline_db = KlineStore()
+    app.state.kline_db.reset_stale_running()
+    app.state.kline_repair = KlineRepairQueue(app.state.kline_db, app.state.binance_limiter)
     # 归档日文件 T+1 延迟发布时，用币安 REST 按时间范围补齐缺口（全程币安数据源）。
-    app.state.contract_klines = FuturesKlines(app.state.http, rest_fill=True)
+    app.state.contract_klines = FuturesKlines(
+        app.state.http, rest_fill=True,
+        limiter=app.state.binance_limiter,
+        kline_db=app.state.kline_db,
+        repair=app.state.kline_repair,
+    )
+    app.state.kline_repair.set_fetcher(app.state.contract_klines.fetch_repair_range)
     app.state.contract_retry_at = 0
     app.state.kline_cache = KlineCache()
-    app.state.binance_ban_until = 0
+    await app.state.kline_repair.start()
+    unban_task = asyncio.create_task(
+        app.state.binance_limiter.unban_watch(), name="binance-unban-watch")
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
     app.state.started_at = time.time()
@@ -475,7 +491,11 @@ async def lifespan(app: FastAPI):
         coin_task.cancel()
         paper_task.cancel()
         news_task.cancel()
-        await asyncio.gather(task, coin_task, paper_task, news_task, return_exceptions=True)
+        unban_task.cancel()
+        await asyncio.gather(task, coin_task, paper_task, news_task, unban_task,
+                             return_exceptions=True)
+        if getattr(app.state, "kline_repair", None) is not None:
+            await app.state.kline_repair.stop()
         if getattr(app.state, "alert_engine", None) is not None:
             await app.state.alert_engine.stop()
         if getattr(app.state, "live_news", None) is not None:
@@ -492,6 +512,8 @@ async def lifespan(app: FastAPI):
             await asyncio.to_thread(app.state.news_store.close)
         app.state.news_ready = False
         await app.state.contract_klines.close()
+        if getattr(app.state, "kline_db", None) is not None:
+            await asyncio.to_thread(app.state.kline_db.close)
         # 先停切换控制器，避免它在我们关数据源时又拉起 OKX。
         if getattr(app.state, "failover", None) is not None:
             await app.state.failover.stop()
@@ -724,18 +746,8 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     # data.binance.vision 合约归档 + fstream kline 流，保证显示合约价。
     contract_eligible = not spot and item is not None and item.source in ("binance_tradifi", "binance_futures")
     async def contract_fallback():
-        # 加密永续优先用 OKX swap：历史深度比 Binance 归档更好。
-        if item is not None and item.market == "crypto":
-            try:
-                okx_bars = await fetch_okx_klines(
-                    app.state.http, symbol, interval, limit, swap=True)
-                if interval == "1y":
-                    okx_bars = _aggregate_yearly(okx_bars)
-                if okx_bars:
-                    cache.put(key, (now, okx_bars, "okx-swap"))
-                    return _kline_response(okx_bars, "okx-swap", "okx")
-            except Exception as exc:  # noqa: BLE001
-                log.warning("OKX 合约备用 K 线失败 %s %s: %r", symbol, interval, exc)
+        # 币安标的（含加密永续与 TradFi 永续）只用币安归档 + 本地库 + REST。
+        # 不启用 OKX swap 自动替代，避免跨交易所口径混用。
         rows, live = await app.state.contract_klines.bars(symbol, interval, limit)
         if rows:
             return _kline_response(rows, "binance-contract-stream", "stream" if live else "archive")
@@ -775,10 +787,18 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             if end is not None:
                 params["endTime"] = end
             data = None
+            limiter: BinanceRateLimit | None = getattr(app.state, "binance_limiter", None)
             for attempt in range(3):
                 try:
                     url = f"{BINANCE_VISION}/api/v3/klines" if spot else f"{BINANCE_FAPI}/fapi/v1/klines"
+                    if limiter is not None:
+                        await limiter.acquire()
                     r = await client.get(url, params=params)
+                    if limiter is not None:
+                        limited = limiter.observe_response(
+                            r.status_code, getattr(r, "headers", None), getattr(r, "text", ""))
+                        if limited and not spot:
+                            app.state.binance_ban_until = limiter.state.ban_until_ms
                     r.raise_for_status()
                     data = r.json()
                     break
@@ -786,6 +806,8 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                     code = exc.response.status_code
                     if code in (418, 429, 451):
                         ban = _binance_ban_until(exc.response.text)
+                        if limiter is not None:
+                            ban = limiter.state.ban_until_ms or ban
                         if ban and not spot:
                             app.state.binance_ban_until = ban
                         raise
@@ -941,6 +963,9 @@ async def api_indicator_series(
     if error is not None:
         return error
     candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+    from .kline_integrity import analyze
+    report = analyze(symbol, interval, bars)
+    quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
     identity = _series_identity(symbol, interval, source, spot)
     engine: IndicatorEngine = app.state.indicator_engine
     results = await asyncio.to_thread(
@@ -951,6 +976,11 @@ async def api_indicator_series(
         "interval": interval,
         "source": source,
         "count": len(candles),
+        "quality": quality,
+        "completeness": report.completeness,
+        "missing_count": report.missing_count,
+        "coverage_start": report.coverage_start,
+        "coverage_end": report.coverage_end,
         "series": {label: result.to_dict() for label, result in results.items()},
     })
 
@@ -989,6 +1019,9 @@ async def api_indicator_snapshot(
             out.append({"symbol": symbol, "quality": "error", "detail": "取数失败"})
             continue
         candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+        from .kline_integrity import analyze
+        report = analyze(symbol, interval, bars)
+        kline_quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
         identity = _series_identity(symbol, interval, source, False)
         series = await asyncio.to_thread(
             engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
@@ -1005,6 +1038,9 @@ async def api_indicator_snapshot(
             },
             "symbol": symbol,
             "ts": candles[-1].ts if candles else None,
+            "kline_quality": kline_quality,
+            "completeness": report.completeness,
+            "missing_count": report.missing_count,
             "values": {
                 label: {
                     "value": result.values[-1] if result.values else None,
@@ -1064,6 +1100,14 @@ async def api_indicator_judge(symbol: str, limit: int = 400):
         price_change_pct = (hourly[-1].close / hourly[-2].close - 1) * 100
 
     payload = judge_snapshot(symbol, frames, derivatives, price_change_pct)
+    # 汇总数据质量：任一周期不完整则整体标记为 partial。
+    from .kline_integrity import analyze
+    worst_quality = "ok"
+    for plan, plan_bars, _series in frames:
+        rep = analyze(symbol, plan.interval, [[c.ts, c.open, c.high, c.low, c.close, c.volume] for c in plan_bars])
+        if rep.has_gap or rep.completeness < 0.999:
+            worst_quality = "partial"
+    payload["quality"] = worst_quality
     payload["errors"] = errors
     return JSONResponse(payload)
 
@@ -1080,6 +1124,9 @@ async def api_indicator_events(
     if error is not None:
         return error
     candles = [IndicatorCandle.from_binance_row(row) for row in bars]
+    from .kline_integrity import analyze
+    report = analyze(symbol, interval, bars)
+    quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
     identity = _series_identity(symbol, interval, source, False)
     engine: IndicatorEngine = app.state.indicator_engine
     event_engine: EventEngine = app.state.event_engine
@@ -1092,6 +1139,9 @@ async def api_indicator_events(
         "symbol": symbol,
         "interval": interval,
         "count": len(events),
+        "quality": quality,
+        "completeness": report.completeness,
+        "missing_count": report.missing_count,
         "events": [e.to_dict() for e in events],
     })
 
@@ -1974,6 +2024,54 @@ def _health_payload() -> dict:
 async def api_health():
     """完整健康状态：数据源、延迟、缓存命中率、失败转移历史。"""
     return JSONResponse(_health_payload())
+
+
+@app.get("/api/kline-health")
+async def api_kline_health(symbol: str | None = None, interval: str | None = None):
+    """K 线数据健康状态：来源、WS/REST、缺失数、完整率、待修复任务。
+
+    新端点按 AGENTS.md 4.4 返回 quality / source / coverage_start。
+    """
+    from .kline_integrity import analyze
+    limiter: BinanceRateLimit | None = getattr(app.state, "binance_limiter", None)
+    repair: KlineRepairQueue | None = getattr(app.state, "kline_repair", None)
+    db: KlineStore | None = getattr(app.state, "kline_db", None)
+    engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
+
+    symbols = [symbol] if symbol else []
+    if not symbols and engine is not None:
+        symbols = [s for s, _ in list(engine.cache.keys())[:20]]
+    items: list[dict] = []
+    for sym in symbols:
+        ivs = [interval] if interval else sorted({i for s, i in engine.cache if s == sym})[:6]
+        for iv in ivs:
+            cache = engine.cache.get((sym, iv)) if engine is not None else None
+            if cache is None:
+                continue
+            report = analyze(sym, iv, list(cache.history.values()))
+            feed = engine.feeds.get((sym, iv)) if engine is not None else None
+            ws_state = feed.connection.state if feed is not None else None
+            items.append({
+                **report.to_dict(),
+                "quality": "ok" if report.complete else "partial",
+                "source": "binance",
+                "ws_connected": bool(ws_state and ws_state.connected),
+                "ws_reconnects": int(ws_state.reconnects) if ws_state else 0,
+                "last_ws_msg_ts": ws_state.last_msg_ts if ws_state else None,
+                "reconnect_backfills": int(feed.reconnect_count) if feed else 0,
+            })
+
+    payload = {
+        "quality": "ok" if all(i["quality"] == "ok" for i in items) else "partial",
+        "source": "binance",
+        "coverage_start": min((i["coverage_start"] for i in items if i["coverage_start"]), default=None),
+        "server_ts": int(time.time() * 1000),
+        "items": items,
+        "rest": limiter.snapshot() if limiter is not None else {},
+        "repair": repair.health() if repair is not None else {},
+        "pending_tasks": db.pending_repairs(limit=20) if db is not None else [],
+    }
+    return JSONResponse(payload)
 
 
 @app.get("/healthz")

@@ -146,9 +146,14 @@ class FeedCache:
 
 class FuturesKlines:
     def __init__(self, client: httpx.AsyncClient, fapi_base: str = FAPI,
-                 rest_fill: bool = False):
+                 rest_fill: bool = False, limiter=None, kline_db=None, repair=None):
         self.client = client
         self.fapi_base = fapi_base.rstrip("/")
+        # 全局限频器：所有币安 REST 请求共用，禁止各模块独立重试。
+        self.limiter = limiter
+        # 持久化与缺口队列（由 main.lifespan 注入）。
+        self.db = kline_db
+        self.repair = repair
         # 归档 404 时是否用币安 REST 补齐：默认关闭，避免改动纯归档语义；
         # 线上由 main.py 显式开启（全程币安数据源）。
         self.rest_fill = rest_fill
@@ -340,9 +345,23 @@ class FuturesKlines:
             "limit": min(1500, 86_400_000 // step + 1),
         }
         self.stats["requests"] += 1
+        if self.limiter is not None:
+            if not await self.limiter.wait_unavailable(max_wait_s=5.0):
+                cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+                return []
+            await self.limiter.acquire()
         try:
             response = await self.client.get(
                 f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=10)
+            if self.limiter is not None:
+                limited = self.limiter.observe_response(
+                    response.status_code,
+                    getattr(response, "headers", None),
+                    getattr(response, "text", ""))
+                if limited:
+                    log.debug("REST 补齐受限 %s %s: HTTP %s", symbol, stamp, response.status_code)
+                    cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+                    return []
             # 限频/封禁：保留缺失状态，等待原有退避机制重试，不记已补齐。
             if response.status_code in (418, 429, 451):
                 log.debug("REST 补齐受限 %s %s: HTTP %s", symbol, stamp, response.status_code)
@@ -409,7 +428,105 @@ class FuturesKlines:
                 *(self._fill_via_rest(symbol, interval, p, cache, now) for p in daily_gaps))
             for part_rows in filled:
                 rows.extend(part_rows)
+        # 本轮新增数据持久化到本地库，供增量同步与重启恢复复用。
+        if self.db is not None and rows:
+            try:
+                self.db.stage_bars(symbol, interval, rows, source="archive")
+            except Exception as exc:  # noqa: BLE001
+                log.debug("暂存 K 线失败 %s %s: %s", symbol, interval, exc)
         return {r[0]: r for r in rows}
+
+    async def fetch_repair_range(self, symbol: str, interval: str,
+                                 start_ts: int, end_ts: int) -> bool:
+        """缺口修复执行器：用币安 REST 按时间范围补齐，写回本地库与内存缓存。
+
+        全程币安数据；封禁期间直接失败，由队列退避后重试。
+        """
+        if self.limiter is not None and not await self.limiter.wait_unavailable(max_wait_s=5.0):
+            return False
+        step = INTERVAL_MS.get(interval, 60_000)
+        cursor = start_ts
+        collected: list[list] = []
+        # 单次修复最多拉 20 页，避免异常区间无限循环（30000 根 15m ≈ 7.8 个月）。
+        for _ in range(20):
+            if cursor >= end_ts:
+                break
+            chunk = min(1500, max(1, (end_ts - cursor) // step + 1))
+            params = {
+                "symbol": symbol, "interval": interval,
+                "startTime": cursor, "endTime": end_ts,
+                "limit": chunk,
+            }
+            await self.limiter.acquire() if self.limiter is not None else asyncio.sleep(0)
+            try:
+                response = await self.client.get(
+                    f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=15)
+                if self.limiter is not None:
+                    limited = self.limiter.observe_response(
+                        response.status_code,
+                        getattr(response, "headers", None),
+                        getattr(response, "text", ""))
+                    if limited:
+                        return False
+                response.raise_for_status()
+                data = response.json()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("缺口修复取数失败 %s %s: %s", symbol, interval, exc)
+                return False
+            if not isinstance(data, list) or not data:
+                break
+            for item in data:
+                if not isinstance(item, list) or len(item) < 6:
+                    continue
+                try:
+                    row = [int(item[0])]
+                    for value in item[1:12]:
+                        try:
+                            row.append(float(value))
+                        except (TypeError, ValueError):
+                            row.append(None)
+                    while len(row) < 12:
+                        row.append(None)
+                    collected.append(row)
+                except (TypeError, ValueError):
+                    continue
+            last_ts = int(data[-1][0])
+            if len(data) < chunk or last_ts >= end_ts:
+                break
+            cursor = last_ts + step
+        if not collected:
+            # 上游确实没有数据（如上市前区间），视为已完成，避免无限重试。
+            return True
+        if self.db is not None:
+            self.db.stage_bars(symbol, interval, collected, source="rest")
+            self.db.flush()
+        cache = self.cache_for(symbol, interval)
+        cache.history.update({r[0]: r for r in collected})
+        self.stats["rest_filled"] += 1
+        log.info("缺口修复完成 %s %s [%s,%s]：%d 根",
+                 symbol, interval, start_ts, end_ts, len(collected))
+        return True
+
+    def detect_gaps(self, symbol: str, interval: str, *,
+                    priority: int = 0) -> int:
+        """对当前内存历史做完整性检测，发现的缺口入队。返回新增任务数。"""
+        if self.repair is None:
+            return 0
+        cache = self.cache.get((symbol, interval))
+        if cache is None or not cache.history:
+            return 0
+        try:
+            from ..kline_integrity import analyze
+            report = analyze(symbol, interval, list(cache.history.values()))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("完整性检测失败 %s %s: %s", symbol, interval, exc)
+            return 0
+        added = 0
+        for start, end in report.gaps:
+            if self.repair.enqueue(symbol, interval, start, end - 1,
+                                   reason="integrity", priority=priority):
+                added += 1
+        return added
 
     async def bars(self, symbol, interval, limit):
         key = (symbol, interval)
@@ -435,12 +552,31 @@ class ContractFeed:
         self.symbol = symbol
         self.interval = interval
         self.cache = owner.cache_for(symbol, interval) if owner is not None else FeedCache()
+        self.db = owner.db if owner is not None else None
+        # 历史优先从本地库读取；冷启动直接用持久化数据，不必重下全部归档。
+        if self.db is not None:
+            try:
+                local = self.db.load_bars(symbol, interval)
+                if local:
+                    self.cache.history.update(local)
+                    log.info("本地 K 线底座 %s %s：%d 根", symbol, interval, len(local))
+            except Exception as exc:  # noqa: BLE001
+                log.debug("读取本地 K 线失败 %s %s: %s", symbol, interval, exc)
+        shards = self.db.load_shards(symbol, interval) if self.db is not None else None
+        if shards:
+            self.cache.loaded_parts.update(shards["loaded"])
+            self.cache.missing.update(shards["missing"])
+            self.cache.rest_filled.update(shards["rest_filled"])
         # 历史/已加载分片来自进程内缓存，feed 退出后仍可复用。
         self.history = self.cache.history
         self.loaded_parts = self.cache.loaded_parts
         self.live = {}
         self.last_use = time.monotonic()
         self.ready = asyncio.Event()
+        # WS 断线回补状态：断开时刻、最后确认收盘的 K 线。
+        self.disconnected_at_ms: int | None = None
+        self.last_closed_ts: int | None = None
+        self.reconnect_count = 0
         stream_interval = "1M" if interval == "1y" else interval
         # /market/stream 用 SUBSCRIBE 消息订阅；把流放到 streams 里，
         # 避免在 URL 里拼 ?streams=（该格式不是币安文档里的组合流写法）。
@@ -448,13 +584,70 @@ class ContractFeed:
             "chart", WS_MARKET,
             [f"{symbol.lower()}@kline_{stream_interval}"],
             self.on_kline, ConnState(),
+            on_state_change=self._on_ws_state,
         )
+
+    def _on_ws_state(self) -> None:
+        """连接状态变化回调：记录断开时刻，恢复时按实际缺口区间入队。"""
+        connected = self.connection.state.connected
+        now_ms = int(time.time() * 1000)
+        if not connected:
+            if self.disconnected_at_ms is None:
+                self.disconnected_at_ms = now_ms
+            return
+        if self.disconnected_at_ms is None:
+            return  # 首次连接，无缺口窗口。
+        self.reconnect_count += 1
+        disconnected = self.disconnected_at_ms
+        self.disconnected_at_ms = None
+        step = INTERVAL_MS.get(self.interval, 60_000)
+        from ..kline_integrity import expected_next, period_start
+        # 起点：最后一根已确认收盘的 K 线之后；无记录时从断开时刻对齐的周期起点。
+        if self.last_closed_ts is not None:
+            gap_start = expected_next(self.last_closed_ts, self.interval)
+        else:
+            gap_start = period_start(disconnected, self.interval)
+        # 终点：当前周期起点（未收盘根由实时流持续推送，不需要回补）。
+        gap_end = period_start(now_ms, self.interval)
+        if gap_start >= gap_end:
+            return
+        repair = self.owner.repair if self.owner is not None else None
+        if repair is None:
+            return
+        added = repair.enqueue(self.symbol, self.interval, gap_start, gap_end - 1,
+                               reason="ws_reconnect", priority=1,
+                               detail=f"WS 断开 {disconnected}~{now_ms}，约 {(gap_end - gap_start)//step} 根")
+        if added:
+            log.info("WS 重连回补 %s %s：%d 根", self.symbol, self.interval,
+                     (gap_end - gap_start) // step)
 
     async def on_kline(self, event):
         k = event.get("k", {})
         if event.get("s") == self.symbol and k.get("t") is not None:
             t = int(k["t"])
-            self.live[t] = [t, *(float(k[key]) for key in ("o", "h", "l", "c", "v"))]
+            # 保留币安 12 列：WS 事件包含成交额/主动成交量，不能只存 6 列。
+            row = [t]
+            for key in ("o", "h", "l", "c", "v"):
+                try:
+                    row.append(float(k[key]))
+                except (TypeError, ValueError, KeyError):
+                    row.append(None)
+            row.append(t + INTERVAL_MS.get(self.interval, 60_000) - 1)
+            for key in ("q", "n", "V", "Q"):
+                try:
+                    row.append(float(k[key]))
+                except (TypeError, ValueError, KeyError):
+                    row.append(None)
+            row.append(None)
+            self.live[t] = row
+            # 新根到达说明上一根已收盘；记录其 ts 供断线回补计算。
+            step = INTERVAL_MS.get(self.interval, 60_000)
+            for old_ts in list(self.live):
+                if old_ts + step <= t and (self.last_closed_ts is None or old_ts > self.last_closed_ts):
+                    self.last_closed_ts = old_ts
+            if self.db is not None:
+                self.db.stage_bars(self.symbol, self.interval, [row],
+                                   source="ws", closed=bool(k.get("x", False)))
             if len(self.live) > 5000:
                 del self.live[min(self.live)]
 
@@ -470,8 +663,23 @@ class ContractFeed:
                 self.owner.trim_history(self.cache)
                 # 日/月滚动后丢弃窗口外状态，容量始终有界。
                 parts = self.owner.prune_cache(self.cache, self.interval)
+                # 周期性完整性巡检：只在归档分片基本就绪后检测，
+                # 否则会把"还没下载的历史"误判为缺口，产生无谓 REST 请求。
+                # 批量持久化：每轮最多一次同步 SQLite 写，不在行情热路径上。
+                if self.owner.db is not None:
+                    await asyncio.to_thread(self.owner.db.flush)
+                    await asyncio.to_thread(
+                        self.owner.db.save_shards, self.symbol, self.interval,
+                        loaded=self.cache.loaded_parts,
+                        missing=self.cache.missing,
+                        rest_filled=self.cache.rest_filled,
+                    )
                 self.ready.set()
                 has_pending = any(part not in self.loaded_parts for part in parts)
+                # 周期性完整性巡检：只在归档分片基本就绪后检测，
+                # 否则会把"还没下载的历史"误判为缺口，产生无谓 REST 请求。
+                if not has_pending:
+                    self.owner.detect_gaps(self.symbol, self.interval, priority=1)
                 # 有新数据且没有待重试分片时，30 分钟内不必再扫归档；
                 # 404/失败分片保持每分钟巡检（实际请求由退避间隔控制）。
                 for _ in range(30 if history and not has_pending else 1):

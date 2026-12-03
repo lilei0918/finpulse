@@ -15,12 +15,14 @@ from app.sources.futures_klines import ContractFeed, archive_parts
 
 
 @pytest.mark.asyncio
-async def test_crypto_ban_uses_okx_before_archive(monkeypatch):
+async def test_crypto_ban_uses_binance_archive_not_okx(monkeypatch):
+    """币安标的（含加密永续）只用币安数据，禁止 OKX 自动替代。"""
     item = DisplayItem("BTCUSDT.PERP", "BTC", "crypto", "binance_futures", "BTCUSDT")
     store = SimpleNamespace(config=SimpleNamespace(items={item.key: item}))
     upstream = AsyncMock()
     feed = AsyncMock()
     bar = [1000, 10, 11, 9, 10.5, 200]
+    feed.bars.return_value = ([bar], True)
     okx = AsyncMock(return_value=[bar])
     monkeypatch.setattr("app.main.fetch_okx_klines", okx)
     for name, value in dict(store=store, http=upstream, kline_cache=KlineCache(),
@@ -31,10 +33,9 @@ async def test_crypto_ban_uses_okx_before_archive(monkeypatch):
     response = await api_klines(item.symbol, "15m", 24)
     assert response.status_code == 200
     assert json.loads(response.body) == [bar]
-    assert response.headers["X-Tboard-Kline-Source"] == "okx-swap"
-    assert response.headers["X-Tboard-Kline-Cache"] == "okx"
-    okx.assert_awaited_once()
-    feed.bars.assert_not_awaited()
+    assert response.headers["X-Tboard-Kline-Source"] == "binance-contract-stream"
+    okx.assert_not_awaited()
+    feed.bars.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -71,7 +72,10 @@ async def test_same_contract_live_kline_replaces_archived_volume():
     feed = ContractFeed(None, "NVDAUSDT", "15m")
     feed.history = {1000: [1000, 10, 11, 9, 10, 20]}
     await feed.on_kline({"s": "NVDAUSDT", "k": dict(t=1000, o="10", h="13", l="9", c="12", v="35")})
-    assert feed.bars(24) == [[1000, 10, 13, 9, 12, 35]]
+    bars = feed.bars(24)
+    # 保留币安 12 列，避免成交额/主动成交量在最新一根上缺失（CVD 等依赖）。
+    assert bars[0][:6] == [1000, 10, 13, 9, 12, 35]
+    assert len(bars[0]) == 12
 
 
 @pytest.mark.asyncio
