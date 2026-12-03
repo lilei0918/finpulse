@@ -147,6 +147,9 @@ curl -fsS http://127.0.0.1:8765/healthz | jq .
 curl -fsS http://127.0.0.1:8765/api/health \
   | jq '{status, uptime_ms, websocket_clients, sources: [.source_list[] | {name, connected, detail}]}'
 
+# Prometheus 文本指标（进程/行情/WS/K 线缓存/修复队列）
+curl -fsS http://127.0.0.1:8765/metrics | head -30
+
 # 单条 K 线健康（quality=ok / partial；有缺口时看 missing_count）
 curl -fsS 'http://127.0.0.1:8765/api/kline-health?symbol=BTCUSDT&interval=15m&market=futures' \
   | jq '{quality, source, coverage_start, items: [.items[] | {count, missing_count, complete, completeness}]}'

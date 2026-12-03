@@ -2503,6 +2503,64 @@ async def api_apply_kline_retention(payload: dict):
     return JSONResponse(result)
 
 
+@app.get("/metrics")
+async def metrics():
+    """最小 Prometheus 文本指标：进程、行情、WS、K 线缓存与修复队列。"""
+    store: SnapshotStore = app.state.store
+    ticks = getattr(store, "_ticks", {})
+    sources = getattr(store, "_sources", {})
+    cache = getattr(app.state, "kline_cache", None)
+    repair = getattr(app.state, "kline_repair", None)
+    started = getattr(app.state, "started_at", 0.0)
+    rss = 0
+    try:
+        with open("/proc/self/statm", "r", encoding="ascii") as fh:
+            rss = int(fh.read().split()[1]) * 4096
+    except (OSError, ValueError, IndexError):
+        pass
+
+    lines = [
+        "# HELP finpulse_up Backend process is serving.",
+        "# TYPE finpulse_up gauge",
+        "finpulse_up 1",
+        "# TYPE finpulse_uptime_seconds gauge",
+        f"finpulse_uptime_seconds {max(0.0, time.time() - started) if started else 0:.0f}",
+        "# TYPE finpulse_process_rss_bytes gauge",
+        f"finpulse_process_rss_bytes {rss}",
+        "# TYPE finpulse_ticks gauge",
+        f"finpulse_ticks {len(ticks)}",
+        "# TYPE finpulse_websocket_clients gauge",
+        f"finpulse_websocket_clients {len(manager.active)}",
+    ]
+    for name, state in sources.items():
+        connected = 1 if getattr(state, "connected", False) else 0
+        safe = str(name).replace('"', "")
+        lines.append(f'finpulse_source_connected{{source="{safe}"}} {connected}')
+    if cache is not None:
+        stats = cache.stats()
+        lines += [
+            "# TYPE finpulse_kline_cache_entries gauge",
+            f"finpulse_kline_cache_entries {stats['entries']}",
+            "# TYPE finpulse_kline_cache_bars gauge",
+            f"finpulse_kline_cache_bars {stats['bars']}",
+            "# TYPE finpulse_kline_cache_hit_rate gauge",
+            f"finpulse_kline_cache_hit_rate {stats['hit_rate']}",
+        ]
+    if repair is not None:
+        health = repair.health()
+        pending = int(health.get("pending", 0)) + int(health.get("running", 0))
+        lines += [
+            "# TYPE finpulse_repair_pending gauge",
+            f"finpulse_repair_pending {pending}",
+            "# TYPE finpulse_repair_done_total counter",
+            f"finpulse_repair_done_total {int(health.get('done', 0))}",
+            "# TYPE finpulse_repair_failed_total counter",
+            f"finpulse_repair_failed_total {int(health.get('failed', 0))}",
+        ]
+    return Response("\n".join(lines) + "\n",
+                    media_type="text/plain; version=0.0.4")
+
+
 @app.get("/healthz")
 async def healthz():
     payload = _health_payload()
