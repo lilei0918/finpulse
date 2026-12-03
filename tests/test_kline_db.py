@@ -1,0 +1,195 @@
+"""K 线本地持久化（SQLite）的单元测试。"""
+from __future__ import annotations
+
+import time
+
+from app.kline_db import KlineStore
+
+MIN = 60_000
+BASE = 1_767_571_200_000  # 2026-01-05 00:00 UTC
+
+
+def bar(ts: int, close: float = 10.5, quote_volume: float | None = 123.0,
+        trades: int | None = 7, taker_base: float | None = 3.0) -> list:
+    # 币安 12 列：ts,o,h,l,c,v,closeTime,quoteVolume,trades,takerBuyBase,takerBuyQuote,ignore
+    return [ts, 10.0, 11.0, 9.0, close, 100.0, ts + 899_999,
+            quote_volume, trades, taker_base, 30.0, None]
+
+
+def make_store(tmp_path) -> KlineStore:
+    return KlineStore(path=tmp_path / "kline.db")
+
+
+def test_stage_and_flush_persists_rows(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE + i * MIN) for i in range(5)], source="archive")
+    assert store.flush() == 5
+    loaded = store.load_bars("BTCUSDT", "15m")
+    assert len(loaded) == 5
+    assert sorted(loaded) == [BASE + i * MIN for i in range(5)]
+
+
+def test_flush_is_idempotent(tmp_path):
+    store = make_store(tmp_path)
+    rows = [bar(BASE + i * MIN) for i in range(3)]
+    store.stage_bars("BTCUSDT", "15m", rows, source="archive")
+    store.flush()
+    store.stage_bars("BTCUSDT", "15m", rows, source="archive")
+    store.flush()
+    assert len(store.load_bars("BTCUSDT", "15m")) == 3
+
+
+def test_closed_bar_is_not_overwritten_by_lower_rank_source(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=10.5)], source="archive")
+    store.flush()
+    # 实时流（rank 更低）不得覆盖已收盘的归档根。
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=99.0)], source="ws")
+    store.flush()
+    loaded = store.load_bars("BTCUSDT", "15m")
+    assert loaded[BASE][4] == 10.5
+
+
+def test_closed_bar_is_overwritten_by_higher_rank_source(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=10.5)], source="ws")
+    store.flush()
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=11.5)], source="archive")
+    store.flush()
+    assert store.load_bars("BTCUSDT", "15m")[BASE][4] == 11.5
+
+
+def test_open_bar_keeps_updating_from_ws(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=10.0)], source="ws", closed=False)
+    store.flush()
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=10.9)], source="ws", closed=False)
+    store.flush()
+    assert store.load_bars("BTCUSDT", "15m")[BASE][4] == 10.9
+
+
+def test_missing_columns_are_null_not_zero(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, quote_volume=None, trades=None, taker_base=None)],
+                     source="archive")
+    store.flush()
+    row = store.load_bars("BTCUSDT", "15m")[BASE]
+    assert row[7] is None   # quote_volume
+    assert row[8] is None   # trades
+    assert row[9] is None   # taker_buy_base
+    assert row[4] == 10.5   # close 正常
+
+
+def test_load_bars_respects_time_range(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE + i * MIN) for i in range(10)], source="archive")
+    store.flush()
+    got = store.load_bars("BTCUSDT", "15m", start_ts=BASE + 3 * MIN, end_ts=BASE + 6 * MIN)
+    assert sorted(got) == [BASE + i * MIN for i in (3, 4, 5, 6)]
+
+
+def test_symbols_are_isolated(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE)], source="archive")
+    store.stage_bars("ETHUSDT", "15m", [bar(BASE)], source="archive")
+    store.flush()
+    assert len(store.load_bars("BTCUSDT", "15m")) == 1
+    assert len(store.load_bars("ETHUSDT", "15m")) == 1
+    assert store.load_bars("SOLUSDT", "15m") == {}
+
+
+def test_shard_state_survives_restart(tmp_path):
+    path = tmp_path / "kline.db"
+    store = KlineStore(path=path)
+    store.save_shards("BTCUSDT", "15m",
+                      loaded=[("15m", "daily", "2026-01-02")],
+                      missing={("15m", "daily", "2026-01-01"): (2, 123.0)},
+                      rest_filled={("15m", "daily", "2026-01-03"): 456.0})
+    store.close()
+
+    reopened = KlineStore(path=path)
+    shards = reopened.load_shards("BTCUSDT", "15m")
+    assert ("15m", "daily", "2026-01-02") in shards["loaded"]
+    assert shards["missing"][("15m", "daily", "2026-01-01")] == (2, 123.0)
+    assert shards["rest_filled"][("15m", "daily", "2026-01-03")] == 456.0
+    reopened.close()
+
+
+def test_repair_task_dedup_and_merge(tmp_path):
+    store = make_store(tmp_path)
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + 10 * MIN, "gap") is True
+    # 完全重叠 → 合并，不新增任务。
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE + 5 * MIN, BASE + 20 * MIN, "gap") is False
+    task = store.next_repair()
+    assert task is not None
+    assert task["start_ts"] == BASE
+    assert task["end_ts"] == BASE + 20 * MIN
+
+
+def test_repair_priority_wins(tmp_path):
+    store = make_store(tmp_path)
+    store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "integrity", priority=0)
+    store.enqueue_repair("ETHUSDT", "15m", BASE, BASE + MIN, "ws_reconnect", priority=5)
+    task = store.next_repair()
+    assert task is not None
+    assert task["symbol"] == "ETHUSDT"
+
+
+def test_repair_backoff_and_retry(tmp_path):
+    store = make_store(tmp_path)
+    store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "gap")
+    task = store.next_repair()
+    assert task is not None
+    store.finish_repair(task["id"], ok=False, next_ts=time.time() + 600, detail="限频")
+    # 未到退避时间不取任务。
+    assert store.next_repair() is None
+    # 重置为立即可执行后可再取。
+    store.finish_repair(task["id"], ok=False, next_ts=0)
+    again = store.next_repair()
+    assert again is not None
+    # attempts 随每次失败累加（用于指数退避计算）。
+    assert again["attempts"] >= 1
+
+
+def test_repair_reset_stale_running_on_restart(tmp_path):
+    path = tmp_path / "kline.db"
+    store = KlineStore(path=path)
+    store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "gap")
+    task = store.next_repair()   # 状态变 running
+    assert task is not None
+    store.close()
+
+    reopened = KlineStore(path=path)
+    assert reopened.reset_stale_running() == 1
+    stats = reopened.repair_stats()
+    assert stats["pending"] == 1
+    assert stats["running"] == 0
+    reopened.close()
+
+
+def test_repair_stats_and_pending_listing(tmp_path):
+    store = make_store(tmp_path)
+    store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "gap", priority=3)
+    store.enqueue_repair("ETHUSDT", "15m", BASE, BASE + MIN, "ws_reconnect")
+    stats = store.repair_stats()
+    assert stats["pending"] == 2
+    pending = store.pending_repairs(symbol="ETHUSDT")
+    assert len(pending) == 1
+    assert pending[0]["reason"] == "ws_reconnect"
+
+
+def test_bar_stats_reports_coverage(tmp_path):
+    store = make_store(tmp_path)
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE + i * MIN) for i in range(4)], source="archive")
+    store.flush()
+    stats = store.bar_stats("BTCUSDT", "15m")
+    assert stats["bars"] == 4
+    assert stats["coverage_start"] == BASE
+    assert stats["coverage_end"] == BASE + 3 * MIN
+
+
+def test_meta_roundtrip(tmp_path):
+    store = make_store(tmp_path)
+    store.set_meta("coverage_start", "12345")
+    assert store.get_meta("coverage_start") == "12345"
+    assert store.get_meta("missing", "fallback") == "fallback"
