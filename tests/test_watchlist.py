@@ -22,7 +22,7 @@ def _isolated_watchlist(tmp_path: Path, monkeypatch):
 
 
 def test_watchlist_add_remove(_isolated_watchlist: Path):
-    assert watchlist.load() == {"binance": [], "refs": [], "order": []}
+    assert watchlist.load() == {"binance": [], "refs": [], "order": [], "stocks": []}
     watchlist.add("binance", {"ticker": "ACN", "name": "埃森哲"})
     watchlist.add("binance", {"ticker": "ACN", "name": "重复"})
     watchlist.add_ref("NVDAUSDT.PERP")
@@ -61,6 +61,23 @@ def test_config_merges_builtin_refs(_isolated_watchlist: Path):
     assert "NVDAUSDT.PERP" not in items  # 内置项不重复创建
     assert items["SOLUSDT.WATCH"].source == "binance_futures"
     assert items["SOLUSDT.WATCH"].market == "crypto"
+
+
+def test_dynamic_stock_add_remove_and_config_merge(_isolated_watchlist: Path):
+    row = watchlist.add_stock({
+        "key": "NFLX.US", "source": "global_stock", "symbol": "NFLX",
+        "market": "us", "label": "奈飞",
+    })
+    assert row["key"] == "NFLX.US"
+    assert watchlist.has_stock("NFLX.US") is True
+    assert watchlist.load()["order"] == ["NFLX.US"]
+    items, group = _load_user_watchlist()
+    assert group.keys == ["NFLX.US"]
+    assert items["NFLX.US"].source == "global_stock"
+    assert items["NFLX.US"].symbol == "NFLX"
+    assert watchlist.remove_stock("NFLX.US") is True
+    assert watchlist.remove_stock("NFLX.US") is False
+    assert watchlist.load()["stocks"] == []
 
 
 def test_seed_default_favorites(_isolated_watchlist: Path):

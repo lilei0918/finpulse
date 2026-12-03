@@ -275,6 +275,7 @@ function klineSourceLabel(source: string | null, cache: string | null, tickSourc
   if (source === "okx-swap") return "OKX";
   if (source === "okx-spot") return "OKX 现货";
   if (source === "cn-tencent") return "腾讯";
+  if (source === "global-tencent") return "腾讯";
   if (source === "global-yahoo") return "Yahoo";
   if (tickSource === "binance_futures") return "Binance";
   if (tickSource === "binance_tradifi") return "Binance";

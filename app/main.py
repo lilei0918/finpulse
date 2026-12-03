@@ -55,12 +55,15 @@ from .news.symbols import normalize_symbol, register_alias
 from .paper_trading import PaperTradingEngine
 from .paths import cache_dir, env, web_dist
 from .premium import premium_batch, premium_for
-from .search import UNDERLYING_TAG, binance_universe, search_binance
+from .search import UNDERLYING_TAG, binance_universe, search_binance, search_tencent
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
-from .sources.stock_global import GlobalStockSource, fetch_klines as fetch_global_klines
+from .sources.stock_global import (
+    GlobalStockSource,
+    fetch_klines_with_source as fetch_global_klines_with_source,
+)
 from .sources.binance_spot import BinanceSpotSource
 from .store import SnapshotStore
 from .telegram import TelegramNotifier
@@ -963,10 +966,11 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             return _kline_response(bars, "cn-tencent", "tencent")
         return JSONResponse({"error": "A股 K 线暂不可用"}, status_code=503)
     if item is not None and item.source == "global_stock":
-        bars = await fetch_global_klines(app.state.http, item, interval, limit)
+        bars, src = await fetch_global_klines_with_source(
+            app.state.http, item, interval, limit)
         if bars:
-            cache.put(key, (now, bars, "global-yahoo"))
-            return _kline_response(bars, "global-yahoo", "yahoo")
+            cache.put(key, (now, bars, src))
+            return _kline_response(bars, src, "tencent" if src == "global-tencent" else "yahoo")
         return JSONResponse({"error": "美股/港股 K 线暂不可用"}, status_code=503)
 
     # 币安合约 REST 在部分网络会被 451；TradFi 和加密永续都改用
@@ -1567,8 +1571,12 @@ async def api_search(q: str, limit: int = 12):
         return JSONResponse({"q": query, "items": [], "errors": []})
 
     store: SnapshotStore = app.state.store
-    tasks = [search_binance(app.state.http, query, limit, gateway=getattr(app.state, "binance_gateway", None))]
-    labels = ["binance"]
+    tasks = [
+        search_binance(app.state.http, query, limit,
+                       gateway=getattr(app.state, "binance_gateway", None)),
+        search_tencent(app.state.http, query, limit),
+    ]
+    labels = ["binance", "tencent"]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
     items: list[dict] = []
@@ -1588,7 +1596,8 @@ async def api_search(q: str, limit: int = 12):
             )
             item["in_dashboard"] = found is not None
             item["in_watchlist"] = bool(found and store.is_watchlisted(found.key))
-            item["key"] = found.key if found else None
+            # 现货结果即使尚未注册也带候选 key，前端可直接加入自选。
+            item["key"] = found.key if found else item.get("key")
             items.append(item)
     return JSONResponse({"q": query, "items": items, "errors": errors})
 
@@ -1827,8 +1836,39 @@ async def api_watchlist_add(payload: dict):
         kind, value = "binance", ticker
         entry = {"ticker": ticker, "name": item.label,
                  "source": "crypto" if is_crypto else "tradifi", "tag": tag}
+    elif source in ("global_stock", "cn_stock"):
+        market = str(payload.get("market") or "").lower()
+        symbol = str(payload.get("symbol") or "").strip()
+        exchange = str(payload.get("exchange") or "").lower()
+        if source == "cn_stock":
+            if not re.fullmatch(r"\d{6}", symbol):
+                return JSONResponse({"error": "invalid A-share code"}, status_code=400)
+            market = "cn"
+            suffix = exchange.upper() if exchange in ("sh", "sz") else (
+                "SH" if symbol.startswith(("6", "5")) else "SZ")
+            key, tag = f"{symbol}.{suffix}", "A股"
+        elif market == "hk":
+            digits = re.sub(r"\D", "", symbol)
+            if not 4 <= len(digits) <= 5:
+                return JSONResponse({"error": "invalid HK code"}, status_code=400)
+            symbol = digits.zfill(5)
+            key, tag = f"{digits.zfill(4)}.HK", "港股"
+        else:
+            market = "us"
+            symbol = symbol.upper()
+            if not re.fullmatch(r"[A-Z0-9.-]{1,10}", symbol):
+                return JSONResponse({"error": "invalid US ticker"}, status_code=400)
+            key, tag = f"{symbol}.US", "美股"
+        item = DisplayItem(
+            key=key, label=label or symbol, market=market,
+            source=source, symbol=symbol, tag=tag,
+        )
+        kind, value = "stock", key
+        entry = {"key": key, "source": source, "symbol": symbol,
+                 "market": market, "label": item.label}
     else:
-        return JSONResponse({"error": "source must be binance"}, status_code=400)
+        return JSONResponse({"error": "source must be binance/global_stock/cn_stock"},
+                            status_code=400)
 
     existing = next(
         (it for it in store.config.items.values()
@@ -1851,19 +1891,40 @@ async def api_watchlist_add(payload: dict):
                      "symbol": existing.symbol, "source": existing.source},
         })
 
-    watchlist.add(kind, entry)
+    if kind == "stock":
+        watchlist.add_stock(entry)
+    else:
+        watchlist.add(kind, entry)
     store.register_item(item)
     try:
         src_name = ("binance_futures" if item.source == "binance_futures"
-                    else "binance_us_perps")
+                    else "binance_us_perps" if item.source == "binance_tradifi"
+                    else item.source)
         src = next((s for s in app.state.sources
                     if getattr(s, "name", "") == src_name), None)
-        added = await src.add_item(item) if src is not None else False
-        if not added:
-            raise RuntimeError("source 未接受该标的")
+        if src is None:
+            raise RuntimeError("source 未启动")
+        if item.source in ("global_stock", "cn_stock"):
+            # 现货源只追加轮询列表，下一轮报价自动带上，无需等待网络。
+            added = await src.add_item(item)
+            if not added:
+                raise RuntimeError("source 未接受该标的")
+        else:
+            # 币安合约 add_item 会重订阅 WS + REST 拉一次快照，不能在请求里等；
+            # 先返回让 UI 立刻关闭，行情几秒内由后台挂上。
+            async def _attach_source() -> None:
+                try:
+                    await src.add_item(item)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("后台挂载自选行情失败 %s: %s", key, exc)
+
+            asyncio.create_task(_attach_source())
     except Exception as exc:  # noqa: BLE001
         store.remove_item(key)
-        watchlist.remove(kind, value)
+        if kind == "stock":
+            watchlist.remove_stock(key)
+        else:
+            watchlist.remove(kind, value)
         try:
             if 'src' in locals() and src is not None:
                 await src.remove_item(key)
@@ -1872,7 +1933,11 @@ async def api_watchlist_add(payload: dict):
         log.warning("添加自选失败 %s: %s", key, exc)
         return JSONResponse({"error": f"source: {type(exc).__name__}"}, status_code=502)
 
-    if item.market != "crypto":
+    if kind == "stock":
+        register_alias(item.symbol, item.label, str(payload.get("name") or ""))
+        news_store = getattr(app.state, "news_store", None)
+        _note_news_watchlist_change(app.state, news_store)
+    elif item.market != "crypto":
         ticker = item.symbol[:-4] if item.symbol.endswith("USDT") else item.symbol
         register_alias(ticker, item.label, str(payload.get("name") or ""))
         news_store = getattr(app.state, "news_store", None)
@@ -1905,6 +1970,20 @@ async def api_watchlist_remove(key: str):
         return JSONResponse({"error": "不在自选中"}, status_code=404)
 
     if not key.endswith(".WATCH"):
+        if watchlist.has_stock(key):
+            item = store.config.items.get(key)
+            watchlist.remove_stock(key)
+            store.remove_item(key)
+            if item is not None:
+                src = next((s for s in app.state.sources
+                            if getattr(s, "name", "") == item.source), None)
+                if src is not None:
+                    try:
+                        await src.remove_item(key)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("停止动态现货行情失败 %s: %s", key, exc)
+            await _broadcast_watchlist(store)
+            return JSONResponse({"ok": True, "key": key, "stock": True})
         watchlist.remove_ref(key)
         store.unregister_watch_ref(key)
         await _broadcast_watchlist(store)

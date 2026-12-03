@@ -4,7 +4,9 @@
 {
   "binance": [{"ticker": "ACN", "name": "埃森哲", "source": "tradifi", "tag": "美股"}],
   "refs":    ["NVDAUSDT.PERP", "BTCUSDT.PERP"],
-  "order":   ["NVDAUSDT.PERP", "ACNUSDT.WATCH", "BTCUSDT.PERP"]
+  "order":   ["NVDAUSDT.PERP", "ACNUSDT.WATCH", "BTCUSDT.PERP"],
+  "stocks":  [{"key": "TSLA.US", "source": "global_stock", "symbol": "TSLA",
+               "market": "us", "label": "特斯拉"}]
 }
 
 - binance：新增标的，会创建 *.WATCH 展示项；
@@ -56,7 +58,7 @@ def seed_defaults() -> None:
 
 def load() -> dict:
     p = path()
-    out = {"binance": [], "refs": [], "order": []}
+    out = {"binance": [], "refs": [], "order": [], "stocks": []}
     if not p.exists():
         return out
     try:
@@ -75,6 +77,12 @@ def load() -> dict:
     order = data.get("order")
     if isinstance(order, list):
         out["order"] = [str(x) for x in order if x]
+    stocks = data.get("stocks")
+    if isinstance(stocks, list):
+        out["stocks"] = [
+            row for row in stocks
+            if isinstance(row, dict) and row.get("key") and row.get("symbol")
+        ]
     return out
 
 
@@ -157,6 +165,49 @@ def add_ref(key: str) -> None:
             data["refs"].append(key)
         _append_order(data, key)
         _save(data)
+
+
+def add_stock(entry: dict) -> dict:
+    """新增一个动态现货自选（美股/港股/A股），按 key 去重。"""
+    key = str(entry.get("key") or "").strip()
+    if not key:
+        raise ValueError("missing key")
+    with _LOCK:
+        data = load()
+        existing = next((row for row in data["stocks"] if row.get("key") == key), None)
+        if existing is not None:
+            _append_order(data, key)
+            _save(data)
+            return existing
+        row = {
+            "key": key,
+            "source": str(entry.get("source") or "global_stock"),
+            "symbol": str(entry.get("symbol") or ""),
+            "market": str(entry.get("market") or "us"),
+            "label": str(entry.get("label") or key)[:80],
+        }
+        data["stocks"].append(row)
+        _append_order(data, key)
+        _save(data)
+        return row
+
+
+def remove_stock(key: str) -> bool:
+    key = str(key or "").strip()
+    with _LOCK:
+        data = load()
+        before = len(data["stocks"])
+        data["stocks"] = [row for row in data["stocks"] if row.get("key") != key]
+        data["order"] = [k for k in data.get("order", []) if k != key]
+        if len(data["stocks"]) == before:
+            return False
+        _save(data)
+        return True
+
+
+def has_stock(key: str) -> bool:
+    key = str(key or "").strip()
+    return any(row.get("key") == key for row in load()["stocks"])
 
 
 def remove_ref(key: str) -> bool:

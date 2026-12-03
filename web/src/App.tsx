@@ -185,6 +185,7 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   const [items, setItems] = useState<SearchItem[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
   const seq = useRef(0);
   useEffect(() => {
     if (!q.trim()) { setItems([]); setOpen(false); return; }
@@ -204,10 +205,24 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   }, [q]);
 
   const add = async (it: SearchItem) => {
+    const pendingKey = it.key || `${it.source}:${it.symbol}`;
+    setAdding(pendingKey);
     try {
-      const payload: Record<string, unknown> = { source: it.source, name: it.name, label: it.label, tag: it.tag || "", sec_type: it.sec_type || "" };
-      if (it.source === "binance") payload.ticker = it.ticker;
-      else payload.code = it.code;
+      const payload: Record<string, unknown> = {
+        source: it.source, name: it.name, label: it.label,
+        tag: it.tag || "", sec_type: it.sec_type || "",
+      };
+      if (it.source === "binance") {
+        payload.ticker = it.ticker;
+      } else if (it.source === "stock") {
+        payload.source = it.provider;
+        payload.symbol = it.symbol;
+        payload.key = it.key;
+        payload.market = it.market;
+        payload.exchange = it.exchange;
+      } else {
+        payload.code = it.code;
+      }
       await addWatchlist(payload);
       await useApp.getState().reloadWatchlist();
       setQ("");
@@ -215,6 +230,8 @@ function SearchBox({ onPick }: { onPick: () => void }) {
       onPick();
     } catch (e) {
       setErrors([String(e)]);
+    } finally {
+      setAdding(null);
     }
   };
   const remove = async (key: string) => {
@@ -231,7 +248,7 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   return (
     <div className="search-wrap">
       <Search size={13} className="search-icon" />
-      <input className="search" placeholder="搜索代码 / 名称（币安）" value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => q && setOpen(true)} />
+      <input className="search" placeholder="搜索代码 / 名称（币安 + 腾讯美股/港股/A股）" value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => q && setOpen(true)} />
       {q && <button className="search-clear" onClick={() => { setQ(""); setOpen(false); }}><X size={12} /></button>}
       {open && (
         <div className="search-pop">
@@ -239,7 +256,7 @@ function SearchBox({ onPick }: { onPick: () => void }) {
             <EmptyState
               compact
               title={errors.length ? "搜索源暂时不可用" : "没有找到结果"}
-              hint={errors.length ? errors.join("，") : `币安官方库里没有匹配「${q}」的合约`}
+              hint={errors.length ? errors.join("，") : `币安 + 腾讯里没有匹配「${q}」的合约/正股`}
             />
           )}
           {items.map((it) => (
@@ -250,7 +267,9 @@ function SearchBox({ onPick }: { onPick: () => void }) {
               {it.in_watchlist ? (
                 <button className="mini danger" onClick={() => remove(it.key!)}>− 移除</button>
               ) : (
-                <button className="mini" onClick={() => add(it)}>＋ 自选</button>
+                <button className="mini" disabled={adding === (it.key || `${it.source}:${it.symbol}`)} onClick={() => add(it)}>
+                  {adding === (it.key || `${it.source}:${it.symbol}`) ? "加入中…" : "＋ 自选"}
+                </button>
               )}
             </div>
           ))}

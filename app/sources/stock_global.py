@@ -8,6 +8,7 @@ import asyncio
 import logging
 import re
 import time
+from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
@@ -144,6 +145,92 @@ def _group(rows: list, target_ms: int) -> list:
     return out
 
 
+TENCENT_FQ = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+_TENCENT_PERIOD = {"1d": "day", "3d": "day", "1w": "week", "1M": "month"}
+# 美股历史 K 线要求带交易所后缀（AAPL.OQ / SOXL.AM），后缀先从实时报价解析。
+_TENCENT_HISTORY_CODE: dict[str, tuple[float, str]] = {}
+_TENCENT_CODE_TTL = 86_400.0
+
+
+async def _tencent_history_code(client: httpx.AsyncClient, item) -> str:
+    symbol = str(item.symbol or "").upper()
+    if item.market == "hk":
+        return "hk" + re.sub(r"\D", "", symbol).zfill(5)
+    cached = _TENCENT_HISTORY_CODE.get(symbol)
+    now = time.time()
+    if cached and now - cached[0] < _TENCENT_CODE_TTL:
+        return "us" + cached[1]
+    try:
+        response = await client.get(
+            QUOTE_URL + f"us{symbol}",
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=6,
+        )
+        response.raise_for_status()
+        text = response.content.decode("gbk", errors="replace")
+        match = re.search(r'v_us\w+="([^"]+)"', text)
+        if match:
+            fields = match.group(1).split("~")
+            code = fields[2].strip() if len(fields) > 2 else ""
+            if code and "." in code:
+                _TENCENT_HISTORY_CODE[symbol] = (now, code)
+                return "us" + code
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        log.debug("腾讯美股代码解析失败 %s: %s", symbol, exc)
+    return "us" + symbol
+
+
+async def _tencent_klines(client: httpx.AsyncClient, item, interval: str,
+                          limit: int) -> list:
+    """腾讯日/周/月 K 线；美股历史只有少数点、盘中周期不支持，交给 Yahoo。"""
+    period = _TENCENT_PERIOD.get(interval)
+    if period is None:
+        return []
+    code = await _tencent_history_code(client, item)
+    count = min(320, max(1, int(limit)))
+    try:
+        response = await client.get(
+            TENCENT_FQ,
+            params={"param": f"{code},{period},,,{count},qfq"},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=8,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        block = ((payload.get("data") or {}).get(code) or {})
+        rows = block.get(period) or []
+        out = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 6:
+                continue
+            try:
+                stamp = datetime.strptime(str(row[0])[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                ts = int(stamp.timestamp() * 1000)
+                open_, close_, high, low = (float(x) for x in row[1:5])
+                volume = _num(row[5])
+            except (TypeError, ValueError):
+                continue
+            out.append(_stock_row(ts, open_, high, low, close_, volume))
+        if interval == "3d":
+            out = _group(out, 3 * 86_400_000)
+        return out
+    except (httpx.HTTPError, OSError, ValueError, KeyError) as exc:
+        log.debug("腾讯 K线失败 %s %s: %s", code, interval, exc)
+        return []
+
+
+async def fetch_klines_with_source(client: httpx.AsyncClient, item, interval: str,
+                                   limit: int) -> tuple[list, str]:
+    """腾讯优先；历史不足（美股仅 2 个点）或盘中周期回退 Yahoo。"""
+    if interval in _TENCENT_PERIOD:
+        rows = await _tencent_klines(client, item, interval, limit)
+        # 至少覆盖可见窗口（30 根）才用腾讯，否则 Yahoo 的完整历史更有价值。
+        if len(rows) >= min(30, max(1, int(limit))):
+            return rows[-int(limit):], "global-tencent"
+    rows = await fetch_klines(client, item, interval, limit)
+    return rows, "global-yahoo"
+
+
 async def fetch_klines(client: httpx.AsyncClient, item, interval: str, limit: int) -> list:
     y_interval, range_, target_ms = _interval(interval)
     symbol = yahoo_symbol(item)
@@ -200,6 +287,18 @@ class GlobalStockSource(DataSource):
 
     def _push(self) -> None:
         self.status_cb(self.status())
+
+    async def add_item(self, item) -> bool:
+        """动态自选：追加到轮询列表，下一轮报价自动带上，不阻塞请求。"""
+        if any(it.key == item.key for it in self.items):
+            return False
+        self.items.append(item)
+        return True
+
+    async def remove_item(self, key: str) -> bool:
+        before = len(self.items)
+        self.items = [it for it in self.items if it.key != key]
+        return len(self.items) != before
 
     async def start(self, emit: EmitFn) -> None:
         if not self.items:

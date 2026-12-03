@@ -226,6 +226,18 @@ class CnStockSource(DataSource):
     def _push(self) -> None:
         self.status_cb(self.status())
 
+    async def add_item(self, item) -> bool:
+        """动态自选：追加到轮询列表，下一轮报价自动带上，不阻塞请求。"""
+        if any(it.key == item.key for it in self.items):
+            return False
+        self.items.append(item)
+        return True
+
+    async def remove_item(self, key: str) -> bool:
+        before = len(self.items)
+        self.items = [it for it in self.items if it.key != key]
+        return len(self.items) != before
+
     async def start(self, emit: EmitFn) -> None:
         if not self.items:
             return

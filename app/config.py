@@ -305,6 +305,28 @@ def _load_user_watchlist(
         )
         custom_keys.append(key)
 
+    # 搜索后动态加入的现货（美股/港股/A股），无需改 sources.yaml。
+    for row in data.get("stocks", []) or []:
+        if not isinstance(row, dict):
+            continue
+        key = str(row.get("key") or "").strip()
+        symbol = str(row.get("symbol") or "").strip()
+        source = str(row.get("source") or "")
+        if not key or not symbol or source not in ("global_stock", "cn_stock"):
+            continue
+        if key in existing_items:
+            continue
+        market = str(row.get("market") or ("cn" if source == "cn_stock" else "us"))
+        items[key] = DisplayItem(
+            key=key,
+            label=str(row.get("label") or key),
+            market=market,
+            source=source,
+            symbol=symbol,
+            tag={"us": "美股", "hk": "港股", "cn": "A股"}.get(market, "美股"),
+        )
+        custom_keys.append(key)
+
     valid_refs = [
         str(k) for k in data.get("refs", [])
         if str(k) in existing_items

@@ -1,7 +1,8 @@
-"""官方标的搜索：Binance USDⓈ-M。"""
+"""官方标的搜索：Binance USDⓈ-M 合约 + 腾讯美股/港股/A股现货。"""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -145,3 +146,88 @@ async def search_binance(client: httpx.AsyncClient, query: str, limit: int = 12,
         }))
     hits.sort(key=lambda x: (x[0], x[1]["ticker"]))
     return [h[1] for h in hits[:limit]]
+
+
+# ---------------------------------------------------------------- 腾讯正股搜索
+
+TENCENT_SMARTBOX = "https://smartbox.gtimg.cn/s3/"
+
+
+def _decode_unicode(value: str) -> str:
+    """腾讯返回 \\uXXXX 转义；逐段解码，避免整段 unicode_escape 破坏中文。"""
+    try:
+        return json.loads(f'"{value}"')
+    except Exception:  # noqa: BLE001
+        return value
+
+
+async def search_tencent(client: httpx.AsyncClient, query: str,
+                         limit: int = 12) -> list[dict]:
+    """腾讯 smartbox：搜索美股/港股/A股现货（GP/ETF）。"""
+    q = query.strip()
+    if not q:
+        return []
+    response = await client.get(
+        TENCENT_SMARTBOX,
+        params={"v": "2", "q": q, "t": "all"},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=8,
+    )
+    response.raise_for_status()
+    text = response.content.decode("utf-8", errors="ignore")
+    match = re.search(r'v_hint="(.*)"', text)
+    if not match:
+        return []
+    hits: list[tuple[int, dict]] = []
+    seen: set[str] = set()
+    for entry in match.group(1).split("^"):
+        fields = entry.split("~")
+        if len(fields) < 5:
+            continue
+        market, code, name, pinyin, kind = fields[:5]
+        if kind not in ("GP", "ETF") and not kind.startswith("GP-"):
+            continue
+        name = _decode_unicode(name)
+        market = market.lower()
+        if market == "us":
+            ticker = code.split(".")[0].upper()
+            if not re.fullmatch(r"[A-Z0-9-]{1,10}", ticker):
+                continue
+            key, symbol, source, label = f"{ticker}.US", ticker, "global_stock", "美股"
+            exchange = "us"
+        elif market == "hk":
+            ticker = code
+            digits = re.sub(r"\D", "", code)
+            if len(digits) < 4:
+                continue
+            key, symbol, source, label = f"{digits.zfill(4)}.HK", digits.zfill(5), "global_stock", "港股"
+            exchange = "hk"
+        elif market in ("sh", "sz"):
+            ticker = code
+            digits = re.sub(r"\D", "", code)
+            if len(digits) != 6:
+                continue
+            key = f"{digits}.{market.upper()}"
+            symbol, source, label, exchange = digits, "cn_stock", "A股", market
+            market = "cn"
+        else:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        hits.append((_score(q, ticker, name), {
+            "source": "stock",
+            "provider": source,
+            "ticker": symbol,
+            "symbol": symbol,
+            "code": code,
+            "key": key,
+            "market": market,
+            "exchange": exchange,
+            "name": name,
+            "label": name,
+            "tag": label,
+            "sec_type": "STOCK" if kind.startswith("GP") else "ETF",
+        }))
+    hits.sort(key=lambda item: (item[0], item[1]["key"]))
+    return [item[1] for item in hits[:limit]]

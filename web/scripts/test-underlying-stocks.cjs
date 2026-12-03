@@ -36,3 +36,13 @@ test("自定义分组跟随合约", () => {
   assert.match(groups, /applyUnderlyingGroups/);
   assert.match(groups, /assignments\[stockKey\] = group/);
 });
+
+test("搜索合并腾讯现货并可直接加入自选", () => {
+  const app = read("web/src/App.tsx");
+  const types = read("web/src/types.ts");
+  assert.match(types, /source: "binance" \| "futu" \| "stock"/);
+  assert.match(app, /it\.source === "stock"/);
+  assert.match(app, /payload\.exchange = it\.exchange/);
+  assert.match(app, /添加中|加入中/);
+  assert.match(app, /腾讯美股\/港股\/A股/);
+});

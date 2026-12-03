@@ -317,8 +317,10 @@ export interface RealPosition {
 }
 
 export interface SearchItem {
-  source: "binance" | "futu";
+  source: "binance" | "futu" | "stock";
   provider: string;
+  market?: string;
+  exchange?: string;
   ticker?: string;
   code?: string;
   symbol: string;
