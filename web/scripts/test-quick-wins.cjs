@@ -26,6 +26,11 @@ test("每张图独立的 9 个快捷周期", () => {
   assert.match(chart, /className="chart-periods"/);
   assert.match(app, /changeChartInterval/);
   assert.match(app, /onIntervalChange=/);
+  // 顶部选择四图联动：changeInterval 必须同时写 chartInterval 与四个 slot
+  assert.match(app, /const changeInterval = \(value: string\) => \{\s*setChartInterval\(value\);\s*setSlotPeriods\(Array\(4\)\.fill\(value\)\);/);
+  // 图内只改本图，不得调用整组 setSlotPeriods(Array(4)...)
+  assert.match(app, /const changeChartInterval = \(index: number, value: string\) => \{\s*setSlotPeriods\(prev => prev\.map\(/);
+  assert.doesNotMatch(app, /周期联动/);
   assert.match(css, /\.chart-periods \{/);
 });
 

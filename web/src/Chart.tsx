@@ -1184,7 +1184,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             key={value}
             className={value === interval ? "on" : ""}
             aria-pressed={value === interval}
-            title={`切换本图周期为 ${INTERVAL_LABEL[value] || value}（会关闭周期联动）`}
+            title={`只切换本图周期为 ${INTERVAL_LABEL[value] || value}，其他图不联动`}
             onClick={(event) => {
               event.stopPropagation();
               onIntervalChange?.(value);

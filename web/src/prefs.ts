@@ -23,7 +23,6 @@ export interface UiPrefs {
   activeSlot: ChartSlot;
   chartKeys: string[];
   chartInterval: string;
-  syncPeriods: boolean;
   slotPeriods: string[];
   activeChart: number;
   tab: Tab;
@@ -49,7 +48,6 @@ const DEFAULTS: UiPrefs = {
   activeSlot: "top",
   chartKeys: DEFAULT_CHART_KEYS,
   chartInterval: DEFAULT_CHART_INTERVAL,
-  syncPeriods: true,
   slotPeriods: Array(4).fill(DEFAULT_CHART_INTERVAL),
   activeChart: 0,
   tab: "watch",
@@ -97,6 +95,9 @@ export function readUiPrefs(): UiPrefs {
     raw.activeChart = 0;
     writeJson(STORAGE_KEY, raw);
   }
+  const resolvedInterval = migrate15m
+    ? "15m"
+    : (INTERVALS.has(raw.chartInterval) ? raw.chartInterval : DEFAULT_CHART_INTERVAL);
   return {
     chartTop: asString(raw.chartTop),
     chartBottom: asString(raw.chartBottom),
@@ -106,9 +107,12 @@ export function readUiPrefs(): UiPrefs {
     chartKeys: Array.isArray(raw.chartKeys) && raw.chartKeys.length === 4 && raw.chartKeys.every((k: any) => typeof k === "string")
       ? raw.chartKeys
       : [...DEFAULT_CHART_KEYS],
-    chartInterval: migrate15m ? "15m" : (INTERVALS.has(raw.chartInterval) ? raw.chartInterval : DEFAULT_CHART_INTERVAL),
-    syncPeriods: raw.syncPeriods !== false,
-    slotPeriods: Array.from({ length: 4 }, (_, i) => INTERVALS.has(raw.slotPeriods?.[i]) ? raw.slotPeriods[i] : DEFAULT_CHART_INTERVAL),
+    chartInterval: resolvedInterval,
+    // 旧版「周期联动」开启时四图共用一个周期；迁移为把 chartInterval 填进四槽。
+    // 关闭联动的老用户保留各自 slot，符合新规则下"图内周期独立"。
+    slotPeriods: raw.syncPeriods === false
+      ? Array.from({ length: 4 }, (_, i) => INTERVALS.has(raw.slotPeriods?.[i]) ? raw.slotPeriods[i] : DEFAULT_CHART_INTERVAL)
+      : Array(4).fill(resolvedInterval),
     activeChart: Number.isInteger(raw.activeChart) && raw.activeChart >= 0 && raw.activeChart < 4 ? raw.activeChart : 0,
     tab: raw.tab === "other" || raw.tab === "futu" ? "watch" : (["tradfi", "all"].includes(raw.tab) ? raw.tab : "watch"),
     category: asString(raw.category) || DEFAULTS.category,

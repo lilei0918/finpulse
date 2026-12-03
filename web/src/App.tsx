@@ -1440,7 +1440,6 @@ export default function App() {
   const [chartKeys, setChartKeys] = useState<string[]>(initialUi.chartKeys);
   const [chartInterval, setChartInterval] = useState(initialUi.chartInterval);
   const [activeChart, setActiveChart] = useState(initialUi.activeChart);
-  const [syncPeriods, setSyncPeriods] = useState(initialUi.syncPeriods);
   const [slotPeriods, setSlotPeriods] = useState(initialUi.slotPeriods);
   const [singleChart, setSingleChart] = useState(initialWorkspace.singleChart);
   const [focusMode, setFocusMode] = useState(initialWorkspace.focusMode);
@@ -1585,8 +1584,8 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
-    writeUiPrefs({ chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion });
-  }, [chartKeys, chartInterval, syncPeriods, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion]);
+    writeUiPrefs({ chartKeys, chartInterval, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion });
+  }, [chartKeys, chartInterval, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion]);
   useEffect(() => {
     document.documentElement.dataset.font = fontFamily;
     document.documentElement.style.setProperty("--font-scale", String(fontScale));
@@ -2029,14 +2028,12 @@ export default function App() {
     setActiveChart((index) => (index + 1) % 4);
   }, []);
 
-  const currentPeriod = syncPeriods ? chartInterval : slotPeriods[activeChart];
+  // 顶部周期 = 四图联动；图内周期条 = 只改当前图。两者互不干扰。
   const changeInterval = (value: string) => {
-    if (syncPeriods) setChartInterval(value);
-    else setSlotPeriods(prev => prev.map((v, i) => i === activeChart ? value : v));
+    setChartInterval(value);
+    setSlotPeriods(Array(4).fill(value));
   };
-  // 图内周期条：改这一张图，并自动关闭「周期联动」，避免其它三张被一起改掉。
   const changeChartInterval = (index: number, value: string) => {
-    setSyncPeriods(false);
     setSlotPeriods(prev => prev.map((v, i) => i === index ? value : v));
   };
 
@@ -2070,12 +2067,13 @@ export default function App() {
             <select aria-label="图表布局" value={singleLayout ? "one" : "four"} onChange={e => changeLayout(e.target.value === "one" ? "one" : "four")}>
               <option value="four">四图</option><option value="one">单图</option>
             </select>
-            <button aria-pressed={syncPeriods} onClick={() => {
-              if (syncPeriods) setSlotPeriods(Array(4).fill(chartInterval));
-              else setChartInterval(currentPeriod);
-              setSyncPeriods(!syncPeriods);
-            }}data-tip="四张图共用同一个周期；关闭后各自独立">周期联动</button>
-            <select aria-label={syncPeriods ? "四图周期" : "当前图周期"} value={currentPeriod} onChange={e => changeInterval(e.target.value)}>
+            <select
+              aria-label="四图周期"
+              value={new Set(slotPeriods).size > 1 ? "__mixed" : chartInterval}
+              data-tip="选择后四张图一起切换；图内周期条只改当前图"
+              onChange={e => { if (e.target.value !== "__mixed") changeInterval(e.target.value); }}
+            >
+              {new Set(slotPeriods).size > 1 && <option value="__mixed" disabled>四图周期（混合）</option>}
               {INTERVALS.map(iv => <option key={iv} value={iv}>{INTERVAL_LABEL[iv] || iv}</option>)}
             </select>
             <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）">专注</button>
@@ -2105,7 +2103,7 @@ export default function App() {
                   {analysisMode && activeChart === idx && item && (
                     <div className="analysis-hint" onClick={(event) => event.stopPropagation()}>
                       <span className="analysis-hint-tag">判读</span>
-                      <span>{item.label} · {INTERVAL_LABEL[currentPeriod] || currentPeriod} · {marketLabel(item.market)}</span>
+                      <span>{item.label} · {INTERVAL_LABEL[slotPeriods[activeChart]] || slotPeriods[activeChart]} · {marketLabel(item.market)}</span>
                       <span className="dim">独立指标配置</span>
                       <button type="button" onClick={() => {
                         selectKey(item.key);
@@ -2124,7 +2122,7 @@ export default function App() {
                         onZoom={() => { setActiveChart(idx); changeLayout(singleLayout ? "four" : "one"); }}
                         item={item}
                         alerts={alerts}
-                        interval={syncPeriods ? chartInterval : slotPeriods[idx]}
+                        interval={slotPeriods[idx]}
                         onIntervalChange={(value) => changeChartInterval(idx, value)}
                         mcap={marketCapFor(item.key)}
                         note={notes[item.key]}
