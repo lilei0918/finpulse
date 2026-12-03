@@ -2113,6 +2113,17 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
     db: KlineStore | None = getattr(app.state, "kline_db", None)
     engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
 
+    # 报价 WS 状态与 K 线专属流是两件事，分开报。
+    quotes_ws = True
+    try:
+        srcs = app.state.store.snapshot().get("sources") or {}
+        for name in ("binance_futures", "binance_tradifi", "binance_spot"):
+            st = srcs.get(name)
+            if st is not None and not st.get("connected"):
+                quotes_ws = False
+    except Exception:  # noqa: BLE001 - 健康面板不应因快照失败而报错
+        quotes_ws = True
+
     symbols = [symbol] if symbol else []
     if not symbols and engine is not None:
         symbols = [s for s, _ in list(engine.cache.keys())[:20]]
@@ -2121,15 +2132,25 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
         ivs = [interval] if interval else sorted({i for s, i in engine.cache if s == sym})[:6]
         for iv in ivs:
             cache = engine.cache.get((sym, iv)) if engine is not None else None
-            if cache is None:
+            rows: dict[int, list] = {}
+            # 本地库是历史的权威副本（内存里可能只有尾部增量）。
+            if db is not None:
+                try:
+                    rows = await asyncio.to_thread(db.load_bars, sym, iv)
+                except Exception:  # noqa: BLE001
+                    rows = {}
+            if cache is not None:
+                rows.update(cache.history)
+            if not rows:
                 continue
-            report = analyze(sym, iv, list(cache.history.values()))
+            report = analyze(sym, iv, list(rows.values()))
             feed = engine.feeds.get((sym, iv)) if engine is not None else None
             ws_state = feed.connection.state if feed is not None else None
             items.append({
                 **report.to_dict(),
                 "quality": "ok" if report.complete else "partial",
                 "source": "binance",
+                "quotes_ws_connected": quotes_ws,
                 "ws_connected": bool(ws_state and ws_state.connected),
                 "ws_reconnects": int(ws_state.reconnects) if ws_state else 0,
                 "last_ws_msg_ts": ws_state.last_msg_ts if ws_state else None,

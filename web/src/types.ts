@@ -102,6 +102,7 @@ export interface KlineIntegrityItem {
   quality: "ok" | "partial";
   source: string;
   ws_connected: boolean;
+  quotes_ws_connected?: boolean;
   ws_reconnects: number;
   reconnect_backfills: number;
   coverage_start: number | null;
