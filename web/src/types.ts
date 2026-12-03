@@ -401,5 +401,7 @@ export interface IndicatorJudge {
   bias: "long" | "short" | "neutral" | "mixed";
   derivatives: JudgeDerivatives;
   disclaimer: string;
+  /** 数据质量：任一周期 K 线不完整即为 partial，判读结果不可当作可信结论。 */
+  quality?: "ok" | "partial";
   errors?: { interval: string; detail: string }[];
 }

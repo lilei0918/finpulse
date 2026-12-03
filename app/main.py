@@ -1100,14 +1100,22 @@ async def api_indicator_judge(symbol: str, limit: int = 400):
         price_change_pct = (hourly[-1].close / hourly[-2].close - 1) * 100
 
     payload = judge_snapshot(symbol, frames, derivatives, price_change_pct)
-    # 汇总数据质量：任一周期不完整则整体标记为 partial。
+    # 数据质量门控：K 线有缺口的周期标记为 partial，并在汇总层说明，
+    # 避免"缺口被静默当成真实走势"后给出看似可信的方向结论。
     from .kline_integrity import analyze
     worst_quality = "ok"
-    for plan, plan_bars, _series in frames:
-        rep = analyze(symbol, plan.interval, [[c.ts, c.open, c.high, c.low, c.close, c.volume] for c in plan_bars])
+    degraded: list[str] = []
+    for block, (plan, plan_bars, _series) in zip(payload["timeframes"], frames):
+        rep = analyze(symbol, plan.interval,
+                      [[c.ts, c.open, c.high, c.low, c.close, c.volume] for c in plan_bars])
         if rep.has_gap or rep.completeness < 0.999:
             worst_quality = "partial"
+            degraded.append(f"{plan.label}(缺 {rep.missing_count} 根)")
+            block["quality"] = "partial"
+            block["missing_count"] = rep.missing_count
+            block["completeness"] = rep.completeness
     payload["quality"] = worst_quality
+    payload["degraded_intervals"] = degraded
     payload["errors"] = errors
     return JSONResponse(payload)
 

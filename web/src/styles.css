@@ -891,6 +891,42 @@ html[data-motion="off"] .wl-row { transition: none !important; }
 html[data-motion=off] [data-tip]:hover::after,
 html[data-motion=off] [data-tip]:focus-visible::after { animation: none; }
 
+/* ---- K 线数据健康徽标：轻量展示来源/连接/缺失/完整率/待修复 ---- */
+.kline-health {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px; border-radius: 3px;
+  border: 1px solid var(--line); background: transparent;
+  color: var(--muted); font: var(--text-2xs) var(--mono); white-space: nowrap;
+  cursor: default;
+}
+.kline-health em { font-style: normal; }
+.kline-health[data-kline-health="ok"] { color: var(--muted); }
+.kline-health[data-kline-health="partial"] {
+  color: var(--amber); border-color: color-mix(in srgb, var(--amber) 42%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+.kline-health[data-kline-health="unknown"] { opacity: .6; }
+.kline-health-pop {
+  display: none;
+  position: absolute; z-index: 60; left: 50%; top: calc(100% + 6px);
+  transform: translateX(-50%);
+  min-width: 232px; padding: 7px 9px; border-radius: var(--radius);
+  background: var(--panel-3); color: var(--text);
+  border: 1px solid var(--line-2);
+  font: var(--text-xs) var(--ui); line-height: 1.5;
+  box-shadow: 0 4px 14px rgba(0,0,0,.28);
+  pointer-events: none;
+}
+.kline-health:hover .kline-health-pop,
+.kline-health:focus-within .kline-health-pop { display: block; }
+.kline-health-pop > b { display: block; margin-bottom: 4px; font-weight: 600; }
+.kline-health-pop > span { display: flex; gap: 8px; justify-content: space-between; }
+.kline-health-pop > span > i { font-style: normal; color: var(--muted); }
+.kline-health-pop > span > span { text-align: right; }
+.kline-health-pop .kline-health-err > span { color: var(--amber); }
+@media (prefers-reduced-motion: reduce) { .kline-health-pop { animation: none; } }
+html[data-motion=off] .kline-health-pop { animation: none; }
+
 /* ---- 扫描器：正股溢价 / 异动排行 ---- */
 .modal-panel.scanner-panel {
   width: min(780px, 94vw); max-height: 78vh;
@@ -1318,6 +1354,12 @@ html[data-motion=off] [data-tip]:focus-visible::after { animation: none; }
 .judge-empty, .judge-frame-error { padding: 8px; color: var(--muted); font-size: var(--text-xs); }
 .judge-disclaimer { margin: 0; padding: 3px 2px; color: var(--dim); font-size: var(--text-2xs); line-height: 1.55; }
 .judge-warnings { display: flex; flex-wrap: wrap; gap: 7px; color: var(--amber); font-size: var(--text-2xs); }
+.judge-quality-warn {
+  padding: 6px 10px; border-radius: 4px;
+  color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
+  font-size: var(--text-2xs); line-height: 1.5;
+}
 
 /* Topbar 响应式：只收起次要文字，状态点与图标常驻，避免断点间布局跳动 */
 @media (max-width: 1024px) {

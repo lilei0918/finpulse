@@ -15,6 +15,7 @@ import {
   type ChartIndicatorConfig,
 } from "./indicators/config";
 import { IndicatorPicker } from "./components/IndicatorPicker";
+import { KlineHealthBadge } from "./components/KlineHealthBadge";
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "1h", "4h", "8h", "1d", "1w", "1M", "1y"] as const;
 export const INTERVAL_LABEL: Record<string, string> = { "8h": "8H", "1d": "1D", "1w": "1W", "1M": "1M", "1y": "1Y" };
@@ -869,6 +870,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
         {feedSource === "cn-tencent" && <strong>腾讯 A股</strong>}
         {feedSource === "global-yahoo" && <strong>Yahoo 股票</strong>}
+        <KlineHealthBadge symbol={item.symbol} interval={interval} />
         {positionSummary && <span className="chart-position-summary" title="模拟持仓">{positionSummary}</span>}
         {statusMetrics?.rvol != null && (
           <span className={`cs-item chart-metric ${statusMetrics.rvol >= 2 ? "up" : ""}`} title="相对成交量（20周期）">

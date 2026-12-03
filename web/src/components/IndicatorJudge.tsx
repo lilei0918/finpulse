@@ -110,6 +110,12 @@ export function IndicatorJudge({
                 {data.price != null && <span className="judge-price">现价 {fmtValue(data.price)}</span>}
               </div>
 
+              {data.quality === "partial" && (
+                <div className="judge-quality-warn">
+                  部分周期 K 线数据不完整，判读结果仅供参考；缺口补齐后会自动恢复。
+                </div>
+              )}
+
               <div className="judge-frames">
                 {data.timeframes.map((frame) => <FrameCard key={frame.interval} frame={frame} />)}
               </div>
