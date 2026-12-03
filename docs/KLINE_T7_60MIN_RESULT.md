@@ -15,7 +15,9 @@ K 线请求的实际权重是 10。已在本轮修复：
 - `api_klines`、Spot 备用、归档 REST 回填、缺口修复全部传入真实权重；
 - 418/429 封禁同步到所有 scope 并持久化，重启后不会立刻再次请求；
 - 长封禁快速失败，不再占住启动/调用方 30 秒；
-- 归档 scope 预算从 600/min 降到 120/min，futures 900/min，spot 1500/min。
+- 归档 scope 预算从 600/min 降到 120/min；
+- futures 修复时先降到 900/min，10 分钟复测发现行情轮询本身会占用约 810，
+  最终调回 1800/min（币安实际 2400 的 75%），spot 3000/min。
 
 修复后的完整 60 分钟复跑**未执行**，因为继续在真实 IP 上高压回放可能再次封禁。
 真实 Spot/Futures 的自动修复与本地优先已用低风险单点验证覆盖。
@@ -117,7 +119,7 @@ scripts/bench/t7_soak.py --seconds 600 --interval-s 5 --limit 500
 | K 线 WS 消息 | 14,064 |
 | 后端 RSS p50 / max | 402.3 / 553.8 MB |
 | 后端 CPU mean | 0.498 核 |
-| futures 权重 used（结束） | 814 / 900（90% 安全线 810） |
+| futures 权重 used（结束） | 814 / 900（当时代码；最终预算已调为 1800） |
 | HTTP 418/429 | **0** |
 | 脚本错误 | 2 次 ReadTimeout |
 | 修复队列 pending/running | 0 / 0 |

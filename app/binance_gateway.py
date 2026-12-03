@@ -28,9 +28,11 @@ log = logging.getLogger(__name__)
 # 保守预算：币安实际权重按 limit 分档，归档 Vision 没有公开权重，
 # 过高的 archive/spot 预算曾在高压回放中触发真实 418。这里留足安全余量。
 SCOPE_LIMITS = {
-    "futures": 900,
-    "spot": 1500,
-    "futures_data": 300,
+    # 币安 USD-M 实际 2400/min；1800 留 25% 给共享 IP 与其他客户端。
+    # 行情 ticker 轮询本身会消耗数百权重，过低会让 K 线修复被饿死。
+    "futures": 1800,
+    "spot": 3000,
+    "futures_data": 600,
     "archive": 120,
 }
 
