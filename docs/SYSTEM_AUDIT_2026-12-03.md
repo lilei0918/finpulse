@@ -291,6 +291,7 @@ GET /api/klines?symbol=600519&interval=1d&limit=5
 | Scanner / CommandPalette 懒加载 | `71df652`（首屏再少约 11KB） |
 | 版本号统一 + `/healthz` version/build | `3823ee8` |
 | 缺 OHLCV 的 K 线不再进指标（dropped_bars + partial） | `c606915` |
+| WS 快照字段级增量（245KB/s → 95KB/s） | `dc093a4` |
 | SMC 公式文档（Swing/BOS/CHoCH/FVG） | `26a7d1d` |
 | FeedCache.meta 随 history 裁剪；指标结果 LRU | 本轮 |
 
@@ -300,8 +301,6 @@ GET /api/klines?symbol=600519&interval=1d&limit=5
   需下一轮收集结果（当前 2 分钟 0 错误/0 封禁）。
 - 字体子集裁剪：dist 仍 11MB / 194 个 woff2（浏览器按 unicode-range 只加载需要的子集，
   但安装包体积未优化）。
-- WS snapshot 增量：当前 179KB/s/客户端；涉及服务端 delta + 前端合并协议，风险较高，
-  单独设计后再做。
 - 跨进程暖缓存：进程内 FeedCache 重启即失效，属架构项。
 - `IndicatorPool` 仍是独立组件、引擎未接入（有单测，不影响正确性）。
 - 股票 volume 缺失时前端图表仍按 0 柱渲染（指标侧已过滤并标 partial）。
