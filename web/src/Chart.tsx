@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
-import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useTickQuality } from "./store";
+import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
 import { classificationFor, marketLabel } from "./classification";
 import { useRenderCount } from "./perf";
 import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
@@ -305,6 +305,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const paperAccount = useApp((s) => s.paperAccount);
 
   const quality = useTickQuality(item.key);
+  const liveKline = useLiveKline(item.symbol, interval);
   const market = marketInfo(item);
   const sourceLabel = klineSourceLabel(feedSource, feedCache, tick?.source);
   const quoteTime = quality?.ts_exchange ?? quality?.ts_recv ?? tick?.ts_exchange ?? tick?.ts_recv;
@@ -570,6 +571,40 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     void refresh(true);
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [item.key, item.symbol, item.source, interval, retry]);
+
+  // Binance K 线 WS 增量更新：不等待 REST 轮询/SQLite flush，直接 update 末根。
+  useEffect(() => {
+    if (!liveKline || !candleRef.current || !volRef.current) return;
+    const row = liveKline.bar;
+    if (!Array.isArray(row) || row.length < 6) return;
+    const list = candleListRef.current;
+    if (!list.length) return;
+    const time = Math.floor(Number(row[0]) / 1000);
+    if (!Number.isFinite(time)) return;
+    const last = list[list.length - 1];
+    if (time < last.time) return;
+    const d: Candle = {
+      time,
+      open: Number(row[1]), high: Number(row[2]), low: Number(row[3]),
+      close: Number(row[4]), volume: Number(row[5]),
+    };
+    if (![d.open, d.high, d.low, d.close, d.volume].every(Number.isFinite)) return;
+    const replacing = time === last.time;
+    const isNew = !replacing;
+    if (replacing) list[list.length - 1] = d;
+    else list.push(d);
+    candleMapRef.current.set(time, d);
+    candleRef.current.update(d as any);
+    const p = palette(useApp.getState().theme);
+    volRef.current.update({
+      time: time as any,
+      value: d.volume,
+      color: d.close >= d.open ? `${p.up}66` : `${p.down}66`,
+    });
+    layerRef.current?.update(d as any);
+    setLatest(d);
+    if (isNew && followLatestRef.current) chartRef.current?.timeScale().scrollToRealTime();
+  }, [liveKline, item.key, interval]);
 
   // price alert horizontal lines
   useEffect(() => {

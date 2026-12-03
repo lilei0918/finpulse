@@ -39,12 +39,16 @@ class KlineRepairQueue:
         self.poll_interval = poll_interval
         self._sleep = sleep or asyncio.sleep
         self._fetcher: Fetcher | None = None
+        self._verifier: Callable[[str, str, int, int], Awaitable[int]] | None = None
         self._task: asyncio.Task | None = None
         self._wake = asyncio.Event()
         self.stats = {"completed": 0, "failed": 0, "skipped_banned": 0}
 
     def set_fetcher(self, fetcher: Fetcher) -> None:
         self._fetcher = fetcher
+
+    def set_verifier(self, verifier: Callable[[str, str, int, int], Awaitable[int]]) -> None:
+        self._verifier = verifier
 
     def wake(self) -> None:
         """新缺口入队/限频解除时唤醒 worker，避免等下一轮轮询。"""
@@ -108,11 +112,32 @@ class KlineRepairQueue:
                     except Exception as exc:  # noqa: BLE001
                         detail = f"{type(exc).__name__}: {exc}"
 
+                remaining = 0
+                if ok and self._verifier is not None:
+                    try:
+                        remaining = await self._verifier(
+                            task["symbol"], task["interval"],
+                            task["start_ts"], task["end_ts"])
+                    except Exception as exc:  # noqa: BLE001
+                        remaining = 1
+                        detail = f"复核失败: {type(exc).__name__}: {exc}"
+                if ok and remaining > 0:
+                    ok = False
+                    detail = detail or f"复核仍缺 {remaining} 根"
                 if ok:
                     self.stats["completed"] += 1
                     self.db.finish_repair(task["id"], ok=True)
-                    log.info("缺口修复完成 %s %s [%s,%s]", task["symbol"], task["interval"],
+                    log.info("缺口修复完成并复核 %s %s [%s,%s]", task["symbol"], task["interval"],
                              task["start_ts"], task["end_ts"])
+                elif task["attempts"] >= 7 and remaining > 0:
+                    # 无数据/长期不可得区间：不永久重试；后续巡检可重新入队。
+                    self.stats["failed"] += 1
+                    self.db.finish_repair(
+                        task["id"], ok=True,
+                        detail=f"复核仍缺 {remaining} 根，达到重试上限，等待后续巡检")
+                    log.warning("缺口修复达到重试上限 %s %s [%s,%s]：仍缺 %d 根",
+                                task["symbol"], task["interval"], task["start_ts"],
+                                task["end_ts"], remaining)
                 else:
                     self.stats["failed"] += 1
                     attempts = task["attempts"] + 1

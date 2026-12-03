@@ -287,6 +287,24 @@ class KlineStore:
             "open_bars": int(row[3] or 0),
         }
 
+    def missing_in_range(self, symbol: str, interval: str,
+                         start_ts: int, end_ts: int) -> int:
+        """复核一个已修复区间：按周期边界统计仍缺失的根数。"""
+        from .kline_integrity import expected_next
+
+        rows = self.load_bars(symbol, interval, start_ts, end_ts)
+        missing = 0
+        cursor = int(start_ts)
+        end = int(end_ts)
+        while cursor <= end:
+            if cursor not in rows:
+                missing += 1
+            nxt = expected_next(cursor, interval)
+            if nxt <= cursor:
+                break
+            cursor = nxt
+        return missing
+
     # ---------------------------------------------------------------- shards
 
     def save_shards(self, symbol: str, interval: str, *,
@@ -377,6 +395,20 @@ class KlineStore:
                 ).fetchone()
                 if same is not None:
                     return False
+            # 已有 done 的同窗口任务：复活为 pending，否则唯一索引会阻止重新入队。
+            done = self._conn.execute(
+                "SELECT id FROM repair_tasks WHERE symbol=? AND interval=? "
+                "AND start_ts=? AND end_ts=? AND reason=? AND status='done' LIMIT 1",
+                (symbol, interval, start_ts, end_ts, reason),
+            ).fetchone()
+            if done is not None:
+                self._conn.execute(
+                    "UPDATE repair_tasks SET status='pending', attempts=0, next_ts=0, "
+                    "priority=?, updated_at=?, detail=? WHERE id=?",
+                    (priority, now, detail, done[0]),
+                )
+                self._conn.commit()
+                return True
             total = self._conn.execute(
                 "SELECT COUNT(*) FROM repair_tasks WHERE status IN ('pending','running')"
             ).fetchone()[0]

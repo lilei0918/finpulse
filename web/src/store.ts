@@ -62,9 +62,18 @@ export function groupLabel(g: string): string {
   return g === "美股·个股/ETF" ? "美股 · 个股/ETF" : g === "其他市场" ? "其他市场 · 盘前/韩国" : g.replace("·", " · ");
 }
 
+export interface LiveKline {
+  bar: number[];
+  closed: boolean;
+  recvTs: number;
+  receivedAt: number;
+}
+
 interface AppState {
   meta: Meta | null;
   ticks: Record<string, Tick>;
+  /** 币安 K 线 WS 的实时末根：key = `${symbol}|${interval}`。 */
+  liveKlines: Record<string, LiveKline>;
   tickQuality: Record<string, TickQuality>;
   fiveMinute: Record<string, number>;
   /** 低频成交额快照：排序用它，避免每个快照都重排 250+ 行。 */
@@ -126,6 +135,7 @@ interface AppState {
   init: () => () => void;
   hydrateMeta: (meta: Meta) => void;
   applySnapshot: (snap: Snapshot) => void;
+  applyKline: (symbol: string, interval: string, bar: number[], closed: boolean, recvTs: number) => void;
   setTab: (tab: "watch" | "all" | "tradfi") => void;
   setCategory: (cat: string) => void;
   selectKey: (key: string | null) => void;
@@ -264,6 +274,7 @@ function scheduleFlush(): void {
 export const useApp = create<AppState>((set, get) => ({
   meta: null,
   ticks: {},
+  liveKlines: {},
   tickQuality: {},
   fiveMinute: {},
   turnover: {},
@@ -344,7 +355,9 @@ export const useApp = create<AppState>((set, get) => ({
         let msg: any;
         try { msg = JSON.parse(ev.data); } catch { return; }
         if (msg.type === "meta") get().hydrateMeta(msg as Meta);
-        else if (msg.type === "snapshot") get().applySnapshot(msg as Snapshot);
+        else if (msg.type === "kline" && msg.symbol && msg.interval && Array.isArray(msg.bar)) {
+          get().applyKline(msg.symbol, msg.interval, msg.bar, !!msg.closed, Number(msg.recv_ts || Date.now()));
+        } else if (msg.type === "snapshot") get().applySnapshot(msg as Snapshot);
         else if (msg.type === "alert" && msg.alert && msg.event) {
           const alert = msg.alert as Alert;
           const event = msg.event as AlertEvent;
@@ -426,6 +439,25 @@ export const useApp = create<AppState>((set, get) => ({
         || watchKeys[0];
     }
     set({ meta: normalized, watchKeys, futuKeys: [...futuSet], order, manual, selectedKey });  },
+
+  applyKline: (symbol, interval, bar, closed, recvTs) => {
+    const key = `${symbol}|${interval}`;
+    const current = get().liveKlines;
+    const next: Record<string, LiveKline> = { ...current, [key]: {
+      bar, closed, recvTs, receivedAt: Date.now(),
+    } };
+    // 最多保留 64 个活跃标的，防止长时间切换后无限增长。
+    if (Object.keys(next).length > 64) {
+      const oldest = Object.entries(next).sort((a, b) => a[1].receivedAt - b[1].receivedAt)[0];
+      if (oldest) delete next[oldest[0]];
+    }
+    const latency = Date.now() - recvTs;
+    const w = window as unknown as { __FINPULSE_KLINE_LATENCY__?: number[] };
+    if (!w.__FINPULSE_KLINE_LATENCY__) w.__FINPULSE_KLINE_LATENCY__ = [];
+    w.__FINPULSE_KLINE_LATENCY__.push(latency);
+    if (w.__FINPULSE_KLINE_LATENCY__.length > 500) w.__FINPULSE_KLINE_LATENCY__.shift();
+    set({ liveKlines: next });
+  },
 
   applySnapshot: (snap) => {
     pendingSnapshot = snap;
@@ -766,4 +798,9 @@ export function useWatchTick(key: string): WatchTick | undefined {
       age_ms: showAge ? (quality?.age_ms ?? tick.age_ms) : undefined,
     };
   }));
+}
+
+
+export function useLiveKline(symbol: string, interval: string): LiveKline | undefined {
+  return useApp((s) => s.liveKlines[`${symbol}|${interval}`]);
 }

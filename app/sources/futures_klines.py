@@ -133,12 +133,13 @@ class FeedCache:
 class FuturesKlines:
     def __init__(self, client: httpx.AsyncClient, fapi_base: str = FAPI,
                  rest_fill: bool = False, limiter=None, gateway=None,
-                 kline_db=None, repair=None):
+                 kline_db=None, repair=None, publish=None):
         self.client = client
         self.fapi_base = fapi_base.rstrip("/")
         # 全局限频器：所有币安 REST 请求共用，禁止各模块独立重试。
         self.limiter = limiter
         self.gateway = gateway
+        self.publish = publish
         # 持久化与缺口队列（由 main.lifespan 注入）。
         self.db = kline_db
         self.repair = repair
@@ -548,6 +549,14 @@ class FuturesKlines:
                 added += 1
         return added
 
+    async def missing_in_range(self, symbol: str, interval: str,
+                               start_ts: int, end_ts: int) -> int:
+        """修复后复核：数据库 + 内存 live 中实际存在的周期边界。"""
+        if self.db is None:
+            return 0
+        return await asyncio.to_thread(
+            self.db.missing_in_range, symbol, interval, start_ts, end_ts)
+
     async def sync_tail(self, symbol: str, interval: str, count: int = 30) -> bool:
         """增量同步尾部：用币安 REST 拉最近 count 根并 upsert 到本地库。
 
@@ -558,7 +567,8 @@ class FuturesKlines:
         return await self.fetch_repair_range(
             symbol, interval, now - count * step, now)
 
-    async def bars(self, symbol, interval, limit):
+    async def ensure_feed(self, symbol: str, interval: str) -> "ContractFeed":
+        """确保当前图表拥有专属 K 线 WS；同标的/周期共享同一 feed。"""
         key = (symbol, interval)
         feed = self.feeds.get(key)
         if feed is None:
@@ -566,8 +576,30 @@ class FuturesKlines:
             await feed.connection.start()
             feed.task = asyncio.create_task(feed.maintain())
         feed.last_use = time.monotonic()
+        return feed
+
+    async def bars(self, symbol, interval, limit):
+        feed = await self.ensure_feed(symbol, interval)
         await feed.ready.wait()
         return feed.bars(limit), bool(feed.live) and feed.connection.state.connected
+
+    async def on_kline_update(self, symbol: str, interval: str, row: list,
+                              closed: bool) -> None:
+        """把实时 K 线广播给前端；不等待 SQLite/健康轮询。"""
+        if self.publish is None:
+            return
+        try:
+            await self.publish({
+                "type": "kline",
+                "symbol": symbol,
+                "interval": interval,
+                "source": "binance",
+                "closed": bool(closed),
+                "recv_ts": int(time.time() * 1000),
+                "bar": row,
+            })
+        except Exception as exc:  # noqa: BLE001 - 广播失败不影响行情
+            log.debug("K 线广播失败 %s %s: %s", symbol, interval, exc)
 
     async def close(self):
         tasks = [f.task for f in self.feeds.values()]
@@ -685,6 +717,10 @@ class ContractFeed:
                         self.live_closed.add(old_ts)
                         if self.last_closed_ts is None or old_ts > self.last_closed_ts:
                             self.last_closed_ts = old_ts
+            owner_update = getattr(self.owner, "on_kline_update", None)
+            if owner_update is not None:
+                # 先推送实时图，不等待 DB staging/flush。
+                await owner_update(self.symbol, self.interval, row, bool(k.get("x", False)))
             if self.db is not None:
                 self.db.stage_bars(self.symbol, self.interval, [row],
                                    source="ws", closed=bool(k.get("x", False)))

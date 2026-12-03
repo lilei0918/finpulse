@@ -226,3 +226,15 @@ def test_repair_backpressure_rejects_when_capacity_exhausted(tmp_path):
     assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "a") is True
     assert store.enqueue_repair("ETHUSDT", "15m", BASE, BASE + MIN, "b") is True
     assert store.enqueue_repair("SOLUSDT", "15m", BASE, BASE + MIN, "c") is False
+
+
+def test_done_repair_can_be_reenqueued_after_new_detection(tmp_path):
+    store = make_store(tmp_path)
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "integrity") is True
+    task = store.next_repair()
+    assert task is not None
+    store.finish_repair(task["id"], ok=True)
+    assert store.repair_stats()["done"] == 1
+    # 同一窗口再次发现缺口：不得被 done 历史记录和唯一索引永久阻止。
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "integrity") is True
+    assert store.repair_stats()["pending"] == 1

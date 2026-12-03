@@ -18,7 +18,7 @@
 
 ## 验证
 
-- `pytest -q` → **367 passed**
+- `pytest -q` → **368 passed**
 - 前端静态门禁 → **68/68**
 - 指标 TS 测试 → **23/23**
 - `tsc --noEmit` → 0 error
@@ -57,7 +57,7 @@
 
 ### 最新验证
 
-- `pytest -q` → **367 passed**
+- `pytest -q` → **368 passed**
 - 静态门禁 → **68/68**
 - 指标测试 → **23/23**
 - `tsc --noEmit` / `vite build` → 成功

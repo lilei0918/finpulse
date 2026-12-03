@@ -84,7 +84,7 @@
 
 ## 7. 测试与性能基线
 
-- `pytest -q` → 367 passed
+- `pytest -q` → 368 passed
 - `tsc --noEmit` → 0 error
 - `node --test web/scripts/indicator-tests.cjs` → 22 passed
 - `vite build` → 成功（index.js 747.97 kB / gzip 223.99 kB）

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "../klineHealth";
 
 /**
@@ -9,10 +9,15 @@ import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "../
  * 数据不完整时明确标出，避免"看起来正常"的缺口被当成真实行情。
  */
 export function KlineHealthBadge({ symbol, interval }: { symbol: string; interval: string }) {
-  const entry = useSyncExternalStore(
-    (cb) => subscribeKlineHealth(symbol, interval, cb),
-    () => getKlineHealthSnapshot(symbol, interval),
+  const subscribe = useCallback(
+    (cb: () => void) => subscribeKlineHealth(symbol, interval, cb),
+    [symbol, interval],
   );
+  const getSnapshot = useCallback(
+    () => getKlineHealthSnapshot(symbol, interval),
+    [symbol, interval],
+  );
+  const entry = useSyncExternalStore(subscribe, getSnapshot);
   const payload = entry.payload;
   const item = pickIntegrity(payload, symbol, interval);
   if (!payload) {

@@ -372,8 +372,10 @@ async def lifespan(app: FastAPI):
         gateway=app.state.binance_gateway,
         kline_db=app.state.kline_db,
         repair=app.state.kline_repair,
+        publish=manager.broadcast,
     )
     app.state.kline_repair.set_fetcher(app.state.contract_klines.fetch_repair_range)
+    app.state.kline_repair.set_verifier(app.state.contract_klines.missing_in_range)
     app.state.contract_retry_at = 0
     app.state.kline_cache = KlineCache()
     await app.state.kline_repair.start()
@@ -811,6 +813,12 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     if contract_eligible:
         local_rows = await _local_contract_bars(symbol, interval, limit)
         if local_rows:
+            # 本地历史立即返回，同时启动专属币安 K 线 WS；后续增量走 WS 广播，
+            # 不再等待 20 秒 REST 尾部同步。
+            try:
+                await app.state.contract_klines.ensure_feed(symbol, interval)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("启动 K 线 WS 失败 %s %s: %s", symbol, interval, exc)
             _schedule_local_sync(symbol, interval, local_rows)
             return _kline_response(local_rows, "binance-local", "local")
 
@@ -923,6 +931,11 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                     await asyncio.to_thread(db.flush)
                 except Exception as exc:  # noqa: BLE001 - 落库失败不影响返回
                     log.debug("K 线落库失败 %s %s: %s", symbol, interval, exc)
+        if contract_eligible:
+            try:
+                await app.state.contract_klines.ensure_feed(symbol, interval)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("启动 K 线 WS 失败 %s %s: %s", symbol, interval, exc)
         return _kline_response(bars, source)
 
     if contract_eligible and (
@@ -2135,6 +2148,16 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
     db: KlineStore | None = getattr(app.state, "kline_db", None)
     engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
 
+    # 健康徽标按图表轮询；全量 SQLite 读取 + analyze 成本较高，短 TTL 缓存
+    # 避免 4 张图在同一轮询周期重复扫描同一份历史。
+    health_cache = getattr(app.state, "kline_health_cache", None)
+    if health_cache is None:
+        health_cache = app.state.kline_health_cache = {}
+    cache_key = (symbol, interval)
+    cached = health_cache.get(cache_key)
+    if cached is not None and time.monotonic() - cached[0] < 10.0:
+        return JSONResponse(cached[1])
+
     # 报价 WS 状态与 K 线专属流是两件事，分开报。
     quotes_ws = True
     try:
@@ -2189,6 +2212,7 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
         "repair": repair.health() if repair is not None else {},
         "pending_tasks": db.pending_repairs(limit=20) if db is not None else [],
     }
+    health_cache[cache_key] = (time.monotonic(), payload)
     return JSONResponse(payload)
 
 
