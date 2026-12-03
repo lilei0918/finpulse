@@ -286,18 +286,81 @@ async def _apply_market_mode(mode: str) -> None:
     await failover.set_mode(mode)
 
 
+def _snapshot_delta(prev: dict, snap: dict) -> dict | None:
+    """只发送变化的 tick/source；无变化返回 None。
+
+    快照 179KB/秒/客户端 中大部分标的不变。服务端每秒做一次轻量 diff，
+    客户端把 delta 合并到上一帧，30 秒强制一次全量兜底。
+    """
+    prev_ticks = prev.get("ticks") or {}
+    ticks = snap.get("ticks") or {}
+    # 字段级 diff：只发变化的字段，静态字段（key/symbol/label/...）不再每秒重复。
+    # 新标的或首次出现时发完整 tick，客户端按字段合并。
+    changed: dict[str, dict] = {}
+    for key, tick in ticks.items():
+        old = prev_ticks.get(key)
+        if old is None:
+            changed[key] = tick
+            continue
+        diff: dict = {}
+        for field, value in tick.items():
+            if field == "extra":
+                old_extra = old.get("extra") or {}
+                new_extra = value or {}
+                extra_diff = {k: v for k, v in new_extra.items()
+                              if old_extra.get(k) != v}
+                extra_removed = [k for k in old_extra if k not in new_extra]
+                if extra_diff:
+                    diff["extra"] = extra_diff
+                if extra_removed:
+                    diff["extra_removed"] = extra_removed
+            elif old.get(field) != value:
+                diff[field] = value
+        if diff:
+            changed[key] = diff
+    removed = [k for k in prev_ticks if k not in ticks]
+    prev_sources = prev.get("sources") or {}
+    sources = snap.get("sources") or {}
+    changed_sources = {k: v for k, v in sources.items() if prev_sources.get(k) != v}
+    if not changed and not removed and not changed_sources:
+        return None
+    return {
+        "type": "snapshot_delta",
+        "server_ts": snap.get("server_ts"),
+        "ticks": changed,
+        "removed": removed,
+        "sources": changed_sources,
+        "crypto_mode": snap.get("crypto_mode"),
+        "tick_count": len(ticks),
+    }
+
+
 async def _broadcaster(store: SnapshotStore) -> None:
     # 前端图表自身限制为 1s 更新，列表无需 3Hz 重渲染；1s 推送显著降低 CPU。
     last_version = -1
     last_ts = 0.0
+    last_snapshot: dict | None = None
+    last_full = 0.0
     while True:
         await asyncio.sleep(1.0)
         now = time.time() * 1000
-        if manager.active and (store.version != last_version or now - last_ts > 3000):
-            payload = store.snapshot()
-            last_version = store.version
-            last_ts = now
+        if not manager.active:
+            last_snapshot = None
+            continue
+        if store.version == last_version and now - last_ts <= 3000:
+            continue
+        payload = store.snapshot()
+        last_version = store.version
+        last_ts = now
+        if last_snapshot is None or time.time() - last_full >= 30:
             await manager.broadcast(payload)
+            last_snapshot = payload
+            last_full = time.time()
+            continue
+        delta = _snapshot_delta(last_snapshot, payload)
+        if delta is not None:
+            await manager.broadcast(delta)
+        last_snapshot = payload
 
 
 def _to_float(value) -> float | None:

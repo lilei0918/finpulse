@@ -151,6 +151,17 @@ export interface Snapshot {
   ticks: Record<string, Tick>;
 }
 
+/** 增量快照：只带变化/删除的 tick 与变化的数据源。 */
+export interface SnapshotDelta {
+  type: "snapshot_delta";
+  server_ts: number;
+  sources: Record<string, SourceStatus>;
+  crypto_mode?: CryptoMode;
+  ticks: Record<string, Tick>;
+  removed: string[];
+  tick_count?: number;
+}
+
 export interface LiveNewsItem {
   provider?: "1ms" | "eqn" | string;
   id: number | string;

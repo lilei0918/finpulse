@@ -29,7 +29,7 @@ import {
 } from "./api";
 import { readUiPrefs } from "./prefs";
 import { STORAGE_KEYS, readJson, writeJson } from "./storage";
-import type { Meta, MetaItem, Snapshot, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem, CryptoMode, HealthPayload, PaperAccount, PaperOrder, PaperPosition, MarketSessionRow } from "./types";
+import type { Meta, MetaItem, Snapshot, SnapshotDelta, SourceStatus, Tick, Alert, AlertDraft, AlertEvent, LiveNewsItem, CryptoMode, HealthPayload, PaperAccount, PaperOrder, PaperPosition, MarketSessionRow } from "./types";
 
 export const WATCH_GROUP_ORDER = [
   "加密货币·主流",
@@ -141,6 +141,7 @@ interface AppState {
   init: () => () => void;
   hydrateMeta: (meta: Meta) => void;
   applySnapshot: (snap: Snapshot) => void;
+  applySnapshotDelta: (delta: SnapshotDelta) => void;
   applyKline: (symbol: string, interval: string, bar: number[], closed: boolean, recvTs: number, exchangeTs?: number, broadcastTs?: number) => void;
   setTab: (tab: "watch" | "all" | "tradfi") => void;
   setCategory: (cat: string) => void;
@@ -193,6 +194,7 @@ function readAlerts(): Alert[] {
 const initialUi = readUiPrefs();
 
 let pendingSnapshot: Snapshot | null = null;
+let lastSnapshot: Snapshot | null = null;
 let snapshotTimer: number | undefined;
 let lastSortAt = 0;
 
@@ -230,6 +232,7 @@ function flushPendingSnapshot(): void {
   pendingSnapshot = null;
   snapshotTimer = undefined;
   if (!next) return;
+  lastSnapshot = next;
   const current = useApp.getState();
   const incoming = next.ticks || {};
   const merged = mergeTicks(current.ticks, current.tickQuality, incoming);
@@ -377,6 +380,7 @@ export const useApp = create<AppState>((set, get) => ({
             Number(msg.broadcast_ts || 0),
           );
         } else if (msg.type === "snapshot") get().applySnapshot(msg as Snapshot);
+        else if (msg.type === "snapshot_delta") get().applySnapshotDelta(msg as SnapshotDelta);
         else if (msg.type === "alert" && msg.alert && msg.event) {
           const alert = msg.alert as Alert;
           const event = msg.event as AlertEvent;
@@ -507,6 +511,47 @@ export const useApp = create<AppState>((set, get) => ({
     pendingSnapshot = snap;
     // 冻结期（命令面板打开）：只留最新一帧，不排 rAF、不 setState，
     // 于是 ticks / quoteClock / turnover 全部不变，列表不会每秒跳动。
+    if (get().snapshotPaused) return;
+    scheduleFlush();
+  },
+
+  applySnapshotDelta: (delta) => {
+    // 服务端每秒只发变化的 tick；没有基准帧（极少数握手竞态）时丢弃，
+    // 下一帧 30 秒全量会补齐。
+    const base = pendingSnapshot ?? lastSnapshot;
+    if (!base) return;
+    const ticks = { ...base.ticks };
+    for (const [key, patch] of Object.entries(delta.ticks || {})) {
+      const previous = ticks[key];
+      if (!previous) {
+        ticks[key] = patch as Tick;
+        continue;
+      }
+      // 服务端只发变化字段；extra 递归合并，extra_removed 删除消失的键。
+      const source = patch as unknown as Record<string, unknown> & {
+        extra?: Record<string, unknown>;
+        extra_removed?: string[];
+      };
+      const next: Record<string, unknown> = { ...previous, ...source };
+      if (source.extra || source.extra_removed) {
+        const extra: Record<string, unknown> = { ...(previous.extra || {}), ...(source.extra || {}) };
+        for (const removedKey of source.extra_removed || []) delete extra[removedKey];
+        next.extra = extra;
+      }
+      delete next.extra_removed;
+      ticks[key] = next as unknown as Tick;
+    }
+    for (const key of delta.removed || []) delete ticks[key];
+    const merged: Snapshot = {
+      ...base,
+      type: "snapshot",
+      server_ts: delta.server_ts || base.server_ts,
+      ticks,
+      sources: { ...base.sources, ...(delta.sources || {}) },
+      crypto_mode: delta.crypto_mode ?? base.crypto_mode,
+    };
+    pendingSnapshot = merged;
+    lastSnapshot = merged;
     if (get().snapshotPaused) return;
     scheduleFlush();
   },
