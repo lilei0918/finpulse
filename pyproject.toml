@@ -1,6 +1,6 @@
 [project]
 name = "tboard"
-version = "0.1.0"
+version = "2.0.0"
 description = "跨市场行情终端：正式网只读查询，测试网/模拟交易可下单（FastAPI + WebSocket）"
 requires-python = ">=3.12"
 dependencies = [

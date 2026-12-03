@@ -91,6 +91,9 @@ KLINE_MIN_LOCAL_BARS_BY_INTERVAL = {"3d": 30, "1w": 30, "1M": 12, "1y": 5}
 # 后台补历史的节流窗口（秒）：避免每次切周期都为同一序列重拉全窗口。
 KLINE_BACKFILL_INTERVAL_S = 600
 KL_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"}
+# 线上构建可执行 `FINPULSE_BUILD_SHA=<git sha>` 启动；未设置时明确标 dev。
+APP_VERSION = "2.0.0"
+APP_BUILD = env("BUILD_SHA", "") or "dev"
 
 
 class ClientSender:
@@ -2296,6 +2299,8 @@ def _health_payload() -> dict:
     started = getattr(app.state, "started_at", 0.0)
     return {
         "status": "ok" if healthy else "degraded",
+        "version": APP_VERSION,
+        "build": APP_BUILD,
         "server_ts": snap["server_ts"],
         "uptime_ms": max(0, int((time.time() - started) * 1000)) if started else 0,
         "sources": {s["name"]: s for s in srcs},
@@ -2472,6 +2477,8 @@ async def healthz():
     payload = _health_payload()
     return JSONResponse({
         "status": payload["status"],
+        "version": payload["version"],
+        "build": payload["build"],
         "server_ts": payload["server_ts"],
         "sources": payload["source_list"],
         "tick_count": payload["tick_count"],
