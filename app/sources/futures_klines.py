@@ -673,7 +673,10 @@ class FuturesKlines:
         feed = self.feeds.get(key)
         if feed is None:
             await self._enforce_feed_cap()
-            feed = self.feeds[key] = ContractFeed(self, symbol, interval)
+            # 构造会同步读整段本地库并装载分片（20k 行约 55ms+）；放线程执行，
+            # 避免在请求协程里阻塞事件循环。
+            feed = self.feeds[key] = await asyncio.to_thread(
+                ContractFeed, self, symbol, interval)
             await feed.connection.start()
             feed.task = asyncio.create_task(feed.maintain())
         feed.last_use = time.monotonic()
@@ -720,7 +723,10 @@ class FuturesKlines:
     async def bars(self, symbol, interval, limit):
         feed = await self.ensure_feed(symbol, interval)
         await feed.ready.wait()
-        return feed.bars(limit), bool(feed.live) and feed.connection.state.connected
+        rows = await asyncio.to_thread(feed._merged_rows)
+        if interval in DAY_AGG_INTERVALS:
+            rows = aggregate_rows(rows, interval)
+        return rows[-limit:], bool(feed.live) and feed.connection.state.connected
 
     async def on_kline_update(self, symbol: str, interval: str, row: list,
                               closed: bool, exchange_ts: int = 0,

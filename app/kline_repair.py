@@ -174,11 +174,13 @@ class KlineRepairQueue:
                     except Exception as exc:  # noqa: BLE001
                         gaps = []
                         detail = f"缺口拆分失败: {type(exc).__name__}: {exc}"
+                    # 拆分原因不要无限嵌套 partial:partial:...；保留最内层原因。
+                    reason = task["reason"].split(":")[-1] or "integrity"
                     enqueued = 0
                     for gap_start, gap_end in gaps:
                         if self.db.enqueue_repair(
                             symbol, interval, gap_start, gap_end,
-                            f"partial:{task['reason']}", priority=task["priority"] + 1,
+                            reason, priority=task["priority"] + 1,
                             detail=f"由任务 {task['id']} 拆分，原区间仍缺 {remaining} 根",
                             market=market,
                         ):
@@ -192,14 +194,34 @@ class KlineRepairQueue:
                                  symbol, interval, start_ts, end_ts, remaining, enqueued)
                         self.wake()
                         continue
-                    ok = False
-                    detail = detail or f"复核仍缺 {remaining} 根，拆分入队未成功"
+                    # 拆分后没有任何新任务：要么区间本来就没有数据（新上市前），
+                    # 要么已被其他运行中的任务覆盖。继续重试只会自锁，直接收敛。
+                    same_window = (len(gaps) == 1
+                                   and gaps[0][0] == start_ts and gaps[0][1] == end_ts)
+                    if same_window:
+                        # 空响应可能只是归档尚未发布（T+1）；给两次退避机会，
+                        # 仍无进展才按"上市前/不可得区间"收敛，避免永久自锁。
+                        if task["attempts"] >= 2:
+                            detail = "上游无数据可补（上市前区间或归档缺失）"
+                            self.db.finish_repair(task["id"], ok=True, detail=detail)
+                            log.info("缺口任务收敛 %s %s [%s,%s]：%s（缺 %d 根）",
+                                     symbol, interval, start_ts, end_ts, detail, remaining)
+                            continue
+                        ok = False
+                        detail = "复核仍缺数据，上游暂未发布，退避重试"
+                    else:
+                        # 剩余区间已被其他运行中的任务覆盖，关闭当前任务避免自锁。
+                        detail = "剩余区间已由其他任务覆盖"
+                        self.db.finish_repair(task["id"], ok=True, detail=detail)
+                        log.info("缺口任务收敛 %s %s [%s,%s]：%s（缺 %d 根）",
+                                 symbol, interval, start_ts, end_ts, detail, remaining)
+                        continue
                 if ok:
                     self.stats["completed"] += 1
                     self.db.finish_repair(task["id"], ok=True)
                     log.info("缺口修复完成并复核 %s %s [%s,%s]", symbol, interval,
                              start_ts, end_ts)
-                elif task["attempts"] >= 7 and remaining > 0:
+                elif task["attempts"] >= 7:
                     # 无数据/长期不可得区间：不永久重试；后续巡检可重新入队。
                     self.stats["failed"] += 1
                     self.db.finish_repair(

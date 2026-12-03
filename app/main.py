@@ -823,8 +823,8 @@ def _schedule_history_backfill(symbol: str, interval: str, limit: int,
         backfill(), name=f"kline-backfill-{symbol}-{interval}")
 
 
-def _schedule_local_sync(symbol: str, interval: str, rows: list,
-                         market: str = "futures") -> None:
+async def _schedule_local_sync(symbol: str, interval: str, rows: list,
+                               market: str = "futures") -> None:
     """本地优先命中后：后台增量同步尾部 + 对本地数据做缺口检测入队。
 
     不阻塞响应；按 (market, symbol, interval) 节流，避免前端高频轮询
@@ -833,7 +833,9 @@ def _schedule_local_sync(symbol: str, interval: str, rows: list,
     engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
     if engine is None:
         return
-    engine.detect_gaps_in(symbol, interval, rows, priority=1, market=market)
+    # 完整性分析会遍历全部行并逐缺口写 repair_tasks；放线程，避免卡住请求。
+    await asyncio.to_thread(engine.detect_gaps_in, symbol, interval, rows,
+                            priority=1, market=market)
     key = f"{market}|{symbol}|{interval}"
     pending = getattr(app.state, "kline_sync_tasks", None)
     if pending is None:
@@ -917,7 +919,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                 await app.state.contract_klines.ensure_feed(symbol, interval)
             except Exception as exc:  # noqa: BLE001
                 log.debug("启动 K 线 WS 失败 %s %s: %s", symbol, interval, exc)
-            _schedule_local_sync(symbol, interval, local_rows, market="futures")
+            await _schedule_local_sync(symbol, interval, local_rows, market="futures")
             if len(local_rows) < limit:
                 _schedule_history_backfill(symbol, interval, limit, market="futures")
             return _kline_response(local_rows, "binance-local", "local")
@@ -927,7 +929,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     if spot:
         local_rows = await _local_bars(symbol, interval, limit, market="spot")
         if local_rows:
-            _schedule_local_sync(symbol, interval, local_rows, market="spot")
+            await _schedule_local_sync(symbol, interval, local_rows, market="spot")
             return _kline_response(local_rows, "binance-spot-local", "local")
 
     async def contract_fallback():
@@ -1133,6 +1135,16 @@ def parse_indicator_names(raw: str) -> list[IndicatorSpec]:
     return specs
 
 
+def _is_spot_symbol(symbol: str) -> bool:
+    """按配置判断标的属于现货，供指标端点推导取数市场，避免硬编码合约。"""
+    try:
+        item = next((it for it in app.state.store.config.items.values()
+                     if it.symbol == symbol), None)
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(item is not None and item.source == "binance_spot")
+
+
 def _series_identity(symbol: str, interval: str, source: str, spot: bool) -> SeriesIdentity:
     store: SnapshotStore = app.state.store
     item = next((it for it in store.config.items.values() if it.symbol == symbol), None)
@@ -1188,9 +1200,12 @@ async def api_indicator_series(
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
     identity = _series_identity(symbol, interval, source, spot)
     engine: IndicatorEngine = app.state.indicator_engine
-    results = await asyncio.to_thread(
-        engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
-    )
+    try:
+        results = await asyncio.to_thread(
+            engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({
         "symbol": symbol,
         "interval": interval,
@@ -1229,22 +1244,30 @@ async def api_indicator_snapshot(
     wanted = [s.strip() for s in symbols.split(",") if s.strip()][:50]
     if not wanted:
         return JSONResponse({"error": "symbols 不能为空"}, status_code=400)
-    specs = parse_indicator_names(names)
+    try:
+        specs = parse_indicator_names(names)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     engine: IndicatorEngine = app.state.indicator_engine
     event_engine: EventEngine = app.state.event_engine
     out = []
     for symbol in wanted:
-        bars, source, error = await _load_bars(symbol, interval, limit, False)
+        spot = _is_spot_symbol(symbol)
+        bars, source, error = await _load_bars(symbol, interval, limit, spot)
         if error is not None:
             out.append({"symbol": symbol, "quality": "error", "detail": "取数失败"})
             continue
         candles = [IndicatorCandle.from_binance_row(row) for row in bars]
         report = analyze(symbol, interval, bars, check_trailing=True)
         kline_quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
-        identity = _series_identity(symbol, interval, source, False)
-        series = await asyncio.to_thread(
-            engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
-        )
+        identity = _series_identity(symbol, interval, source, spot)
+        try:
+            series = await asyncio.to_thread(
+                engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
+            )
+        except ValueError as exc:
+            out.append({"symbol": symbol, "quality": "error", "detail": str(exc)})
+            continue
         derivatives = await asyncio.to_thread(_derivative_data, symbol)
         events = event_engine.detect(symbol, interval, candles, series, derivatives, INTERVAL_MS.get(interval, 0))
         snap = {
@@ -1257,7 +1280,9 @@ async def api_indicator_snapshot(
             },
             "symbol": symbol,
             "ts": candles[-1].ts if candles else None,
+            "source": source,
             "kline_quality": kline_quality,
+            "coverage_start": report.coverage_start,
             "completeness": report.completeness,
             "missing_count": report.missing_count,
             "values": {
@@ -1277,7 +1302,16 @@ async def api_indicator_snapshot(
             },
         }
         out.append(snap)
-    return JSONResponse({"interval": interval, "items": out})
+    quality = "ok" if out and all(item.get("kline_quality") == "ok" for item in out) else "partial"
+    coverage = [item.get("coverage_start") for item in out if item.get("coverage_start")]
+    sources = {item.get("source") for item in out if item.get("source")}
+    return JSONResponse({
+        "interval": interval,
+        "quality": quality,
+        "source": sources.pop() if len(sources) == 1 else "mixed",
+        "coverage_start": min(coverage) if coverage else None,
+        "items": out,
+    })
 
 
 @app.get("/api/indicators/judge")
@@ -1346,24 +1380,33 @@ async def api_indicator_events(
     names: str = "ema:9,21|rsi:14|vwap:day_utc|bos|choch|fvg|rvol:20|atr:14",
     limit: int = 300,
 ):
-    specs = parse_indicator_names(names)
-    bars, source, error = await _load_bars(symbol, interval, limit, False)
+    try:
+        specs = parse_indicator_names(names)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    spot = _is_spot_symbol(symbol)
+    bars, source, error = await _load_bars(symbol, interval, limit, spot)
     if error is not None:
         return error
     candles = [IndicatorCandle.from_binance_row(row) for row in bars]
     report = analyze(symbol, interval, bars, check_trailing=True)
     quality = "ok" if report.complete and report.completeness >= 0.999 else "partial"
-    identity = _series_identity(symbol, interval, source, False)
+    identity = _series_identity(symbol, interval, source, spot)
     engine: IndicatorEngine = app.state.indicator_engine
     event_engine: EventEngine = app.state.event_engine
-    series = await asyncio.to_thread(
-        engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
-    )
+    try:
+        series = await asyncio.to_thread(
+            engine.series, identity, specs, candles, INTERVAL_MS.get(interval)
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     derivatives = await asyncio.to_thread(_derivative_data, symbol)
     events = event_engine.detect(symbol, interval, candles, series, derivatives, INTERVAL_MS.get(interval, 0))
     return JSONResponse({
         "symbol": symbol,
         "interval": interval,
+        "source": source,
+        "coverage_start": report.coverage_start,
         "count": len(events),
         "quality": quality,
         "completeness": report.completeness,
@@ -2104,13 +2147,31 @@ async def api_real_order(payload: dict):
     qty = payload.get("qty")
     order_type = str(payload.get("type") or "market").upper().strip()
     price = payload.get("price")
+    if side not in ("BUY", "SELL"):
+        return JSONResponse({"error": "side 必须是 buy 或 sell"}, status_code=400)
+    if not symbol:
+        return JSONResponse({"error": "symbol 必填"}, status_code=400)
+    try:
+        qty_value = float(qty)
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "qty 必须是数字"}, status_code=400)
+    if qty_value <= 0:
+        return JSONResponse({"error": "qty 必须大于 0"}, status_code=400)
+    if order_type not in ("MARKET", "LIMIT"):
+        return JSONResponse({"error": "type 必须是 market 或 limit"}, status_code=400)
+    price_value = None
+    if order_type == "LIMIT":
+        try:
+            price_value = float(price)
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "限价单必须提供数字 price"}, status_code=400)
     try:
         order = await client.place_order(
             symbol=symbol,
             side=side,
-            qty=float(qty),
+            qty=qty_value,
             order_type=order_type,
-            price=float(price) if price is not None else None,
+            price=price_value,
         )
         return JSONResponse({"ok": True, "order": _fmt_real_order(order)})
     except BinanceRealTradingDisabledError as e:
@@ -2271,6 +2332,11 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
     health_cache = getattr(app.state, "kline_health_cache", None)
     if health_cache is None:
         health_cache = app.state.kline_health_cache = {}
+    # 只保留有限条目，避免长时间运行后按 (symbol,interval,market) 无限增长。
+    if len(health_cache) > 256:
+        oldest = sorted(health_cache.items(), key=lambda kv: kv[1][0])[:64]
+        for key, _ in oldest:
+            health_cache.pop(key, None)
     cache_key = (symbol, interval, market)
     cached = health_cache.get(cache_key)
     if cached is not None and time.monotonic() - cached[0] < 10.0:
@@ -2327,7 +2393,8 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
             rows.update(cache.history)
         if not rows:
             continue
-        report = analyze(sym, iv, list(rows.values()), check_trailing=True)
+        report = await asyncio.to_thread(
+            analyze, sym, iv, list(rows.values()), check_trailing=True)
         feed = engine.feeds.get((sym, iv)) if engine is not None else None
         ws_state = feed.connection.state if feed is not None else None
         items.append({
@@ -2351,7 +2418,8 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
         "items": items,
         "rest": limiter.snapshot() if limiter is not None else {},
         "repair": repair.health() if repair is not None else {},
-        "pending_tasks": db.pending_repairs(limit=20, market=market) if db is not None else [],
+        "pending_tasks": (await asyncio.to_thread(db.pending_repairs, limit=20, market=market)
+                          if db is not None else []),
         # 不在这里做 `db_stats()`：`GROUP BY market` 要扫全库并持有全局锁，
         # 而图表每 10 秒轮询一次徽标，会把 K 线读取堵成秒级。库占用改为
         # 由 `/api/kline-storage` 或维护任务按需读取。

@@ -297,6 +297,10 @@ class DerivativeCollector:
         self.funding_writes = 0
         self.liquidation_writes = 0
         self.last_error: Optional[str] = None
+        # 强平事件先入内存队列，由后台任务批量落库；WS 回调禁止同步写 SQLite。
+        self._liq_buffer: list[dict] = []
+        self._liq_flush_task: Optional[asyncio.Task] = None
+        self._maint_task: Optional[asyncio.Task] = None
 
     async def start(self) -> None:
         if not self.symbols:
@@ -305,6 +309,10 @@ class DerivativeCollector:
         self._tasks.append(asyncio.create_task(self._oi_loop(), name="deriv-oi"))
         self._tasks.append(asyncio.create_task(self._funding_loop(), name="deriv-funding"))
         if self.enable_liquidation:
+            self._liq_flush_task = asyncio.create_task(
+                self._liq_flush_loop(), name="deriv-liq-flush")
+            self._maint_task = asyncio.create_task(
+                self._maintenance_loop(), name="deriv-maintenance")
             self._ws = BinanceWSConnection(
                 label="liquidation",
                 url=WS_MARKET,
@@ -316,6 +324,11 @@ class DerivativeCollector:
         log.info("[derivatives] 采集已启动：%d 个标的", len(self.symbols))
 
     async def stop(self) -> None:
+        for task in (self._liq_flush_task, self._maint_task):
+            if task is not None:
+                task.cancel()
+        self._liq_flush_task = None
+        self._maint_task = None
         if self._ws is not None:
             await self._ws.stop()
             self._ws = None
@@ -329,6 +342,46 @@ class DerivativeCollector:
         self._tasks.clear()
 
     # ---------------------------------------------------------------- OI
+
+    # ------------------------------------------------------------ 强平落库
+
+    async def _flush_liquidations(self) -> int:
+        if not self._liq_buffer:
+            return 0
+        batch = self._liq_buffer[:]
+        self._liq_buffer.clear()
+        try:
+            written = await asyncio.to_thread(self.store.record_liquidations, batch)
+        except Exception as exc:  # noqa: BLE001 - 落库失败不影响实时流
+            log.warning("[derivatives] 强平落库失败 %d 条: %r", len(batch), exc)
+            return 0
+        self.liquidation_writes += written
+        return written
+
+    async def _liq_flush_loop(self) -> None:
+        """每 2 秒或积攒 100 条批量落库，避免高波动时按事件同步 commit。"""
+        while True:
+            try:
+                await asyncio.sleep(2.0)
+                await self._flush_liquidations()
+            except asyncio.CancelledError:
+                await self._flush_liquidations()
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.debug("[derivatives] 强平批量落库异常: %r", exc)
+
+    async def _maintenance_loop(self) -> None:
+        """按保留策略清理衍生品历史（OI/强平 365 天、费率 730 天）。"""
+        while True:
+            try:
+                await asyncio.sleep(3600)
+                result = await asyncio.to_thread(self.store.prune)
+                if any(result.values()):
+                    log.info("[derivatives] 保留策略清理: %s", result)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.warning("[derivatives] 保留策略清理失败: %r", exc)
 
     async def _oi_loop(self) -> None:
         await self._backfill_oi()
@@ -455,8 +508,13 @@ class DerivativeCollector:
             "qty": qty,
             "notional": price * qty,
         }
-        self.store.ensure_coverage_start(ts)
-        self.liquidation_writes += self.store.record_liquidations([event])
+        # 只入队，不在 WS 协程里同步读 meta / 写 SQLite。
+        self._liq_buffer.append(event)
+        if len(self._liq_buffer) >= 100:
+            try:
+                self.liquidation_writes += await self._flush_liquidations()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("[derivatives] 强平即时落库失败: %r", exc)
 
     # ---------------------------------------------------------------- 状态
 

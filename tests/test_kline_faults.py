@@ -806,3 +806,39 @@ async def test_spot_klines_use_local_first_and_stay_isolated(
     assert resp2.headers["x-tboard-kline-source"] == "binance-spot-local"
     assert len(main_module.json.loads(resp2.body)) == 20
     db.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_repair_without_progress_converges(tmp_path, monkeypatch):
+    """上游对上市前区间永远返回空：给两次退避机会后应原地收敛，不得反复重试。"""
+    monkeypatch.setattr("app.kline_repair.BACKOFF_BASE_S", 0.01)
+    monkeypatch.setattr("app.kline_repair.BACKOFF_MAX_S", 0.02)
+    db = KlineStore(path=tmp_path / "kline.db")
+    queue = KlineRepairQueue(db, BinanceRateLimit(), poll_interval=0.01)
+    calls: list[tuple[int, int]] = []
+
+    async def fetcher(symbol, market, interval, start_ts, end_ts):
+        calls.append((start_ts, end_ts))
+        return True  # 取数成功，但该区间上游确实没有数据
+
+    async def verifier(symbol, market, interval, start_ts, end_ts):
+        return 1
+
+    queue.set_fetcher(fetcher)
+    queue.set_verifier(verifier)
+    queue.enqueue("ANTUSDT", "1d", BASE, BASE + 30 * DAY_MS, reason="integrity")
+    await queue.start()
+    for _ in range(100):
+        if db.repair_stats()["pending"] + db.repair_stats()["running"] == 0:
+            break
+        await asyncio.sleep(0.02)
+    await queue.stop()
+    stats = db.repair_stats()
+    assert stats["pending"] == 0
+    assert stats["running"] == 0
+    assert stats["done"] >= 1
+    # 最多两次（首次空响应可能是归档未发布），之后不再无限重试同一窗口
+    assert 1 <= len(calls) <= 3
+    rows = db.pending_repairs()
+    assert rows == []
+    db.close()
