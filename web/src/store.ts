@@ -65,7 +65,13 @@ export function groupLabel(g: string): string {
 export interface LiveKline {
   bar: number[];
   closed: boolean;
+  /** 后端 WS 收到币安消息的时间。 */
   recvTs: number;
+  /** 币安事件时间（交易所侧）。 */
+  exchangeTs: number;
+  /** 后端广播时间。 */
+  broadcastTs: number;
+  /** 浏览器收到并写入 Zustand 的时间。 */
   receivedAt: number;
 }
 
@@ -135,7 +141,7 @@ interface AppState {
   init: () => () => void;
   hydrateMeta: (meta: Meta) => void;
   applySnapshot: (snap: Snapshot) => void;
-  applyKline: (symbol: string, interval: string, bar: number[], closed: boolean, recvTs: number) => void;
+  applyKline: (symbol: string, interval: string, bar: number[], closed: boolean, recvTs: number, exchangeTs?: number, broadcastTs?: number) => void;
   setTab: (tab: "watch" | "all" | "tradfi") => void;
   setCategory: (cat: string) => void;
   selectKey: (key: string | null) => void;
@@ -356,7 +362,12 @@ export const useApp = create<AppState>((set, get) => ({
         try { msg = JSON.parse(ev.data); } catch { return; }
         if (msg.type === "meta") get().hydrateMeta(msg as Meta);
         else if (msg.type === "kline" && msg.symbol && msg.interval && Array.isArray(msg.bar)) {
-          get().applyKline(msg.symbol, msg.interval, msg.bar, !!msg.closed, Number(msg.recv_ts || Date.now()));
+          get().applyKline(
+            msg.symbol, msg.interval, msg.bar, !!msg.closed,
+            Number(msg.recv_ts || Date.now()),
+            Number(msg.exchange_ts || 0),
+            Number(msg.broadcast_ts || 0),
+          );
         } else if (msg.type === "snapshot") get().applySnapshot(msg as Snapshot);
         else if (msg.type === "alert" && msg.alert && msg.event) {
           const alert = msg.alert as Alert;
@@ -440,19 +451,34 @@ export const useApp = create<AppState>((set, get) => ({
     }
     set({ meta: normalized, watchKeys, futuKeys: [...futuSet], order, manual, selectedKey });  },
 
-  applyKline: (symbol, interval, bar, closed, recvTs) => {
+  applyKline: (symbol, interval, bar, closed, recvTs, exchangeTs = 0, broadcastTs = 0) => {
     const key = `${symbol}|${interval}`;
     const current = get().liveKlines;
+    const now = Date.now();
     const next: Record<string, LiveKline> = { ...current, [key]: {
-      bar, closed, recvTs, receivedAt: Date.now(),
+      bar, closed, recvTs, exchangeTs, broadcastTs, receivedAt: now,
     } };
     // 最多保留 64 个活跃标的，防止长时间切换后无限增长。
     if (Object.keys(next).length > 64) {
       const oldest = Object.entries(next).sort((a, b) => a[1].receivedAt - b[1].receivedAt)[0];
       if (oldest) delete next[oldest[0]];
     }
-    const latency = Date.now() - recvTs;
-    const w = window as unknown as { __FINPULSE_KLINE_LATENCY__?: number[] };
+    const w = window as unknown as {
+      __FINPULSE_KLINE_LATENCY__?: number[];
+      __FINPULSE_KLINE_STAGES__?: Record<string, number[]>;
+    };
+    // 分段延迟：不得把内部传输延迟当作完整“交易所→渲染”延迟。
+    const stages = w.__FINPULSE_KLINE_STAGES__ ?? (w.__FINPULSE_KLINE_STAGES__ = {});
+    const push = (name: string, value: number) => {
+      if (!Number.isFinite(value) || value < 0 || value > 600_000) return;
+      const list = stages[name] ?? (stages[name] = []);
+      list.push(value);
+      if (list.length > 500) list.shift();
+    };
+    push("exchange_to_local", recvTs - exchangeTs);
+    push("local_to_broadcast", broadcastTs - recvTs);
+    push("browser_to_zustand", now - broadcastTs);
+    const latency = now - recvTs;
     if (!w.__FINPULSE_KLINE_LATENCY__) w.__FINPULSE_KLINE_LATENCY__ = [];
     w.__FINPULSE_KLINE_LATENCY__.push(latency);
     if (w.__FINPULSE_KLINE_LATENCY__.length > 500) w.__FINPULSE_KLINE_LATENCY__.shift();

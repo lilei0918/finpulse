@@ -22,13 +22,17 @@
 | 本地安全边界 | HTTP Host / Origin 校验（默认宽松，仅拒绝明确跨站写请求；`FINPULSE_STRICT_ORIGIN=1` 启用严格模式）、WS Origin 校验、三处 logo 代理缓存统一 512 上限 FIFO、Telegram 队列上限与 429 退避上限、资讯广播任务登记与取消、Electron 外链域名白名单。`--no-sandbox` 改为 env 开关（默认保留，确保 Wayland 可用）。 | `app/main.py`、`app/telegram.py`、`app/live_news.py`、`web/electron/main.cjs`、`scripts/open-window.sh` |
 | 布局收敛 | `singleChart` / `focusMode` 纳入 workspace 持久化；专注 tooltip 与真实行为一致；分析模式等价于单图并附带判读辅助条，切回四图自动回监控；删除重复的图表单列 CSS 规则。 | `web/src/workspace.ts`、`web/src/App.tsx`、`web/src/styles.css` |
 | 消息量与内存 | **bookTicker（买一卖一）默认不订阅**：前端全仓无 `bid`/`ask` 消费方，而 BTC/ETH 的 bookTicker 实测约 981 条/秒、占全部 WS 消息七成以上。`FINPULSE_BOOK_TICKER=1` 可恢复。五分钟涨跌幅历史改为 **1 秒采样**（同桶只留最新一笔），6 分钟窗口样本数不再随成交速率增长（按实测速率从数千到数万条降到约 360 条，量级为几 MB）。线上实测：WS 消息 990 → 484 条/秒、后端 CPU 15.2% → 8.1%，`change_5m` 覆盖 296/296 标的。 | `app/sources/binance_futures.py`、`app/store.py`、`docs/PERFORMANCE_BACKEND_2026-12-03.md` |
+| K 线本地优先 | Futures / Spot 都优先读本地 SQLite；本地不足/过期才请求币安 REST / Vision 归档。`bars` 主键含 `market`，旧库自动迁移且保留历史。活跃 Futures 图表额外保持专属币安 K 线 WS 增量更新。 | `app/kline_db.py`、`app/main.py`、`app/sources/futures_klines.py` |
+| K 线修复与网关 | 缺口任务持久化、修复后重新 analyze、部分成功拆分、空响应/队列满恢复；REST 网关按 scope 做请求前权重预留、优先级队列、去重、418/429 封禁与 451 区域限制区分；ZIP 404 可由 REST 回填。 | `app/kline_repair.py`、`app/binance_gateway.py`、`app/binance_ratelimit.py` |
+| K 线存储健康 | `/api/kline-storage` 返回 DB/WAL/磁盘剩余与保留策略预览；30 分钟 checkpoint；保留策略默认不删除，日线及以上永久保留，只有显式 `confirm=DELETE_OLD_KLINE` 才执行。 | `app/kline_db.py`、`app/main.py` |
 
 ## 待办
 
 | 领域 | 待办内容 | 状态说明 |
 |---|---|---|
 | 跨进程缓存 | 归档 / K 线缓存目前仅进程内，重启后需重新下载；跨进程暖缓存未实现。 | 与内存上限策略需一起设计。 |
-| 性能验收 | T7 60 分钟长稳**未执行**；现有长稳数字仅来自 5 分钟稳定态替代运行。 | `docs/PROGRESS.md`、`docs/PERFORMANCE_ACCEPTANCE.md`；已由 QA 全量回归：`.venv/bin/python -m pytest -q` → 368 passed（2026-12-03）。 |
+| 性能验收 | K 线 60 分钟 T7 已由 `scripts/bench/t7_soak.py` 对真实本机后端执行，摘要见 `docs/KLINE_PERFORMANCE_BENCHMARK.md`；它不驱动浏览器四图，浏览器长稳仍以 60 秒 T0 为准。 | `.venv/bin/python -m pytest -q` → **384 passed**（2026-12-03）；`tsc` / `vite build` 通过。 |
+| Windows 实机 | 自动化门禁覆盖打包后端启动/健康/前端/重启保留数据；真实 Win11 桌面安装、窗口显示与人工升级未验证。 | `.github/workflows/build-windows.yml` |
 
 ## 已废弃 / 不再成立的表述
 

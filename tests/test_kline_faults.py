@@ -630,3 +630,179 @@ def test_period_start_is_stable_across_sources():
         ts = BASE + offset * DAY_MS
         for interval in ("15m", "1h", "1d", "1w", "1M", "1y"):
             assert period_start(ts, interval) == fk.period_start(ts, interval)
+
+
+# ------------------------------------- 10. 部分成功拆分与队列容量恢复
+
+@pytest.mark.asyncio
+async def test_partial_repair_splits_remaining_gaps_until_complete(tmp_path):
+    """执行器只补一部分时，队列不得标记 done，而要拆分剩余缺口继续修复。"""
+    db = KlineStore(path=tmp_path / "kline.db")
+    limiter = BinanceRateLimit()
+    queue = KlineRepairQueue(db, limiter, poll_interval=0.01)
+    calls: list[tuple[int, int]] = []
+
+    async def fetcher(symbol, market, interval, start_ts, end_ts):
+        calls.append((start_ts, end_ts))
+        db.stage_bars(symbol, interval, kline_rows(start_ts, 1), source="rest",
+                      market=market)
+        db.flush()
+        return True
+
+    async def verifier(symbol, market, interval, start_ts, end_ts):
+        return db.missing_in_range(symbol, interval, start_ts, end_ts, market=market)
+
+    queue.set_fetcher(fetcher)
+    queue.set_verifier(verifier)
+    queue.enqueue("BTCUSDT", "15m", BASE, BASE + 3 * STEP, reason="integrity")
+    await queue.start()
+    for _ in range(100):
+        if db.missing_in_range("BTCUSDT", "15m", BASE, BASE + 3 * STEP) == 0:
+            break
+        await asyncio.sleep(0.02)
+    await queue.stop()
+    assert db.missing_in_range("BTCUSDT", "15m", BASE, BASE + 3 * STEP) == 0
+    assert queue.stats["partial"] >= 1
+    assert len(calls) >= 2
+    db.close()
+
+
+@pytest.mark.asyncio
+async def test_queue_full_recovers_after_capacity_freed(tmp_path):
+    db = KlineStore(path=tmp_path / "kline.db", max_repair_tasks=1)
+    limiter = BinanceRateLimit()
+    queue = KlineRepairQueue(db, limiter, poll_interval=0.01)
+    ok = {"n": 0}
+
+    async def fetcher(symbol, market, interval, start_ts, end_ts):
+        db.stage_bars(symbol, interval, kline_rows(start_ts, 3), source="rest",
+                      market=market)
+        db.flush()
+        ok["n"] += 1
+        return True
+
+    queue.set_fetcher(fetcher)
+    queue.set_verifier(lambda *args: _zero())
+    assert queue.enqueue("BTCUSDT", "15m", BASE, BASE + 2 * STEP) is True
+    # 容量已满：新任务被拒绝，但统计到 queue_full，不静默丢失。
+    assert queue.enqueue("ETHUSDT", "15m", BASE, BASE + 2 * STEP) is False
+    assert queue.stats["queue_full"] >= 1
+    await queue.start()
+    for _ in range(100):
+        if db.repair_stats()["pending"] + db.repair_stats()["running"] == 0:
+            break
+        await asyncio.sleep(0.02)
+    await queue.stop()
+    # 容量释放后同一任务可以重新入队并执行。
+    assert queue.enqueue("ETHUSDT", "15m", BASE, BASE + 2 * STEP) is True
+    db.close()
+
+
+async def _zero():
+    return 0
+
+
+# ------------------------------------------------ 11. WS 订阅上限与过期消息
+
+@pytest.mark.asyncio
+async def test_stale_ws_message_is_not_broadcast(tmp_path):
+    class RecordingOwner(FakeOwner):
+        def __init__(self, db):
+            super().__init__(db=db)
+            self.sent: list[int] = []
+
+        async def on_kline_update(self, symbol, interval, row, closed, **kwargs):
+            self.sent.append(int(row[0]))
+
+    db = KlineStore(path=tmp_path / "kline.db")
+    owner = RecordingOwner(db)
+    feed = ContractFeed(owner, "BTCUSDT", "15m")
+    await feed.on_kline(kline_event("BTCUSDT", BASE, closed=True, price=100.0))
+    await feed.on_kline(kline_event("BTCUSDT", BASE + STEP, closed=True, price=100.0))
+    # 迟到的更早一根：保留在内存供分析，但不得广播给图表。
+    await feed.on_kline(kline_event("BTCUSDT", BASE - STEP, closed=True, price=50.0))
+    assert BASE - STEP in feed.live
+    assert BASE - STEP not in owner.sent
+    assert BASE + STEP in owner.sent
+    db.close()
+
+
+@pytest.mark.asyncio
+async def test_feed_cap_evicts_least_recently_used_subscription():
+    class Conn:
+        async def stop(self):
+            return None
+
+    class DummyFeed:
+        def __init__(self, last_use):
+            self.last_use = last_use
+            self.task = None
+            self.connection = Conn()
+
+    klines = FuturesKlines(FaultClient())
+    klines.max_active_feeds = 2
+    klines.feeds[("OLD", "15m")] = DummyFeed(1.0)
+    klines.feeds[("NEW", "15m")] = DummyFeed(9.0)
+    await klines._enforce_feed_cap()
+    assert ("OLD", "15m") not in klines.feeds
+    assert ("NEW", "15m") in klines.feeds
+    assert klines.feed_evictions == 1
+
+
+# ------------------------------------------- 12. Spot 本地优先与 market 隔离
+
+@pytest.mark.asyncio
+async def test_spot_klines_use_local_first_and_stay_isolated(
+        tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import main as main_module
+    from app.config import DisplayItem
+    from app.kline_cache import KlineCache
+
+    db = KlineStore(path=tmp_path / "kline.db")
+    step = STEP
+    now = int(time.time() * 1000)
+    base = (now // step) * step
+    rows = kline_rows(base - 39 * step, 40, price=250.0)
+
+    class SpotClient:
+        async def get(self, url, *, params=None, timeout=None):
+            assert "/api/v3/klines" in url
+            limit = int((params or {}).get("limit", 40))
+            return FakeResponse(200, json_data=rows[-limit:])
+
+    client = SpotClient()
+    limiter = BinanceRateLimit()
+    klines = FuturesKlines(client, rest_fill=True, limiter=limiter, kline_db=db)
+    queue = KlineRepairQueue(db, limiter)
+
+    item = DisplayItem("BTCUSDT", "BTC", "crypto", "binance_spot", "BTCUSDT")
+    store = SimpleNamespace(config=SimpleNamespace(items={item.key: item}))
+    monkeypatch.setattr(main_module.app.state, "store", store, raising=False)
+    monkeypatch.setattr(main_module.app.state, "http", client, raising=False)
+    monkeypatch.setattr(main_module.app.state, "kline_cache", KlineCache(), raising=False)
+    monkeypatch.setattr(main_module.app.state, "binance_limiter", limiter, raising=False)
+    monkeypatch.setattr(main_module.app.state, "binance_gateway", None, raising=False)
+    monkeypatch.setattr(main_module.app.state, "binance_ban_until", 0, raising=False)
+    monkeypatch.setattr(main_module.app.state, "contract_klines", klines, raising=False)
+    monkeypatch.setattr(main_module.app.state, "contract_retry_at", 0, raising=False)
+    monkeypatch.setattr(main_module.app.state, "kline_db", db, raising=False)
+    monkeypatch.setattr(main_module.app.state, "kline_repair", queue, raising=False)
+
+    resp = await main_module.api_klines(
+        symbol="BTCUSDT", interval="15m", limit=40, spot=True)
+    assert resp.status_code == 200
+    assert resp.headers["x-tboard-kline-source"] == "spot"
+    db.flush()
+    spot = db.load_bars("BTCUSDT", "15m", market="spot")
+    assert len(spot) == 40
+    assert db.load_bars("BTCUSDT", "15m", market="futures") == {}
+
+    # 不同 limit 走本地优先；Spot 命中不能用 Futures 数据。
+    resp2 = await main_module.api_klines(
+        symbol="BTCUSDT", interval="15m", limit=20, spot=True)
+    assert resp2.status_code == 200
+    assert resp2.headers["x-tboard-kline-source"] == "binance-spot-local"
+    assert len(main_module.json.loads(resp2.body)) == 20
+    db.close()

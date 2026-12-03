@@ -26,13 +26,10 @@ def test_418_sets_ban_from_body():
     assert limiter.state.limited == 1
 
 
-def test_429_and_451_are_treated_as_limit():
+def test_429_is_treated_as_limit():
     limiter = BinanceRateLimit()
     assert limiter.observe_response(429, {}, "") is True
     assert limiter.is_banned() is True
-    limiter2 = BinanceRateLimit()
-    assert limiter2.observe_response(451, {}, "") is True
-    assert limiter2.is_banned() is True
 
 
 def test_retry_after_header_extends_ban():
@@ -150,3 +147,34 @@ async def test_acquire_aborts_when_ban_exceeds_wait_budget():
     with pytest.raises(BinanceRateLimitError):
         await limiter.acquire(max_wait_s=0.01)
     assert limiter.state.requests == 0
+
+
+@pytest.mark.asyncio
+async def test_weight_budget_is_reserved_before_requests():
+    limiter = BinanceRateLimit(weight_limit=10)
+    # 10 * 0.9 = 9；预留 9 后下一次必须等待/失败，不能超额。
+    await limiter.reserve(9, max_wait_s=0.1)
+    assert limiter.state.weight_reserved == 9
+    with pytest.raises(Exception):
+        await limiter.reserve(2, max_wait_s=0.01)
+    limiter.release(9)
+    await limiter.reserve(2, max_wait_s=0.01)
+    assert limiter.state.weight_reserved == 2
+
+
+def test_http_451_is_region_block_not_weight_ban():
+    limiter = BinanceRateLimit()
+    triggered = limiter.observe_response(451, {}, "restricted location")
+    assert triggered is False
+    assert limiter.state.ban_until_ms == 0
+    assert limiter.is_banned() is False
+    assert limiter.state.limited == 1
+
+
+def test_response_weight_header_raises_used_weight():
+    limiter = BinanceRateLimit(weight_limit=1200)
+    limiter.observe_response(200, {"X-MBX-USED-WEIGHT-1M": "950"}, "")
+    assert limiter.state.weight_used == 950
+    # 响应头反馈后，剩余预算不足以再预留 200（90% 上限为 1080）。
+    with pytest.raises(Exception):
+        asyncio.run(limiter.reserve(200, max_wait_s=0.01))

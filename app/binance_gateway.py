@@ -55,53 +55,95 @@ class BinanceRequestGateway:
             for scope, limit in (limits or SCOPE_LIMITS).items()
         }
         self._inflight: dict[tuple, asyncio.Future] = {}
+        self._queues: dict[str, asyncio.PriorityQueue] = {}
+        self._workers: dict[str, list[asyncio.Task]] = {}
+        self._seq = 0
+        self.worker_count = concurrency
+        self.max_queue = 1000
         self.requests = 0
         self.deduped = 0
 
     def limiter(self, scope: str) -> BinanceRateLimit:
         return self.limiters.setdefault(scope, BinanceRateLimit(weight_limit=1200))
 
+    def _ensure_workers(self, scope: str) -> None:
+        if scope in self._workers:
+            return
+        queue: asyncio.PriorityQueue = asyncio.PriorityQueue()
+        self._queues[scope] = queue
+        self._workers[scope] = [
+            asyncio.create_task(self._worker(scope, queue), name=f"binance-gateway-{scope}-{i}")
+            for i in range(self.worker_count)
+        ]
+
+    async def _worker(self, scope: str, queue: asyncio.PriorityQueue) -> None:
+        limiter = self.limiter(scope)
+        while True:
+            item = await queue.get()
+            try:
+                (_priority, _seq, future, url, params, timeout, weight, max_wait,
+                 raise_for_status) = item
+                if future.cancelled():
+                    continue
+                try:
+                    await limiter.reserve(weight=weight, max_wait_s=max_wait)
+                    try:
+                        response = await self.client.get(url, params=params, timeout=timeout)
+                    finally:
+                        limiter.release(weight)
+                    limiter.observe_response(
+                        response.status_code,
+                        getattr(response, "headers", None),
+                        getattr(response, "text", ""),
+                    )
+                    if response.status_code in (418, 429, 451):
+                        raise BinanceRateLimitError(
+                            f"Binance HTTP {response.status_code} in scope {scope}")
+                    # 默认保持 httpx 语义；归档 404 需要看到原始 404 才能走
+                    # REST 回填，因此允许调用方关闭自动 raise。
+                    if raise_for_status:
+                        response.raise_for_status()
+                    self.requests += 1
+                    if not future.done():
+                        future.set_result(response)
+                except Exception as exc:  # noqa: BLE001
+                    if not future.done():
+                        future.set_exception(exc)
+            finally:
+                queue.task_done()
+
     async def get(self, url: str, *, params: Optional[dict] = None,
                   scope: Optional[str] = None, weight: int = 1,
                   timeout: Optional[float] = None,
                   priority: int = 0, dedupe: bool = True,
-                  max_wait_s: float = 30.0) -> httpx.Response:
+                  max_wait_s: float = 30.0,
+                  raise_for_status: bool = True) -> httpx.Response:
         scope = scope or scope_for_url(url)
-        limiter = self.limiter(scope)
         key = (scope, url, tuple(sorted((params or {}).items())))
         if dedupe:
             existing = self._inflight.get(key)
             if existing is not None:
                 self.deduped += 1
                 return await existing
-            future: asyncio.Future = asyncio.get_running_loop().create_future()
-            self._inflight[key] = future
-        else:
-            future = None
 
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future = loop.create_future()
+        if dedupe:
+            self._inflight[key] = future
+        self._ensure_workers(scope)
+        queue = self._queues[scope]
+        if queue.qsize() >= self.max_queue:
+            if dedupe:
+                self._inflight.pop(key, None)
+            raise BinanceRateLimitError(f"Binance 请求队列已满（{scope}）")
+        self._seq += 1
+        # 小数字优先；同一优先级按入队顺序。
+        await queue.put((int(priority), self._seq, future, url, params, timeout,
+                         max(1, int(weight)), max_wait_s, bool(raise_for_status)))
         try:
-            # 封禁超过短等待窗口时直接抛错，禁止继续发请求。
-            await limiter.acquire(weight=weight, max_wait_s=max_wait_s)
-            response = await self.client.get(url, params=params, timeout=timeout)
-            limiter.observe_response(
-                response.status_code,
-                getattr(response, "headers", None),
-                getattr(response, "text", ""),
-            )
-            if response.status_code in (418, 429, 451):
-                raise BinanceRateLimitError(
-                    f"Binance HTTP {response.status_code} in scope {scope}")
-            response.raise_for_status()
-            self.requests += 1
-            if future is not None:
-                future.set_result(response)
-            return response
-        except Exception as exc:
-            if future is not None and not future.done():
-                future.set_exception(exc)
-            raise
+            return await future
         finally:
-            if future is not None:
+            if dedupe:
                 self._inflight.pop(key, None)
 
     async def json(self, url: str, **kwargs: Any) -> Any:
@@ -112,5 +154,14 @@ class BinanceRequestGateway:
         return {
             "requests": self.requests,
             "deduped": self.deduped,
+            "queued": {name: queue.qsize() for name, queue in self._queues.items()},
             "scopes": {name: limiter.snapshot() for name, limiter in self.limiters.items()},
         }
+
+    async def close(self) -> None:
+        for workers in self._workers.values():
+            for worker in workers:
+                worker.cancel()
+        await asyncio.gather(*(w for ws in self._workers.values() for w in ws),
+                             return_exceptions=True)
+        self._workers.clear()

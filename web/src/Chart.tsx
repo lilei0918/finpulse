@@ -192,8 +192,8 @@ function marketInfo(item: MetaItem) {
 function klineSourceLabel(source: string | null, cache: string | null, tickSource?: string): string {
   if (source === "binance") return "Binance";
   if (source === "binance-local") return "Binance 本地";
-  if (source === "binance-local") return "Binance 本地";
   if (source === "binance-contract-stream") return cache === "archive" ? "Binance 归档" : "Binance 流";
+  if (source === "binance-spot-local") return "Binance 现货本地";
   if (source === "binance-spot") return "Binance 现货";
   if (source === "okx-swap") return "OKX";
   if (source === "okx-spot") return "OKX 现货";
@@ -604,6 +604,18 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
     layerRef.current?.update(d as any);
     setLatest(d);
     if (isNew && followLatestRef.current) chartRef.current?.timeScale().scrollToRealTime();
+    // Zustand → 实际渲染完成：用下一帧近似，避免把浏览器接收/解析算进这一段。
+    const appliedAt = liveKline.receivedAt || Date.now();
+    requestAnimationFrame(() => {
+      const w = window as unknown as { __FINPULSE_KLINE_STAGES__?: Record<string, number[]> };
+      const stages = w.__FINPULSE_KLINE_STAGES__;
+      if (!stages) return;
+      const value = Date.now() - appliedAt;
+      if (value < 0 || value > 600_000) return;
+      const list = stages.zustand_to_render ?? (stages.zustand_to_render = []);
+      list.push(value);
+      if (list.length > 500) list.shift();
+    });
   }, [liveKline, item.key, interval]);
 
   // price alert horizontal lines
@@ -920,12 +932,17 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
         {feedCache === "stale" && <strong>历史缓存</strong>}
         {feedSource === "binance-contract-stream" && <span className={feedCache === "stream" ? "" : "archive-status"}>{feedCache === "stream" ? "合约归档 + 实时流" : "合约历史 · 等待实时流"}</span>}
         {feedSource === "binance-local" && <span>本地库 · 增量同步</span>}
+        {feedSource === "binance-spot-local" && <span>现货本地库 · 增量同步</span>}
         {feedSource === "binance-spot" && <strong>现货备用</strong>}
         {feedSource === "okx-swap" && <strong>OKX 备用</strong>}
         {feedSource === "okx-spot" && <strong>OKX 现货备用</strong>}
         {feedSource === "cn-tencent" && <strong>腾讯 A股</strong>}
         {feedSource === "global-yahoo" && <strong>Yahoo 股票</strong>}
-        <KlineHealthBadge symbol={item.symbol} interval={interval} />
+        <KlineHealthBadge
+          symbol={item.symbol}
+          interval={interval}
+          market={item.source === "binance_spot" ? "spot" : "futures"}
+        />
         {positionSummary && <span className="chart-position-summary" title="模拟持仓">{positionSummary}</span>}
         {statusMetrics?.rvol != null && (
           <span className={`cs-item chart-metric ${statusMetrics.rvol >= 2 ? "up" : ""}`} title="相对成交量（20周期）">

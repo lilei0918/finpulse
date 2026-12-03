@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import time
 from typing import Awaitable, Callable, Optional
@@ -24,8 +25,23 @@ BACKOFF_MAX_S = 1800.0
 # 巡检间隔：5s 足够快，且不会造成高频请求（无缺口时只读 SQLite）。
 POLL_INTERVAL_S = 5.0
 
-# 缺口修复执行器签名：async (symbol, interval, start_ts, end_ts) -> bool
-Fetcher = Callable[[str, str, int, int], Awaitable[bool]]
+# 缺口修复执行器签名：async (symbol, market, interval, start_ts, end_ts) -> bool
+# 旧版 4 参数执行器仍兼容（只服务 futures）。
+Fetcher = Callable[..., Awaitable[bool]]
+Verifier = Callable[..., Awaitable[int]]
+
+
+def _accepts_market(fn) -> bool:
+    """判断可调用对象是否接受第 2 个参数 market（5 参数签名）。"""
+    try:
+        params = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind == p.VAR_POSITIONAL for p in params):
+        return True
+    positional = [p for p in params
+                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    return len(positional) >= 5
 
 
 class KlineRepairQueue:
@@ -39,16 +55,21 @@ class KlineRepairQueue:
         self.poll_interval = poll_interval
         self._sleep = sleep or asyncio.sleep
         self._fetcher: Fetcher | None = None
-        self._verifier: Callable[[str, str, int, int], Awaitable[int]] | None = None
+        self._fetcher_market = False
+        self._verifier: Verifier | None = None
+        self._verifier_market = False
         self._task: asyncio.Task | None = None
         self._wake = asyncio.Event()
-        self.stats = {"completed": 0, "failed": 0, "skipped_banned": 0}
+        self.stats = {"completed": 0, "failed": 0, "skipped_banned": 0,
+                      "partial": 0, "queue_full": 0}
 
     def set_fetcher(self, fetcher: Fetcher) -> None:
         self._fetcher = fetcher
+        self._fetcher_market = _accepts_market(fetcher)
 
-    def set_verifier(self, verifier: Callable[[str, str, int, int], Awaitable[int]]) -> None:
+    def set_verifier(self, verifier: Verifier) -> None:
         self._verifier = verifier
+        self._verifier_market = _accepts_market(verifier)
 
     def wake(self) -> None:
         """新缺口入队/限频解除时唤醒 worker，避免等下一轮轮询。"""
@@ -56,11 +77,16 @@ class KlineRepairQueue:
 
     def enqueue(self, symbol: str, interval: str, start_ts: int, end_ts: int,
                 *, reason: str = "gap", priority: int = 0,
-                detail: str = "") -> bool:
+                detail: str = "", market: str = "futures") -> bool:
         added = self.db.enqueue_repair(symbol, interval, start_ts, end_ts, reason,
-                                       priority=priority, detail=detail)
+                                       priority=priority, detail=detail, market=market)
         if added:
             self.wake()
+        else:
+            # 入队失败可能是合并（正常）或容量背压；只在容量满时计数。
+            stats = self.db.repair_stats()
+            if stats["pending"] + stats["running"] >= self.db.max_repair_tasks:
+                self.stats["queue_full"] += 1
         return added
 
     async def start(self) -> None:
@@ -100,35 +126,77 @@ class KlineRepairQueue:
                         pass
                     continue
 
+                market = task.get("market") or "futures"
+                symbol = task["symbol"]
+                interval = task["interval"]
+                start_ts = task["start_ts"]
+                end_ts = task["end_ts"]
                 ok = False
                 detail = ""
                 if self._fetcher is None:
                     detail = "未注册修复执行器"
+                elif not self._fetcher_market and market != "futures":
+                    detail = f"执行器未支持 market={market}"
                 else:
                     try:
-                        ok = await self._fetcher(
-                            task["symbol"], task["interval"],
-                            task["start_ts"], task["end_ts"])
+                        if self._fetcher_market:
+                            ok = await self._fetcher(
+                                symbol, market, interval, start_ts, end_ts)
+                        else:
+                            ok = await self._fetcher(
+                                symbol, interval, start_ts, end_ts)
                     except Exception as exc:  # noqa: BLE001
                         detail = f"{type(exc).__name__}: {exc}"
 
+                # 绝不以“HTTP 成功”直接判 done：只要注册了 verifier，就必须
+                # 重新扫描实际落库区间。剩余为 0 才算完成。
                 remaining = 0
                 if ok and self._verifier is not None:
                     try:
-                        remaining = await self._verifier(
-                            task["symbol"], task["interval"],
-                            task["start_ts"], task["end_ts"])
+                        if self._verifier_market:
+                            remaining = await self._verifier(
+                                symbol, market, interval, start_ts, end_ts)
+                        else:
+                            remaining = await self._verifier(
+                                symbol, interval, start_ts, end_ts)
                     except Exception as exc:  # noqa: BLE001
                         remaining = 1
                         detail = f"复核失败: {type(exc).__name__}: {exc}"
                 if ok and remaining > 0:
+                    # 部分成功：把仍缺的连续区间拆成新任务，旧任务直接关闭，
+                    # 避免用同一个大窗口反复重拉已经成功的部分。
+                    try:
+                        gaps = await asyncio.to_thread(
+                            self.db.missing_ranges, symbol, interval,
+                            start_ts, end_ts, market)
+                    except Exception as exc:  # noqa: BLE001
+                        gaps = []
+                        detail = f"缺口拆分失败: {type(exc).__name__}: {exc}"
+                    enqueued = 0
+                    for gap_start, gap_end in gaps:
+                        if self.db.enqueue_repair(
+                            symbol, interval, gap_start, gap_end,
+                            f"partial:{task['reason']}", priority=task["priority"] + 1,
+                            detail=f"由任务 {task['id']} 拆分，原区间仍缺 {remaining} 根",
+                            market=market,
+                        ):
+                            enqueued += 1
+                    if enqueued:
+                        self.stats["partial"] += 1
+                        self.db.finish_repair(
+                            task["id"], ok=True,
+                            detail=f"部分成功：剩余 {remaining} 根拆分为 {enqueued} 个任务")
+                        log.info("缺口部分修复 %s %s [%s,%s]：剩余 %d 根已拆分 %d 段",
+                                 symbol, interval, start_ts, end_ts, remaining, enqueued)
+                        self.wake()
+                        continue
                     ok = False
-                    detail = detail or f"复核仍缺 {remaining} 根"
+                    detail = detail or f"复核仍缺 {remaining} 根，拆分入队未成功"
                 if ok:
                     self.stats["completed"] += 1
                     self.db.finish_repair(task["id"], ok=True)
-                    log.info("缺口修复完成并复核 %s %s [%s,%s]", task["symbol"], task["interval"],
-                             task["start_ts"], task["end_ts"])
+                    log.info("缺口修复完成并复核 %s %s [%s,%s]", symbol, interval,
+                             start_ts, end_ts)
                 elif task["attempts"] >= 7 and remaining > 0:
                     # 无数据/长期不可得区间：不永久重试；后续巡检可重新入队。
                     self.stats["failed"] += 1

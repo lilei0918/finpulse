@@ -52,3 +52,43 @@ async def test_gateway_refuses_requests_while_banned():
     with pytest.raises(BinanceRateLimitError):
         await gateway.get("https://fapi.binance.com/fapi/v1/klines", max_wait_s=0.01)
     assert client.calls == []
+
+
+@pytest.mark.asyncio
+async def test_priority_queue_runs_high_priority_first():
+    started: list[str] = []
+    release = asyncio.Event()
+
+    class SlowClient:
+        async def get(self, url, *, params=None, timeout=None):
+            started.append(url.rsplit("/", 1)[-1])
+            if url.endswith("/block"):
+                await release.wait()
+            return httpx.Response(200, json={}, request=httpx.Request("GET", url))
+
+    gateway = BinanceRequestGateway(SlowClient(), concurrency=1)
+    block = asyncio.create_task(gateway.get("https://fapi.binance.com/block"))
+    await asyncio.sleep(0.02)
+    low = asyncio.create_task(
+        gateway.get("https://fapi.binance.com/low", priority=5))
+    high = asyncio.create_task(
+        gateway.get("https://fapi.binance.com/high", priority=0))
+    await asyncio.sleep(0.02)
+    release.set()
+    await asyncio.gather(block, low, high)
+    assert started == ["block", "high", "low"]
+
+
+@pytest.mark.asyncio
+async def test_queue_capacity_rejects_instead_of_growing_unbounded():
+    gateway = BinanceRequestGateway(FakeClient(), concurrency=1)
+    gateway.max_queue = 1
+    # 不启动 worker，手工占满待处理队列，模拟下游持续拥塞。
+    gateway._queues["futures"] = asyncio.PriorityQueue()
+    gateway._workers["futures"] = []
+    dummy = asyncio.get_running_loop().create_future()
+    dummy.cancel()
+    gateway._queues["futures"].put_nowait(
+        (0, 0, dummy, "x", None, None, 1, 30.0))
+    with pytest.raises(BinanceRateLimitError):
+        await gateway.get("https://fapi.binance.com/second")

@@ -238,3 +238,99 @@ def test_done_repair_can_be_reenqueued_after_new_detection(tmp_path):
     # 同一窗口再次发现缺口：不得被 done 历史记录和唯一索引永久阻止。
     assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "integrity") is True
     assert store.repair_stats()["pending"] == 1
+
+
+def test_old_schema_migrates_to_market_without_data_loss(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+    CREATE TABLE bars (
+        symbol TEXT NOT NULL, interval TEXT NOT NULL, ts INTEGER NOT NULL,
+        o REAL, h REAL, l REAL, c REAL, v REAL, quote_volume REAL,
+        taker_buy_base REAL, taker_buy_quote REAL, trades INTEGER,
+        source TEXT NOT NULL, rank INTEGER NOT NULL DEFAULT 0,
+        closed INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+        PRIMARY KEY (symbol, interval, ts)
+    );
+    CREATE TABLE repair_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL,
+        interval TEXT NOT NULL, start_ts INTEGER NOT NULL, end_ts INTEGER NOT NULL,
+        reason TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+        next_ts REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL, detail TEXT NOT NULL DEFAULT ''
+    );
+    """)
+    conn.execute(
+        "INSERT INTO bars VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("BTCUSDT", "15m", BASE, 10.0, 11.0, 9.0, 10.5, 100.0,
+         1000.0, 4.0, 800.0, 5, "archive", 30, 1, 1),
+    )
+    conn.commit()
+    conn.close()
+
+    store = KlineStore(path=path)
+    rows = store.load_bars("BTCUSDT", "15m", market="futures")
+    assert BASE in rows
+    assert rows[BASE][4] == 10.5
+    assert store.bar_stats("BTCUSDT", "15m", market="spot")["bars"] == 0
+    store.close()
+
+
+def test_spot_and_futures_are_isolated_for_same_symbol_interval(tmp_path):
+    store = KlineStore(path=tmp_path / "kline.db")
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=100.0)],
+                     source="archive", market="futures")
+    store.stage_bars("BTCUSDT", "15m", [bar(BASE, close=200.0)],
+                     source="rest", market="spot")
+    store.flush()
+    futures = store.load_bars("BTCUSDT", "15m", market="futures")
+    spot = store.load_bars("BTCUSDT", "15m", market="spot")
+    assert futures[BASE][4] == 100.0
+    assert spot[BASE][4] == 200.0
+    assert store.bar_stats("BTCUSDT", "15m", market="futures")["bars"] == 1
+    assert store.bar_stats("BTCUSDT", "15m", market="spot")["bars"] == 1
+    stats = store.db_stats()
+    assert stats["bars_by_market"]["futures"] == 1
+    assert stats["bars_by_market"]["spot"] == 1
+    store.close()
+
+
+def test_repair_tasks_are_isolated_by_market(tmp_path):
+    store = KlineStore(path=tmp_path / "kline.db")
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + 5 * MIN,
+                                "gap", market="futures")
+    assert store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + 5 * MIN,
+                                "gap", market="spot")
+    assert len(store.pending_repairs(market="futures")) == 1
+    assert len(store.pending_repairs(market="spot")) == 1
+    task = store.next_repair()
+    assert task["market"] in {"futures", "spot"}
+    other = store.next_repair()
+    assert {task["market"], other["market"]} == {"futures", "spot"}
+    store.close()
+
+
+def test_retention_plan_never_deletes_without_confirmation(tmp_path):
+    store = KlineStore(path=tmp_path / "kline.db")
+    now = BASE + 400 * 86_400_000
+    old = now - 400 * 86_400_000
+    fresh = now - 86_400_000
+    store.stage_bars("BTCUSDT", "1m", [bar(old), bar(fresh)],
+                     source="archive", market="futures")
+    store.flush()
+    plan = store.retention_plan(keep_days={"1m": 30}, now_ms=now)
+    assert plan["applied"] is False
+    assert plan["would_delete"] == 1
+    assert len(store.load_bars("BTCUSDT", "1m")) == 2
+    # 未确认：即使调用 apply 也不删除。
+    again = store.apply_retention(keep_days={"1m": 30}, now_ms=now)
+    assert again["applied"] is False
+    assert len(store.load_bars("BTCUSDT", "1m")) == 2
+    applied = store.apply_retention(keep_days={"1m": 30}, now_ms=now, confirm=True)
+    assert applied["applied"] is True
+    assert applied["deleted"] == 1
+    assert sorted(store.load_bars("BTCUSDT", "1m")) == [fresh]
+    store.close()

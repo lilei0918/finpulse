@@ -21,9 +21,14 @@ ARCHIVE = "https://data.binance.vision/data/futures/um"
 # 币安 REST（同域合约接口）：归档日文件 T+1 延迟发布时按时间范围补齐缺口。
 # 全程币安数据源，不引入其他交易所。
 FAPI = "https://fapi.binance.com"
+# 现货公开 K 线（与合约分开 scope / 限制，绝不混用）。
+SPOT_VISION = "https://data-api.binance.vision"
 DAY = timedelta(days=1)
 # 进程内归档缓存：闲置 feed 退出后仍可复用，但总条目和单图历史都有上限。
 MAX_CACHE_ENTRIES = 64
+# 同时存在的 K 线 WS 订阅上限。超过时淘汰最久未使用的 feed，
+# 防止长时间切换标的/周期后订阅无限累积。
+MAX_ACTIVE_FEEDS = 32
 MAX_HISTORY_BARS = 20_000
 MISSING_RETRY_S = (60, 120, 300, 600)
 # 归档 404 后先用 REST 补齐的等待时间：归档常在 UTC 凌晨才发布，
@@ -150,6 +155,8 @@ class FuturesKlines:
         # 进程内复用：feed 因空闲回收后再次打开同一图不必重下全部分片。
         self.cache: OrderedDict[tuple[str, str], FeedCache] = OrderedDict()
         self.max_cache_entries = MAX_CACHE_ENTRIES
+        self.max_active_feeds = MAX_ACTIVE_FEEDS
+        self.feed_evictions = 0
         self.clock = time.monotonic
         self.downloads = asyncio.Semaphore(6)
         # 轻量诊断累计值：便于 T3/T7 区分下载等待、ZIP/CSV 解析和请求数。
@@ -252,7 +259,8 @@ class FuturesKlines:
         try:
             async with self.downloads:
                 if self.gateway is not None:
-                    response = await self.gateway.get(url, scope="archive", weight=1)
+                    response = await self.gateway.get(
+                        url, scope="archive", weight=1, raise_for_status=False)
                 else:
                     response = await self.client.get(url)
             self.stats["download_s"] += time.perf_counter() - t0
@@ -443,21 +451,29 @@ class FuturesKlines:
         return out
 
     async def fetch_repair_range(self, symbol: str, interval: str,
-                                 start_ts: int, end_ts: int) -> bool:
+                                 start_ts: int, end_ts: int,
+                                 market: str = "futures") -> bool:
         """缺口修复执行器：用币安 REST 按时间范围补齐，写回本地库与内存缓存。
 
-        全程币安数据；封禁期间直接失败，由队列退避后重试。
+        全程币安数据；Spot 与 Futures 使用不同 endpoint/scope，落库时写入
+        对应 market，避免两条序列互相覆盖。
         """
         if self.gateway is None and self.limiter is not None and not await self.limiter.wait_unavailable(max_wait_s=5.0):
             return False
+        is_spot = market == "spot"
         step = INTERVAL_MS.get(interval, 60_000)
         cursor = start_ts
         collected: list[list] = []
+        page_limit = 1000 if is_spot else 1500
+        base = SPOT_VISION if is_spot else self.fapi_base
+        path = "/api/v3/klines" if is_spot else "/fapi/v1/klines"
+        scope = "spot" if is_spot else "futures"
         # 单次修复最多拉 20 页，避免异常区间无限循环（30000 根 15m ≈ 7.8 个月）。
         for _ in range(20):
-            if cursor >= end_ts:
+            # end_ts 是闭区间：单根缺口 start == end 也要请求一次。
+            if cursor > end_ts:
                 break
-            chunk = min(1500, max(1, (end_ts - cursor) // step + 1))
+            chunk = min(page_limit, max(1, (end_ts - cursor) // step + 1))
             params = {
                 "symbol": symbol, "interval": interval,
                 "startTime": cursor, "endTime": end_ts,
@@ -466,15 +482,15 @@ class FuturesKlines:
             try:
                 if self.gateway is not None:
                     response = await self.gateway.get(
-                        f"{self.fapi_base}/fapi/v1/klines", params=params,
-                        scope="futures", timeout=15)
+                        f"{base}{path}", params=params,
+                        scope=scope, timeout=15)
                 else:
                     if self.limiter is not None:
                         await self.limiter.acquire()
                     else:
                         await asyncio.sleep(0)
                     response = await self.client.get(
-                        f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=15)
+                        f"{base}{path}", params=params, timeout=15)
                     if self.limiter is not None:
                         limited = self.limiter.observe_response(
                             response.status_code,
@@ -514,13 +530,15 @@ class FuturesKlines:
         if self.db is not None:
             await asyncio.to_thread(
                 self.db.stage_bars, symbol, interval, collected,
-                source="rest", closed=None)
+                source="rest", closed=None, market=market)
             await asyncio.to_thread(self.db.flush)
-        cache = self.cache_for(symbol, interval)
-        cache.history.update({r[0]: r for r in collected})
+        # 内存缓存只服务合约归档 feed；Spot 仅持久化 + REST 尾部同步。
+        if not is_spot:
+            cache = self.cache_for(symbol, interval)
+            cache.history.update({r[0]: r for r in collected})
         self.stats["rest_filled"] += 1
-        log.info("缺口修复完成 %s %s [%s,%s]：%d 根",
-                 symbol, interval, start_ts, end_ts, len(collected))
+        log.info("缺口修复完成 %s %s %s [%s,%s]：%d 根",
+                 market, symbol, interval, start_ts, end_ts, len(collected))
         return True
 
     def detect_gaps(self, symbol: str, interval: str, *,
@@ -533,7 +551,7 @@ class FuturesKlines:
                                    priority=priority)
 
     def detect_gaps_in(self, symbol: str, interval: str, rows: list, *,
-                       priority: int = 0) -> int:
+                       priority: int = 0, market: str = "futures") -> int:
         """对给定 K 线集合做完整性检测，缺口入队。返回新增任务数。"""
         if self.repair is None or not rows:
             return 0
@@ -545,19 +563,23 @@ class FuturesKlines:
         added = 0
         for start, end in report.gaps:
             if self.repair.enqueue(symbol, interval, start, end - 1,
-                                   reason="integrity", priority=priority):
+                                   reason="integrity", priority=priority,
+                                   market=market):
                 added += 1
         return added
 
     async def missing_in_range(self, symbol: str, interval: str,
-                               start_ts: int, end_ts: int) -> int:
+                               start_ts: int, end_ts: int,
+                               market: str = "futures") -> int:
         """修复后复核：数据库 + 内存 live 中实际存在的周期边界。"""
         if self.db is None:
             return 0
         return await asyncio.to_thread(
-            self.db.missing_in_range, symbol, interval, start_ts, end_ts)
+            self.db.missing_in_range, symbol, interval, start_ts, end_ts,
+            market=market)
 
-    async def sync_tail(self, symbol: str, interval: str, count: int = 30) -> bool:
+    async def sync_tail(self, symbol: str, interval: str, count: int = 30,
+                        market: str = "futures") -> bool:
         """增量同步尾部：用币安 REST 拉最近 count 根并 upsert 到本地库。
 
         只补尾部窗口，不重拉完整历史——这是「历史读本地、增量同步」的落点。
@@ -565,18 +587,60 @@ class FuturesKlines:
         step = INTERVAL_MS.get(interval, 60_000)
         now = int(time.time() * 1000)
         return await self.fetch_repair_range(
-            symbol, interval, now - count * step, now)
+            symbol, interval, now - count * step, now, market=market)
 
     async def ensure_feed(self, symbol: str, interval: str) -> "ContractFeed":
-        """确保当前图表拥有专属 K 线 WS；同标的/周期共享同一 feed。"""
+        """确保当前图表拥有专属 K 线 WS；同标的/周期共享同一 feed。
+
+        同 key 复用（订阅共享）；新建前强制订阅上限，淘汰最久未用的 feed。
+        """
         key = (symbol, interval)
         feed = self.feeds.get(key)
         if feed is None:
+            await self._enforce_feed_cap()
             feed = self.feeds[key] = ContractFeed(self, symbol, interval)
             await feed.connection.start()
             feed.task = asyncio.create_task(feed.maintain())
         feed.last_use = time.monotonic()
         return feed
+
+    async def _enforce_feed_cap(self) -> None:
+        """订阅数量上限：淘汰最久未用 feed，避免长时间切换后无限累积。"""
+        while len(self.feeds) >= self.max_active_feeds:
+            key = min(self.feeds, key=lambda k: self.feeds[k].last_use)
+            await self.release_feed(key[0], key[1], force=True)
+
+    async def release_feed(self, symbol: str, interval: str, *,
+                           force: bool = False) -> bool:
+        """显式释放一个订阅（引用计数归零路径）。
+
+        `force=True` 用于容量淘汰；普通调用只在 feed 已空闲时释放。
+        返回是否真正释放。观察中的图表由 maintain() 的 120s 空闲退出兜底。
+        """
+        key = (symbol, interval)
+        feed = self.feeds.get(key)
+        if feed is None:
+            return False
+        if not force and time.monotonic() - feed.last_use <= 120:
+            return False
+        self.feeds.pop(key, None)
+        self.feed_evictions += 1
+        task = feed.task
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        else:
+            await feed.connection.stop()
+        log.debug("释放 K 线订阅 %s %s（活跃 %d）", symbol, interval, len(self.feeds))
+        return True
+
+    def subscription_stats(self) -> dict:
+        return {
+            "active_feeds": len(self.feeds),
+            "max_feeds": self.max_active_feeds,
+            "evictions": self.feed_evictions,
+            "keys": [f"{s}|{i}" for (s, i) in list(self.feeds)[:64]],
+        }
 
     async def bars(self, symbol, interval, limit):
         feed = await self.ensure_feed(symbol, interval)
@@ -584,10 +648,18 @@ class FuturesKlines:
         return feed.bars(limit), bool(feed.live) and feed.connection.state.connected
 
     async def on_kline_update(self, symbol: str, interval: str, row: list,
-                              closed: bool) -> None:
-        """把实时 K 线广播给前端；不等待 SQLite/健康轮询。"""
+                              closed: bool, exchange_ts: int = 0,
+                              recv_ts: int = 0) -> None:
+        """把实时 K 线广播给前端；不等待 SQLite/健康轮询。
+
+        同时携带分段延迟时间戳：
+        - exchange_ts：币安事件时间（交易所侧）
+        - recv_ts：本地 WS 收到时间
+        - broadcast_ts：后端广播时间
+        """
         if self.publish is None:
             return
+        now_ms = int(time.time() * 1000)
         try:
             await self.publish({
                 "type": "kline",
@@ -595,7 +667,9 @@ class FuturesKlines:
                 "interval": interval,
                 "source": "binance",
                 "closed": bool(closed),
-                "recv_ts": int(time.time() * 1000),
+                "exchange_ts": int(exchange_ts or 0),
+                "recv_ts": int(recv_ts or now_ms),
+                "broadcast_ts": now_ms,
                 "bar": row,
             })
         except Exception as exc:  # noqa: BLE001 - 广播失败不影响行情
@@ -686,49 +760,69 @@ class ContractFeed:
 
     async def on_kline(self, event):
         k = event.get("k", {})
-        if event.get("s") == self.symbol and k.get("t") is not None:
-            t = int(k["t"])
-            # 保留币安 12 列：WS 事件包含成交额/主动成交量，不能只存 6 列。
-            row = [t]
-            for key in ("o", "h", "l", "c", "v"):
-                try:
-                    row.append(float(k[key]))
-                except (TypeError, ValueError, KeyError):
-                    row.append(None)
-            row.append(t + INTERVAL_MS.get(self.interval, 60_000) - 1)
-            for key in ("q", "n", "V", "Q"):
-                try:
-                    row.append(float(k[key]))
-                except (TypeError, ValueError, KeyError):
-                    row.append(None)
-            row.append(None)
-            self.live[t] = row
-            # 记录最后一根已确认收盘的 K 线，供断线回补计算缺失区间。
-            step = INTERVAL_MS.get(self.interval, 60_000)
-            if k.get("x"):
-                # 币安直接标记收盘：立即推进游标。
-                self.live_closed.add(t)
-                if self.last_closed_ts is None or t > self.last_closed_ts:
-                    self.last_closed_ts = t
-            else:
-                # 新根到达说明上一根已收盘。
-                for old_ts in list(self.live):
-                    if old_ts + step <= t:
-                        self.live_closed.add(old_ts)
-                        if self.last_closed_ts is None or old_ts > self.last_closed_ts:
-                            self.last_closed_ts = old_ts
-            owner_update = getattr(self.owner, "on_kline_update", None)
-            if owner_update is not None:
-                # 先推送实时图，不等待 DB staging/flush。
-                await owner_update(self.symbol, self.interval, row, bool(k.get("x", False)))
-            if self.db is not None:
-                self.db.stage_bars(self.symbol, self.interval, [row],
-                                   source="ws", closed=bool(k.get("x", False)))
-                # 达到 staging 阈值时异步批量落盘；正常定时 flush 仍然保留。
-                if self.db.staged_count >= self.db.stage_limit:
-                    asyncio.create_task(asyncio.to_thread(self.db.flush))
-            if len(self.live) > 5000:
-                del self.live[min(self.live)]
+        stream_interval = "1M" if self.interval == "1y" else self.interval
+        if event.get("s") != self.symbol or k.get("t") is None:
+            return
+        if k.get("i") not in (None, stream_interval):
+            return
+        t = int(k["t"])
+        exchange_ts = int(event.get("E") or k.get("T") or 0)
+        recv_ts = int(time.time() * 1000)
+        # 过期/乱序消息保护：迟到消息可以保留在内存中供完整性分析，
+        # 但绝不广播给图表、也不写回本地库，避免重连后的旧推送把图表回退。
+        stale = False
+        if self.last_closed_ts is not None:
+            if t < self.last_closed_ts:
+                stale = True
+            elif (t == self.last_closed_ts and t in self.live_closed
+                  and not k.get("x")):
+                stale = True
+        if stale:
+            log.debug("忽略过期 K 线广播/落库 %s %s ts=%s closed=%s",
+                      self.symbol, self.interval, t, self.last_closed_ts)
+        # 保留币安 12 列：WS 事件包含成交额/主动成交量，不能只存 6 列。
+        row = [t]
+        for key in ("o", "h", "l", "c", "v"):
+            try:
+                row.append(float(k[key]))
+            except (TypeError, ValueError, KeyError):
+                row.append(None)
+        row.append(t + INTERVAL_MS.get(self.interval, 60_000) - 1)
+        for key in ("q", "n", "V", "Q"):
+            try:
+                row.append(float(k[key]))
+            except (TypeError, ValueError, KeyError):
+                row.append(None)
+        row.append(None)
+        self.live[t] = row
+        # 记录最后一根已确认收盘的 K 线，供断线回补计算缺失区间。
+        step = INTERVAL_MS.get(self.interval, 60_000)
+        if k.get("x"):
+            # 币安直接标记收盘：立即推进游标。
+            self.live_closed.add(t)
+            if self.last_closed_ts is None or t > self.last_closed_ts:
+                self.last_closed_ts = t
+        else:
+            # 新根到达说明上一根已收盘。
+            for old_ts in list(self.live):
+                if old_ts + step <= t:
+                    self.live_closed.add(old_ts)
+                    if self.last_closed_ts is None or old_ts > self.last_closed_ts:
+                        self.last_closed_ts = old_ts
+        owner_update = getattr(self.owner, "on_kline_update", None)
+        if owner_update is not None and not stale:
+            # 先推送实时图，不等待 DB staging/flush。
+            await owner_update(
+                self.symbol, self.interval, row, bool(k.get("x", False)),
+                exchange_ts=exchange_ts, recv_ts=recv_ts)
+        if self.db is not None and not stale:
+            self.db.stage_bars(self.symbol, self.interval, [row],
+                               source="ws", closed=bool(k.get("x", False)))
+            # 达到 staging 阈值时异步批量落盘；正常定时 flush 仍然保留。
+            if self.db.staged_count >= self.db.stage_limit:
+                asyncio.create_task(asyncio.to_thread(self.db.flush))
+        if len(self.live) > 5000:
+            del self.live[min(self.live)]
 
     async def maintain(self):
         try:

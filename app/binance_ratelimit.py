@@ -35,7 +35,9 @@ _BAN_PATTERN = re.compile(r"banned until\s+(\d{10,})", re.IGNORECASE)
 class RateLimitState:
     ban_until_ms: int = 0
     weight_used: int = 0
+    weight_reserved: int = 0
     weight_limit: int = DEFAULT_WEIGHT_LIMIT
+    window_start: float = field(default_factory=time.time)
     last_status: int = 0
     retry_after_ms: int = 0
     requests: int = 0
@@ -47,7 +49,9 @@ class RateLimitState:
             "banned": self.ban_until_ms > int(time.time() * 1000),
             "ban_until": self.ban_until_ms or None,
             "weight_used": self.weight_used,
+            "weight_reserved": self.weight_reserved,
             "weight_limit": self.weight_limit,
+            "window_start": self.window_start,
             "retry_after_ms": self.retry_after_ms or None,
             "last_status": self.last_status,
             "requests": self.requests,
@@ -92,6 +96,40 @@ class BinanceRateLimit:
         self._unban.clear()
 
     # ------------------------------------------------------------ 请求入口
+    async def reserve(self, weight: int = 1, *, max_wait_s: float = 30.0) -> None:
+        """请求前原子预留预算；窗口按 60 秒滚动，不依赖响应头。"""
+        weight = max(1, int(weight))
+        waited = 0.0
+        while True:
+            now = self._clock()
+            if now - self.state.window_start >= 60.0:
+                self.state.window_start = now
+                self.state.weight_used = 0
+                # 已发出的请求仍可能返回；预留只清掉已经超窗的旧值。
+                self.state.weight_reserved = 0
+            if self.is_banned():
+                remaining = self.ban_remaining_s()
+                if waited >= max_wait_s:
+                    raise BinanceRateLimitError(
+                        f"币安封禁剩余 {remaining:.0f}s，超过等待上限 {max_wait_s:.0f}s")
+                step = min(max(0.2, remaining), max_wait_s - waited)
+                await self._sleep(step)
+                waited += step
+                continue
+            # 90% 安全余量，给共享出口 IP 上其他客户端留空间。
+            if self.state.weight_used + self.state.weight_reserved + weight <= int(self.state.weight_limit * 0.9):
+                self.state.weight_reserved += weight
+                return
+            wait = max(0.2, 60.0 - (now - self.state.window_start))
+            if waited + wait > max_wait_s:
+                raise BinanceRateLimitError(
+                    f"Binance 权重预算不足，等待 {wait:.0f}s 超过上限 {max_wait_s:.0f}s")
+            await self._sleep(wait)
+            waited += wait
+
+    def release(self, weight: int = 1) -> None:
+        self.state.weight_reserved = max(0, self.state.weight_reserved - max(1, int(weight)))
+
     async def acquire(self, weight: int = 1, *, max_wait_s: float = 30.0) -> None:
         """令牌入口：并发控制 + 封禁等待。
 
@@ -116,7 +154,7 @@ class BinanceRateLimit:
                 if raw is None:
                     continue
                 try:
-                    self.state.weight_used = int(raw)
+                    self.state.weight_used = max(self.state.weight_used, int(raw))
                 except (TypeError, ValueError):
                     pass
             retry_after = headers.get("Retry-After")
@@ -130,6 +168,11 @@ class BinanceRateLimit:
             return False
         self.state.limited += 1
         self.state.updated_at = self._clock()
+        if status == 451:
+            # 451 是区域/合规限制，不是权重封禁：不设置 ban_until，
+            # 调用方应改走归档/本地/其他可用通道，避免误冷却整个进程 60 秒。
+            log.warning("[binance-limit] HTTP 451 区域限制，不进入权重封禁")
+            return False
         match = _BAN_PATTERN.search(text or "")
         ban_until = int(match.group(1)) if match else 0
         # Retry-After 优先；币安正文的 banned until 为毫秒，Retry-After 为秒。

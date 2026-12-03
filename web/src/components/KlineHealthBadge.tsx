@@ -8,14 +8,16 @@ import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "../
  * 数据来源、WebSocket 状态、REST 状态、最后更新时间、缺失根数、完整率、待修复任务。
  * 数据不完整时明确标出，避免"看起来正常"的缺口被当成真实行情。
  */
-export function KlineHealthBadge({ symbol, interval }: { symbol: string; interval: string }) {
+export function KlineHealthBadge({ symbol, interval, market = "futures" }: {
+  symbol: string; interval: string; market?: "futures" | "spot";
+}) {
   const subscribe = useCallback(
-    (cb: () => void) => subscribeKlineHealth(symbol, interval, cb),
-    [symbol, interval],
+    (cb: () => void) => subscribeKlineHealth(symbol, interval, cb, market),
+    [symbol, interval, market],
   );
   const getSnapshot = useCallback(
-    () => getKlineHealthSnapshot(symbol, interval),
-    [symbol, interval],
+    () => getKlineHealthSnapshot(symbol, interval, market),
+    [symbol, interval, market],
   );
   const entry = useSyncExternalStore(subscribe, getSnapshot);
   const payload = entry.payload;

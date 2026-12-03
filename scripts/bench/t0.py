@@ -882,6 +882,17 @@ async def run_once(scenario: dict, run_index: int, seconds: int, warm: bool) -> 
         stable_end_epoch = time.time()
         stable_mock = await get_json(mock_base + "/__stats")
         bench = await get_json(backend_base + "/__bench")
+        # K 线分段延迟：交易所→本地、本地→广播、浏览器→Zustand、Zustand→渲染。
+        try:
+            stages = await browser.evaluate(
+                "window.__FINPULSE_KLINE_STAGES__ || {}")
+        except Exception:  # noqa: BLE001
+            stages = {}
+        result["kline_stages"] = {
+            name: summary([float(x) for x in values])
+            for name, values in (stages or {}).items()
+            if isinstance(values, list)
+        }
 
         stable_msgs = [m for m in ws_client.messages
                        if stable_start_epoch <= m["epoch"] <= stable_end_epoch]

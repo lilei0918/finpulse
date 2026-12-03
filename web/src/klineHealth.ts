@@ -24,8 +24,8 @@ const inflight = new Set<string>();
 let timer: number | null = null;
 let lastPollAt = 0;
 
-function keyOf(symbol: string, interval: string) {
-  return `${symbol}|${interval}`;
+function keyOf(symbol: string, interval: string, market = "futures") {
+  return `${symbol}|${interval}|${market}`;
 }
 
 function emit(key: string) {
@@ -43,11 +43,11 @@ function snapshotOf(key: string): Entry {
   return entry;
 }
 
-async function refresh(key: string, symbol: string, interval: string) {
+async function refresh(key: string, symbol: string, interval: string, market: string) {
   if (inflight.has(key)) return;
   inflight.add(key);
   try {
-    const payload = await fetchKlineHealth(symbol, interval);
+    const payload = await fetchKlineHealth(symbol, interval, market);
     cache.set(key, { payload, error: null, updatedAt: Date.now() });
   } catch (err) {
     const prev = snapshotOf(key);
@@ -66,14 +66,15 @@ function ensureTimer() {
     lastPollAt = now;
     for (const [key, set] of listeners.entries()) {
       if (set.size === 0) continue;
-      const [symbol, interval] = key.split("|");
-      void refresh(key, symbol, interval);
+      const [symbol, interval, market] = key.split("|");
+      void refresh(key, symbol, interval, market || "futures");
     }
   }, 5_000);
 }
 
-export function subscribeKlineHealth(symbol: string, interval: string, onChange: () => void): () => void {
-  const key = keyOf(symbol, interval);
+export function subscribeKlineHealth(symbol: string, interval: string, onChange: () => void,
+                                     market = "futures"): () => void {
+  const key = keyOf(symbol, interval, market);
   let set = listeners.get(key);
   if (!set) {
     set = new Set();
@@ -81,7 +82,7 @@ export function subscribeKlineHealth(symbol: string, interval: string, onChange:
   }
   set.add(onChange);
   ensureTimer();
-  void refresh(key, symbol, interval);
+  void refresh(key, symbol, interval, market);
   return () => {
     const current = listeners.get(key);
     if (!current) return;
@@ -90,8 +91,9 @@ export function subscribeKlineHealth(symbol: string, interval: string, onChange:
   };
 }
 
-export function getKlineHealthSnapshot(symbol: string, interval: string): Entry {
-  return snapshotOf(keyOf(symbol, interval));
+export function getKlineHealthSnapshot(symbol: string, interval: string,
+                                       market = "futures"): Entry {
+  return snapshotOf(keyOf(symbol, interval, market));
 }
 
 /** 从健康载荷里取出指定标的/周期的完整性条目。 */

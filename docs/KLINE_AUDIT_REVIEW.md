@@ -64,3 +64,22 @@
 - 线上低频只读：`/api/kline-health?symbol=BTCUSDT&interval=15m` → `quality=ok`，20003 根，missing 0
 
 结论修正：MergeBuffer、网关主要公共链路、修复队列竞态、staging 阈值和图表指标质量门控已真正接入生产。Spot 本地优先、请求前权重预算、修复后重查、真实故障注入仍未完成，不能宣称“全部 13 项生产闭环”。
+
+## 2026-12-03 最终收口（本轮）
+
+| 原遗留 | 当前状态 | 证据 |
+|---|---|---|
+| Spot 本地优先 | **WIRED / LIVE_VERIFIED** | `bars.market` + `/api/klines?spot=true` 本地命中；线上落库 5,000 根并自动修复单根缺口 |
+| 请求前权重预算 | **WIRED** | `reserve()/release()`，60s 窗口 + 90% 余量；响应头校正 used weight |
+| 严格优先级调度 | **WIRED** | 每 scope `PriorityQueue` + worker；高优先级先执行 |
+| 修复后重查实际缺口 | **WIRED** | verifier 实际扫描；部分成功拆分 `missing_ranges()` |
+| 空响应/队列满恢复 | **WIRED** | 空响应拆分重试；容量释放后可重新入队 |
+| Spot/Futures 隔离 | **WIRED** | 主键 `(symbol, market, interval, ts)`；旧库迁移保留 126,747 根 |
+| ZIP 404 → REST 回填 | **WIRED / INTEGRATION_VERIFIED** | 修复网关吞掉 404 的真实缺陷；本地 HTTP Mock 真实链路验证 |
+| WS 订阅累积 | **WIRED** | 共享 feed + 32 上限 LRU + 120s 空闲释放 + 过期消息不广播 |
+| 真实故障注入 | **FAULT_INJECTION_VERIFIED（本地 Mock 真实链路）** | `tests/test_kline_production_mock.py` |
+| 60 分钟 T7 | 已执行（后端真实自选负载） | `scripts/bench/t7_soak.py`、`docs/KLINE_PERFORMANCE_BENCHMARK.md` |
+| 真实 Win11 桌面 | **UNVERIFIED** | CI 只覆盖自动化启动/健康/前端/数据保留 |
+
+最新验证：`pytest -q` → **384 passed**；`tsc --noEmit`、`tsc -b && vite build` 通过；
+指标 TS 测试 23/23。

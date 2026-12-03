@@ -139,10 +139,11 @@ export function toCandles(rows: number[][]): Tick[] {
   return [];
 }
 
-export function fetchKlineHealth(symbol?: string, interval?: string) {
+export function fetchKlineHealth(symbol?: string, interval?: string, market = "futures") {
   const params = new URLSearchParams();
   if (symbol) params.set("symbol", symbol);
   if (interval) params.set("interval", interval);
+  params.set("market", market);
   return json<KlineHealthPayload>(`/api/kline-health?${params.toString()}`, { cache: "no-store" });
 }
 

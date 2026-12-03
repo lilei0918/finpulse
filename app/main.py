@@ -374,13 +374,44 @@ async def lifespan(app: FastAPI):
         repair=app.state.kline_repair,
         publish=manager.broadcast,
     )
-    app.state.kline_repair.set_fetcher(app.state.contract_klines.fetch_repair_range)
-    app.state.kline_repair.set_verifier(app.state.contract_klines.missing_in_range)
+    async def _repair_fetch(symbol: str, market: str, interval: str,
+                            start_ts: int, end_ts: int) -> bool:
+        return await app.state.contract_klines.fetch_repair_range(
+            symbol, interval, start_ts, end_ts, market=market)
+
+    async def _repair_verify(symbol: str, market: str, interval: str,
+                             start_ts: int, end_ts: int) -> int:
+        return await app.state.contract_klines.missing_in_range(
+            symbol, interval, start_ts, end_ts, market=market)
+
+    app.state.kline_repair.set_fetcher(_repair_fetch)
+    app.state.kline_repair.set_verifier(_repair_verify)
     app.state.contract_retry_at = 0
     app.state.kline_cache = KlineCache()
     await app.state.kline_repair.start()
     unban_task = asyncio.create_task(
         app.state.binance_limiter.unban_watch(), name="binance-unban-watch")
+
+    async def kline_maintenance() -> None:
+        """周期 checkpoint + 存储告警；不删除任何历史。"""
+        while True:
+            await asyncio.sleep(1800)
+            db: KlineStore = app.state.kline_db
+            try:
+                await asyncio.to_thread(db.flush)
+                await asyncio.to_thread(db.checkpoint)
+                stats = await asyncio.to_thread(db.db_stats)
+                if stats["disk_free_bytes"] and stats["disk_free_bytes"] < 1_073_741_824:
+                    log.warning("K 线库所在磁盘剩余空间不足 1GB: %d bytes",
+                                stats["disk_free_bytes"])
+                if stats["wal_bytes"] > 256 * 1024 * 1024:
+                    log.warning("K 线 WAL 超过 256MB: %d bytes", stats["wal_bytes"])
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.warning("K 线存储维护失败: %s", exc)
+
+    kline_task = asyncio.create_task(kline_maintenance(), name="kline-maintenance")
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
     app.state.started_at = time.time()
@@ -507,10 +538,13 @@ async def lifespan(app: FastAPI):
         paper_task.cancel()
         news_task.cancel()
         unban_task.cancel()
+        kline_task.cancel()
         await asyncio.gather(task, coin_task, paper_task, news_task, unban_task,
-                             return_exceptions=True)
+                             kline_task, return_exceptions=True)
         if getattr(app.state, "kline_repair", None) is not None:
             await app.state.kline_repair.stop()
+        if getattr(app.state, "binance_gateway", None) is not None:
+            await app.state.binance_gateway.close()
         if getattr(app.state, "alert_engine", None) is not None:
             await app.state.alert_engine.stop()
         if getattr(app.state, "live_news", None) is not None:
@@ -701,19 +735,21 @@ def _aggregate_yearly(bars: list) -> list:
     return out
 
 
-async def _local_contract_bars(symbol: str, interval: str, limit: int) -> list:
+async def _local_bars(symbol: str, interval: str, limit: int,
+                      market: str = "futures") -> list:
     """从本地库读取最近的 K 线；覆盖不足或数据过旧时返回空列表。
 
-    只在币安合约标的（非现货）上启用：本地库的数据全部来自币安
-    官方通道（归档 / REST / WS），不涉及跨交易所口径问题。
+    `market` 严格隔离 Spot 与 Futures：两条序列即使 symbol/interval 相同，
+    也不能互相命中或覆盖。
     """
     db = getattr(app.state, "kline_db", None)
     if db is None:
         return []
     try:
-        rows = await asyncio.to_thread(db.load_recent, symbol, interval, limit)
+        rows = await asyncio.to_thread(
+            db.load_recent, symbol, interval, limit, market=market)
     except Exception as exc:  # noqa: BLE001 - 本地库异常不应影响取数
-        log.debug("读取本地 K 线失败 %s %s: %s", symbol, interval, exc)
+        log.debug("读取本地 K 线失败 %s %s %s: %s", market, symbol, interval, exc)
         return []
     if not rows or len(rows) < limit:
         return []
@@ -727,16 +763,18 @@ async def _local_contract_bars(symbol: str, interval: str, limit: int) -> list:
     return [rows[ts] for ts in sorted(rows)]
 
 
-def _schedule_local_sync(symbol: str, interval: str, rows: list) -> None:
+def _schedule_local_sync(symbol: str, interval: str, rows: list,
+                         market: str = "futures") -> None:
     """本地优先命中后：后台增量同步尾部 + 对本地数据做缺口检测入队。
 
-    不阻塞响应；按 (symbol, interval) 节流，避免前端高频轮询把币安请求权重打满。
+    不阻塞响应；按 (market, symbol, interval) 节流，避免前端高频轮询
+    把币安请求权重打满。
     """
     engine: FuturesKlines | None = getattr(app.state, "contract_klines", None)
     if engine is None:
         return
-    engine.detect_gaps_in(symbol, interval, rows, priority=1)
-    key = f"{symbol}|{interval}"
+    engine.detect_gaps_in(symbol, interval, rows, priority=1, market=market)
+    key = f"{market}|{symbol}|{interval}"
     pending = getattr(app.state, "kline_sync_tasks", None)
     if pending is None:
         pending = app.state.kline_sync_tasks = {}
@@ -753,9 +791,9 @@ def _schedule_local_sync(symbol: str, interval: str, rows: list) -> None:
 
     async def sync() -> None:
         try:
-            await engine.sync_tail(symbol, interval, count=30)
+            await engine.sync_tail(symbol, interval, count=30, market=market)
         except Exception as exc:  # noqa: BLE001 - 同步失败不影响已有本地数据
-            log.debug("本地 K 线增量同步失败 %s %s: %s", symbol, interval, exc)
+            log.debug("本地 K 线增量同步失败 %s %s %s: %s", market, symbol, interval, exc)
 
     task = asyncio.create_task(sync(), name=f"kline-sync-{symbol}-{interval}")
     pending[key] = task
@@ -811,7 +849,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     # 避免每次前端请求都重拉完整历史（省币安请求权重，也降低限频概率）。
     # 尾部由后台增量同步补齐，本地数据过期时自然回落到上游路径。
     if contract_eligible:
-        local_rows = await _local_contract_bars(symbol, interval, limit)
+        local_rows = await _local_bars(symbol, interval, limit, market="futures")
         if local_rows:
             # 本地历史立即返回，同时启动专属币安 K 线 WS；后续增量走 WS 广播，
             # 不再等待 20 秒 REST 尾部同步。
@@ -819,8 +857,16 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
                 await app.state.contract_klines.ensure_feed(symbol, interval)
             except Exception as exc:  # noqa: BLE001
                 log.debug("启动 K 线 WS 失败 %s %s: %s", symbol, interval, exc)
-            _schedule_local_sync(symbol, interval, local_rows)
+            _schedule_local_sync(symbol, interval, local_rows, market="futures")
             return _kline_response(local_rows, "binance-local", "local")
+
+    # Spot 也走本地优先：同一套 SQLite，但 market='spot' 与 Futures 严格隔离。
+    # Spot 使用 REST 尾部同步 + 缺口队列，不共享合约归档/WS。
+    if spot:
+        local_rows = await _local_bars(symbol, interval, limit, market="spot")
+        if local_rows:
+            _schedule_local_sync(symbol, interval, local_rows, market="spot")
+            return _kline_response(local_rows, "binance-spot-local", "local")
 
     async def contract_fallback():
         # 币安标的（含加密永续与 TradFi 永续）只用币安归档 + 本地库 + REST。
@@ -921,16 +967,18 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             bars = _aggregate_yearly(bars)
         source = "spot" if spot else "binance"
         cache.put(key, (now, bars, source))
-        if not spot:
-            # 落库：后续同标的请求可以走本地优先，不必重拉完整历史。
-            db = getattr(app.state, "kline_db", None)
-            if db is not None:
-                try:
-                    await asyncio.to_thread(db.stage_bars, symbol, interval, bars,
-                                            source="rest", closed=None)
-                    await asyncio.to_thread(db.flush)
-                except Exception as exc:  # noqa: BLE001 - 落库失败不影响返回
-                    log.debug("K 线落库失败 %s %s: %s", symbol, interval, exc)
+        # 落库：Spot 与 Futures 各自写对应 market，后续同标的请求走本地优先。
+        db = getattr(app.state, "kline_db", None)
+        if db is not None:
+            try:
+                await asyncio.to_thread(
+                    db.stage_bars, symbol, interval, bars,
+                    source="rest", closed=None,
+                    market="spot" if spot else "futures")
+                await asyncio.to_thread(db.flush)
+            except Exception as exc:  # noqa: BLE001 - 落库失败不影响返回
+                log.debug("K 线落库失败 %s %s %s: %s",
+                          "spot" if spot else "futures", symbol, interval, exc)
         if contract_eligible:
             try:
                 await app.state.contract_klines.ensure_feed(symbol, interval)
@@ -2138,10 +2186,12 @@ async def api_health():
 
 
 @app.get("/api/kline-health")
-async def api_kline_health(symbol: str | None = None, interval: str | None = None):
+async def api_kline_health(symbol: str | None = None, interval: str | None = None,
+                           market: str = "futures"):
     """K 线数据健康状态：来源、WS/REST、缺失数、完整率、待修复任务。
 
     新端点按 AGENTS.md 4.4 返回 quality / source / coverage_start。
+    `market` 严格区分 futures / spot 的历史与缺口。
     """
     limiter: BinanceRateLimit | None = getattr(app.state, "binance_limiter", None)
     repair: KlineRepairQueue | None = getattr(app.state, "kline_repair", None)
@@ -2153,7 +2203,7 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
     health_cache = getattr(app.state, "kline_health_cache", None)
     if health_cache is None:
         health_cache = app.state.kline_health_cache = {}
-    cache_key = (symbol, interval)
+    cache_key = (symbol, interval, market)
     cached = health_cache.get(cache_key)
     if cached is not None and time.monotonic() - cached[0] < 10.0:
         return JSONResponse(cached[1])
@@ -2162,58 +2212,112 @@ async def api_kline_health(symbol: str | None = None, interval: str | None = Non
     quotes_ws = True
     try:
         srcs = app.state.store.snapshot().get("sources") or {}
-        for name in ("binance_futures", "binance_us_perps", "binance_spot"):
+        names = (("binance_spot",) if market == "spot"
+                 else ("binance_futures", "binance_us_perps", "binance_spot"))
+        for name in names:
             st = srcs.get(name)
             if st is not None and not st.get("connected"):
                 quotes_ws = False
     except Exception:  # noqa: BLE001 - 健康面板不应因快照失败而报错
         quotes_ws = True
 
-    symbols = [symbol] if symbol else []
-    if not symbols and engine is not None:
-        symbols = [s for s, _ in list(engine.cache.keys())[:20]]
+    pairs: list[tuple[str, str]] = []
+    try:
+        known = await asyncio.to_thread(db.list_series, market, 80) if db is not None else []
+    except Exception:  # noqa: BLE001
+        known = []
+    if symbol:
+        if interval:
+            pairs = [(symbol, interval)]
+        else:
+            pairs = [(r["symbol"], r["interval"]) for r in known
+                     if r["symbol"] == symbol][:6]
+        if not pairs and engine is not None and market == "futures":
+            pairs = [(symbol, iv) for (s, iv) in list(engine.cache)
+                     if s == symbol][:6]
+    else:
+        pairs = [(r["symbol"], r["interval"]) for r in known][:20]
+        if not pairs and engine is not None and market == "futures":
+            pairs = [(s, iv) for (s, iv) in list(engine.cache)[:20]]
     items: list[dict] = []
-    for sym in symbols:
-        ivs = [interval] if interval else sorted({i for s, i in engine.cache if s == sym})[:6]
-        for iv in ivs:
-            cache = engine.cache.get((sym, iv)) if engine is not None else None
-            rows: dict[int, list] = {}
-            # 本地库是历史的权威副本（内存里可能只有尾部增量）。
-            if db is not None:
-                try:
-                    rows = await asyncio.to_thread(db.load_bars, sym, iv)
-                except Exception:  # noqa: BLE001
-                    rows = {}
-            if cache is not None:
-                rows.update(cache.history)
-            if not rows:
-                continue
-            report = analyze(sym, iv, list(rows.values()), check_trailing=True)
-            feed = engine.feeds.get((sym, iv)) if engine is not None else None
-            ws_state = feed.connection.state if feed is not None else None
-            items.append({
-                **report.to_dict(),
-                "quality": "ok" if report.complete else "partial",
-                "source": "binance",
-                "quotes_ws_connected": quotes_ws,
-                "ws_connected": bool(ws_state and ws_state.connected),
-                "ws_reconnects": int(ws_state.reconnects) if ws_state else 0,
-                "last_ws_msg_ts": ws_state.last_msg_ts if ws_state else None,
-                "reconnect_backfills": int(feed.reconnect_count) if feed else 0,
-            })
+    for sym, iv in pairs:
+        cache = (engine.cache.get((sym, iv))
+                 if engine is not None and market == "futures" else None)
+        rows: dict[int, list] = {}
+        # 本地库是历史的权威副本（内存里可能只有尾部增量）。
+        if db is not None:
+            try:
+                rows = await asyncio.to_thread(
+                    db.load_bars, sym, iv, market=market)
+            except Exception:  # noqa: BLE001
+                rows = {}
+        if cache is not None:
+            rows.update(cache.history)
+        if not rows:
+            continue
+        report = analyze(sym, iv, list(rows.values()), check_trailing=True)
+        feed = engine.feeds.get((sym, iv)) if engine is not None else None
+        ws_state = feed.connection.state if feed is not None else None
+        items.append({
+            **report.to_dict(),
+            "quality": "ok" if report.complete else "partial",
+            "source": "binance-spot" if market == "spot" else "binance",
+            "market": market,
+            "quotes_ws_connected": quotes_ws,
+            "ws_connected": bool(market == "futures" and ws_state and ws_state.connected),
+            "ws_reconnects": int(ws_state.reconnects) if market == "futures" and ws_state else 0,
+            "last_ws_msg_ts": ws_state.last_msg_ts if market == "futures" and ws_state else None,
+            "reconnect_backfills": int(feed.reconnect_count) if market == "futures" and feed else 0,
+        })
 
     payload = {
         "quality": "ok" if items and all(i["quality"] == "ok" for i in items) else "partial",
-        "source": "binance",
+        "source": "binance-spot" if market == "spot" else "binance",
+        "market": market,
         "coverage_start": min((i["coverage_start"] for i in items if i["coverage_start"]), default=None),
         "server_ts": int(time.time() * 1000),
         "items": items,
         "rest": limiter.snapshot() if limiter is not None else {},
         "repair": repair.health() if repair is not None else {},
-        "pending_tasks": db.pending_repairs(limit=20) if db is not None else [],
+        "pending_tasks": db.pending_repairs(limit=20, market=market) if db is not None else [],
+        "storage": db.db_stats() if db is not None else {},
+        "subscriptions": engine.subscription_stats() if engine is not None else {},
     }
     health_cache[cache_key] = (time.monotonic(), payload)
     return JSONResponse(payload)
+
+
+@app.get("/api/kline-storage")
+async def api_kline_storage():
+    """本地 K 线库占用、WAL、market 分布与保留策略预览（只读）。"""
+    db: KlineStore | None = getattr(app.state, "kline_db", None)
+    if db is None:
+        return JSONResponse({"error": "本地 K 线库未初始化"}, status_code=503)
+    return JSONResponse({
+        "storage": db.db_stats(),
+        "retention_plan": db.retention_plan(),
+        "note": "retention_plan 只是预览；删除必须显式 confirm。日线及以上周期永久保留。",
+    })
+
+
+@app.post("/api/kline-storage/retention")
+async def api_apply_kline_retention(payload: dict):
+    """执行分周期保留策略。
+
+    必须显式传入 `confirm="DELETE_OLD_KLINE"`；否则只返回预览，绝不删除。
+    """
+    db: KlineStore | None = getattr(app.state, "kline_db", None)
+    if db is None:
+        return JSONResponse({"error": "本地 K 线库未初始化"}, status_code=503)
+    if payload.get("confirm") != "DELETE_OLD_KLINE":
+        return JSONResponse({
+            "error": "需要 confirm=DELETE_OLD_KLINE 才会删除历史",
+            "retention_plan": db.retention_plan(),
+        }, status_code=400)
+    keep_days = payload.get("keep_days") or None
+    result = await asyncio.to_thread(
+        db.apply_retention, keep_days=keep_days, confirm=True)
+    return JSONResponse(result)
 
 
 @app.get("/healthz")

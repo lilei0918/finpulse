@@ -1,36 +1,101 @@
 # K 线故障注入报告（2026-12-03）
 
-## 已执行（Mock / 故障注入）
+## 结论
 
-`tests/test_kline_faults.py` 通过本地 `FaultClient`、假 ZIP、假 REST 和可控 WS 状态覆盖：
+状态：**FAULT_INJECTION_VERIFIED（本地 Mock + 真实生产调用链）**。
 
-- 3 秒 / 30 秒 / 5 分钟 / 1 小时断线
-- WS 跨 K 线收盘边界断线
-- ZIP 404
-- REST 429
-- REST 418
-- ZIP 404 + REST 418 + WS 断线组合
-- 限频解除后的自动执行（测试用可控时间/状态）
-- 进程重启恢复（同一 SQLite 文件重新打开）
-- 重复、乱序、迟到数据
-- 多标的并发
-- 前端缓存与数据库一致性
-- 修复后指标重新计算
+- 没有向真实 Binance IP 注入 418/429/451，避免封禁。
+- 本轮新增 `tests/test_kline_production_mock.py`，不是简单 FakeClient：
+  启动本地 `ThreadingHTTPServer`，通过真实 `httpx.AsyncClient` →
+  `BinanceRequestGateway` → `FuturesKlines` → `KlineRepairQueue` → SQLite
+  走完整生产链路。
+- 故障注入过程中发现并修复一个真实缺陷：网关自动 `raise_for_status()`
+  吞掉归档 404，导致 ZIP 404 后 REST 回填永远不会触发。
 
-另有 `tests/test_binance_gateway.py` 覆盖网关切分 scope、并发去重、封禁守卫；`tests/test_kline_db.py` 覆盖 running 任务不可变、容量背压、done 任务重新入队。
+## 1. 生产调用链 Mock 故障注入
 
-## 已执行（低风险线上只读）
+文件：`tests/test_kline_production_mock.py`
 
-- 启动真实后端，低频请求 `/api/health`、`/api/kline-health`、单标的 K 线
-- 连接 `/ws` 并观察到真实 Binance K 线 `type=kline` 广播（1m/15m）
-- 发送 25 秒页面运行样本，统计 `recv_ts → applyKline`：p95 24ms
+### 1.1 REST 429 → 空响应 → 部分数据 → 成功
 
-## 未执行 / 不可宣称
+脚本序列：`["429", "empty", "partial", "ok"]`
 
-- 没有向真实 Binance IP 注入 418/429/451，避免封禁
-- 没有通过真实生产调用链完成 3s/30s/5min/1h 断网；这些仍是 Mock
-- 没有完成 Spot/Futures 迁移故障注入
-- 没有完成 60 分钟长稳
-- 没有证明所有多标的并发与真实自选规模下的恢复时间
+| 阶段 | 注入 | 期望 | 结果 |
+|---|---|---|---|
+| 1 | HTTP 429 + `Retry-After: 0.02` | 修复失败并退避，不标记 done | 通过 |
+| 2 | HTTP 200 + `[]` | 复核仍缺，把剩余区间拆成新任务 | 通过 |
+| 3 | HTTP 200 但只返回一半 | `missing_ranges()` 拆分后半段继续修复 | 通过 |
+| 4 | HTTP 200 完整数据 | 复核 missing=0，任务 done | 通过 |
 
-因此状态为：**FAULT_INJECTION_VERIFIED（Mock）**，不是 **LIVE_VERIFIED**。
+验证点：
+
+- `queue.stats["failed"] >= 1`（429 首次失败）
+- `queue.stats["partial"] >= 1`（部分成功拆分）
+- 最终 `db.missing_in_range(...) == 0`
+- Mock 实际收到至少 3 次 REST 请求
+
+### 1.2 ZIP 404 → REST 回填
+
+`MockBinance` 对所有 `.zip` 返回 404，`FuturesKlines.history()` 使用真实
+网关读取归档，随后 `_fill_via_rest()` 通过网关请求 REST，数据写入 SQLite。
+
+断言：
+
+- `rows` 非空
+- `archive_calls >= 1`
+- `rest_calls >= 1`
+- `db.load_bars()` 能读到回填数据
+
+### 1.3 网关行为
+
+`tests/test_binance_gateway.py`：
+
+- scope 隔离（futures / spot / futures_data / archive）
+- 相同并发 GET 去重
+- 封禁期拒绝发请求
+- 优先级队列：高优先级先执行
+- 队列上限：满队列直接拒绝，不无限增长
+- `raise_for_status=False` 时保留原始 404
+
+`tests/test_binance_ratelimit.py`：
+
+- 418/429 进入封禁
+- 451 只记区域限制，不进入权重封禁
+- 请求前权重预留，超预算等待/拒绝
+- 响应头 `X-MBX-USED-WEIGHT(-1M)` 校正 used weight
+
+## 2. 修复队列故障
+
+`tests/test_kline_faults.py` 覆盖：
+
+- 独立失败重试与指数退避
+- 封禁期间暂停，解禁后自动继续
+- running 任务快照不可变，pending 合并
+- 进程重启恢复 pending/running
+- 单根缺口入队
+- 部分成功拆分剩余缺口直到 missing=0
+- 队列容量满时拒绝，容量释放后可重新入队
+- 修复完成后用 verifier 重新扫描实际区间
+
+## 3. WS 故障
+
+- 3 秒 / 30 秒 / 5 分钟 / 1 小时断线回补
+- 跨收盘边界断线
+- 重连后按 `last_closed_ts` 计算缺口
+- 迟到/乱序消息：保留内存供完整性分析，但不广播、不落库
+- 订阅上限：32 个活跃 feed，LRU 淘汰
+- 空闲 120 秒后 maintain 自动退出并释放连接
+
+## 4. 线上低频只读验证
+
+- `/api/health`、`/api/kline-health` 正常
+- BTCUSDT 15m 本地库 20,022 根，missing=0，quality=ok
+- Spot BTCUSDT 15m 落库 5,000 根，二次命中 `binance-spot-local`
+- 删除 1 根近期 Spot K 线后，自动生成 `spot/integrity` 修复任务并补回
+
+## 5. 未执行
+
+- 不主动触发真实 Binance 418/429/451
+- 不做真实长时间断网（拉网线/断路由）测试
+- 不验证真实多 IP / 共享出口 IP 的权重竞争
+- 不做真实磁盘写满测试（只实现了磁盘剩余空间告警）
