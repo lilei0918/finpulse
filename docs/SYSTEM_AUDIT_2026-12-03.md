@@ -244,3 +244,54 @@ GET /api/klines?symbol=600519&interval=1d&limit=5
 - 未做联网 CVE 核验；依赖结论仅基于版本清单。
 - 本轮**未修改** P0/P1 代码；P0-1 的数据重建涉及删除/重写本地库，应先备份并单独提交。
 - 运维启动次数包含开发期人工重启，不能全部视为崩溃。
+
+---
+
+## 8. 修复进度（2026-12-03 实施）
+
+### P0 — 全部完成
+
+| 项 | 提交 | 验收 |
+|---|---|---|
+| P0-1 1W/1M/1Y 周期聚合 + 本地库重建 | `af245e0` | 1w 相邻间隔仅 7 天；1M 28–31 天；1y 365/366 天；DB 备份 `kline.db.bak-rebuild-20261203-214121` |
+| P0-2 CVD `step()` 纯函数化 + same_bar taker | `3bbb9d2` | provisional/批量/末根修正三者一致；Python 7 + TS 7 用例 |
+| P0-3 股票/OKX 缺列改 `None` | `79db6ae` | 600519 第 7–11 列为 null；股票 CVD 全 null + `partial` |
+
+### P1 — 已完成
+
+| 项 | 提交/说明 |
+|---|---|
+| 指标配置按标的/周期重载、不覆盖已存配置 | `bfa0137` |
+| 绿涨红跌作用于 K 线；移除硬编码颜色 | `bfa0137` |
+| 图表指标层 provisional、缺口回补、WS 12 列 | `bfa0137` |
+| 视觉变更不再全量 warmup | `bfa0137`（仅变化指标重建） |
+| 指标缓存全历史摘要；`invalidate` 语义 | `32aad91` |
+| VWAP anchor/session 参数与 quality 语义 | `32aad91` |
+| 事件循环减负（feed 构造/合并/缺口分析/强平写） | `20b060a` |
+| 修复队列无进展收敛 | `20b060a`（两次退避后收敛） |
+| 1y 不再走原生 REST/WS | `af245e0` |
+| health 缓存限长、pending 查询移线程 | `20b060a` |
+| 前端超时/退避/隐藏页暂停 | `dcf11c5` |
+| API 400 契约、snapshot/events quality/source/coverage、现货推导 | `20b060a` |
+| 备份脚本 + CI 测试 + 结构化日志 | `d7a5bb5` |
+
+### W4 — 部分完成
+
+| 项 | 状态 |
+|---|---|
+| vendor 分包（charts/virtual/icons） | `dcf11c5`，主包 764KB→554KB |
+| `palette()`/Intl 缓存 | `bfa0137` |
+| OI 副图切周期空白 | `bfa0137` |
+| IndicatorPicker 改周期编辑态 | `7124732` |
+| 列表/Toast 键盘可达、Esc 关闭 | `7124732` |
+| 版本号统一 + `/healthz` version/build | `3823ee8` |
+
+### 仍未完成（下一轮）
+
+- 60 分钟低负载 soak 复跑（418 验收）。
+- 备份 timer 实际安装与一次恢复演练（脚本与 unit 已就绪，未安装）。
+- systemd 加固实际落地（`NoNewPrivileges`/`PrivateTmp`/`ProtectSystem`/`LimitNOFILE`）。
+- 弹窗焦点陷阱（仅做了 Esc）、字体子集裁剪（dist 11MB）、弹层 `React.lazy`。
+- WS snapshot 增量（当前 179KB/s/客户端）、跨进程暖缓存。
+- `Candle.from_binance_row` 对缺失 OHLCV 仍写 0；股票 volume 缺失时图表按 0 柱渲染。
+- 文档：`INDICATOR_FORMULAS` 已补 CVD/VWAP，SMC/CVD 其他章节仍需补齐。
