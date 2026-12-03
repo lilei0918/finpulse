@@ -51,19 +51,30 @@ jobs:
 
       - name: Build backend
         run: >
-          uv run pyinstaller tboard-backend.spec --noconfirm --clean
+          uv run pyinstaller finpulse-backend.spec --noconfirm --clean
           --distpath backend-dist --workpath build/pyinstaller
 
       - name: Verify backend executable
         shell: pwsh
         run: |
-          if (-not (Test-Path "backend-dist/tboard-backend/tboard-backend.exe")) {
-            throw "backend-dist/tboard-backend/tboard-backend.exe not found"
+          if (-not (Test-Path "backend-dist/finpulse-backend/finpulse-backend.exe")) {
+            throw "backend-dist/finpulse-backend/finpulse-backend.exe not found"
           }
 
       - name: Build NSIS installer
         working-directory: web
         run: pnpm exec electron-builder --win nsis
+
+      - name: Verify packaged backend resource
+        shell: pwsh
+        run: |
+          $backend = "release/win-unpacked/resources/backend/finpulse-backend.exe"
+          if (-not (Test-Path $backend)) {
+            throw "packaged backend resource not found: $backend"
+          }
+          if ((Get-Item $backend).Length -lt 1000000) {
+            throw "packaged backend looks empty: $backend"
+          }
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
