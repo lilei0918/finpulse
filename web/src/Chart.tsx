@@ -118,6 +118,9 @@ function candleTimeText(time: number, interval: string): string {
   return `${date} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+// 时间轴日期格式由图表设置控制；模块级变量对四张图统一生效。
+let tickDateFormat: "MM-DD" | "MM/DD" = "MM-DD";
+
 // 坐标轴/十字线用本地时间（lightweight-charts 默认按 UTC 显示）
 function localTickMark(time: Time, type: TickMarkType): string {
   if (typeof time !== "number") return String(time);
@@ -129,7 +132,9 @@ function localTickMark(time: Time, type: TickMarkType): string {
     case TickMarkType.Month:
       return `${d.getMonth() + 1}月`;
     case TickMarkType.DayOfMonth:
-      return `${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+      return tickDateFormat === "MM/DD"
+        ? `${p(d.getMonth() + 1)}/${p(d.getDate())}`
+        : `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
     case TickMarkType.Time:
       return `${p(d.getHours())}:${p(d.getMinutes())}`;
     case TickMarkType.TimeWithSeconds:
@@ -417,6 +422,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
   const followLatestRef = useRef(true);
   const theme = useApp((s) => s.theme);
   const chartPrefs = useChartPrefs();
+  const [extremes, setExtremes] = useState<{ high: number; low: number; highY: number | null; lowY: number | null } | null>(null);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
   const connected = useApp(s => s.connected);
@@ -879,6 +885,57 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
       .map((p) => `${p.side === "buy" ? "多" : "空"}${fmtQty(p.qty)} 均${fmtPrice(p.avg_price)}`)
       .join(" · ");
   }, [paperPositions, item.symbol]);
+  const refreshExtremes = useCallback(() => {
+    const chart = chartRef.current;
+    const series = candleRef.current;
+    const list = candleListRef.current;
+    if (!chartPrefs.highLow || !chart || !series || !list.length) {
+      setExtremes(null);
+      return;
+    }
+    const range = chart.timeScale().getVisibleLogicalRange();
+    if (!range) return;
+    const from = Math.max(0, Math.floor(range.from));
+    const to = Math.min(list.length - 1, Math.ceil(range.to));
+    if (to < from) {
+      setExtremes(null);
+      return;
+    }
+    let high = -Infinity;
+    let low = Infinity;
+    for (let index = from; index <= to; index += 1) {
+      const candle = list[index];
+      if (!candle) continue;
+      if (candle.high > high) high = candle.high;
+      if (candle.low < low) low = candle.low;
+    }
+    if (!Number.isFinite(high) || !Number.isFinite(low)) {
+      setExtremes(null);
+      return;
+    }
+    setExtremes({
+      high, low,
+      highY: series.priceToCoordinate(high),
+      lowY: series.priceToCoordinate(low),
+    });
+  }, [chartPrefs.highLow]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const handler = () => refreshExtremes();
+    chart.timeScale().subscribeVisibleLogicalRangeChange(handler);
+    refreshExtremes();
+    return () => chart.timeScale().unsubscribeVisibleLogicalRangeChange(handler);
+  }, [refreshExtremes, latest?.time, interval]);
+
+  useEffect(() => {
+    tickDateFormat = chartPrefs.dateFormat;
+    chartRef.current?.applyOptions({
+      timeScale: { tickMarkFormatter: localTickMark },
+    });
+  }, [chartPrefs.dateFormat]);
+
   const legendItems = useMemo(() => {
     const items: { id: string; label: string; value: number | null; color: string; digits: number }[] = [];
     for (const overlay of indicatorConfig.overlays) {
@@ -1168,6 +1225,16 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, height, mcap, onAlert,
               </span>
             ))}
           </div>
+        )}
+        {chartPrefs.highLow && extremes && (
+          <>
+            {extremes.highY != null && extremes.highY >= 0 && (
+              <span className="chart-extreme high" style={{ top: extremes.highY }}>{fmtPrice(extremes.high)}</span>
+            )}
+            {extremes.lowY != null && extremes.lowY >= 0 && (
+              <span className="chart-extreme low" style={{ top: extremes.lowY }}>{fmtPrice(extremes.low)}</span>
+            )}
+          </>
         )}
         {shown && hovered && (
           <div className="chart-ohlc" title="光标所在 K 线">

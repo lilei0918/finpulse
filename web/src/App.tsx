@@ -1322,6 +1322,14 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
             <button className={chartPrefs.rangePresets ? "on" : ""} onClick={() => setChartPrefs({ rangePresets: true })}>显示</button>
             <button className={!chartPrefs.rangePresets ? "on" : ""} onClick={() => setChartPrefs({ rangePresets: false })}>隐藏</button>
           </div></div>
+          <div className="setting-row"><span>区间高低点</span><div className="seg">
+            <button className={chartPrefs.highLow ? "on" : ""} onClick={() => setChartPrefs({ highLow: true })}>显示</button>
+            <button className={!chartPrefs.highLow ? "on" : ""} onClick={() => setChartPrefs({ highLow: false })}>隐藏</button>
+          </div></div>
+          <div className="setting-row"><span>日期格式</span><div className="seg">
+            <button className={chartPrefs.dateFormat === "MM-DD" ? "on" : ""} onClick={() => setChartPrefs({ dateFormat: "MM-DD" })}>09-29</button>
+            <button className={chartPrefs.dateFormat === "MM/DD" ? "on" : ""} onClick={() => setChartPrefs({ dateFormat: "MM/DD" })}>09/29</button>
+          </div></div>
           <div className="setting-row"><span>默认 K 线</span><b className="mono">15m · 无 MA</b></div>
           <div className="setting-note">默认 TradingView 主题；Hyperliquid 与 Light 均保留。涨跌颜色与连接/警告状态颜色相互独立。备注统一使用已打包的 LXGW WenKai。</div>
         </div>

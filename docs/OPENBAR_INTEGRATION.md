@@ -120,3 +120,23 @@ Pine Script **不建议**整合：FinPulse 的公式唯一来源是 `docs/INDICA
 ---
 
 参考：[OpenBar README（功能/截图/快捷键）](https://github.com/margbug01/OpenBar)
+
+---
+
+## 6. 实施进度（2026-12-04）
+
+P0 中除 **PNG 截图** 与 **全局 UI 缩放快捷键**（用户明确不导入）外，已全部落地：
+
+| 项 | 状态 | 文件 |
+|---|---|---|
+| 图上内联指标图例 | ✅ | `web/src/Chart.tsx`、`styles.css` |
+| 底部区间预设 1D/5D/1M/3M/6M/YTD/1Y/全部 | ✅ | `Chart.tsx` `chart-ranges` |
+| 图表设置（图例/倒计时/区间/高低点/日期格式） | ✅ | `web/src/chartPrefs.ts`、`App.tsx` 设置弹层 |
+| K 线收盘倒计时 | ✅ | `Chart.tsx` `CloseCountdown` |
+| 周期补齐 30m/2h/6h/12h/3d（共 16 个） | ✅ | `Chart.tsx` `INTERVALS`、`prefs.ts` |
+| 5 色旗标 + 过滤 | ✅ | `web/src/flags.ts`、`FlagButton.tsx` |
+| 自选底部标的速览卡 | ✅ | `web/src/components/SymbolDetails.tsx` |
+| PNG 截图 | ⏭ 按用户要求跳过 | — |
+| UI 缩放快捷键 | ⏭ 按用户要求跳过 | — |
+
+提交：`3395ccd`（七项快赢）+ 本轮补充（高低点/日期格式）。静态门禁新增 `web/scripts/test-quick-wins.cjs`，共 4 条断言。

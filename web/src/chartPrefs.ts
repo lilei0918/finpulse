@@ -9,10 +9,14 @@ export interface ChartPrefs {
   countdown: boolean;
   /** 图表底部区间预设 */
   rangePresets: boolean;
+  /** 可见区间高/低点标签 */
+  highLow: boolean;
+  /** 时间轴日期格式 */
+  dateFormat: "MM-DD" | "MM/DD";
 }
 
 const KEY = "finpulse_chart_prefs_v1";
-const DEFAULTS: ChartPrefs = { legend: true, countdown: true, rangePresets: true };
+const DEFAULTS: ChartPrefs = { legend: true, countdown: true, rangePresets: true, highLow: true, dateFormat: "MM-DD" };
 
 let current: ChartPrefs | null = null;
 const listeners = new Set<() => void>();
@@ -25,6 +29,8 @@ function ensure(): ChartPrefs {
     legend: raw.legend !== false,
     countdown: raw.countdown !== false,
     rangePresets: raw.rangePresets !== false,
+    highLow: raw.highLow !== false,
+    dateFormat: raw.dateFormat === "MM/DD" ? "MM/DD" : "MM-DD",
   };
   snapshot = current;
   return current;

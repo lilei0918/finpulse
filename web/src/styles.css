@@ -588,6 +588,10 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-legend span { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
 .chart-legend b { font-weight: 600; }
 .chart-legend em { font-style: normal; opacity: .92; }
+/* 可见区间高/低点：贴在价格轴左侧，随缩放更新。 */
+.chart-extreme { position: absolute; right: 70px; transform: translateY(-50%); z-index: 6; pointer-events: none; padding: 0 4px; border-radius: 3px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--muted); font: var(--text-2xs) var(--mono); line-height: 1.4; }
+.chart-extreme.high { color: var(--text-2); }
+
 /* 区间预设：图表底部独立一窄行，避免盖住成交量与时间轴。 */
 .chart-ranges { flex: none; height: 22px; display: flex; align-items: center; gap: 1px; padding: 0 7px; border-top: 1px solid var(--line); background: var(--panel-2); }
 .chart-ranges button { border: 0; background: transparent; color: var(--text-2); font: var(--text-xs) var(--mono); padding: 0 5px; line-height: 1.4; border-radius: 3px; }
