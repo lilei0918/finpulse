@@ -15,11 +15,23 @@ from .binance_ws import BinanceWSConnection, ConnState
 
 log = logging.getLogger(__name__)
 ARCHIVE = "https://data.binance.vision/data/futures/um"
+# 币安 REST（同域合约接口）：归档日文件 T+1 延迟发布时按时间范围补齐缺口。
+# 全程币安数据源，不引入其他交易所。
+FAPI = "https://fapi.binance.com"
 DAY = timedelta(days=1)
+INTERVAL_MS = {
+    "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000,
+    "30m": 1_800_000, "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000,
+    "6h": 21_600_000, "8h": 28_800_000, "12h": 43_200_000,
+    "1d": 86_400_000, "3d": 259_200_000, "1w": 604_800_000,
+}
 # 进程内归档缓存：闲置 feed 退出后仍可复用，但总条目和单图历史都有上限。
 MAX_CACHE_ENTRIES = 64
 MAX_HISTORY_BARS = 20_000
 MISSING_RETRY_S = (60, 120, 300, 600)
+# 归档 404 后先用 REST 补齐的等待时间：归档常在 UTC 凌晨才发布，
+# 首次命中 404 立即补，避免每天 00:00-04:00 整段缺口；后续按退避巡检。
+REST_FILL_INTERVAL_S = 300
 
 
 def period_start(timestamp: int, interval: str) -> int:
@@ -100,6 +112,10 @@ class FeedCache:
         self.loaded_parts: set[tuple[str, str, str]] = set()
         # 404 只代表“此刻还没发布”，保留有限重试，而不是永久跳过。
         self.missing: dict[tuple[str, str, str], tuple[int, float]] = {}
+        # 归档未发布期间，已用币安 REST 按时间范围补齐的分片 -> 下次补齐时间。
+        # 与 missing 分开：归档一旦发布仍会按 missing 的退避重新拉 ZIP，
+        # 但补齐数据不会在每次巡检时重复请求 REST。
+        self.rest_filled: dict[tuple[str, str, str], float] = {}
         self.history: dict[int, list] = {}
         self.last_used = time.monotonic()
 
@@ -123,11 +139,19 @@ class FeedCache:
         for part in list(self.missing):
             if part not in keep:
                 del self.missing[part]
+        for part in list(self.rest_filled):
+            if part not in keep:
+                del self.rest_filled[part]
 
 
 class FuturesKlines:
-    def __init__(self, client: httpx.AsyncClient):
+    def __init__(self, client: httpx.AsyncClient, fapi_base: str = FAPI,
+                 rest_fill: bool = False):
         self.client = client
+        self.fapi_base = fapi_base.rstrip("/")
+        # 归档 404 时是否用币安 REST 补齐：默认关闭，避免改动纯归档语义；
+        # 线上由 main.py 显式开启（全程币安数据源）。
+        self.rest_fill = rest_fill
         self.feeds = {}
         # 进程内复用：feed 因空闲回收后再次打开同一图不必重下全部分片。
         self.cache: OrderedDict[tuple[str, str], FeedCache] = OrderedDict()
@@ -136,7 +160,7 @@ class FuturesKlines:
         self.downloads = asyncio.Semaphore(6)
         # 轻量诊断累计值：便于 T3/T7 区分下载等待、ZIP/CSV 解析和请求数。
         self.stats = {"requests": 0, "download_s": 0.0, "parse_s": 0.0,
-                      "missing": 0, "errors": 0}
+                      "missing": 0, "errors": 0, "rest_filled": 0}
 
     def cache_for(self, symbol, interval) -> FeedCache:
         key = (symbol, interval)
@@ -285,6 +309,76 @@ class FuturesKlines:
                 missing.append(part)
         return rows, missing
 
+    async def _fill_via_rest(self, symbol, interval, part, cache: FeedCache,
+                             now: float) -> list:
+        """归档日文件未发布（404）时，用币安 REST 按时间范围补齐该天。
+
+        全程币安数据源：归档与 REST 都是 Binance USDⓈ-M 的同一批 K 线，
+        只是取数通道不同。归档 T+1 发布，UTC 00:00-04:00 常常还没生成昨天
+        的日文件；此时 REST 已有完整数据，用它补齐可消除整段缺口。
+
+        返回与归档 CSV 一致的 12 列行；被限频/无数据时返回空列表并保留
+        退避状态，下一轮巡检再试（归档真正发布后会自动切回 ZIP）。
+        """
+        source, frequency, stamp = part
+        if frequency != "daily":
+            return []
+        # 同一分片 5 分钟内不重复请求 REST，避免归档迟迟不发布时反复调用。
+        next_at = cache.rest_filled.get(part, 0.0)
+        if next_at > now:
+            return []
+        try:
+            day = date.fromisoformat(stamp)
+        except ValueError:
+            return []
+        start_ms = int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp() * 1000)
+        end_ms = start_ms + 86_400_000 - 1
+        step = INTERVAL_MS.get(interval, 60_000)
+        params = {
+            "symbol": symbol, "interval": interval,
+            "startTime": start_ms, "endTime": end_ms,
+            "limit": min(1500, 86_400_000 // step + 1),
+        }
+        self.stats["requests"] += 1
+        try:
+            response = await self.client.get(
+                f"{self.fapi_base}/fapi/v1/klines", params=params, timeout=10)
+            # 限频/封禁：保留缺失状态，等待原有退避机制重试，不记已补齐。
+            if response.status_code in (418, 429, 451):
+                log.debug("REST 补齐受限 %s %s: HTTP %s", symbol, stamp, response.status_code)
+                cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+                return []
+            response.raise_for_status()
+            data = response.json()
+        except (httpx.HTTPError, OSError, ValueError) as exc:
+            log.debug("REST 补齐失败 %s %s: %s", symbol, stamp, exc)
+            cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+            return []
+        rows: list = []
+        for item in data if isinstance(data, list) else []:
+            if not isinstance(item, list) or len(item) < 6:
+                continue
+            try:
+                row = [int(item[0])]
+                for value in item[1:12]:
+                    try:
+                        row.append(float(value))
+                    except (TypeError, ValueError):
+                        row.append(None)
+                while len(row) < 12:
+                    row.append(None)
+                rows.append(row)
+            except (TypeError, ValueError):
+                continue
+        if rows:
+            cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+            self.stats["rest_filled"] += 1
+            log.info("归档未发布，币安 REST 补齐 %s %s %s：%d 根",
+                     symbol, interval, stamp, len(rows))
+        else:
+            cache.rest_filled[part] = now + REST_FILL_INTERVAL_S
+        return rows
+
     async def history(self, symbol, interval, cache: FeedCache | None = None,
                       *, today: date | None = None):
         cache = cache if cache is not None else FeedCache()
@@ -306,6 +400,15 @@ class FuturesKlines:
             if expand:
                 more, _ = await self._load(symbol, expand, cache, now)
                 rows.extend(more)
+
+        # 归档日文件 404（T+1 尚未发布）时用币安 REST 按时间范围补齐。
+        # 只补 daily 分片：月包缺失已由上面的日文件展开处理。
+        daily_gaps = [p for p in missing if p[1] == "daily"] if self.rest_fill else []
+        if daily_gaps:
+            filled = await asyncio.gather(
+                *(self._fill_via_rest(symbol, interval, p, cache, now) for p in daily_gaps))
+            for part_rows in filled:
+                rows.extend(part_rows)
         return {r[0]: r for r in rows}
 
     async def bars(self, symbol, interval, limit):

@@ -346,7 +346,8 @@ async def lifespan(app: FastAPI):
     # 行情与 WebSocket 先就绪；资讯（1ms/EQN/归档/RSS）在后台初始化，
     # 不阻塞 /healthz 和第一个行情快照。
     app.state.http = httpx.AsyncClient(timeout=15)
-    app.state.contract_klines = FuturesKlines(app.state.http)
+    # 归档日文件 T+1 延迟发布时，用币安 REST 按时间范围补齐缺口（全程币安数据源）。
+    app.state.contract_klines = FuturesKlines(app.state.http, rest_fill=True)
     app.state.contract_retry_at = 0
     app.state.kline_cache = KlineCache()
     app.state.binance_ban_until = 0

@@ -309,3 +309,15 @@
 门禁（2026-12-03）：`.venv/bin/python -m pytest -q` → **273 passed**；`tsc --noEmit` 通过；`tsc -p tsconfig.indicator-tests.json` + `node --test scripts/indicator-tests.cjs` → **23/23**；`tsc -p tsconfig.search-tests.json` + `node --test scripts/test-search-logic.cjs` → **15/15**；`npm run test:static` → **57/57**；`tsc -b && vite build` 成功。
 
 **未验证项（需真机手工确认，不声称已通过）**：Electron 打包后 `Intl.Collator("zh-Hans-CN")` 的 ICU 行为、Windows 11 上 ⌘K 与系统菜单加速键冲突、`prefers-reduced-motion` 在 Electron 中的实际生效情况。
+
+## 合约 K 线缺口补齐（2026-12-03）
+
+**现象**：部分 tradfi 永续（NVDA/ANT/AAPL 等）的 15m K 线在 12-02 缺一整段（约 96 根）。
+
+**根因**：`data.binance.vision` 归档日文件 T+1 发布，UTC 00:00–04:00 昨天的日文件常未生成（12-02 全天 404，其余日期 200）。加密品种因走 OKX 兜底看似完整，tradfi 走归档+实时流就暴露缺口；实时流只补订阅后的 K 线，无法补历史。币安 REST 此刻有完整数据，但可能被 418/429/451 限频。
+
+**修复**（全程币安数据源，按用户要求未引入其他交易所）：`FuturesKlines` 新增 `rest_fill`（默认关闭，`main.py` 显式开启）。归档 daily 分片 404 时，用币安 fapi `/fapi/v1/klines` 按 `startTime`/`endTime` 补齐该天，行格式与归档 CSV 一致；独立的 5 分钟补齐窗口避免重复请求；限频时保留原退避机制；归档一旦发布仍按退避拉 ZIP，自动切回归档数据。`FuturesKlines` 构造新增 `fapi_base`（默认币安 fapi）与 `stats["rest_filled"]` 诊断计数。
+
+**验收**：新增 `tests/test_futures_rest_gapfill.py` 4 例（补齐范围、默认关闭、限频退避、补齐窗口）。全量 pytest **277 passed**；前端 `tsc --noEmit` 与 `test:static` 57/57 通过。重启后端后线上抽查 7 个合约（NVDA/ANT/AAPL/TSLA/MSFT/XAU/BTC）15m 500 根全部 `gaps=0`；指标接口 `/api/indicators/series` 同得 500 根。
+
+**说明**：REST 解禁时 `api_klines` 本就走币安 REST 主路径、数据完整；归档补齐针对「REST 限频 + 归档未发布」的最坏组合，单元覆盖，未在线上制造该组合复现。
