@@ -230,3 +230,50 @@
 - **历史修正**：`apply_correction(candles, index)` 全段重放并同步 `state`（CVD 无需 checkpoint）
 - **输出**：单序列
 - **版本**：2（2026-12-03：修复 provisional / 修正路径重复累计；`same_bar` 纳入 taker 字段）
+
+---
+
+## 11. Swing High / Swing Low
+
+- **参数**：`left=5`、`right=5`（均 >= 1）
+- **窗口**：最近 `left + right + 1` 根；候选点为窗口下标 `left` 的那一根。
+- **确认条件**：
+  - Swing High：`high[候选]` 严格大于窗口内其余所有 `high`（相等不算）；
+  - Swing Low：`low[候选]` 严格小于窗口内其余所有 `low`。
+- **防未来数据**：只有当候选点右侧 `right` 根都收盘后，才能确认；信号在确认当根输出，
+  不回溯到候选点。
+- **输出**：最近一次已确认的 swing 价格；未确认前为 `null`。
+- **版本**：1
+
+## 12. BOS（Break of Structure）
+
+- **参数**：`left=5`、`right=5`，与 Swing 共用状态。
+- **突破定义**：用**收盘价**判断，不用影线：
+  - `close > last_swing_high` → 向上突破（`event = +1`）；
+  - `close < last_swing_low` → 向下突破（`event = -1`）。
+- **BOS 判定**：`previous_trend == 0`（首次突破）或 `event == previous_trend`（顺势突破）。
+- **状态更新**：突破后对应的 swing 失效（置空），趋势方向更新；同一根只输出一次。
+- **输出**：`+1` / `-1`，其余 `null`。
+- **版本**：1
+
+## 13. CHoCH（Change of Character）
+
+- **参数 / 突破定义**：与 BOS 相同。
+- **CHoCH 判定**：`previous_trend != 0` 且 `event != previous_trend`（逆势突破）。
+- **输出**：`+1` / `-1`，其余 `null`；只在反转当根出现。
+- **版本**：1
+
+## 14. FVG（Fair Value Gap）
+
+- **构成**：第 `i-2`、`i-1`、`i` 三根；只在第 `i` 根收盘后成立。
+- **多头缺口**：`low[i] > high[i-2]`，缺口 `top = low[i]`、`bottom = high[i-2]`，
+  指标值 `= low[i] - high[i-2]`（正）。
+- **空头缺口**：`high[i] < low[i-2]`，缺口 `top = low[i-2]`、`bottom = high[i]`，
+  指标值 `= high[i] - low[i-2]`（负）。
+- **输出**：仅形成当根输出缺口大小，其余 `null`；不把后续填补写回历史。
+- **填补进度**：`fvg_events()` 用后续 K 线计算 `fill_ratio`（0~1）与 `filled`，
+  只用于事件/扫描，不改变指标序列。
+- **版本**：1
+
+> 以上结构类指标均要求输入按时间升序、只使用已收盘 K 线计算；未收盘末根只能派生
+> provisional 值，不得回填到更早的 bar。
