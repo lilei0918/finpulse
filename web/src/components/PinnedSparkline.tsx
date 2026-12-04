@@ -1,4 +1,4 @@
-import { buildSparkGeometry } from "../sparkline";
+import { buildSparkGeometry, lastSparkSegment, sparkChange } from "../sparkline";
 import { usePinnedSparkline } from "../sparklineStore";
 
 function timeLabel(ms: number): string {
@@ -17,9 +17,13 @@ export function PinnedSparkline({ symbolKey }: { symbolKey: string }) {
       >—</span>
     );
   }
-  const first = samples[0];
-  const last = samples[samples.length - 1];
-  const change = (last.price / first.price - 1) * 100;
+  const change = sparkChange(samples);
+  const segment = lastSparkSegment(samples);
+  if (change == null || segment.length < 2) {
+    return <span className="wl-spark wl-spark-empty" title="连续走势样本不足" aria-label="连续走势样本不足">—</span>;
+  }
+  const last = segment[segment.length - 1];
+  const first = segment[0];
   const title = `近 5 分钟 ${timeLabel(first.ts)} → ${timeLabel(last.ts)}，${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
   return (
     <span className={`wl-spark ${change >= 0 ? "up" : "down"}`} title={title} aria-label={title} tabIndex={0}>

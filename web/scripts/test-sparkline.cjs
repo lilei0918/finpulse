@@ -1,18 +1,20 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  appendSparkSample, buildSparkGeometry, SPARK_MAX_SAMPLES, SPARK_WINDOW_MS,
+  appendSparkSample, buildSparkGeometry, lastSparkSegment, pruneSparkSamples, sparkChange,
+  SPARK_MAX_SAMPLES, SPARK_WINDOW_MS,
 } = require("../.tmp-sparkline-tests/sparkline.js");
 
 const t0 = 1_700_000_000_000;
 
-test("行情时间去重、窗口淘汰与样本上限", () => {
+test("行情时间去重、窗口淘汰、样本上限与数组引用", () => {
   let samples = [];
   samples = appendSparkSample(samples, { ts: t0, price: 10, source: "s", recvAt: t0 }, t0);
   assert.equal(samples.length, 1);
   const same = appendSparkSample(samples, { ts: t0, price: 11, source: "s", recvAt: t0 }, t0);
-  assert.equal(same.length, 1);
-  assert.equal(same[0].price, 10);
+  assert.equal(same, samples, "重复行情时间不应改变数组引用");
+  const invalid = appendSparkSample(samples, { ts: t0 + 1, price: 0, source: "s", recvAt: t0 + 1 }, t0 + 1);
+  assert.equal(invalid, samples);
   const old = appendSparkSample([{ ts: t0, price: 10, source: "s", recvAt: t0 - SPARK_WINDOW_MS - 1 }], { ts: t0 + 1, price: 11, source: "s", recvAt: t0 }, t0);
   assert.equal(old.length, 1);
   let many = [];
@@ -20,9 +22,10 @@ test("行情时间去重、窗口淘汰与样本上限", () => {
     many = appendSparkSample(many, { ts: t0 + i * 1000, price: 10 + i, source: "s", recvAt: t0 }, t0 + i * 1000);
   }
   assert.equal(many.length, SPARK_MAX_SAMPLES);
+  assert.equal(pruneSparkSamples(many, t0 + 1), many, "未淘汰时保持引用");
 });
 
-test("单点不画线，恒价在中间，断线和换源分段", () => {
+test("单点不画线，恒价在中间，断线/换源分段", () => {
   assert.deepEqual(buildSparkGeometry([{ ts: t0, price: 10, source: "s", recvAt: t0 }]).segments, []);
   const flat = buildSparkGeometry([
     { ts: t0, price: 10, source: "s", recvAt: t0 },
@@ -37,10 +40,29 @@ test("单点不画线，恒价在中间，断线和换源分段", () => {
     { ts: t0 + 21_000, price: 13, source: "other", recvAt: t0 + 21_000 },
   ], 64, 18, 5000);
   assert.equal(gap.segments.length, 3);
+  const broken = buildSparkGeometry([
+    { ts: t0, price: 10, source: "s", recvAt: t0 },
+    { ts: t0 + 1000, price: 11, source: "s", recvAt: t0 + 1000 },
+    { ts: t0 + 2000, price: 12, source: "s", recvAt: t0 + 2000, break: true },
+    { ts: t0 + 3000, price: 13, source: "s", recvAt: t0 + 3000 },
+  ], 64, 18, 5000);
+  assert.equal(broken.segments.length, 2, "10 秒内断线重连也要靠 break 分段");
+});
+
+test("区间涨跌只取最后一个连续同源段", () => {
+  const samples = [
+    { ts: t0, price: 100, source: "binance", recvAt: t0 },
+    { ts: t0 + 1000, price: 110, source: "binance", recvAt: t0 + 1000 },
+    { ts: t0 + 2000, price: 1, source: "okx", recvAt: t0 + 2000, break: true },
+    { ts: t0 + 3000, price: 2, source: "okx", recvAt: t0 + 3000 },
+  ];
+  assert.equal(sparkChange(samples), 100);
+  assert.equal(lastSparkSegment(samples).length, 2);
+  assert.equal(sparkChange([samples[2]]), null);
 });
 
 test("缺报价不补零：无效样本不改变历史", () => {
   const history = [{ ts: t0, price: 10, source: "s", recvAt: t0 }];
-  assert.deepEqual(appendSparkSample(history, { ts: t0 + 1, price: 0, source: "s", recvAt: t0 + 1 }, t0 + 1), history);
-  assert.deepEqual(appendSparkSample(history, { ts: t0 + 1, price: Number.NaN, source: "s", recvAt: t0 + 1 }, t0 + 1), history);
+  assert.equal(appendSparkSample(history, { ts: t0 + 1, price: 0, source: "s", recvAt: t0 + 1 }, t0 + 1), history);
+  assert.equal(appendSparkSample(history, { ts: t0 + 1, price: Number.NaN, source: "s", recvAt: t0 + 1 }, t0 + 1), history);
 });

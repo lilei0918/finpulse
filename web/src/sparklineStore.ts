@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { useApp } from "./store";
 import {
-  appendSparkSample, SPARK_SAMPLE_MS, SPARK_WINDOW_MS,
+  appendSparkSample, pruneSparkSamples, SPARK_MAX_KEYS, SPARK_SAMPLE_MS,
   type SparkSample,
 } from "./sparkline";
 
 const histories = new Map<string, SparkSample[]>();
 const EMPTY: SparkSample[] = [];
 let pinnedKeys = new Set<string>();
+const breakPending = new Set<string>();
 let timer: number | undefined;
 let version = 0;
 const listeners = new Set<() => void>();
@@ -20,38 +21,53 @@ function emit() {
 function sample() {
   const state = useApp.getState();
   const now = Date.now();
-  const cutoff = now - SPARK_WINDOW_MS;
+  const healthy = state.connected && state.snapshotAt > 0;
   let changed = false;
   for (const key of pinnedKeys) {
     const previous = histories.get(key) ?? [];
-    const pruned = previous.filter((item) => item.recvAt >= cutoff);
-    let next = pruned;
+    let next = pruneSparkSamples(previous, now);
     const tick = state.ticks[key];
-    if (state.connected && state.snapshotAt > 0 && tick
-      && tick.price != null && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0
-      && tick.data_status === "live") {
-      const ts = Number(tick.ts_exchange || tick.ts_recv || 0);
-      if (ts > 0) {
-        next = appendSparkSample(pruned, {
-          ts,
-          price: Number(tick.price),
-          source: String(tick.source || ""),
-          recvAt: now,
-        }, now);
-      }
+    const quality = state.tickQuality[key];
+    const live = healthy && tick && tick.data_status === "live"
+      && tick.price != null && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0;
+    if (!live) {
+      // 断线/休市/缺报价：下一笔有效样本前插入断点，不能跨断线连线。
+      breakPending.add(key);
+      if (next !== previous) { histories.set(key, next); changed = true; }
+      continue;
     }
-    if (next.length !== previous.length || next !== previous) {
-      histories.set(key, next);
-      changed = true;
+    const ts = Number(quality?.ts_exchange || quality?.ts_recv || tick.ts_recv || 0);
+    if (!(ts > 0)) {
+      breakPending.add(key);
+      if (next !== previous) { histories.set(key, next); changed = true; }
+      continue;
     }
+    const last = next[next.length - 1];
+    if (last && ts <= last.ts) {
+      if (next !== previous) { histories.set(key, next); changed = true; }
+      continue;
+    }
+    const broken = breakPending.delete(key) || Boolean(last && last.source !== tick.source);
+    next = appendSparkSample(next, {
+      ts,
+      price: Number(tick.price),
+      source: String(tick.source || ""),
+      recvAt: now,
+      break: broken,
+    }, now);
+    if (next !== previous) { histories.set(key, next); changed = true; }
   }
   if (changed) emit();
 }
 
 export function setPinnedKeys(keys: Iterable<string>) {
-  const next = new Set(keys);
+  // 总采样键有上限，避免大量置顶时 histories 和行渲染无界增长。
+  const next = new Set([...keys].slice(0, SPARK_MAX_KEYS));
   for (const key of [...histories.keys()]) {
-    if (!next.has(key)) histories.delete(key);
+    if (!next.has(key)) {
+      histories.delete(key);
+      breakPending.delete(key);
+    }
   }
   for (const key of next) {
     if (!histories.has(key)) histories.set(key, []);

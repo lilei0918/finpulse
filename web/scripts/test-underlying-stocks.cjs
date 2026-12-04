@@ -135,7 +135,13 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(app, /PinnedSparkline/);
   assert.match(app, /setPinnedKeys/);
   assert.match(app, /quote-spark-line/);
-  assert.match(read("web/src/sparklineStore.ts"), /SPARK_MAX_SAMPLES|SPARK_SAMPLE_MS/);
+  const sparkStore = read("web/src/sparklineStore.ts");
+  assert.match(sparkStore, /SPARK_MAX_SAMPLES|SPARK_SAMPLE_MS/);
+  assert.match(sparkStore, /tickQuality/);
+  assert.match(sparkStore, /SPARK_MAX_KEYS|pruneSparkSamples/);
+  assert.match(read("web/src/sparkline.ts"), /break\?: boolean/);
+  assert.match(scanner, /attempts < 6/);
+  assert.match(scanner, /setTimeout\(load, 2_000\)/);
   assert.match(app, /watchKeys=\{watchKeys\}/);
   assert.match(app, /newsOpen/);
   assert.match(app, /隐藏资讯/);

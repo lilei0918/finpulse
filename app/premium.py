@@ -159,6 +159,30 @@ def _compose(item, tick, yahoo: str, currency: str, stock: float,
     index = _number(extra.get("index_price"))
     contract = raw_contract or mark
     contract_price_type = "last" if raw_contract is not None else ("mark" if mark is not None else None)
+    contract_time: int | None = None
+    contract_time_kind: str | None = None
+    contract_recv_time: int | None = None
+    if tick is not None:
+        try:
+            recv = int(getattr(tick, "ts_recv", None) or 0)
+            contract_recv_time = recv if recv > 0 else None
+        except (TypeError, ValueError):
+            contract_recv_time = None
+        if raw_contract is not None:
+            try:
+                exchange = int(getattr(tick, "ts_exchange", None) or 0)
+            except (TypeError, ValueError):
+                exchange = 0
+            if exchange > 0:
+                contract_time, contract_time_kind = exchange, "exchange"
+        else:
+            raw_mark_ts = extra.get("mark_ts")
+            try:
+                mark_ts = int(raw_mark_ts or 0)
+            except (TypeError, ValueError):
+                mark_ts = 0
+            if mark_ts > 0:
+                contract_time, contract_time_kind = mark_ts, "mark"
     if contract is None:
         return {"available": False, "reason": "no_contract_price", "symbol": item.symbol}
     if stock <= 0 or fx_rate <= 0:
@@ -182,16 +206,14 @@ def _compose(item, tick, yahoo: str, currency: str, stock: float,
     premium = (contract / stock_equiv - 1.0) * 100 if stock_equiv > 0 else None
     index_premium = (index / stock_equiv - 1.0) * 100 if index and stock_equiv > 0 else None
     basis = (contract / index - 1.0) * 100 if index and contract else None
-    contract_time: int | None = None
-    if tick is not None:
-        for candidate in (getattr(tick, "ts_exchange", None), getattr(tick, "ts_recv", None)):
-            try:
-                value = int(candidate or 0)
-            except (TypeError, ValueError):
-                value = 0
-            if value > 0:
-                contract_time = value
-                break
+    if price_mode == "local":
+        fx_direction = "none"
+    elif currency in DIRECT_FX:
+        fx_direction = "direct"
+    elif currency in INVERT_FX:
+        fx_direction = "invert"
+    else:
+        fx_direction = "none"
     return {
         "available": True,
         "key": item.key,
@@ -202,14 +224,18 @@ def _compose(item, tick, yahoo: str, currency: str, stock: float,
         "stock_price": stock,
         "fx_rate": fx_rate,
         "fx_pair": fx_pair,
+        "fx_direction": fx_direction,
         "usdt_usd": USDT_USD,
         "stock_usdt": stock_equiv,
         "contract_price": contract,
         "contract_price_type": contract_price_type,
         "contract_source": str(getattr(item, "source", "") or "binance_tradifi"),
         "contract_quote_time": contract_time,
+        "contract_time_kind": contract_time_kind,
+        "contract_recv_time": contract_recv_time,
         "stock_source": "Yahoo Finance",
         "stock_quote_time": stock_quote_time if isinstance(stock_quote_time, int) and stock_quote_time > 0 else None,
+        "stock_quote_time_kind": "yahoo_close" if isinstance(stock_quote_time, int) and stock_quote_time > 0 else None,
         "quote_time_unit": "ms",
         "mark_price": mark,
         "index_price": index,
@@ -237,9 +263,13 @@ async def premium_for(item, tick) -> dict[str, Any]:
     if contract is None:
         return {"available": False, "reason": "no_contract_price", "symbol": item.symbol}
 
+    local_priced = item.symbol.startswith("HK") and item.symbol[2:-4].isdigit()
     try:
         stock, currency, fetched_at, fetch_s = await _stock_quote(yahoo, fallback_currency)
-        fx_rate, fx_pair = await _fx_quote(currency)
+        if local_priced:
+            fx_rate, fx_pair = 1.0, ""
+        else:
+            fx_rate, fx_pair = await _fx_quote(currency)
     except Exception as exc:  # noqa: BLE001
         log.debug("Yahoo 正股行情失败 %s/%s: %s", item.symbol, yahoo, exc)
         return {

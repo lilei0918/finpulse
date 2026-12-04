@@ -48,14 +48,26 @@ function CellBases({ cell, product }: { cell: HeatCell; product: HeatProduct }) 
 function quoteTime(value: unknown): string {
   const ms = Number(value);
   if (!Number.isFinite(ms) || ms <= 0) return "时间未知";
-  return new Date(ms).toLocaleTimeString("zh-CN", { hour12: false });
+  return new Date(ms).toLocaleString("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  });
 }
 
 function sourcePrice(info: Record<string, any>, side: "stock" | "contract"): string {
   return side === "stock" ? "Yahoo Finance" : "Binance";
 }
 
-function PremiumCompareCard({ row, meta, marketSessions, onOpen }: {
+function stockMarket(info: Record<string, any>): "crypto" | "us" | "cn" | "hk" | "other" {
+  const currency = String(info.currency || "").toUpperCase();
+  const yahoo = String(info.yahoo || "").toUpperCase();
+  if (currency === "HKD" || yahoo.endsWith(".HK")) return "hk";
+  if (currency === "CNY" || yahoo.endsWith(".SS") || yahoo.endsWith(".SZ")) return "cn";
+  if (currency === "USD" || !currency) return "us";
+  return "other";
+}
+
+function PremiumCompareCard({ id, row, meta, marketSessions, onOpen }: {
+  id: string;
   row: PremiumRow;
   meta: any;
   marketSessions: any[] | null;
@@ -63,36 +75,53 @@ function PremiumCompareCard({ row, meta, marketSessions, onOpen }: {
 }) {
   const info = row.info || {};
   const item = meta?.items?.[row.key];
-  const bucket = item ? bucketOf(item) : "other";
+  const bucket = stockMarket(info);
+  const marketName = info.currency === "KRW" ? "韩国市场" : bucketLabel(bucket);
   const session = marketSessions?.find((entry) => entry.market === bucket)?.session;
   const stockTime = quoteTime(info.stock_quote_time);
   const contractTime = quoteTime(info.contract_quote_time);
-  const fetchedTime = quoteTime(info.fetched_at_ms);
+  const recvTime = quoteTime(info.contract_recv_time);
+  const fetchedTime = quoteTime(info.fetched_at_ms ?? Number(info.fetched_at) * 1000);
   const localPriced = info.price_mode === "local";
   const contractUnit = localPriced ? (info.currency || "HKD") : "USDT";
   const priceType = info.contract_price_type === "mark" ? "标记价" : "最新成交";
   const stockUnit = info.currency || "—";
+  const contractTimeLabel = info.contract_time_kind === "mark" ? "标记价时间 mark_ts"
+    : info.contract_time_kind === "exchange" ? "成交价时间"
+      : "时间未知";
+  const fxRate = Number(info.fx_rate);
+  const fxText = Number.isFinite(fxRate) ? fxRate.toFixed(4) : "—";
+  const fxLabel = info.fx_direction === "direct"
+    ? `1 USD = ${fxText} ${info.currency}`
+    : info.fx_direction === "invert"
+      ? `1 ${info.currency} = ${fxText} USD`
+      : "无需汇率";
+  const sessionLabel = session ? (SESSION_LABEL[session] || session) : "时段未知";
   return (
-    <div className="premium-compare" role="region" aria-label={`${row.symbol} 正股与永续对照`}>
+    <div id={id} className="premium-compare" role="region" aria-label={`${row.symbol} 正股与永续对照`}
+      onClick={(event) => event.stopPropagation()}>
       <div className="premium-side">
         <div className="premium-side-head"><b>正股</b><span>{sourcePrice(info, "stock")}</span></div>
         <strong className="premium-side-price">{fmtPrice(info.stock_price)} <i>{stockUnit}</i></strong>
-        <div className="premium-kv"><span>折算</span><b>{fmtPrice(info.stock_usdt)} USDT</b></div>
-        <div className="premium-kv"><span>报价时间</span><b>{stockTime}</b></div>
-        <div className="premium-kv"><span>市场时段</span><b>{bucketLabel(bucket)}{session ? ` · ${SESSION_LABEL[session] || session}` : ""}</b></div>
-        <div className="premium-kv"><span>计价</span><b>{localPriced ? "本地币直接报价" : "换算为 USDT"}</b></div>
+        {localPriced
+          ? <div className="premium-kv"><span>比较口径</span><b>同一 {stockUnit} 价格</b></div>
+          : <div className="premium-kv"><span>折算</span><b>{fmtPrice(info.stock_usdt)} USDT</b></div>}
+        {!localPriced && <div className="premium-kv"><span>汇率</span><b>{fxLabel}</b></div>}
+        <div className="premium-kv"><span>Yahoo 分钟线</span><b>{stockTime}</b></div>
+        <div className="premium-kv"><span>本机取数</span><b>{fetchedTime}</b></div>
+        <div className="premium-kv"><span>市场时段</span><b>{marketName} · {sessionLabel}</b></div>
       </div>
       <div className="premium-side">
         <div className="premium-side-head"><b>永续</b><span>{sourcePrice(info, "contract")}</span></div>
         <strong className="premium-side-price">{fmtPrice(info.contract_price)} <i>{contractUnit}</i></strong>
         <div className="premium-kv"><span>价格类型</span><b>{priceType}</b></div>
-        <div className="premium-kv"><span>报价时间</span><b>{contractTime}</b></div>
+        <div className="premium-kv"><span>{contractTimeLabel}</span><b>{contractTime}</b></div>
+        <div className="premium-kv"><span>接收时间</span><b>{recvTime}</b></div>
         <div className="premium-kv"><span>口径</span><b>{localPriced ? "港币直接计价" : "USDT 换算价"}</b></div>
-        <div className="premium-kv"><span>本机取数</span><b>{fetchedTime}</b></div>
       </div>
       <div className="premium-compare-foot">
         <span className={`premium-number ${(row.premium ?? 0) >= 0 ? "up" : "down"}`}>溢价 {fmtPct(row.premium)}</span>
-        <span className="dim">按 {info.yahoo || "Yahoo"} · 系统时间 {info.quote_time_unit === "ms" ? "毫秒" : "—"}</span>
+        <span className="dim">按 {info.yahoo || "Yahoo"} · {info.quote_time_unit === "ms" ? "毫秒" : "—"}</span>
         <button className="mini" onClick={onOpen}>打开当前图</button>
       </div>
     </div>
@@ -145,11 +174,14 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
   useEffect(() => {
     if (!open || tab !== "premium") return;
     let alive = true;
+    let timer: number | undefined;
+    let attempts = 0;
     setLoading(true);
     setPremium({});
     setExpandedPremium(null);
     setError("");
-    const timer = window.setTimeout(async () => {
+    const load = async () => {
+      attempts += 1;
       try {
         const r = await fetch("/api/premium-batch", {
           method: "POST",
@@ -158,19 +190,30 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
         });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const d = await r.json();
-        if (alive) { setPremium(d.items || {}); setError(""); }
+        if (!alive) return;
+        setPremium(d.items || {});
+        setError("");
+        const items = Object.values(d.items || {}) as Array<{ available?: boolean; reason?: string }>;
+        const warming = items.length === 0 || items.some((item) => item.reason === "warming");
+        if (warming && attempts < 6) {
+          timer = window.setTimeout(load, 2_000);
+        } else {
+          setLoading(false);
+        }
       } catch (e) {
-        if (alive) setError(String(e));
-      } finally {
-        if (alive) setLoading(false);
+        if (!alive) return;
+        setError(String(e));
+        if (attempts < 6) timer = window.setTimeout(load, 2_000);
+        else setLoading(false);
       }
-    }, 60);
-    return () => { alive = false; window.clearTimeout(timer); };
+    };
+    timer = window.setTimeout(load, 60);
+    return () => {
+      alive = false;
+      if (timer) window.clearTimeout(timer);
+    };
   }, [open, tab, tradfiKeys]);
 
-  useEffect(() => {
-    if (tab !== "premium") setExpandedPremium(null);
-  }, [tab]);
   const premiumRows = useMemo<PremiumRow[]>(() => {
     if (!meta) return [];
     const rows: PremiumRow[] = [];
@@ -362,14 +405,13 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
                     onClick={(event) => { event.stopPropagation(); setExpandedPremium(expandedPremium === r.key ? null : r.key); }}
                   >{expandedPremium === r.key ? "收起" : "对照"}</button>
                   {expandedPremium === r.key && (
-                    <div id={`premium-compare-${r.key}`} onClick={(event) => event.stopPropagation()}>
-                      <PremiumCompareCard
-                        row={r}
-                        meta={meta}
-                        marketSessions={marketSessions}
-                        onOpen={() => { onPick(r.key); onClose(); }}
-                      />
-                    </div>
+                    <PremiumCompareCard
+                      id={`premium-compare-${r.key}`}
+                      row={r}
+                      meta={meta}
+                      marketSessions={marketSessions}
+                      onOpen={() => { onPick(r.key); onClose(); }}
+                    />
                   )}
                 </div>
               ))}
