@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { ChartNoAxesCombined, Command, Focus, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -189,23 +189,43 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   const [errors, setErrors] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
-  const seq = useRef(0);
+  const [loading, setLoading] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
-    if (!q.trim()) { setItems([]); setOpen(false); return; }
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  useEffect(() => {
+    const query = q.trim();
+    if (!query || !open) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setItems([]);
+    setErrors([]);
     const timer = window.setTimeout(async () => {
-      const id = ++seq.current;
       try {
-        const data = await searchSymbols(q.trim());
-        if (id !== seq.current) return;
+        const data = await searchSymbols(query, controller.signal);
+        if (controller.signal.aborted) return;
         setItems((data.items || []).filter((it) => it.source !== "futu"));
         setErrors(data.errors || []);
-        setOpen(true);
-      } catch (e) {
-        setErrors([String(e)]);
+      } catch (error) {
+        if (!controller.signal.aborted) setErrors([String(error)]);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, 280);
-    return () => window.clearTimeout(timer);
-  }, [q]);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q, open]);
 
   const add = async (it: SearchItem) => {
     const pendingKey = it.key || `${it.source}:${it.symbol}`;
@@ -250,13 +270,24 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   };
 
   return (
-    <div className="search-wrap">
-      <Search size={13} className="search-icon" />
-      <input className="search" placeholder="搜索代码 / 名称（币安 + 腾讯美股/港股/A股）" value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => q && setOpen(true)} />
-      {q && <button className="search-clear" onClick={() => { setQ(""); setOpen(false); }}><X size={12} /></button>}
+    <div className="search-wrap" ref={wrap}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          input.current?.focus();
+          setOpen(false);
+        }
+      }}>
+      <Search size={14} className="search-icon" />
+      <input ref={input} className="search" aria-label="搜索标的并加入自选" title="可搜索币安及腾讯美股/港股/A股" placeholder="搜索代码或名称，加自选"
+        value={q} onChange={(event) => { setQ(event.target.value); setOpen(Boolean(event.target.value.trim())); }}
+        onFocus={() => { if (q.trim()) setOpen(true); }} onClick={() => { if (q.trim()) setOpen(true); }} />
+      {q && <button className="search-clear" aria-label="清空标的搜索" onClick={() => { input.current?.focus(); setQ(""); setOpen(false); }}><X size={13} /></button>}
       {open && (
-        <div className="search-pop">
-          {items.length === 0 && (
+        <div className="search-pop" aria-label="标的搜索结果">
+          {loading && <div className="pop-empty" role="status">正在搜索…</div>}
+          {!loading && items.length === 0 && (
             <EmptyState
               compact
               title={errors.length ? "搜索源暂时不可用" : "没有找到结果"}
@@ -277,7 +308,7 @@ function SearchBox({ onPick }: { onPick: () => void }) {
               )}
             </div>
           ))}
-          {errors.length > 0 && <div className="pop-empty">部分源不可用：{errors.join("，")}</div>}
+          {items.length > 0 && errors.length > 0 && <div className="pop-empty" role="status">部分源不可用：{errors.join("，")}</div>}
         </div>
       )}
     </div>
@@ -1605,6 +1636,7 @@ export default function App() {
       }
       // 面板打开时其余快捷键交给面板自己处理（↑↓ / ↵ / ⇧↵ / ⇥ / Esc）。
       if (paletteOpenRef.current) return;
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if (event.key === "/") {
@@ -2142,7 +2174,8 @@ export default function App() {
         setSettingsOpen(true);
         break;
       case "layout":
-        setSingleChart((value) => !value);
+        setSingleChart(!(singleChart || mode === "analysis"));
+        if (mode === "analysis") setMode("monitor");
         break;
       case "theme":
         useApp.getState().setTheme(useApp.getState().theme === "light" ? readLastDark() : "light");
@@ -2150,7 +2183,7 @@ export default function App() {
       default:
         break;
     }
-  }, [setSettingsOpen]);
+  }, [mode, singleChart, setSettingsOpen]);
 
   const cycleChartSlot = useCallback(() => {
     setActiveChart((index) => (index + 1) % 4);
@@ -2189,9 +2222,9 @@ export default function App() {
       <div className="page">
         <div className="toolbar">
           <div className="chart-controls">
-            <div className="workspace-mode seg" data-tip="监控：自由选择四图/单图；分析：单图 + 判读辅助">
-              <button className={mode === "monitor" ? "on" : ""} onClick={() => changeMode("monitor")}>监控</button>
-              <button className={mode === "analysis" ? "on" : ""} onClick={() => changeMode("analysis")}>分析</button>
+            <div role="group" aria-label="工作模式" className="workspace-mode seg" data-tip="监控：自由选择四图/单图；分析：单图 + 判读辅助">
+              <button aria-pressed={mode === "monitor"} className={mode === "monitor" ? "on" : ""} onClick={() => changeMode("monitor")}><PanelsTopLeft size={14} />监控</button>
+              <button aria-pressed={mode === "analysis"} className={mode === "analysis" ? "on" : ""} onClick={() => changeMode("analysis")}><ChartNoAxesCombined size={14} />分析</button>
             </div>
             <div
               className="toolbar-periods"
@@ -2208,12 +2241,13 @@ export default function App() {
                 >{INTERVAL_LABEL[iv] || iv}</button>
               ))}
             </div>
-            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）">专注</button>
+            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）"><Focus size={14} />专注</button>
           </div>
           <SpotTicker onOpen={openCard} motion={motion} />
           <div className="toolbar-right">
-            <input ref={filterRef} type="search" aria-label="过滤当前列表" className={query ? "filter-input has-query" : "filter-input"} placeholder="过滤当前列表" value={query} onChange={(e) => setQuery(e.target.value)} />
+
             <SearchBox onPick={() => setQuery("")} />
+            <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
             <button className="icon-btn" aria-label="扫描器：正股溢价 / 异动排行" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
             <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
@@ -2245,7 +2279,11 @@ export default function App() {
                     </div>
                   )}
                   {item == null ? (
-                    <EmptyState compact title="未加载标的" hint="点击右侧自选卡片，或按 1–4 选择目标图" />
+                    <div className="chart-placeholder">
+                      <EmptyState icon={<ChartNoAxesCombined size={25} />} title={meta ? "选择图表标的" : "正在加载行情目录"}
+                        hint={meta ? undefined : "目录就绪后可选择标的"}
+                        action={meta ? { label: "选择标的", onClick: () => { setActiveChart(idx); setPaletteOpen(true); } } : undefined} />
+                    </div>
                   ) : singleLayout && activeChart !== idx ? null : (
                     // 单图布局只挂载当前图：此前 3 张隐藏图仍在后台取 5000 根 K 线，
                     // 切一次周期会并发 4 份请求，既拖慢本次加载也占满后端。
@@ -2273,18 +2311,25 @@ export default function App() {
 
           <aside className="watch-side" style={{ "--watch-width": `${sidebarWidth}px`, "--news-height": `${newsHeight}px`, "--dock-height": `${dockHeight}px` } as React.CSSProperties}>
             <div className="watch-head">
-              <div className="watch-tabs">
+              <div className="watch-tabs" role="group" aria-label="行情列表">
                 {PRIMARY_TABS.map(([id, label]) => (
-                  <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>
+                  <button key={id} aria-pressed={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>
                 ))}
               </div>
-              <div className="slot-switch">
-                <b>{filtered.length}</b>
+              <div className="slot-switch" role="group" aria-label="目标图表">
                 <span>加载到</span>
                 {[0, 1, 2, 3].map((idx) => (
-                  <button key={idx} className={activeChart === idx ? "on" : ""} onClick={() => setActiveChart(idx)}>{idx + 1}</button>
+                  <button key={idx} aria-label={`加载到图表 ${idx + 1}`} aria-pressed={activeChart === idx} className={activeChart === idx ? "on" : ""} onClick={() => setActiveChart(idx)}>{idx + 1}</button>
                 ))}
               </div>
+            </div>
+            <div className="watch-filter">
+              <ListFilter size={14} aria-hidden="true" />
+              <input ref={filterRef} type="search" aria-label="过滤当前列表" placeholder="过滤当前列表" value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setQuery(""); } }} />
+              <span className="filter-count">{filtered.length} 个标的</span>
+              {query ? <button aria-label="清除列表过滤" onClick={() => { setQuery(""); filterRef.current?.focus(); }}><X size={13} /></button> : <kbd>/</kbd>}
             </div>
             {tab === "watch" && (
               <div className="watch-tools">

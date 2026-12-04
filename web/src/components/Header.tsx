@@ -37,18 +37,6 @@ const STATUS_LABEL: Record<StatusLevel, string> = {
   unknown: "连接中",
 };
 
-const MODE_CYCLE: Record<string, "auto" | "binance" | "okx"> = {
-  auto: "okx",
-  okx: "binance",
-  binance: "auto",
-};
-
-const MODE_HINT: Record<string, string> = {
-  auto: "自动（币安优先）",
-  okx: "手动固定 OKX",
-  binance: "手动固定币安",
-};
-
 /** 点击外部或 Esc 关闭浮层的通用钩子。 */
 function useDismiss(open: boolean, close: () => void, ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -87,14 +75,11 @@ function BrandMark() {
 }
 
 function ModeRow() {
-  const sources = useApp((s) => s.sources);
   const cryptoMode = useApp((s) => s.cryptoMode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mode = cryptoMode.mode;
-  const active = cryptoMode.active;
-  const next = MODE_CYCLE[mode];
-  const toggle = async () => {
+  const selectMode = async (next: string) => {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -105,28 +90,28 @@ function ModeRow() {
         body: JSON.stringify({ mode: next }),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const updated = await response.json();
+      useApp.setState((state) => ({ cryptoMode: { ...state.cryptoMode, ...updated } }));
     } catch (exc) {
       setError(String(exc));
     } finally {
       setBusy(false);
     }
   };
-  const okx = sources.okx;
-  const label = mode === "auto"
-    ? (active === "okx" ? "自动 · OKX 备用" : "自动 · 币安")
-    : mode === "okx" ? "手动 OKX" : "手动 币安";
   return (
-    <div className="status-mode">
-      <span className="status-mode-label">行情源</span>
-      <button
-        className={`status-mode-btn ${active === "okx" ? "okx" : ""} ${okx?.connected ? "on" : ""}`}
-        onClick={() => { void toggle(); }}
-        disabled={busy}
-        title={error || `${cryptoMode.reason || label}；点击切换为「${MODE_HINT[next]}」`}
-      >
-        {busy ? "切换中…" : label}<ChevronDown size={11} />
-      </button>
-    </div>
+    <>
+      <label className="status-mode">
+        <span className="status-mode-label">行情源</span>
+        <select className="status-mode-btn" value={mode} disabled={busy}
+          onChange={(event) => { void selectMode(event.target.value); }}>
+          <option value="auto">自动 · {cryptoMode.active === "okx" ? "OKX 备用" : "币安优先"}</option>
+          <option value="binance">固定币安</option>
+          <option value="okx">固定 OKX</option>
+        </select>
+      </label>
+      {busy && <div className="status-feedback" role="status">正在切换行情源…</div>}
+      {error && <div className="status-feedback" role="alert">切换失败 · {error}</div>}
+    </>
   );
 }
 
@@ -162,7 +147,7 @@ function StatusHub() {
         className={`status-hub-btn ${level}`}
         aria-expanded={open}
         aria-controls="status-hub-panel"
-        aria-label={`系统状态：${STATUS_LABEL[level]}，${online}/${core.length} 个行情源在线。展开详情`}
+        aria-label={`系统状态：${STATUS_LABEL[level]}，${online}/${core.length} 个行情源在线。${open ? "收起" : "展开"}详情`}
         onClick={() => setOpen((v) => !v)}
       >
         <i className="sh-dot" />
@@ -207,7 +192,7 @@ function StatusHub() {
             >
               <Server size={12} />
               <span>系统健康</span>
-              {errors > 0 ? <span className="sh-errors">{errors} 错误</span> : <span className="sh-ok">正常</span>}
+              {errors > 0 ? <span className="sh-errors">{errors} 错误</span> : <span className={healthPayload && !degraded ? "sh-ok" : ""}>{!healthPayload ? "待检查" : degraded ? "需检查" : "正常"}</span>}
             </button>
           </div>
         </div>

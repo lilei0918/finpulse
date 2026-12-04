@@ -75,9 +75,9 @@ export function saveWatchOrder(order: string[]) {
   });
 }
 
-export function searchSymbols(q: string) {
+export function searchSymbols(q: string, signal?: AbortSignal) {
   return json<{ q: string; items: SearchItem[]; errors: string[] }>(
-    `/api/search?q=${encodeURIComponent(q)}&limit=12`,
+    `/api/search?q=${encodeURIComponent(q)}&limit=12`, { signal },
   );
 }
 

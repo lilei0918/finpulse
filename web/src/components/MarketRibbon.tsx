@@ -22,6 +22,7 @@ function stateClass(session: SessionCode | null): string {
     case "regular":
     case "pre":
     case "post":
+    case "overnight":
       return "active";
     case "24x7":
       return "always";
@@ -131,16 +132,17 @@ export function MarketRibbon({ focus, onFocus }: {
     let up = 0;
     let down = 0;
     let flat = 0;
+    let missing = 0;
     for (const item of Object.values(meta.items)) {
       if (!item || item.hidden || item.source === "futu") continue;
       if (bucketOf(item) !== market) continue;
       const pct = state.ticks[item.key]?.change_pct;
-      if (pct == null || !Number.isFinite(Number(pct))) flat += 1;
+      if (pct == null || !Number.isFinite(Number(pct))) missing += 1;
       else if (Number(pct) > 0) up += 1;
       else if (Number(pct) < 0) down += 1;
       else flat += 1;
     }
-    return `${up} 涨 / ${down} 跌 / ${flat} 平`;
+    return `${up} 涨 / ${down} 跌 / ${flat} 平${missing ? ` / ${missing} 缺数据` : ""}`;
   };
 
   const hintFor = (market: RibbonMarket): string => {
