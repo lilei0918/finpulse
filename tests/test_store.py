@@ -45,6 +45,7 @@ def test_five_minute_change_from_backend_history(monkeypatch):
                            market="crypto", price=110.0))
     tick = store._ticks["BTCUSDT.PERP"]
     assert tick.extra["change_5m"] == pytest.approx(10.0)
+    assert tick.extra["change_5m_valid"] is True
     assert store.snapshot()["ticks"]["BTCUSDT.PERP"]["extra"]["change_5m"] == pytest.approx(10.0)
 
 
@@ -106,6 +107,7 @@ def test_five_minute_gap_and_metric_only_update(monkeypatch):
     store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
                            market="crypto", price=110.0))
     assert store._ticks[key].extra["change_5m"] == pytest.approx(10.0)
+    assert store._ticks[key].extra["change_5m_valid"] is True
 
     # 断流超过 6 分钟：旧样本已被淘汰，不产生新的 5m 值。
     # 与旧实现一致，上一笔有效值保留到下一次有效更新，不主动删除。
@@ -113,6 +115,25 @@ def test_five_minute_gap_and_metric_only_update(monkeypatch):
     store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT",
                            market="crypto", price=120.0))
     assert store._ticks[key].extra["change_5m"] == pytest.approx(10.0)
+    assert store._ticks[key].extra["change_5m_valid"] is False
+
+
+def test_five_minute_valid_flag_tracks_current_baseline(monkeypatch):
+    now = [7_000_000]
+    monkeypatch.setattr("app.store.now_ms", lambda: now[0])
+    store = SnapshotStore(make_config())
+    key = "BTCUSDT.PERP"
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT", market="crypto", price=100.0))
+    assert store._ticks[key].extra["change_5m_valid"] is False
+    now[0] += 300_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT", market="crypto", price=110.0))
+    assert store._ticks[key].extra["change_5m"] == pytest.approx(10.0)
+    assert store._ticks[key].extra["change_5m_valid"] is True
+    now[0] += 660_000
+    store.update_tick(Tick(key=key, source="binance_futures", symbol="BTCUSDT", market="crypto", price=120.0))
+    # 旧值保留给旧调用方，但本次没有五分钟基准，valid 必须变 false。
+    assert store._ticks[key].extra["change_5m"] == pytest.approx(10.0)
+    assert store._ticks[key].extra["change_5m_valid"] is False
 
 
 def test_remove_and_readd_keeps_five_minute_history(monkeypatch):

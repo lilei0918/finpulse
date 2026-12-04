@@ -1012,6 +1012,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 /* ---- 扫描器：行业热力图 ---- */
 .heatmap-wrap { padding: 10px 14px 14px; }
 .heatmap-meta { color: var(--dim); font-size: var(--text-xs); margin-bottom: 8px; }
+.heat-cache { margin-left: 8px; color: var(--amber); font-weight: 500; }
 .heatmap-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
@@ -1029,7 +1030,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 2px;
 }
 .heat-basis { display: flex; align-items: baseline; gap: 5px; width: 100%; min-width: 0; }
-.heat-basis i { flex: none; width: 32px; font-style: normal; color: var(--muted); font-size: var(--text-2xs); }
+.heat-basis i { flex: none; width: 48px; font-style: normal; color: var(--muted); font-size: var(--text-2xs); white-space: nowrap; }
 .heat-basis b { font: 600 var(--text-sm) var(--mono); }
 .heat-basis b.up { color: var(--up-red); }
 .heat-basis b.down { color: var(--down-green); }

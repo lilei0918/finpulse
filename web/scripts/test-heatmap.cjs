@@ -12,11 +12,11 @@ const inputs = [
   { key: "E", symbol: "E", label: "E", category: "量子", market: "crypto", product: "perp" },
 ];
 const ticks = {
-  A: { price: 10, change_pct: 8, data_status: "live", extra: { change_5m: 1 } },
-  B: { price: 20, change_pct: 4, data_status: "live", extra: { change_5m: 2 } },
-  C: { price: 30, change_pct: -6, data_status: "live", extra: { change_5m: -1 } },
+  A: { price: 10, change_pct: 8, data_status: "live", extra: { change_5m: 1, change_5m_valid: true } },
+  B: { price: 20, change_pct: 4, data_status: "live", extra: { change_5m: 2, change_5m_valid: true } },
+  C: { price: 30, change_pct: -6, data_status: "live", extra: { change_5m: -1, change_5m_valid: true } },
   D: { price: null, change_pct: null, data_status: "no_data" },
-  E: { price: 40, change_pct: 3, data_status: "live", extra: { change_5m: 0.5 } },
+  E: { price: 40, change_pct: 3, data_status: "live", extra: { change_5m: 0.5, change_5m_valid: true } },
 };
 
 test("正股日涨跌与永续 24h 分开计算，不混成主值", () => {
@@ -36,7 +36,7 @@ test("5m 使用同窗样本，且休市/断线样本不进入覆盖", () => {
   assert.equal(semi.stock.median, 1.5); // 1 和 2
   assert.equal(semi.perp.total, 0);
 
-  const closedStock = heatChange({ price: 10, change_pct: 8, data_status: "closed", extra: { change_5m: 1 } }, "5m", "stock");
+  const closedStock = heatChange({ price: 10, change_pct: 8, data_status: "closed", extra: { change_5m: 1, change_5m_valid: true } }, "5m", "stock");
   assert.equal(closedStock.value, null);
   const closed24h = heatChange({ price: 10, change_pct: 8, data_status: "closed" }, "24h", "stock");
   assert.deepEqual(closed24h, { value: 8, closed: true });
@@ -90,4 +90,38 @@ test("行业用标准化代码查表，分类表外样本仍进入市场分母",
   const other = cells.find((c) => c.id === "其他");
   assert.equal(other.perp.valid, 1);
   assert.equal(other.perp.total, 1);
+});
+
+test("混合开市/收市时股票口径记录实际收盘数量", () => {
+  const mixed = [
+    { key: "S1", symbol: "S1", label: "S1", category: "半导体", market: "us", product: "stock" },
+    { key: "S2", symbol: "S2", label: "S2", category: "半导体", market: "us", product: "stock" },
+    { key: "S3", symbol: "S3", label: "S3", category: "半导体", market: "us", product: "stock" },
+  ];
+  const mixedTicks = {
+    S1: { price: 10, change_pct: 1, data_status: "live" },
+    S2: { price: 10, change_pct: 2, data_status: "closed" },
+    S3: { price: 10, change_pct: 3, data_status: "closed" },
+  };
+  const cell = buildHeatmap(mixed, mixedTicks, "24h", "us", "all", []).find((c) => c.id === "半导体");
+  assert.equal(cell.stock.valid, 3);
+  assert.equal(cell.stock.total, 3);
+  assert.equal(cell.stock.closed, 2);
+  const five = buildHeatmap(mixed, mixedTicks, "5m", "us", "stock", []).find((c) => c.id === "半导体");
+  assert.equal(five.stock.valid, 0);
+  assert.equal(five.stock.total, 3);
+
+  const allLive = buildHeatmap([mixed[0]], { S1: mixedTicks.S1 }, "24h", "us", "all", []).find((c) => c.id === "半导体");
+  assert.equal(allLive.stock.closed, 0);
+  const allClosed = buildHeatmap(mixed.slice(1), { S2: mixedTicks.S2, S3: mixedTicks.S3 }, "24h", "us", "all", []).find((c) => c.id === "半导体");
+  assert.equal(allClosed.stock.closed, 2);
+});
+
+test("连接断开时缓存值不进入实时覆盖", () => {
+  const cells = buildHeatmap(inputs, ticks, "24h", "all", "all", ["半导体"], false);
+  const semi = cells.find((c) => c.id === "半导体");
+  assert.equal(semi.stock.valid, 0);
+  assert.equal(semi.perp.valid, 0);
+  assert.equal(semi.stock.median, null);
+  assert.equal(semi.rows.some((row) => row.cached), true);
 });

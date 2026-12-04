@@ -132,4 +132,25 @@
 
 市场过滤改用 `bucketOf`，行业使用 `classificationSymbol` + `primaryOf`，覆盖动态 crypto、us_perp 和 `.HK/.SS` 后缀。热力图只在 tab 可见时每 1 秒读取共享快照，离开即停止并清空聚合；说明文案改为固定分类顺序，5m/24h 分开描述。
 
-验证：`heatmap 7 passed`（含两产品相反方向、断线/无数据、休市、分类表外市场样本）；前端静态 90、chart-links 5、session 4、后端 458；构建通过。Windows 实机未验证。
+验证：`heatmap 9 passed`（含两产品相反方向、断线/无数据、休市、分类表外市场样本）；前端静态 90、chart-links 5、session 4、后端 458；构建通过。Windows 实机未验证。
+
+## 2026-12-05 · cdd2d14 独立复审
+
+结论为需要修复。按上轮执行单核对了三个提交。分产品的中位数与覆盖、市场归属、可见页按秒采样和窗口说明已落实；带明确 source_offline、closed 状态的五分钟旧值已排除。以下问题出现在真实快照流转及收盘标签上。
+
+- P1：以 SnapshotStore.update_tick 写入第 0、5、16 分钟三笔价格 100、110、120，再将各次 snapshot 的 tick 输入本次编译的 heatChange。三次状态均为 live，热力图依次得到 null、+10%、+10%。最后一次缺少五分钟前的报价。后端仅在有基准时更新 change_5m，原有 tests/test_store.py 还要求保留旧值。热力图需要独立识别本次计算有效性。
+- P1：浏览器 WS 关闭时 store.ts 保留 ticks 并置 connected=false；ScannerModal 只读取 ticks，上一帧的 live 报价仍显示有效。重新连接打开到收到新快照之间也要保留断线状态提示。依据是客户端完整读写路径，本轮未向实盘服务注入断线。
+- P2：默认全部产品视图把股票固定标成「正股」，正股筛选在任一成分收盘时将全组标成「正股收盘」。混合开市/收市样本时应显示实际收盘数量。另有兼容边界：data_status 缺失且 session=closed 的旧格式样本输入 heatChange，5m 仍返回缓存涨幅，与「仅 live」文案冲突。
+
+后端 458 项通过。前端静态、指标、热力图测试、类型检查及生产构建通过。Vite 主包体积警告仍在。Windows / Electron 实机交互未验证。
+
+
+## 2026-12-05 · cdd2d14 热力图复审修复
+
+**三项已修复。**
+
+1. 后端 `_update_five_minute` 每次价格更新写入 `change_5m_valid`；无当前五分钟基准时保留旧 `change_5m`（旧调用方语义不变），但热力图不再把旧缓存算作实时。新增 0/5/16 分钟和恢复样本回归。
+2. store 新增 `snapshotAt`，WS 握手后归零；Scanner 热力图读取 `connected + snapshotAt`，断线或重连未收到新快照时显示“缓存”提示，旧报价不进入实时覆盖。运行时停后端验证覆盖 128/128 → 0/128，重启后恢复 128/128。
+3. `heatChange` 排除无 `data_status` 且 `session=closed` 的 5m 样本；全部产品/正股统一使用 `正股[收盘N]` 标签，覆盖全部开市、全部收市和混合开收样本。
+
+验证：后端 459 passed；前端静态 90、heatmap 9、chart-links 5、session 4；TypeScript 与生产构建通过。Windows 实机未验证。

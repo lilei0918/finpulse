@@ -88,6 +88,8 @@ interface AppState {
   /** 加密行情当前来源（币安 / OKX 备用）与切换原因。 */
   cryptoMode: CryptoMode;
   connected: boolean;
+  /** 最近一次完整/增量快照被应用到 store 的浏览器时间；连接握手后重置为 0。 */
+  snapshotAt: number;
   /** 行情排序/派生列表的低频时钟，默认每 4 秒推进一次。 */
   quoteClock: number;
   sortEveryMs: number;
@@ -269,8 +271,9 @@ function flushPendingSnapshot(): void {
   }
   markSnapshot(Number(next.server_ts || 0), Object.keys(incoming).length, changed);
   if (changed || tickQuality !== current.tickQuality || sources !== current.sources
-    || modeChanged || quoteClock !== current.quoteClock || turnover !== current.turnover) {
-    useApp.setState({ ticks, tickQuality, fiveMinute, sources, cryptoMode, quoteClock, turnover });
+    || modeChanged || quoteClock !== current.quoteClock || turnover !== current.turnover
+    || current.snapshotAt !== now) {
+    useApp.setState({ ticks, tickQuality, fiveMinute, sources, cryptoMode, quoteClock, turnover, snapshotAt: now });
   }
 }
 
@@ -290,6 +293,7 @@ export const useApp = create<AppState>((set, get) => ({
   sources: {},
   cryptoMode: { mode: "auto", active: "binance", reason: "", since: 0 },
   connected: false,
+  snapshotAt: 0,
   watchKeys: [],
   futuKeys: [],
   quoteClock: 0,
@@ -354,13 +358,14 @@ export const useApp = create<AppState>((set, get) => ({
       ws = new WebSocket(`${proto}://${location.host}/ws`);
       ws.onopen = () => {
         retryDelay = 2000;
-        set({ connected: true });
+        // 握手成功不代表已经有新帧；等首个快照/增量到达后才算实时。
+        set({ connected: true, snapshotAt: 0 });
         get().loadAlerts();
       };
       ws.onclose = () => {
         samples.length = 0;
         pendingSnapshot = null;
-        set({ connected: false, fiveMinute: {} });
+        set({ connected: false, snapshotAt: 0, fiveMinute: {} });
         if (!closed) {
           // 指数退避 + 上限：网络/后端长时间不可用时不要每 2 秒重连。
           retry = window.setTimeout(connect, retryDelay);

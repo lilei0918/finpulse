@@ -204,10 +204,15 @@ class SnapshotStore:
         self._price_base_index[tick.key] = base_i
         self._price_last_ts[tick.key] = ts
 
+        # 旧值保留给既有调用方；新增 valid 标记说明本次是否真的找到五分钟基准。
+        # change_5m 可能是上一次有效的缓存值，热力图等实时口径必须看 valid。
+        five_minute_valid = False
         if base_i < len(hist):
             base_ts, base_price = hist[base_i]
             if base_ts <= five_ago and 300_000 <= ts - base_ts <= 330_000 and base_price > 0:
                 tick.extra["change_5m"] = (float(price) / base_price - 1) * 100
+                five_minute_valid = True
+        tick.extra["change_5m_valid"] = five_minute_valid
 
         # 低频时 head 也可能缓慢增长；按已淘汰比例/剩余规模做摊销压缩。
         if head > 256 and (head * 2 > len(hist) or len(hist) - head < 512):

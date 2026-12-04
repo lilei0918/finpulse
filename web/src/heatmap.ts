@@ -15,6 +15,8 @@ export interface HeatInput {
 export interface HeatRow extends HeatInput {
   change: number | null;
   valid: boolean;
+  /** 连接断开/等待新快照时保留的缓存值。 */
+  cached: boolean;
   /** 股票 24h 使用上一交易日收盘口径时为 true。 */
   closed: boolean;
 }
@@ -41,7 +43,7 @@ export interface HeatTick {
   data_status?: "live" | "delayed" | "source_offline" | "no_data" | "closed";
   session?: string | null;
   change_pct?: number | null;
-  extra?: { change_5m?: number | null } | null;
+  extra?: { change_5m?: number | null; change_5m_valid?: boolean } | null;
 }
 
 export interface HeatChange {
@@ -68,12 +70,18 @@ export function median(values: number[]): number | null {
 export function heatChange(tick: HeatTick | undefined, window: HeatWindow, product: HeatProductBasis): HeatChange {
   if (!tick || tick.stale || tick.price == null) return { value: null, closed: false };
   const status = tick.data_status;
-  const closed = status === "closed";
+  const sessionClosed = tick.session === "closed";
+  const closed = status === "closed" || (!status && sessionClosed);
   if (status === "source_offline" || status === "no_data") return { value: null, closed: false };
   if (window === "5m") {
-    if (closed || (status && status !== "live")) return { value: null, closed: false };
+    // 无 data_status 的旧格式若 session=closed，也不能把缓存 change_5m 当实时。
+    if (closed || sessionClosed || (status && status !== "live")) return { value: null, closed: false };
     const value = tick.extra?.change_5m;
-    return { value: typeof value === "number" && Number.isFinite(value) ? value : null, closed: false };
+    const valid = tick.extra?.change_5m_valid === true;
+    return {
+      value: valid && typeof value === "number" && Number.isFinite(value) ? value : null,
+      closed: false,
+    };
   }
   if (closed && product !== "stock") return { value: null, closed: false };
   if (status && status !== "live" && status !== "closed") return { value: null, closed: false };
@@ -115,6 +123,7 @@ export function buildHeatmap(
   market: HeatMarket,
   product: HeatProduct,
   categories: string[],
+  live = true,
 ): HeatCell[] {
   const labels = [...categories];
   for (const item of inputs) {
@@ -128,7 +137,13 @@ export function buildHeatmap(
       .filter((item) => item.category === name)
       .map((item) => {
         const change = heatChange(ticks[item.key], window, item.product);
-        return { ...item, change: change.value, valid: change.value != null, closed: change.closed };
+        return {
+          ...item,
+          change: change.value,
+          valid: live && change.value != null,
+          cached: !live && change.value != null,
+          closed: change.closed,
+        };
       });
     return {
       id: name,

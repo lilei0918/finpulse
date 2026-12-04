@@ -21,19 +21,19 @@ interface PremiumRow {
 type Metric = "5m" | "24h" | "turnover";
 
 function basisLabel(product: "stock" | "perp" | "spot", basis: HeatBasis): string {
-  if (product === "stock") return basis.closed > 0 ? "正股收盘" : "正股";
+  if (product === "stock") return basis.closed > 0 ? `正股收盘${basis.closed}` : "正股";
   return product === "perp" ? "永续" : "现货";
 }
 
 function CellBases({ cell, product }: { cell: HeatCell; product: HeatProduct }) {
-  const list: [string, HeatBasis][] = product === "all"
-    ? [["正股", cell.stock], ["永续", cell.perp], ...(cell.spot.total > 0 ? [["现货", cell.spot] as [string, HeatBasis]] : [])]
-    : [[basisLabel(product, cell[product]), cell[product]]];
+  const list: [("stock" | "perp" | "spot"), HeatBasis][] = product === "all"
+    ? [["stock", cell.stock], ["perp", cell.perp], ...(cell.spot.total > 0 ? [["spot", cell.spot] as ["spot", HeatBasis]] : [])]
+    : [[product, cell[product]]];
   return (
     <>
-      {list.map(([label, basis]) => (
-        <span className="heat-basis" key={label}>
-          <i>{label}</i>
+      {list.map(([kind, basis]) => (
+        <span className="heat-basis" key={kind}>
+          <i>{basisLabel(kind, basis)}</i>
           <b className={basis.median == null ? "flat" : basis.median >= 0 ? "up" : "down"}>
             {basis.median == null ? "—" : fmtPct(basis.median)}
           </b>
@@ -64,6 +64,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
   // 热力图不订阅 ticks；只在 tab 可见时按固定间隔读取共享快照。
   const ticks = useApp((s) => (tab === "premium" || tab === "movers" ? s.ticks : null));
   const [heatSnapshot, setHeatSnapshot] = useState<Record<string, Tick>>({});
+  const [heatFeed, setHeatFeed] = useState({ connected: false, snapshotAt: 0 });
   const [heatMarket, setHeatMarket] = useState<HeatMarket>("all");
   const [heatProduct, setHeatProduct] = useState<HeatProduct>("all");
   const [heatWindow, setHeatWindow] = useState<HeatWindow>("24h");
@@ -74,8 +75,13 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
   const [error, setError] = useState("");
   useEffect(() => {
     if (tab !== "heatmap") return;
-    setHeatSnapshot(useApp.getState().ticks);
-    const timer = window.setInterval(() => setHeatSnapshot(useApp.getState().ticks), 1000);
+    const read = () => {
+      const state = useApp.getState();
+      setHeatSnapshot(state.ticks);
+      setHeatFeed({ connected: state.connected, snapshotAt: state.snapshotAt });
+    };
+    read();
+    const timer = window.setInterval(read, 1000);
     return () => window.clearInterval(timer);
   }, [tab]);
 
@@ -157,8 +163,9 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
         product: productOfSource(item.source, item.symbol),
       }];
     });
-    return buildHeatmap(inputs, heatSnapshot, heatWindow, heatMarket, heatProduct, categories);
-  }, [tab, meta, heatSnapshot, watchKeys, heatWindow, heatMarket, heatProduct]);
+    const live = heatFeed.connected && heatFeed.snapshotAt > 0;
+    return buildHeatmap(inputs, heatSnapshot, heatWindow, heatMarket, heatProduct, categories, live);
+  }, [tab, meta, heatSnapshot, heatFeed, watchKeys, heatWindow, heatMarket, heatProduct]);
   const heatSummary = useMemo(() => {
     const basis = heatCells.flatMap((cell) => {
       if (heatProduct === "stock") return [cell.stock];
@@ -228,6 +235,11 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
                 {heatWindow === "5m"
                   ? "5m 同窗涨跌；仅 live 样本计入"
                   : "正股=当日/上一收盘，永续=滚动 24h；分开着色与覆盖"}
+                {!(heatFeed.connected && heatFeed.snapshotAt > 0) && (
+                  <b className="heat-cache">
+                    {heatFeed.connected ? "已重连，等待新快照；当前显示缓存" : "行情连接断开，显示缓存；实时覆盖暂不计"}
+                  </b>
+                )}
               </div>
               <div className="heatmap-grid">
                 {heatCells.map((cell) => (
@@ -254,10 +266,10 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
                     <button className="heat-component" key={row.key} onClick={() => { onPick(row.key); onClose(); }}>
                       <span className="scanner-sym">{row.symbol}<em>{row.label}</em></span>
                       <span className={`num mono ${row.change == null ? "dim" : row.change >= 0 ? "up" : "down"}`}>
-                        {row.change == null ? "无有效报价" : fmtPct(row.change)}
+                        {row.change == null ? "无有效报价" : `${row.cached ? "缓存 " : ""}${fmtPct(row.change)}`}
                       </span>
                       <span className="dim">
-                        {row.valid ? `${row.product === "stock" ? "正股" : row.product === "perp" ? "永续" : "现货"}${row.closed ? "·收盘" : ""}` : "—"}
+                        {row.cached ? "缓存" : row.valid ? `${row.product === "stock" ? "正股" : row.product === "perp" ? "永续" : "现货"}${row.closed ? "·收盘" : ""}` : "—"}
                       </span>
                     </button>
                   ))}

@@ -121,10 +121,12 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(scanner, /bucketOf\(item\)/);
   assert.match(scanner, /classificationSymbol/);
   assert.match(scanner, /tab !== "heatmap"/);
-  assert.match(scanner, /setInterval\(\(\) => setHeatSnapshot\(useApp\.getState\(\)\.ticks\), 1000\)/);
+  assert.match(scanner, /setInterval\(read, 1000\)/);
   assert.match(scanner, /heatSnapshot/);
   assert.match(scanner, /if \(tab !== "heatmap" \|\| !meta\) return \[\]/);
-  assert.match(scanner, /setHeatSnapshot\(useApp\.getState\(\)\.ticks\)/);
+  assert.match(scanner, /setHeatSnapshot\(state\.ticks\)/);
+  assert.match(scanner, /heatFeed/);
+  assert.match(scanner, /行情连接断开/);
   assert.match(app, /watchKeys=\{watchKeys\}/);
   assert.match(app, /newsOpen/);
   assert.match(app, /隐藏资讯/);
