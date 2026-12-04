@@ -167,3 +167,18 @@
 **已修复。** `ws.onopen` 和 `ws.onclose` 都清空 `pendingSnapshot` / `lastSnapshot`，重连后首个完整帧前到达的增量无基准，直接丢弃；当前连接首个完整帧已入队但尚未绘制时，`applySnapshotDelta` 仍以 pending 帧为基准合并。基准选择抽成 `deltaBase(pending,last)` 并加回归。
 
 snapshot merge 回归从 5 项扩到 6 项，模拟两标的旧快照、close/open 重置、首个完整帧、已提交帧及静态断言；后端 459 passed，前端静态 90、heatmap 9、snapshot 6、chart-links 5、session 4，构建通过。Windows 实机未验证。
+
+## 2026-12-05 · 3754b40 独立验收通过
+
+模拟 WebSocket 驱动实际 store.init 消息入口、绘制回调与热力图聚合。观察池 A/B 的有效覆盖从 2/2 在断线、新握手、先到增量三个阶段均降至或保持 0/2。当前连接收到只含 A 的完整帧，绘制前又收到 A 价格更新为 7 的增量，合并后覆盖 1/2、A 价格为 7，旧 B 已移除。绘制后的下一条增量也正常将 A 更新至 8。上轮遗留问题关闭。
+
+后端 459 项通过；前端类型检查、指标、快照、静态、热力图测试和生产构建通过。Vite 仍有主包体积提示；Windows / Electron 实机未验证。
+
+
+## 2026-12-05 · 正股与永续对照卡
+
+**已实现，待复审。** 批量溢价新增 `stock_quote_time`、`contract_quote_time`、`contract_price_type`、`contract_source`、`stock_source`、`quote_time_unit:"ms"`、`fetched_at_ms`；旧 `fetched_at` 秒字段保留。Yahoo 批量下载保留最后有效 Close 时间，合约时间取 `ts_exchange`/`ts_recv` 毫秒。
+
+扫描器溢价行新增「对照」按钮和内联双栏卡，显示正股/永续价格与币种、Yahoo/Binance 来源、行情时间、本机取数、价格类型和正股市场时段；窄屏单栏。切换标的/tab/预热请求时清空旧 premium 与展开项，展开不发送额外请求。
+
+测试：港币本币 +1%、换算 +2%、无汇率、Last Close 缺失、标记价回退、未知时间；后端 462 passed，前端静态 90，构建通过。运行时验证 192 行溢价展开与数据展示；Windows 实机未验证。

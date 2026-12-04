@@ -3,10 +3,10 @@ import { X } from "lucide-react";
 import { useFocusTrap } from "./useFocusTrap";
 import { useApp } from "../store";
 import { PRIMARY_ORDER, marketLabel, primaryOf } from "../classification";
-import { bucketOf, classificationSymbol } from "../marketBuckets";
+import { bucketLabel, bucketOf, classificationSymbol } from "../marketBuckets";
 import { buildHeatmap, productOfSource, type HeatCell, type HeatBasis, type HeatMarket, type HeatProduct, type HeatWindow } from "../heatmap";
 import { fmtCompact, fmtPct, fmtPrice } from "../store";
-import type { Tick } from "../types";
+import { SESSION_LABEL, type Tick } from "../types";
 
 interface PremiumRow {
   key: string;
@@ -16,6 +16,7 @@ interface PremiumRow {
   indexPremium: number | null;
   contract: number | null;
   stock: number | null;
+  info: Record<string, any>;
 }
 
 type Metric = "5m" | "24h" | "turnover";
@@ -41,6 +42,60 @@ function CellBases({ cell, product }: { cell: HeatCell; product: HeatProduct }) 
         </span>
       ))}
     </>
+  );
+}
+
+function quoteTime(value: unknown): string {
+  const ms = Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) return "时间未知";
+  return new Date(ms).toLocaleTimeString("zh-CN", { hour12: false });
+}
+
+function sourcePrice(info: Record<string, any>, side: "stock" | "contract"): string {
+  return side === "stock" ? "Yahoo Finance" : "Binance";
+}
+
+function PremiumCompareCard({ row, meta, marketSessions, onOpen }: {
+  row: PremiumRow;
+  meta: any;
+  marketSessions: any[] | null;
+  onOpen: () => void;
+}) {
+  const info = row.info || {};
+  const item = meta?.items?.[row.key];
+  const bucket = item ? bucketOf(item) : "other";
+  const session = marketSessions?.find((entry) => entry.market === bucket)?.session;
+  const stockTime = quoteTime(info.stock_quote_time);
+  const contractTime = quoteTime(info.contract_quote_time);
+  const fetchedTime = quoteTime(info.fetched_at_ms);
+  const localPriced = info.price_mode === "local";
+  const contractUnit = localPriced ? (info.currency || "HKD") : "USDT";
+  const priceType = info.contract_price_type === "mark" ? "标记价" : "最新成交";
+  const stockUnit = info.currency || "—";
+  return (
+    <div className="premium-compare" role="region" aria-label={`${row.symbol} 正股与永续对照`}>
+      <div className="premium-side">
+        <div className="premium-side-head"><b>正股</b><span>{sourcePrice(info, "stock")}</span></div>
+        <strong className="premium-side-price">{fmtPrice(info.stock_price)} <i>{stockUnit}</i></strong>
+        <div className="premium-kv"><span>折算</span><b>{fmtPrice(info.stock_usdt)} USDT</b></div>
+        <div className="premium-kv"><span>报价时间</span><b>{stockTime}</b></div>
+        <div className="premium-kv"><span>市场时段</span><b>{bucketLabel(bucket)}{session ? ` · ${SESSION_LABEL[session] || session}` : ""}</b></div>
+        <div className="premium-kv"><span>计价</span><b>{localPriced ? "本地币直接报价" : "换算为 USDT"}</b></div>
+      </div>
+      <div className="premium-side">
+        <div className="premium-side-head"><b>永续</b><span>{sourcePrice(info, "contract")}</span></div>
+        <strong className="premium-side-price">{fmtPrice(info.contract_price)} <i>{contractUnit}</i></strong>
+        <div className="premium-kv"><span>价格类型</span><b>{priceType}</b></div>
+        <div className="premium-kv"><span>报价时间</span><b>{contractTime}</b></div>
+        <div className="premium-kv"><span>口径</span><b>{localPriced ? "港币直接计价" : "USDT 换算价"}</b></div>
+        <div className="premium-kv"><span>本机取数</span><b>{fetchedTime}</b></div>
+      </div>
+      <div className="premium-compare-foot">
+        <span className={`premium-number ${(row.premium ?? 0) >= 0 ? "up" : "down"}`}>溢价 {fmtPct(row.premium)}</span>
+        <span className="dim">按 {info.yahoo || "Yahoo"} · 系统时间 {info.quote_time_unit === "ms" ? "毫秒" : "—"}</span>
+        <button className="mini" onClick={onOpen}>打开当前图</button>
+      </div>
+    </div>
   );
 }
 
@@ -71,6 +126,8 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
   const [selectedIndustry, setSelectedIndustry] = useState<string | null>(null);
   const [metric, setMetric] = useState<Metric>("5m");
   const [premium, setPremium] = useState<Record<string, any>>({});
+  const [expandedPremium, setExpandedPremium] = useState<string | null>(null);
+  const marketSessions = useApp((s) => s.marketSessions);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -89,6 +146,9 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
     if (!open || tab !== "premium") return;
     let alive = true;
     setLoading(true);
+    setPremium({});
+    setExpandedPremium(null);
+    setError("");
     const timer = window.setTimeout(async () => {
       try {
         const r = await fetch("/api/premium-batch", {
@@ -108,6 +168,9 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
     return () => { alive = false; window.clearTimeout(timer); };
   }, [open, tab, tradfiKeys]);
 
+  useEffect(() => {
+    if (tab !== "premium") setExpandedPremium(null);
+  }, [tab]);
   const premiumRows = useMemo<PremiumRow[]>(() => {
     if (!meta) return [];
     const rows: PremiumRow[] = [];
@@ -122,6 +185,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
         indexPremium: info.index_premium_pct ?? null,
         contract: info.contract_price ?? null,
         stock: info.stock_usdt ?? null,
+        info,
       });
     }
     return rows.sort((a, b) => (b.premium ?? -1e9) - (a.premium ?? -1e9));
@@ -278,19 +342,35 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
             </div>
           ) : tab === "premium" ? (
             <>
-              <div className="scanner-row head">
-                <span>标的</span><span className="num">合约价</span><span className="num">正股价</span><span className="num">溢价</span>
+              <div className="scanner-row head premium">
+                <span>标的</span><span className="num">合约价</span><span className="num">正股价</span><span className="num">溢价</span><span className="num">对照</span>
               </div>
               {loading && premiumRows.length === 0 && <div className="scanner-empty">正在预热正股行情…</div>}
               {!loading && premiumRows.length === 0 && (
                 <div className="scanner-empty">{error || "暂无可用溢价：正股行情预热中或当前无 TradFi 标的"}</div>
               )}
               {premiumRows.map((r) => (
-                <div className="scanner-row" key={r.key} onClick={() => { onPick(r.key); onClose(); }}>
+                <div className="scanner-row premium" key={r.key} onClick={() => { onPick(r.key); onClose(); }}>
                   <span className="scanner-sym">{r.symbol}<em>{r.label}</em></span>
                   <span className="num mono">{fmtPrice(r.contract)}</span>
                   <span className="num mono dim">{fmtPrice(r.stock)}</span>
                   <span className={`num mono ${(r.premium ?? 0) >= 0 ? "up" : "down"}`}>{fmtPct(r.premium)}</span>
+                  <button
+                    className="mini premium-toggle"
+                    aria-expanded={expandedPremium === r.key}
+                    aria-controls={`premium-compare-${r.key}`}
+                    onClick={(event) => { event.stopPropagation(); setExpandedPremium(expandedPremium === r.key ? null : r.key); }}
+                  >{expandedPremium === r.key ? "收起" : "对照"}</button>
+                  {expandedPremium === r.key && (
+                    <div id={`premium-compare-${r.key}`} onClick={(event) => event.stopPropagation()}>
+                      <PremiumCompareCard
+                        row={r}
+                        meta={meta}
+                        marketSessions={marketSessions}
+                        onOpen={() => { onPick(r.key); onClose(); }}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </>

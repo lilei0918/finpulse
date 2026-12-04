@@ -127,6 +127,11 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(scanner, /setHeatSnapshot\(state\.ticks\)/);
   assert.match(scanner, /heatFeed/);
   assert.match(scanner, /行情连接断开/);
+  assert.match(scanner, /PremiumCompareCard/);
+  assert.match(scanner, /premium-toggle/);
+  assert.match(scanner, /stock_quote_time/);
+  assert.match(scanner, /contract_quote_time/);
+  assert.match(scanner, /price_mode/);
   assert.match(app, /watchKeys=\{watchKeys\}/);
   assert.match(app, /newsOpen/);
   assert.match(app, /隐藏资讯/);

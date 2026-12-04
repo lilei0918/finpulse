@@ -1000,6 +1000,35 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 }
 .scanner-row.head:hover { background: var(--panel); }
 .scanner-row .num { text-align: right; font-size: var(--text-sm); }
+.scanner-row.premium { grid-template-columns: minmax(0, 1fr) 96px 96px 84px 48px; align-items: start; }
+.scanner-row.premium > .num, .scanner-row.premium > .scanner-sym { align-self: center; }
+.scanner-row.head.premium { align-items: center; }
+.premium-toggle { min-width: 40px; }
+.premium-compare {
+  grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px; margin: 4px 0 7px; padding: 8px; cursor: default;
+  border: 1px solid var(--line); border-radius: 5px; background: var(--panel);
+}
+.premium-side { min-width: 0; padding: 0 2px; }
+.premium-side-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; color: var(--muted); font-size: var(--text-2xs); }
+.premium-side-head b { color: var(--text); font-size: var(--text-xs); }
+.premium-side-price { display: block; margin: 3px 0 4px; font: 600 var(--text-md) var(--mono); }
+.premium-side-price i { font-style: normal; color: var(--dim); font-size: var(--text-2xs); font-weight: 400; }
+.premium-kv { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; font-size: var(--text-2xs); }
+.premium-kv span { color: var(--dim); }
+.premium-kv b { font-weight: 400; color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
+.premium-compare-foot {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px;
+  padding-top: 5px; border-top: 1px solid var(--line); font-size: var(--text-2xs);
+}
+.premium-compare-foot .mini { margin-left: auto; }
+.premium-number { font: 600 var(--text-sm) var(--mono); }
+.premium-number.up { color: var(--up-red); }
+.premium-number.down { color: var(--down-green); }
+@media (max-width: 720px) {
+  .scanner-row.premium { grid-template-columns: minmax(0, 1fr) 66px 66px 62px 42px; }
+  .premium-compare { grid-template-columns: minmax(0, 1fr); }
+}
 .scanner-sym {
   display: flex; align-items: baseline; gap: 6px; min-width: 0;
   font: 500 var(--text-md) var(--ui); color: var(--text);

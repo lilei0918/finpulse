@@ -101,3 +101,77 @@ async def test_batch_premium_uses_cached_stock_price(monkeypatch):
     result = await premium.premium_batch([item], {item.key: tick})
     assert result[item.key]["available"] is True
     assert result[item.key]["premium_pct"] == pytest.approx(10.0)
+
+
+def _batch_tick(price=None, mark=None, ts_exchange=0, ts_recv=0):
+    extra = {}
+    if mark is not None:
+        extra["mark_price"] = mark
+    return SimpleNamespace(price=price, extra=extra, ts_exchange=ts_exchange, ts_recv=ts_recv)
+
+
+@pytest.mark.asyncio
+async def test_hk_quanto_local_currency_uses_hkd_without_fx(monkeypatch):
+    monkeypatch.setattr(premium, "_ensure_batch", lambda _tickers: None)
+    async def fx(*_args):
+        return 7.8, "HKD=X"
+    monkeypatch.setattr(premium, "_fx_quote", fx)
+    premium._batch_cache["0700.HK"] = (__import__("time").time(), 400.0, "HKD", 1_700_000_000_000)
+    item = _item("HK0700USDT")
+    result = (await premium.premium_batch([item], {item.key: _batch_tick(404.0)}))[item.key]
+    assert result["price_mode"] == "local"
+    assert result["currency"] == "HKD"
+    assert result["stock_price"] == pytest.approx(400.0)
+    assert result["contract_price"] == pytest.approx(404.0)
+    assert result["premium_pct"] == pytest.approx(1.0)
+    assert result["stock_quote_time"] == 1_700_000_000_000
+    assert result["quote_time_unit"] == "ms"
+
+
+@pytest.mark.asyncio
+async def test_tencent_converted_hkd_uses_fx_and_contract_usdt(monkeypatch):
+    monkeypatch.setattr(premium, "_ensure_batch", lambda _tickers: None)
+    async def fx(*_args):
+        return 7.8, "HKD=X"
+    monkeypatch.setattr(premium, "_fx_quote", fx)
+    premium._batch_cache["0700.HK"] = (__import__("time").time(), 390.0, "HKD", 1_700_000_000_000)
+    item = _item("TENCENTUSDT")
+    result = (await premium.premium_batch([item], {item.key: _batch_tick(51.0)}))[item.key]
+    assert result["price_mode"] == "usd"
+    assert result["stock_usdt"] == pytest.approx(50.0)
+    assert result["premium_pct"] == pytest.approx(2.0)
+    assert result["contract_price_type"] == "last"
+
+
+@pytest.mark.asyncio
+async def test_batch_missing_fx_last_close_and_mark_fallback(monkeypatch):
+    monkeypatch.setattr(premium, "_ensure_batch", lambda _tickers: None)
+    now = __import__("time").time()
+    premium._batch_cache["NVDA"] = (now, 100.0, "USD", 1_700_000_000_000)
+    item = _item("NVDAUSDT")
+    async def fx_fail(_currency):
+        raise RuntimeError("fx down")
+    monkeypatch.setattr(premium, "_fx_quote", fx_fail)
+    result = (await premium.premium_batch([item], {item.key: _batch_tick(None, 101.0, ts_exchange=1_700_000_000_500)}))[item.key]
+    assert result["available"] is False
+    assert result["reason"] == "fx_unavailable"
+
+    async def fx_ok(_currency):
+        return 1.0, ""
+    monkeypatch.setattr(premium, "_fx_quote", fx_ok)
+    result = (await premium.premium_batch([item], {item.key: _batch_tick(None, 101.0, ts_exchange=1_700_000_000_500)}))[item.key]
+    assert result["contract_price_type"] == "mark"
+    assert result["contract_price"] == pytest.approx(101.0)
+    assert result["contract_quote_time"] == 1_700_000_000_500
+    assert result["stock_quote_time"] == 1_700_000_000_000
+    assert result["fetched_at_ms"] == pytest.approx(now * 1000)
+
+    premium._batch_cache["NVDA"] = (now, None, "USD", None)
+    result = (await premium.premium_batch([item], {item.key: _batch_tick(102.0)}))[item.key]
+    assert result["available"] is False
+    assert result["reason"] == "warming"
+
+    premium._batch_cache["NVDA"] = (now, 100.0, "USD", None)
+    result = (await premium.premium_batch([item], {item.key: _batch_tick(102.0)}))[item.key]
+    assert result["stock_quote_time"] is None
+    assert result["contract_quote_time"] is None

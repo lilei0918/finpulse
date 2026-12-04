@@ -57,7 +57,7 @@ INVERT_FX = {"EUR", "GBP"}
 
 _stock_cache: dict[str, tuple[float, float, str, float]] = {}
 _fx_cache: dict[str, tuple[float, float, str]] = {}
-_batch_cache: dict[str, tuple[float, float | None, str]] = {}
+_batch_cache: dict[str, tuple[float, float | None, str, int | None]] = {}
 _batch_task: asyncio.Task | None = None
 _BATCH_TTL = 120.0
 _lock = asyncio.Lock()
@@ -152,12 +152,13 @@ def _number(value: Any) -> float | None:
 
 def _compose(item, tick, yahoo: str, currency: str, stock: float,
              fx_rate: float, fx_pair: str, fetched_at: float,
-             fetch_s: float = 0.0) -> dict[str, Any]:
-    contract = _number(getattr(tick, "price", None)) if tick is not None else None
+             fetch_s: float = 0.0, stock_quote_time: int | None = None) -> dict[str, Any]:
+    raw_contract = _number(getattr(tick, "price", None)) if tick is not None else None
     extra = getattr(tick, "extra", None) or {}
     mark = _number(extra.get("mark_price"))
     index = _number(extra.get("index_price"))
-    contract = contract or mark
+    contract = raw_contract or mark
+    contract_price_type = "last" if raw_contract is not None else ("mark" if mark is not None else None)
     if contract is None:
         return {"available": False, "reason": "no_contract_price", "symbol": item.symbol}
     if stock <= 0 or fx_rate <= 0:
@@ -181,6 +182,16 @@ def _compose(item, tick, yahoo: str, currency: str, stock: float,
     premium = (contract / stock_equiv - 1.0) * 100 if stock_equiv > 0 else None
     index_premium = (index / stock_equiv - 1.0) * 100 if index and stock_equiv > 0 else None
     basis = (contract / index - 1.0) * 100 if index and contract else None
+    contract_time: int | None = None
+    if tick is not None:
+        for candidate in (getattr(tick, "ts_exchange", None), getattr(tick, "ts_recv", None)):
+            try:
+                value = int(candidate or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if value > 0:
+                contract_time = value
+                break
     return {
         "available": True,
         "key": item.key,
@@ -194,13 +205,21 @@ def _compose(item, tick, yahoo: str, currency: str, stock: float,
         "usdt_usd": USDT_USD,
         "stock_usdt": stock_equiv,
         "contract_price": contract,
+        "contract_price_type": contract_price_type,
+        "contract_source": str(getattr(item, "source", "") or "binance_tradifi"),
+        "contract_quote_time": contract_time,
+        "stock_source": "Yahoo Finance",
+        "stock_quote_time": stock_quote_time if isinstance(stock_quote_time, int) and stock_quote_time > 0 else None,
+        "quote_time_unit": "ms",
         "mark_price": mark,
         "index_price": index,
         "premium_pct": premium,
         "index_premium_pct": index_premium,
         "basis_pct": basis,
         "funding_rate": extra.get("funding_rate"),
+        # fetched_at 是本机取数时间（秒）；行情时间单独走 *_quote_time（毫秒）。
         "fetched_at": fetched_at,
+        "fetched_at_ms": int(fetched_at * 1000),
         "fetch_ms": round(fetch_s * 1000, 1),
         "delay_note": "Yahoo Finance 正股行情可能延迟，韩股/台股通常约 20 分钟",
     }
@@ -232,10 +251,10 @@ async def premium_for(item, tick) -> dict[str, Any]:
     return _compose(item, tick, yahoo, currency, stock, fx_rate, fx_pair, fetched_at, fetch_s)
 
 
-def _download_batch_sync(tickers: list[str]) -> dict[str, float | None]:
+def _download_batch_sync(tickers: list[str]) -> dict[str, tuple[float | None, int | None]]:
     import yfinance as yf
 
-    out: dict[str, float | None] = {ticker: None for ticker in tickers}
+    out: dict[str, tuple[float | None, int | None]] = {ticker: (None, None) for ticker in tickers}
     if not tickers:
         return out
     try:
@@ -252,7 +271,12 @@ def _download_batch_sync(tickers: list[str]) -> dict[str, float | None]:
             sub = frame[ticker] if multi else frame
             close = sub["Close"].dropna()
             if len(close):
-                out[ticker] = float(close.iloc[-1])
+                stamp = close.index[-1]
+                try:
+                    quote_time = int(stamp.timestamp() * 1000)
+                except (AttributeError, TypeError, ValueError, OSError):
+                    quote_time = None
+                out[ticker] = (float(close.iloc[-1]), quote_time)
         except (KeyError, TypeError, ValueError, IndexError):
             continue
     return out
@@ -264,7 +288,8 @@ async def _batch_worker(tickers: dict[str, str]) -> None:
         prices = await asyncio.to_thread(_download_batch_sync, list(tickers))
         now = time.time()
         for ticker, currency in tickers.items():
-            _batch_cache[ticker] = (now, prices.get(ticker), currency)
+            price, quote_time = prices.get(ticker, (None, None))
+            _batch_cache[ticker] = (now, price, currency, quote_time)
     except Exception as exc:  # noqa: BLE001
         log.debug("Yahoo 批量行情任务失败: %s", exc)
     finally:
@@ -300,18 +325,18 @@ async def premium_batch(items: list, ticks: dict) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     now = time.time()
     fx_needed: dict[str, str] = {}
-    rows: list[tuple[object, str, str, float, float]] = []
+    rows: list[tuple[object, str, str, float, float, int | None]] = []
     for item, yahoo, fallback_currency in item_map:
         cached = _batch_cache.get(yahoo)
         if cached is None or cached[1] is None:
             out[item.key] = {"available": False, "reason": "warming", "symbol": item.symbol}
             continue
-        fetched_at, stock, currency = cached
+        fetched_at, stock, currency, quote_time = (cached + (None,))[:4] if len(cached) == 3 else cached
         if now - fetched_at >= _BATCH_TTL:
             out[item.key] = {"available": False, "reason": "warming", "symbol": item.symbol}
             continue
         fx_needed[currency] = currency
-        rows.append((item, yahoo, currency, float(stock), fetched_at))
+        rows.append((item, yahoo, currency, float(stock), fetched_at, quote_time))
 
     fx: dict[str, tuple[float, str]] = {}
     for currency in fx_needed:
@@ -319,12 +344,13 @@ async def premium_batch(items: list, ticks: dict) -> dict[str, dict[str, Any]]:
             fx[currency] = await _fx_quote(currency)
         except Exception as exc:  # noqa: BLE001
             log.debug("批量汇率失败 %s: %s", currency, exc)
-    for item, yahoo, currency, stock, fetched_at in rows:
+    for item, yahoo, currency, stock, fetched_at, quote_time in rows:
         pair = fx.get(currency)
         if pair is None:
             out[item.key] = {"available": False, "reason": "fx_unavailable", "symbol": item.symbol}
             continue
         out[item.key] = _compose(
-            item, ticks.get(item.key), yahoo, currency, stock, pair[0], pair[1], fetched_at,
+            item, ticks.get(item.key), yahoo, currency, stock, pair[0], pair[1],
+            fetched_at, stock_quote_time=quote_time,
         )
     return out
