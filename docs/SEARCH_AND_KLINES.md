@@ -40,6 +40,7 @@
 - `/api/klines` 返回值：A股 `x-tboard-kline-source: cn-tencent`；美股/港股 `global-yahoo`。
 - 图表状态栏显示「腾讯」（A股）/「Yahoo」（美股/港股）；加载中或失败显示「—」，不再拿报价源冒充 K 线源。
 - Yahoo 盘中区间限制：1m 用 5d，5m/15m/30m 用 60d（3mo 会 422），1h 用 2y。
+- 日/周/月/3d/1y 用 `period1=0&period2=now` 拉全历史；Yahoo 的 `range=max` 会退化成 170 个季度点，导致 1d/1w/1M 完全相同（已修复并有测试）。
 
 ## 4. 验证
 

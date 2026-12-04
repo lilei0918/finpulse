@@ -196,7 +196,10 @@ def _interval(interval: str) -> tuple[str, str, int | None]:
         range_ = {
             # Yahoo 限制：1m 最多 7d，5/15/30m 最多 60d；3mo 会 422。
             "1m": "5d", "5m": "60d", "15m": "60d", "30m": "60d",
-            "1h": "2y", "1d": "max", "1w": "max", "1M": "max",
+            "1h": "2y",
+            # range=max 会退化成 170 个季度点，1d/1w/1M 数据相同；
+            # 用 period1=0 + period2=now 才能拿到全历史且保持周期粒度。
+            "1d": "period", "1w": "period", "1M": "period",
         }[interval]
         return y, range_, None
     if interval == "3m":
@@ -205,10 +208,10 @@ def _interval(interval: str) -> tuple[str, str, int | None]:
     if interval in mapping:
         return mapping[interval], "2y", MINUTE_MS[interval]
     if interval == "3d":
-        return "1d", "max", 3 * 86_400_000
+        return "1d", "period", 3 * 86_400_000
     if interval == "1y":
-        return "1mo", "max", 365 * 86_400_000
-    return "1d", "max", None
+        return "1mo", "period", 365 * 86_400_000
+    return "1d", "period", None
 
 
 def _group(rows: list, target_ms: int) -> list:
@@ -244,9 +247,15 @@ async def fetch_klines(client: httpx.AsyncClient, item, interval: str, limit: in
     y_interval, range_, target_ms = _interval(interval)
     symbol = yahoo_symbol(item)
     try:
+        params: dict[str, object] = {"interval": y_interval}
+        if range_ == "period":
+            params["period1"] = 0
+            params["period2"] = int(time.time())
+        else:
+            params["range"] = range_
         response = await client.get(
             f"{YAHOO_CHART}/{symbol}",
-            params={"interval": y_interval, "range": range_},
+            params=params,
             headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
             timeout=20,
         )

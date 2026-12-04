@@ -121,3 +121,6 @@ def test_yahoo_intraday_ranges_respect_limits():
         assert range_ == "60d"
     assert _interval("1m")[1] == "5d"
     assert _interval("1h")[1] == "2y"
+    # range=max 会返回 170 个季度点，1d/1w/1M 相同；必须用 period1/period2。
+    for interval in ("1d", "1w", "1M", "3d", "1y"):
+        assert _interval(interval)[1] == "period"
