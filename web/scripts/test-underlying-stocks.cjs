@@ -118,6 +118,11 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   const scanner = read("web/src/components/ScannerModal.tsx");
   assert.match(scanner, /热力图/);
   assert.match(scanner, /watchKeys/);
+  assert.match(scanner, /bucketOf\(item\)/);
+  assert.match(scanner, /classificationSymbol/);
+  assert.match(scanner, /tab !== "heatmap"/);
+  assert.match(scanner, /setInterval\(\(\) => setHeatSnapshot\(useApp\.getState\(\)\.ticks\), 1000\)/);
+  assert.match(scanner, /heatSnapshot/);
   assert.match(app, /watchKeys=\{watchKeys\}/);
   assert.match(app, /newsOpen/);
   assert.match(app, /隐藏资讯/);

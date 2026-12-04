@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useFocusTrap } from "./useFocusTrap";
 import { useApp } from "../store";
-import { PRIMARY_ORDER, marketLabel, marketOf, primaryOf } from "../classification";
-import { buildHeatmap, productOfSource, type HeatMarket, type HeatProduct, type HeatWindow } from "../heatmap";
+import { PRIMARY_ORDER, marketLabel, primaryOf } from "../classification";
+import { bucketOf, classificationSymbol } from "../marketBuckets";
+import { buildHeatmap, productOfSource, type HeatCell, type HeatBasis, type HeatMarket, type HeatProduct, type HeatWindow } from "../heatmap";
 import { fmtCompact, fmtPct, fmtPrice } from "../store";
+import type { Tick } from "../types";
 
 interface PremiumRow {
   key: string;
@@ -17,6 +19,30 @@ interface PremiumRow {
 }
 
 type Metric = "5m" | "24h" | "turnover";
+
+function basisLabel(product: "stock" | "perp" | "spot", basis: HeatBasis): string {
+  if (product === "stock") return basis.closed > 0 ? "正股收盘" : "正股";
+  return product === "perp" ? "永续" : "现货";
+}
+
+function CellBases({ cell, product }: { cell: HeatCell; product: HeatProduct }) {
+  const list: [string, HeatBasis][] = product === "all"
+    ? [["正股", cell.stock], ["永续", cell.perp], ...(cell.spot.total > 0 ? [["现货", cell.spot] as [string, HeatBasis]] : [])]
+    : [[basisLabel(product, cell[product]), cell[product]]];
+  return (
+    <>
+      {list.map(([label, basis]) => (
+        <span className="heat-basis" key={label}>
+          <i>{label}</i>
+          <b className={basis.median == null ? "flat" : basis.median >= 0 ? "up" : "down"}>
+            {basis.median == null ? "—" : fmtPct(basis.median)}
+          </b>
+          <small>{basis.total > 0 ? `${basis.valid}/${basis.total}` : "0/0"}</small>
+        </span>
+      ))}
+    </>
+  );
+}
 
 interface Props {
   open: boolean;
@@ -34,8 +60,10 @@ interface Props {
  */
 export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: Props) {
   const meta = useApp((s) => s.meta);
-  const ticks = useApp((s) => s.ticks);
   const [tab, setTab] = useState<"premium" | "movers" | "heatmap">("premium");
+  // 热力图不订阅 ticks；只在 tab 可见时按固定间隔读取共享快照。
+  const ticks = useApp((s) => (tab === "premium" || tab === "movers" ? s.ticks : null));
+  const [heatSnapshot, setHeatSnapshot] = useState<Record<string, Tick>>({});
   const [heatMarket, setHeatMarket] = useState<HeatMarket>("all");
   const [heatProduct, setHeatProduct] = useState<HeatProduct>("all");
   const [heatWindow, setHeatWindow] = useState<HeatWindow>("24h");
@@ -44,6 +72,12 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
   const [premium, setPremium] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (tab !== "heatmap") return;
+    setHeatSnapshot(useApp.getState().ticks);
+    const timer = window.setInterval(() => setHeatSnapshot(useApp.getState().ticks), 1000);
+    return () => window.clearInterval(timer);
+  }, [tab]);
 
   useEffect(() => {
     if (!open || tab !== "premium") return;
@@ -89,7 +123,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
 
   const moverRows = useMemo(() => {
     const rows: { key: string; symbol: string; label: string; five: number | null; day: number | null; turnover: number }[] = [];
-    for (const [key, t] of Object.entries(ticks)) {
+    for (const [key, t] of Object.entries(ticks ?? {})) {
       if (t.price == null) continue;
       const item = meta?.items[key];
       if (!item || item.hidden) continue;
@@ -108,29 +142,35 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
   }, [ticks, meta, metric]);
 
   const heatCells = useMemo(() => {
-    if (!meta) return [];
+    if (tab !== "heatmap" || !meta) return [];
     const categories = PRIMARY_ORDER.map((group) => group.name);
     if (!categories.includes("其他")) categories.push("其他");
     const inputs = watchKeys.flatMap((key) => {
       const item = meta.items[key];
       if (!item || item.hidden) return [];
-      const rawMarket = marketOf(item.symbol);
-      const market = rawMarket === "US" || rawMarket === "CN" || rawMarket === "HK"
-        ? rawMarket.toLowerCase() as "us" | "cn" | "hk"
-        : rawMarket === "CRYPTO" ? "crypto" as const
-          : item.market === "us" || item.market === "cn" || item.market === "hk" ? item.market
-            : "other" as const;
       return [{
         key,
         symbol: item.symbol,
         label: item.label,
-        category: primaryOf(item.symbol),
-        market,
+        category: primaryOf(classificationSymbol(item.symbol || item.key)),
+        market: bucketOf(item),
         product: productOfSource(item.source, item.symbol),
       }];
     });
-    return buildHeatmap(inputs, ticks, heatWindow, heatMarket, heatProduct, categories);
-  }, [meta, ticks, watchKeys, heatWindow, heatMarket, heatProduct]);
+    return buildHeatmap(inputs, heatSnapshot, heatWindow, heatMarket, heatProduct, categories);
+  }, [tab, meta, heatSnapshot, watchKeys, heatWindow, heatMarket, heatProduct]);
+  const heatSummary = useMemo(() => {
+    const basis = heatCells.flatMap((cell) => {
+      if (heatProduct === "stock") return [cell.stock];
+      if (heatProduct === "perp") return [cell.perp];
+      if (heatProduct === "spot") return [cell.spot];
+      return [cell.stock, cell.perp, cell.spot];
+    });
+    return {
+      valid: basis.reduce((sum, item) => sum + item.valid, 0),
+      total: basis.reduce((sum, item) => sum + item.total, 0),
+    };
+  }, [heatCells, heatProduct]);
   const selectedCell = selectedIndustry ? heatCells.find((cell) => cell.id === selectedIndustry) : null;
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -176,7 +216,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
           <span className="scanner-count">
             {tab === "premium" ? `${premiumRows.length} 个可计算`
               : tab === "movers" ? `${moverRows.length} 个标的`
-                : `${heatCells.reduce((sum, cell) => sum + cell.valid, 0)}/${heatCells.reduce((sum, cell) => sum + cell.total, 0)} 有效报价`}
+                : `${heatSummary.valid}/${heatSummary.total} 有效报价`}
           </span>
         </div>
 
@@ -184,26 +224,21 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
           {tab === "heatmap" ? (
             <div className="heatmap-wrap">
               <div className="heatmap-meta">
-                当前观察池 {watchKeys.length} 个标的 · 行业格按{heatWindow === "5m" ? "5 分钟" : "24 小时"}涨跌中位数排序 ·
-                股票为当日涨跌，永续为滚动 24 小时
+                当前观察池 {watchKeys.length} 个标的 · 行业格固定分类顺序 ·{" "}
+                {heatWindow === "5m"
+                  ? "5m 同窗涨跌；仅 live 样本计入"
+                  : "正股=当日/上一收盘，永续=滚动 24h；分开着色与覆盖"}
               </div>
               <div className="heatmap-grid">
                 {heatCells.map((cell) => (
                   <button
                     key={cell.id}
-                    className={`heat-cell ${cell.median == null ? "flat" : cell.median >= 0 ? "up" : "down"} ${selectedIndustry === cell.id ? "on" : ""}`}
+                    className={`heat-cell ${selectedIndustry === cell.id ? "on" : ""}`}
                     onClick={() => setSelectedIndustry(selectedIndustry === cell.id ? null : cell.id)}
-                    title={`${cell.name} · 中位数 ${cell.median == null ? "—" : fmtPct(cell.median)} · 覆盖 ${cell.valid}/${cell.total}`}
+                    title={`${cell.name} · ${heatWindow} 分产品口径`}
                   >
                     <span className="heat-name">{cell.name}</span>
-                    <strong>{cell.median == null ? "—" : fmtPct(cell.median)}</strong>
-                    <small>{cell.total > 0 ? `${cell.valid}/${cell.total}` : "0/0"}</small>
-                    {(cell.stockMedian != null || cell.perpMedian != null) && (
-                      <em>
-                        正股 {cell.stockMedian == null ? "—" : fmtPct(cell.stockMedian)}
-                        {" · "}永续 {cell.perpMedian == null ? "—" : fmtPct(cell.perpMedian)}
-                      </em>
-                    )}
+                    <CellBases cell={cell} product={heatProduct} />
                   </button>
                 ))}
               </div>
@@ -211,8 +246,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
                 <div className="heat-detail">
                   <div className="heat-detail-head">
                     <b>{selectedCell.name}</b>
-                    <span>{selectedCell.median == null ? "—" : fmtPct(selectedCell.median)}</span>
-                    <span className="dim">覆盖 {selectedCell.valid}/{selectedCell.total}</span>
+                    <CellBases cell={selectedCell} product={heatProduct} />
                     <button className="icon-btn" aria-label="关闭成分" title="关闭成分" onClick={() => setSelectedIndustry(null)}><X size={13} /></button>
                   </div>
                   {selectedCell.rows.length === 0 && <div className="scanner-empty">当前筛选下暂无标的</div>}
@@ -222,7 +256,9 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
                       <span className={`num mono ${row.change == null ? "dim" : row.change >= 0 ? "up" : "down"}`}>
                         {row.change == null ? "无有效报价" : fmtPct(row.change)}
                       </span>
-                      <span className="dim">{row.valid ? marketLabel(row.market.toUpperCase()) : "—"}</span>
+                      <span className="dim">
+                        {row.valid ? `${row.product === "stock" ? "正股" : row.product === "perp" ? "永续" : "现货"}${row.closed ? "·收盘" : ""}` : "—"}
+                      </span>
                     </button>
                   ))}
                 </div>

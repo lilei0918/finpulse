@@ -77,3 +77,14 @@
 - 新增 CRYPTOGRAPHY — 密码学：ZAMA、FHE、ZK、NIL、MINA、ARPA
 - 新增 QUANTUM STOCKS — 量子科技股：IONQ、RGTI、QBTS、QUBT、IBM、GOOGL、MSFT
 - 以上已写入共享 `watchlist.json` 与 `ui-groups.json`，三个 tab 与 Windows 共享。
+
+## 2026-12-05 · 1daf54b 热力图复审修复（已完成）
+
+- [x] 分开正股交易日和永续滚动 24h 的主值、颜色和覆盖分母；5m 使用同窗样本。原混合值断言已改为同业两产品相反方向回归用例。
+- [x] 排除 source_offline、no_data、过期样本；休市时 5m 无有效值。股票 24h 收盘样本保留并标“正股收盘”口径。
+- [x] 市场复用 bucketOf，行业使用 classificationSymbol + primaryOf 查表；新增分类表外 crypto/us_perp/交易所后缀样本断言。
+- [x] 只在热力图 tab 可见时每 1s 读取共享快照；离开 tab 停止定时器并把聚合结果置空，重新打开立即取最新值。
+- [x] 文案改为固定分类顺序，并按 5m/24h 切换口径说明；回归与扫描器交互复查完成。
+
+验证：后端 458 passed；前端静态 90、heatmap 6、chart-links 5、session 4；TypeScript 与生产构建通过。Windows 实机仍未验证。
+

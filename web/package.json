@@ -19,7 +19,7 @@
     "dist:win": "pnpm build && electron-builder --win nsis",
     "test:chart-links": "tsc -p tsconfig.chart-links-tests.json && node -e \"require('fs').writeFileSync('.tmp-chart-links-tests/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test scripts/test-chart-links.cjs",
     "test:session": "tsc -p tsconfig.session-tests.json && node -e \"require('fs').writeFileSync('.tmp-session-tests/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test scripts/test-session-boundaries.cjs",
-    "test:heatmap": "tsc -p tsconfig.heatmap-tests.json && node -e \"require('fs').writeFileSync('.tmp-heatmap-tests/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test scripts/test-heatmap.cjs"
+    "test:heatmap": "tsc -p tsconfig.heatmap-tests.json && cp src/classification.generated.json .tmp-heatmap-tests/ && node -e \"require('fs').writeFileSync('.tmp-heatmap-tests/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test scripts/test-heatmap.cjs"
   },
   "devDependencies": {
     "@types/react": "19.1.10",

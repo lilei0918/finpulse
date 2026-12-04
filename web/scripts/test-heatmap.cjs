@@ -1,51 +1,76 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildHeatmap, median, heatChange, productOfSource } = require("../.tmp-heatmap-tests/heatmap.js");
+const {
+  buildHeatmap, median, heatChange, productOfSource,
+} = require("../.tmp-heatmap-tests/heatmap.js");
 
 const inputs = [
   { key: "A", symbol: "A", label: "A", category: "半导体", market: "us", product: "stock" },
   { key: "B", symbol: "B", label: "B", category: "半导体", market: "us", product: "stock" },
   { key: "C", symbol: "C", label: "C", category: "半导体", market: "us", product: "perp" },
-  { key: "D", symbol: "D", label: "D", category: "量子", market: "us", product: "stock" },
+  { key: "D", symbol: "D", label: "D", category: "半导体", market: "us", product: "stock" },
+  { key: "E", symbol: "E", label: "E", category: "量子", market: "crypto", product: "perp" },
 ];
 const ticks = {
-  A: { price: 10, change_pct: 2, extra: { change_5m: 0.5 } },
-  B: { price: 20, change_pct: 4, extra: { change_5m: 1.5 } },
-  C: { price: 30, change_pct: -2, extra: { change_5m: -0.5 } },
-  D: { price: null, change_pct: null },
+  A: { price: 10, change_pct: 8, data_status: "live", extra: { change_5m: 1 } },
+  B: { price: 20, change_pct: 4, data_status: "live", extra: { change_5m: 2 } },
+  C: { price: 30, change_pct: -6, data_status: "live", extra: { change_5m: -1 } },
+  D: { price: null, change_pct: null, data_status: "no_data" },
+  E: { price: 40, change_pct: 3, data_status: "live", extra: { change_5m: 0.5 } },
 };
 
-test("中位数与覆盖数排除无报价/过期样本", () => {
+test("正股日涨跌与永续 24h 分开计算，不混成主值", () => {
   const cells = buildHeatmap(inputs, ticks, "24h", "all", "all", ["半导体", "量子"]);
   const semi = cells.find((c) => c.id === "半导体");
-  assert.equal(semi.median, 2); // (2 + 4 + (-2)) / 3
-  assert.equal(semi.valid, 3);
-  assert.equal(semi.total, 3);
-  assert.equal(semi.stockMedian, 3);
-  assert.equal(semi.perpMedian, -2);
-  const quantum = cells.find((c) => c.id === "量子");
-  assert.equal(quantum.median, null);
-  assert.equal(quantum.valid, 0);
-  assert.equal(quantum.total, 1);
+  assert.equal(semi.stock.median, 6); // (8 + 4) / 2
+  assert.equal(semi.stock.valid, 2);
+  assert.equal(semi.stock.total, 3);
+  assert.equal(semi.perp.median, -6);
+  assert.equal(semi.perp.valid, 1);
+  assert.equal(semi.perp.total, 1);
 });
 
-test("市场/产品/窗口筛选独立生效", () => {
-  const stock = buildHeatmap(inputs, ticks, "5m", "us", "stock", ["半导体", "量子"]);
+test("5m 使用同窗样本，且休市/断线样本不进入覆盖", () => {
+  const stock = buildHeatmap(inputs, ticks, "5m", "us", "stock", []);
   const semi = stock.find((c) => c.id === "半导体");
-  assert.equal(semi.valid, 2);
-  assert.equal(semi.median, 1); // 0.5 和 1.5
-  assert.equal(semi.total, 2);
-  const crypto = buildHeatmap(inputs, ticks, "24h", "crypto", "all", []);
-  assert.equal(crypto.find((c) => c.id === "半导体").valid, 0);
+  assert.equal(semi.stock.median, 1.5); // 1 和 2
+  assert.equal(semi.perp.total, 0);
+
+  const closedStock = heatChange({ price: 10, change_pct: 8, data_status: "closed", extra: { change_5m: 1 } }, "5m", "stock");
+  assert.equal(closedStock.value, null);
+  const closed24h = heatChange({ price: 10, change_pct: 8, data_status: "closed" }, "24h", "stock");
+  assert.deepEqual(closed24h, { value: 8, closed: true });
+  assert.equal(heatChange({ price: 10, change_pct: 8, data_status: "closed" }, "24h", "perp").value, null);
 });
 
-test("median / heatChange / productOfSource 基础行为", () => {
+test("source_offline / no_data / stale 一律排除", () => {
+  assert.equal(heatChange({ price: 10, change_pct: 5, data_status: "source_offline" }, "24h", "stock").value, null);
+  assert.equal(heatChange({ price: 10, change_pct: 5, data_status: "no_data" }, "24h", "stock").value, null);
+  assert.equal(heatChange({ price: 10, change_pct: 5, stale: true, data_status: "live" }, "24h", "stock").value, null);
+});
+
+test("市场/产品筛选和分类表外样本", () => {
+  const crypto = buildHeatmap(inputs, ticks, "24h", "crypto", "all", []);
+  assert.equal(crypto.find((c) => c.id === "半导体").stock.total, 0);
+  assert.equal(crypto.find((c) => c.id === "量子").perp.valid, 1);
+  const perp = buildHeatmap(inputs, ticks, "24h", "all", "perp", []);
+  assert.equal(perp.find((c) => c.id === "半导体").stock.total, 0);
+  assert.equal(perp.find((c) => c.id === "半导体").perp.total, 1);
+});
+
+test("median / productOfSource 基础行为", () => {
   assert.equal(median([]), null);
   assert.equal(median([1, 2, 3, 4]), 2.5);
-  assert.equal(heatChange({ price: 1, stale: true, change_pct: 5 }, "24h"), null);
-  assert.equal(heatChange({ price: 1, change_pct: 5 }, "24h"), 5);
-  assert.equal(heatChange({ price: 1, extra: { change_5m: -1 } }, "5m"), -1);
   assert.equal(productOfSource("binance_spot", "BTCUSDT"), "spot");
   assert.equal(productOfSource("binance_futures", "BTCUSDT"), "perp");
+  assert.equal(productOfSource("binance_tradifi", "NVDAUSDT"), "perp");
   assert.equal(productOfSource("global_stock", "AAPL"), "stock");
+});
+
+test("市场归属复用 bucketOf，覆盖分类表外 crypto / us_perp / 交易所后缀", () => {
+  const { bucketOf } = require("../.tmp-heatmap-tests/marketBuckets.js");
+  assert.equal(bucketOf({ key: "BTCUSDT.WATCH", symbol: "BTCUSDT", market: "crypto", source: "binance_futures", tag: "加密" }), "crypto");
+  assert.equal(bucketOf({ key: "NAORISUSDT.WATCH", symbol: "NAORISUSDT", market: "crypto", source: "binance_futures", tag: "" }), "crypto");
+  assert.equal(bucketOf({ key: "NVDAUSDT.PERP", symbol: "NVDAUSDT", market: "us_perp", source: "binance_tradifi", tag: "" }), "us");
+  assert.equal(bucketOf({ key: "0700.HK", symbol: "0700.HK", market: "hk", source: "global_stock", tag: "" }), "hk");
 });

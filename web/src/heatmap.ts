@@ -1,37 +1,52 @@
 export type HeatWindow = "5m" | "24h";
-export type HeatMarket = "all" | "us" | "cn" | "hk" | "crypto" | "other";
+export type HeatMarket = "all" | "crypto" | "us" | "cn" | "hk" | "other";
 export type HeatProduct = "all" | "stock" | "perp" | "spot";
+export type HeatProductBasis = Exclude<HeatProduct, "all">;
 
 export interface HeatInput {
   key: string;
   symbol: string;
   label: string;
   category: string;
-  market: string;
-  product: Exclude<HeatProduct, "all">;
+  market: Exclude<HeatMarket, "all">;
+  product: HeatProductBasis;
 }
 
 export interface HeatRow extends HeatInput {
   change: number | null;
   valid: boolean;
+  /** 股票 24h 使用上一交易日收盘口径时为 true。 */
+  closed: boolean;
+}
+
+export interface HeatBasis {
+  median: number | null;
+  valid: number;
+  total: number;
+  closed: number;
 }
 
 export interface HeatCell {
   id: string;
   name: string;
-  median: number | null;
-  stockMedian: number | null;
-  perpMedian: number | null;
-  valid: number;
-  total: number;
+  stock: HeatBasis;
+  perp: HeatBasis;
+  spot: HeatBasis;
   rows: HeatRow[];
 }
 
 export interface HeatTick {
   price?: number | null;
   stale?: boolean;
+  data_status?: "live" | "delayed" | "source_offline" | "no_data" | "closed";
+  session?: string | null;
   change_pct?: number | null;
   extra?: { change_5m?: number | null } | null;
+}
+
+export interface HeatChange {
+  value: number | null;
+  closed: boolean;
 }
 
 export function median(values: number[]): number | null {
@@ -43,14 +58,33 @@ export function median(values: number[]): number | null {
     : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-export function heatChange(tick: HeatTick | undefined, window: HeatWindow): number | null {
-  if (!tick || tick.stale || tick.price == null) return null;
-  const value = window === "5m" ? tick.extra?.change_5m : tick.change_pct;
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return value;
+/**
+ * 读取一个样本在指定口径下的涨跌。
+ *
+ * - 5m：只接受 data_status=live 的同窗样本；休市/断线/延迟都排除。
+ * - 24h：股票可用 data_status=closed 的上一交易日收盘涨跌（closed=true），
+ *   但 perp/spot 必须 live；source_offline/no_data 一律排除。
+ */
+export function heatChange(tick: HeatTick | undefined, window: HeatWindow, product: HeatProductBasis): HeatChange {
+  if (!tick || tick.stale || tick.price == null) return { value: null, closed: false };
+  const status = tick.data_status;
+  const closed = status === "closed";
+  if (status === "source_offline" || status === "no_data") return { value: null, closed: false };
+  if (window === "5m") {
+    if (closed || (status && status !== "live")) return { value: null, closed: false };
+    const value = tick.extra?.change_5m;
+    return { value: typeof value === "number" && Number.isFinite(value) ? value : null, closed: false };
+  }
+  if (closed && product !== "stock") return { value: null, closed: false };
+  if (status && status !== "live" && status !== "closed") return { value: null, closed: false };
+  const value = tick.change_pct;
+  return {
+    value: typeof value === "number" && Number.isFinite(value) ? value : null,
+    closed,
+  };
 }
 
-export function productOfSource(source: string, symbol: string): Exclude<HeatProduct, "all"> {
+export function productOfSource(source: string, symbol: string): HeatProductBasis {
   const value = String(source || "");
   if (value === "binance_spot" || value === "binance-spot") return "spot";
   if (value.startsWith("binance")) return "perp";
@@ -59,9 +93,20 @@ export function productOfSource(source: string, symbol: string): Exclude<HeatPro
   return symbol.toUpperCase().endsWith("USDT") ? "perp" : "stock";
 }
 
+function basis(rows: HeatRow[], product: HeatProductBasis): HeatBasis {
+  const own = rows.filter((row) => row.product === product);
+  const validRows = own.filter((row) => row.valid && row.change != null);
+  return {
+    median: median(validRows.flatMap((row) => row.change == null ? [] : [row.change])),
+    valid: validRows.length,
+    total: own.length,
+    closed: validRows.filter((row) => row.closed).length,
+  };
+}
+
 /**
  * 行业热力图聚合。只使用行情快照，不触发额外请求。
- * 无效报价（缺失/过期/窗口涨跌为空）从覆盖分子中排除，但仍计入分母。
+ * 每个产品类型分别计算中位数/颜色/覆盖分母，不把正股日和永续 24h 混算。
  */
 export function buildHeatmap(
   inputs: HeatInput[],
@@ -82,22 +127,15 @@ export function buildHeatmap(
     const rows = filtered
       .filter((item) => item.category === name)
       .map((item) => {
-        const change = heatChange(ticks[item.key], window);
-        return { ...item, change, valid: change != null };
+        const change = heatChange(ticks[item.key], window, item.product);
+        return { ...item, change: change.value, valid: change.value != null, closed: change.closed };
       });
-    const values = rows.flatMap((row) => row.valid && row.change != null ? [row.change] : []);
-    const stockValues = rows.flatMap((row) =>
-      row.valid && row.change != null && row.product === "stock" ? [row.change] : []);
-    const perpValues = rows.flatMap((row) =>
-      row.valid && row.change != null && row.product === "perp" ? [row.change] : []);
     return {
       id: name,
       name,
-      median: median(values),
-      stockMedian: median(stockValues),
-      perpMedian: median(perpValues),
-      valid: values.length,
-      total: rows.length,
+      stock: basis(rows, "stock"),
+      perp: basis(rows, "perp"),
+      spot: basis(rows, "spot"),
       rows,
     };
   });
