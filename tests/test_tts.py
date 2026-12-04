@@ -9,6 +9,10 @@ from app import tts
 
 def test_clean_text_and_normalizers():
     assert tts.clean_text("<b>最新</b>&nbsp;消息  测试") == "最新 消息 测试"
+    assert tts.clean_text("🔻 [EVAAUSDT] 币安期货价格在过去 2 小时内下跌了 50.7%") == (
+        "EVAAUSDT 币安期货价格在过去 2 小时内下跌了 50.7%"
+    )
+    assert tts.clean_text("📉 【BTCUSDT】价格跌破 60,000 美元！") == "BTCUSDT 价格跌破 60,000 美元！"
     assert tts.normalize_voice("unknown") == tts.DEFAULT_VOICE
     assert tts.normalize_voice("zh-CN-XiaoxiaoNeural") == "zh-CN-XiaoxiaoNeural"
     assert tts.normalize_rate("+15%") == "+15%"

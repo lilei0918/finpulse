@@ -34,6 +34,23 @@ EDGE_VOICES: dict[str, str] = {
 }
 DEFAULT_RATE = "+15%"
 _RATE_RE = re.compile(r"^[+-]\d{1,3}%$")
+# 表情/箭头/象形符号：Edge 会把 🔻 读成“下箭头”，资讯标题里应跳过。
+_EMOJI_RE = re.compile(
+    "["
+    "\U0001F1E6-\U0001F1FF"
+    "\U0001F300-\U0001F5FF"
+    "\U0001F600-\U0001F64F"
+    "\U0001F680-\U0001F6FF"
+    "\U0001F700-\U0001F77F"
+    "\U0001F780-\U0001F7FF"
+    "\U0001F800-\U0001F8FF"
+    "\U0001F900-\U0001F9FF"
+    "\U0001FA00-\U0001FAFF"
+    "\u2600-\u27BF"
+    "\u2B00-\u2BFF"
+    "\uFE0F\u200D"
+    "]+"
+)
 _TEXT_LIMIT = 300
 _CACHE_LIMIT = 200
 _CACHE_MAX_BYTES = 80 * 1024 * 1024
@@ -56,9 +73,20 @@ class TTSUnavailable(RuntimeError):
 
 
 def clean_text(text: str) -> str:
-    """新闻标题可能带 HTML/实体/多余空白；去掉后再送入 TTS。"""
+    """把资讯标题整理成适合朗读的纯文本。
+
+    去掉 HTML/实体、emoji/箭头、方括号与 Markdown 标记；保留中文、
+    英文代码、数字、% 和正常标点。例如：
+    ``🔻 [EVAAUSDT] 币安期货价格…`` → ``EVAAUSDT 币安期货价格…``
+    """
     value = re.sub(r"<[^>]+>", " ", str(text or ""))
     value = re.sub(r"&[a-zA-Z#0-9]+;", " ", value)
+    value = _EMOJI_RE.sub(" ", value)
+    # 方括号只保留里面的代码/文字，不朗读括号本身。
+    value = re.sub(r"[\[\]【】〔〕]", " ", value)
+    value = re.sub(r"[#*_`>|]+", " ", value)
+    value = re.sub(r"^[\s\-–—•·]+", "", value)
+    value = re.sub(r"\s+([，。！？：；、,.!?;:])", r"\1", value)
     value = re.sub(r"\s+", " ", value).strip()
     return value[:_TEXT_LIMIT]
 

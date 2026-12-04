@@ -10,6 +10,19 @@ interface Props {
 
 /** 只播报近 3 分钟的资讯；开启播报时 WebSocket 可能先推历史快照。 */
 const MAX_NEWS_AGE_MS = 3 * 60_000;
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu;
+
+function cleanSpeechText(value: string): string {
+  return String(value || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(EMOJI_RE, " ")
+    .replace(/[\[\]【】〔〕]/g, " ")
+    .replace(/[#*_`>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([，。！？：；、,.!?;:])/g, "$1")
+    .trim()
+    .slice(0, 180);
+}
 
 /**
  * 实时资讯语音播报：后端 `/api/tts` 优先（Edge TTS），失败时浏览器
@@ -70,7 +83,7 @@ export function NewsVoice({ enabled, voice, rate }: Props) {
     const next = queue.current.shift();
     if (!next) return;
     if (!enabled) return;
-    const text = String(next.title || "").replace(/\s+/g, " ").trim().slice(0, 180);
+    const text = cleanSpeechText(next.title);
     if (!text) {
       scheduleNext(0);
       return;
