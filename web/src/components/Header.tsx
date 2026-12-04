@@ -291,7 +291,6 @@ export function Header({ onMarketFocus, marketFocus }: {
             onClick={() => setTheme(theme === "light" ? readLastDark() : "light")}
           >
             {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-            <span>主题</span>
           </button>
         </div>
       </div>

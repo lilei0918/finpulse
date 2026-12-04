@@ -281,7 +281,7 @@ useSourceStatus()
 |---|---|---|---|
 | `.qh-main`（order 1） | 合约名 + 周期 + 现价 + 24h 涨跌 | 第一行左侧 | 同一行左侧 |
 | `.qh-meta`（order 3 / 单图 2） | 数据源 + 交易时段 + 正股溢价 | 第二行通栏 | 同一行跟随主信息 |
-| `.qh-actions`（order 2 / 单图 3） | 买卖按钮 + 指标/详情/判读 | 第一行右侧 | 同一行右侧 |
+| `.qh-actions`（order 2 / 单图 3） | 指标 / 详情（币安合约或雪球个股外链） / 判读 | 第一行右侧 | 同一行右侧 |
 
 - 报价头 padding `5px 8px`；`.qh-id .chart-sym` 限宽 150px 省略，避免长合约名挤走价格。
 - `.chart-status` 强制 `flex-wrap: nowrap`，备注封顶 140px（单图 300px）；RVOL / ATR / Funding / Premium 四项标 `.chart-metric`，仅在单图模式展示，四图模式隐藏，防止二次折行。

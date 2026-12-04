@@ -41,12 +41,13 @@ test("时钟收敛为主时钟，其他时区在浮层中展示", () => {
   assert.match(cssSource, /\.clock-row:hover \.clock-panel, \.clock-row:focus-within \.clock-panel/);
 });
 
-test("操作按钮带文字标签且保留无障碍名称", () => {
+test("交易/提醒带文字标签，主题只保留太阳/月亮图标", () => {
   const actionCount = (headerSource.match(/className=(?:"action-btn"|\{`action-btn)/g) || []).length;
   assert.equal(actionCount, 3);
   assert.match(headerSource, /<span>交易<\/span>/);
   assert.match(headerSource, /<span>提醒<\/span>/);
-  assert.match(headerSource, /<span>主题<\/span>/);
+  assert.doesNotMatch(headerSource, /<span>主题<\/span>/, "右上角主题按钮只保留图标，不再显示文字");
+  assert.match(headerSource, /theme === "light" \? <Moon size=\{14\} \/> : <Sun size=\{14\} \/>/, "主题按钮保留太阳/月亮图标");
   assert.equal((headerSource.match(/aria-label=/g) || []).length >= 6, true);
   assert.match(cssSource, /\.action-btn \{[^}]*min-width: 26px; height: 26px;/);
 });

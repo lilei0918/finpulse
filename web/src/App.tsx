@@ -2240,7 +2240,6 @@ export default function App() {
                         note={notes[item.key]}
                         onEditNote={editNote}
                         onQuickAlert={(p) => quickAlert(item.key, p)}
-                        onAlert={(k) => { selectKey(k); setAlertDraft(null); setAlertOpen(true); }}
                         slot={idx}
                         mode={mode}
                       />

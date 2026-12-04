@@ -20,6 +20,8 @@ const APP_URL = env("URL") || `http://127.0.0.1:${PORT}/`;
 const EXTERNAL_ALLOWED_DOMAINS = [
   "binance.com",
   "tradingview.com",
+  // 图卡「详情」对 A 股 / 港股 / 美股正股跳到雪球个股页（xueqiu.com）。
+  "xueqiu.com",
   "1ms.ai",
   "1ms.news",
   "eqn.news",
