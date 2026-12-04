@@ -38,11 +38,12 @@
 - 原因：腾讯美股/港股只有日/周/月线，盘中 K 线接口不可用（实测 `mkline` 对 US/HK 返回 param error）；腾讯仍负责实时报价/搜索/个股详情；盘前盘后由新浪扩展行情提供。
 - A股继续由 `cn_stock` 走腾讯，保持原生实时性。
 - `/api/klines` 返回值：A股 `x-tboard-kline-source: cn-tencent`；美股/港股 `global-yahoo`。
-- 图表状态栏显示「腾讯」（A股）/「Yahoo」（美股/港股）。
+- 图表状态栏显示「腾讯」（A股）/「Yahoo」（美股/港股）；加载中或失败显示「—」，不再拿报价源冒充 K 线源。
+- Yahoo 盘中区间限制：1m 用 5d，5m/15m/30m 用 60d（3mo 会 422），1h 用 2y。
 
 ## 4. 验证
 
-- `pytest`：444 passed（新增腾讯搜索解析、动态现货存取、统一 Yahoo K 线、盘前盘后解析）
+- `pytest`：445 passed（新增腾讯搜索解析、动态现货存取、统一 Yahoo K 线、盘前盘后解析）
 - `npm run test:static`：86 passed
 - `tsc` / `vite build` 通过
 - 实测：搜索「腾讯」返回合约 + 00700/01698/TCEHY 等正股；`01698.HK` 加入自选后立即出现，K 线统一为 `global-yahoo`，重启后仍在。

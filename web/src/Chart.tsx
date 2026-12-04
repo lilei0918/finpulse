@@ -282,8 +282,8 @@ function klineSourceLabel(source: string | null, cache: string | null, tickSourc
   if (tickSource === "binance_tradifi") return "Binance";
   if (tickSource === "binance_spot") return "Binance 现货";
   if (tickSource === "okx") return "OKX";
-  if (tickSource === "cn_stock") return "腾讯";
-  if (tickSource === "global_stock") return "腾讯";
+  // 股票 K 线失败/加载中时不要拿报价源冒充 K 线源，避免显示成「腾讯」。
+  if (tickSource === "cn_stock" || tickSource === "global_stock") return "—";
   return source || "—";
 }
 

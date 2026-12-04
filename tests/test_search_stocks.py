@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.search import search_tencent
-from app.sources.stock_global import fetch_klines_with_source
+from app.sources.stock_global import _interval, fetch_klines_with_source
 
 
 class _Resp:
@@ -112,3 +112,12 @@ async def test_extended_quotes_skip_regular_session(monkeypatch):
     items = [SimpleNamespace(symbol="AAPL", market="us")]
     rows = await stock_global.fetch_extended_quotes(_ExtClient(_sina_line("101.00")), items)
     assert rows == {}
+
+
+def test_yahoo_intraday_ranges_respect_limits():
+    # 15m/30m 用 3mo 会被 Yahoo 422，默认 15m 图会整张失败。
+    for interval in ("5m", "15m", "30m"):
+        _, range_, _ = _interval(interval)
+        assert range_ == "60d"
+    assert _interval("1m")[1] == "5d"
+    assert _interval("1h")[1] == "2y"

@@ -194,7 +194,8 @@ def _interval(interval: str) -> tuple[str, str, int | None]:
         y = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m",
              "1h": "60m", "1d": "1d", "1w": "1wk", "1M": "1mo"}[interval]
         range_ = {
-            "1m": "5d", "5m": "1mo", "15m": "3mo", "30m": "3mo",
+            # Yahoo 限制：1m 最多 7d，5/15/30m 最多 60d；3mo 会 422。
+            "1m": "5d", "5m": "60d", "15m": "60d", "30m": "60d",
             "1h": "2y", "1d": "max", "1w": "max", "1M": "max",
         }[interval]
         return y, range_, None
