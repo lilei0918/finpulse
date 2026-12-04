@@ -436,3 +436,9 @@ web/src/
 
 App、WatchRow、ChartPanel、GroupedList、LiveNews 的 render 次数；React commit；DOM 节点；长任务；滚动 FPS；全量快照变更对象数；K 线/提醒数据完整性。
 
+
+## 2026-12-04 按钮与图标
+
+图卡的指标、外链详情和判读共用一组工具。图卡内容区宽度不超过 450px 时只显示图标，文字名称提供给辅助技术，鼠标悬停可读提示。周期和日期范围沿用文字。指标显隐、移除、添加分别使用 Eye/EyeOff、X、Plus。旗标选中后填充，筛选项另有底线。资讯方向使用趋势线并保留中文。
+
+界面组织参考 [TradingView Supercharts 操作说明](https://www.tradingview.com/support/solutions/43000746464-getting-started-with-supercharts/)。

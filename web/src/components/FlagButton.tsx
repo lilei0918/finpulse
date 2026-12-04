@@ -1,3 +1,4 @@
+import { Flag } from "lucide-react";
 import { FLAG_COLORS, cycleFlag, flagColor, setFlag, useFlags } from "../flags";
 
 /** 自选行/卡片上的 5 色旗标按钮；点击循环颜色，右键清除。 */
@@ -22,7 +23,7 @@ export function FlagButton({ itemKey }: { itemKey: string }) {
         if (flag) setFlag(itemKey, null);
       }}
     >
-      ●
+      <Flag size={11} fill={flag ? "currentColor" : "none"} />
     </button>
   );
 }

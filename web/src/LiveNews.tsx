@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Radio } from "lucide-react";
+import { List, Radio, TrendingDown, TrendingUp } from "lucide-react";
 import { useApp } from "./store";
 import { useRenderCount } from "./perf";
 import type { LiveNewsItem } from "./types";
@@ -93,7 +93,7 @@ export function LiveNews() {
       </div>
       <div className="live-news-filter">
         {([["all", "全部"], ["up", "利多"], ["down", "利空"]] as [Filter, string][]).map(([v, label]) => (
-          <button key={v} className={filter === v ? "on" : ""} onClick={() => setFilter(v)}>{label}</button>
+          <button key={v} aria-pressed={filter === v} className={filter === v ? "on" : ""} onClick={() => setFilter(v)}>{v === "all" ? <List size={13} /> : v === "up" ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{label}</button>
         ))}
       </div>
       <div className="live-news-list" ref={listRef}>

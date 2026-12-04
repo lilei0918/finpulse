@@ -1,6 +1,7 @@
 /** 指标选择与管理弹层（支持参数编辑）。 */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Eye, EyeOff, Plus, X } from "lucide-react";
 import { useFocusTrap } from "./useFocusTrap";
 import {
   COLORS, MAX_PANES, PRESETS, clone,
@@ -98,7 +99,7 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
         <header>
           <strong>指标管理</strong>
           <span className="ind-hint">副图最多 {MAX_PANES} 个</span>
-          <button className="mini" onClick={onClose} aria-label="关闭">关闭</button>
+          <button className="icon-btn" onClick={onClose} aria-label="关闭指标设置" title="关闭"><X size={15} /></button>
         </header>
 
         <section>
@@ -123,21 +124,21 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                 >{overlayLabel(overlay)}</button>
                 <button
                   className="ind-chip-toggle"
-                  aria-label={`切换 ${overlayLabel(overlay)} 显示`}
+                  aria-pressed={overlay.visible} aria-label={`切换 ${overlayLabel(overlay)} 显示`}
                   onClick={() => updateOverlay(overlay.id, { visible: !overlay.visible })}
-                >{overlay.visible ? "👁" : "—"}</button>
+                >{overlay.visible ? <Eye size={13} /> : <EyeOff size={13} />}</button>
                 <button
                   className="ind-chip-remove"
                   aria-label={`移除 ${overlayLabel(overlay)}`}
                   onClick={() => onChange({ ...config, overlays: config.overlays.filter((o) => o.id !== overlay.id) })}
-                >×</button>
+                ><X size={12} /></button>
               </span>
             ))}
           </div>
           <div className="ind-chips ind-adds">
             {OVERLAY_ADDS.map((entry) => (
               <button key={entry.label} disabled={overlayIds.has(entry.make().id)} onClick={() => addOverlay(entry.make)}>
-                ＋ {entry.label}
+                <Plus size={12} />{entry.label}
               </button>
             ))}
           </div>
@@ -156,14 +157,14 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                 >{paneLabel(pane)}</button>
                 <button
                   className="ind-chip-toggle"
-                  aria-label={`切换 ${paneLabel(pane)} 显示`}
+                  aria-pressed={pane.visible} aria-label={`切换 ${paneLabel(pane)} 显示`}
                   onClick={() => updatePane(pane.id, { visible: !pane.visible })}
-                >{pane.visible ? "👁" : "—"}</button>
+                >{pane.visible ? <Eye size={13} /> : <EyeOff size={13} />}</button>
                 <button
                   className="ind-chip-remove"
                   aria-label={`移除 ${paneLabel(pane)}`}
                   onClick={() => onChange({ ...config, panes: config.panes.filter((p) => p.id !== pane.id) })}
-                >×</button>
+                ><X size={12} /></button>
               </span>
             ))}
           </div>
@@ -173,7 +174,7 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                 key={entry.label}
                 disabled={paneIds.has(entry.make().id) || config.panes.length >= MAX_PANES}
                 onClick={() => addPane(entry.make)}
-              >＋ {entry.label}</button>
+              ><Plus size={12} />{entry.label}</button>
             ))}
           </div>
         </section>

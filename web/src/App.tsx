@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChartNoAxesCombined, Command, Focus, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -300,10 +300,10 @@ function SearchBox({ onPick }: { onPick: () => void }) {
               <span className="pop-name">{it.label}{it.name && it.name !== it.label ? ` · ${it.name}` : ""}</span>
               <span className="pop-tag">{it.tag || it.sec_type || "合约"}</span>
               {it.in_watchlist ? (
-                <button className="mini danger" onClick={() => remove(it.key!)}>− 移除</button>
+                <button className="mini danger" onClick={() => remove(it.key!)}><Minus size={12} />移除</button>
               ) : (
                 <button className="mini" disabled={adding === (it.key || `${it.source}:${it.symbol}`)} onClick={() => add(it)}>
-                  {adding === (it.key || `${it.source}:${it.symbol}`) ? "加入中…" : "＋ 自选"}
+                  {adding === (it.key || `${it.source}:${it.symbol}`) ? "加入中…" : <><Plus size={12} />自选</>}
                 </button>
               )}
             </div>
@@ -1273,9 +1273,9 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   return (
     <div className="modal" onClick={onClose}>
       <div className="modal-panel group-manager" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><div><h3><Layers size={14} /> 标的分组</h3><span className="dim">{config.groups.length} 个分组</span></div><button className="icon-btn" onClick={onClose}><X size={14} /></button></div>
+        <div className="modal-head"><div><h3><Layers size={14} /> 标的分组</h3><span className="dim">{config.groups.length} 个分组</span></div><button className="icon-btn" aria-label="关闭分组管理" title="关闭" onClick={onClose}><X size={14} /></button></div>
         <div className="group-manager-actions">
-          <button className="mini" onClick={() => setAdding("")}>＋ 新建分组</button>
+          <button className="mini" onClick={() => setAdding("")}><FolderPlus size={14} />新建分组</button>
           <span className="dim">分组显示在「全部 → 我的分组」</span>
         </div>
         <div className="group-manager-note setting-note">
@@ -1296,7 +1296,7 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
                 }}
               />
               <span className="gm-count" />
-              <button className="mini" onClick={commitAdd}>确定</button>
+              <button className="mini" onClick={commitAdd}><Check size={13} />确定</button>
               <button className="mini" onClick={() => setAdding(null)}>取消</button>
             </div>
           )}
@@ -1319,13 +1319,13 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
               <span className="gm-count">{countFor(g.id)} 个</span>
               {renaming?.id === g.id ? (
                 <>
-                  <button className="mini" onClick={commitRename}>确定</button>
+                  <button className="mini" onClick={commitRename}><Check size={13} />确定</button>
                   <button className="mini" onClick={() => setRenaming(null)}>取消</button>
                 </>
               ) : (
                 <>
-                  <button className="mini" disabled={g.id === DEFAULT_GROUP} onClick={() => setRenaming({ id: g.id, name: g.name })}>重命名</button>
-                  <button className="mini danger" disabled={g.id === DEFAULT_GROUP} onClick={() => remove(g.id, g.name)}>删除</button>
+                  <button className="mini" disabled={g.id === DEFAULT_GROUP} onClick={() => setRenaming({ id: g.id, name: g.name })}><Pencil size={12} />重命名</button>
+                  <button className="mini danger" disabled={g.id === DEFAULT_GROUP} onClick={() => remove(g.id, g.name)}><Trash2 size={12} />删除</button>
                 </>
               )}
             </div>
@@ -1364,7 +1364,7 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
   return (
     <div className="modal" onClick={() => setOpen(false)}>
       <div className="modal-panel small" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><h3>设置</h3><button className="icon-btn" onClick={() => setOpen(false)}><X size={14} /></button></div>
+        <div className="modal-head"><h3>设置</h3><button className="icon-btn" aria-label="关闭设置" title="关闭" onClick={() => setOpen(false)}><X size={14} /></button></div>
         <div className="settings-body">
           <div className="setting-row"><span>主题</span><select className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as ThemeId)}>
             {THEMES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -2334,7 +2334,7 @@ export default function App() {
             {tab === "watch" && (
               <div className="watch-tools">
                 <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} data-tip={groups.groupView ? "切换为平铺卡片" : "切换为列表"}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
-                <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
+                <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}><ListChecks size={13} />批量</button>
                 <button
                   className={newsOpen && !focusMode ? "on" : ""}
                   data-tip={focusMode ? "退出专注并恢复资讯看板" : newsOpen ? "隐藏资讯看板" : "显示资讯看板"}
@@ -2342,7 +2342,7 @@ export default function App() {
                     if (focusMode) setFocusMode(false);
                     setNewsOpen((value) => (focusMode ? true : !value));
                   }}
-                >{focusMode ? "显示资讯" : newsOpen ? "隐藏资讯" : "显示资讯"}</button>
+                ><Newspaper size={13} />{focusMode ? "显示资讯" : newsOpen ? "隐藏资讯" : "显示资讯"}</button>
                 <span className="flag-filter" role="group" aria-label="按旗标过滤">
                   <button className={!flagFilter ? "on" : ""} onClick={() => setFlagFilter(null)}>全部</button>
                   {FLAG_COLORS.map((flag) => (
@@ -2351,9 +2351,9 @@ export default function App() {
                       className={flagFilter === flag.id ? "on" : ""}
                       style={{ color: flag.color }}
                       title={`只看${flag.label}色旗标`}
-                      aria-label={`只看${flag.label}色旗标`}
+                      aria-pressed={flagFilter === flag.id} aria-label={`只看${flag.label}色旗标`}
                       onClick={() => setFlagFilter(flagFilter === flag.id ? null : flag.id)}
-                    >●</button>
+                    ><Flag size={12} fill={flagFilter === flag.id ? "currentColor" : "none"} /></button>
                   ))}
                 </span>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
@@ -2369,7 +2369,7 @@ export default function App() {
                 <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}>折叠</button>
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
                 <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
-                <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
+                <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}><ListChecks size={13} />批量</button>
                 <button
                   className={newsOpen && !focusMode ? "on" : ""}
                   data-tip={focusMode ? "退出专注并恢复资讯看板" : newsOpen ? "隐藏资讯看板" : "显示资讯看板"}
@@ -2377,7 +2377,7 @@ export default function App() {
                     if (focusMode) setFocusMode(false);
                     setNewsOpen((value) => (focusMode ? true : !value));
                   }}
-                >{focusMode ? "显示资讯" : newsOpen ? "隐藏资讯" : "显示资讯"}</button>
+                ><Newspaper size={13} />{focusMode ? "显示资讯" : newsOpen ? "隐藏资讯" : "显示资讯"}</button>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
                 <span className="dim">{visibleAllSystemKeys.length} 个标的</span>
               </div>

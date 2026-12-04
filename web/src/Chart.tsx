@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
-import { RefreshCw } from "lucide-react";
+import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries, US_23H_START_MS } from "./sessionBoundaries";
@@ -1140,11 +1140,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         </div>
         <div className="qh-actions">
           <div className="chart-menu-buttons">
-            <button className="mini" aria-expanded={menu === "指标"} onClick={() => setMenu(menu === "指标" ? null : "指标")}>指标</button>
+            <button className="mini" aria-label="指标" title="显示指标工具" aria-expanded={menu === "指标"} onClick={() => setMenu(menu === "指标" ? null : "指标")}><Activity size={14} /><span>指标</span></button>
             {detailUrl && (
-              <a className="mini chart-detail-link" href={detailUrl.url} target="_blank" rel="noopener" data-tip={`在新页面查看${detailUrl.venue}行情`}>详情</a>
+              <a className="mini chart-detail-link" href={detailUrl.url} target="_blank" rel="noopener" aria-label={`详情 · ${detailUrl.venue}`} title={`在新页面查看${detailUrl.venue}行情`} data-tip={`在新页面查看${detailUrl.venue}行情`}><ExternalLink size={13} /><span>详情</span></a>
             )}
-            <button className="mini judge-btn" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}>判读</button>
+            <button className="mini judge-btn" aria-label="判读" title="多周期指标判读" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}><ChartNoAxesCombined size={14} /><span>判读</span></button>
           </div>
         </div>
         {/* 第二行只放上下文与状态：数据源、时段、健康度、备注、指标读数。
@@ -1300,11 +1300,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             }))}
           >{paneLabel(pane)}</button>
         ))}
-        <button className="ci-log" title="添加或管理指标" onClick={() => setPickerOpen(true)}>＋ 指标</button>
+        <button className="ci-log" title="添加或管理指标" onClick={() => setPickerOpen(true)}><Plus size={12} />指标</button>
         <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
         <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
       </div>}
-      {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}>重试</button></div>}
+      {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}><RefreshCw size={12} />重试</button></div>}
       <div className="chart-body">
         <div className="chart-host" ref={host} style={height ? { height } : undefined} />
         {sessionLines.length > 0 && (

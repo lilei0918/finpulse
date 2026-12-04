@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, X } from "lucide-react";
+import { Bell, BellPlus, History, Pause, Play, Trash2, X } from "lucide-react";
 import { displaySymbol, fmtPct, fmtPrice, useApp } from "./store";
 import type { Alert } from "./types";
 
@@ -77,7 +77,7 @@ export function AlertModal() {
       <div className="modal-panel alert-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div><h3><Bell size={14} /> 提醒 · {displaySymbol(item)}</h3><span className="dim">{item.label}</span></div>
-          <button className="icon-btn" onClick={close}><X size={14} /></button>
+          <button className="icon-btn" aria-label="关闭提醒窗口" title="关闭" onClick={close}><X size={14} /></button>
         </div>
         <div className="alert-form">
           <label>类型<select value={kind} onChange={(e) => setKind(e.target.value as any)}><option value="price">价格</option><option value="change">区间涨跌幅</option></select></label>
@@ -86,7 +86,7 @@ export function AlertModal() {
           <label>数值<input type="number" value={value} step="any" onChange={(e) => setValue(e.target.value)} /></label>
           <label className="check-label"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> 重复触发</label>
           {repeat && <label>冷却<select value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))}>{[60, 300, 900, 1800, 3600].map((s) => <option key={s} value={s}>{s < 3600 ? `${s / 60} 分钟` : "1 小时"}</option>)}</select></label>}
-          <button className="btn primary" onClick={create}>创建提醒</button>
+          <button className="btn primary" onClick={create}><BellPlus size={14} />创建提醒</button>
         </div>
         <div className="alert-hint">当前价格 {fmtPrice(tick?.price)}；提醒由后端常驻监控，触发记录保存在本地，窗口打开时弹窗/声音通知。</div>
         <div className="alert-list">
@@ -96,8 +96,8 @@ export function AlertModal() {
             <div className={`alert-row ${a.enabled ? "" : "off"}`} key={a.id}>
               <span className="alert-cond">{alertCondition(a)}{a.repeat ? ` · 每 ${Math.round((a.cooldownSec || 300) / 60)} 分钟重复` : ""}</span>
               <span className="alert-state">{a.enabled ? "监控中" : `已触发 ${a.triggeredAt ? new Date(a.triggeredAt).toLocaleTimeString("zh-CN", { hour12: false }) : ""}`}</span>
-              {!a.enabled && <button className="mini" onClick={() => updateAlert(a.id, { enabled: true, triggeredAt: null })}>重新启用</button>}
-              <button className="mini danger" onClick={() => removeAlert(a.id)}>删除</button>
+              {!a.enabled && <button className="mini" onClick={() => updateAlert(a.id, { enabled: true, triggeredAt: null })}><Play size={12} />重新启用</button>}
+              <button className="mini danger" onClick={() => removeAlert(a.id)}><Trash2 size={13} />删除</button>
             </div>
           ))}
         </div>
@@ -123,12 +123,12 @@ export function AlertManager() {
       <div className="modal-panel alert-manager" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div><h3><Bell size={14} /> 提醒管理</h3><span className="dim">{alerts.length} 条 · {enabled} 条监控中 · 后端常驻</span></div>
-          <button className="icon-btn" onClick={() => setOpen(false)}><X size={14} /></button>
+          <button className="icon-btn" aria-label="关闭提醒窗口" title="关闭" onClick={() => setOpen(false)}><X size={14} /></button>
         </div>
         <div className="alert-manager-actions">
-          {!showEvents && <button className="mini" disabled={enabled === 0} onClick={() => bulkAlerts("disable")}>全部暂停</button>}
-          {!showEvents && <button className="mini" disabled={alerts.length === 0 || enabled === alerts.length} onClick={() => bulkAlerts("enable")}>全部启用</button>}
-          <button className={`mini ${showEvents ? "on" : ""}`} onClick={() => setShowEvents((v) => !v)}>触发历史 {events.length}</button>
+          {!showEvents && <button className="mini" disabled={enabled === 0} onClick={() => bulkAlerts("disable")}><Pause size={12} />全部暂停</button>}
+          {!showEvents && <button className="mini" disabled={alerts.length === 0 || enabled === alerts.length} onClick={() => bulkAlerts("enable")}><Play size={12} />全部启用</button>}
+          <button className={`mini ${showEvents ? "on" : ""}`} onClick={() => setShowEvents((v) => !v)}><History size={13} />触发历史 {events.length}</button>
           <span className="dim">后端每秒检查；窗口打开时声音/通知</span>
         </div>
         {!showEvents ? (
@@ -141,8 +141,8 @@ export function AlertManager() {
                   <div className="am-cond">{alertCondition(a)}{a.repeat ? ` · 重复 ${Math.round((a.cooldownSec || 300) / 60)}m` : ""}</div>
                 </div>
                 <span className="am-state">{a.enabled ? "监控中" : a.triggeredAt ? `已触发 ${new Date(a.triggeredAt).toLocaleTimeString("zh-CN", { hour12: false })}` : "已暂停"}</span>
-                <button className="mini" onClick={() => updateAlert(a.id, a.enabled ? { enabled: false } : { enabled: true, triggeredAt: null })}>{a.enabled ? "暂停" : "启用"}</button>
-                <button className="mini danger" onClick={() => removeAlert(a.id)}>删除</button>
+                <button className="mini" onClick={() => updateAlert(a.id, a.enabled ? { enabled: false } : { enabled: true, triggeredAt: null })}>{a.enabled ? <Pause size={12} /> : <Play size={12} />}{a.enabled ? "暂停" : "启用"}</button>
+                <button className="mini danger" onClick={() => removeAlert(a.id)}><Trash2 size={13} />删除</button>
               </div>
             ))}
           </div>

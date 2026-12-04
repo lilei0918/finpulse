@@ -110,7 +110,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
       <div className="modal-panel scanner-panel" ref={panelRef} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>扫描器</h3>
-          <button className="icon-btn" onClick={onClose}><X size={14} /></button>
+          <button className="icon-btn" aria-label="关闭扫描器" title="关闭" onClick={onClose}><X size={14} /></button>
         </div>
         <div className="scanner-tools">
           <div className="seg">

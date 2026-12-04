@@ -150,7 +150,7 @@ export function HealthDashboard() {
       <div className="health-modal">
         <div className="health-head">
           <h3><Server size={15} /> 系统健康</h3>
-          <button className="icon-btn" onClick={() => setOpen(false)}><X size={15} /></button>
+          <button className="icon-btn" aria-label="关闭健康面板" title="关闭" onClick={() => setOpen(false)}><X size={15} /></button>
         </div>
         <div className="health-body">
           {!payload && <div className="health-loading">加载中…</div>}

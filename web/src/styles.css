@@ -417,7 +417,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   content: ""; position: absolute; left: 50%; top: 50%;
   width: 24px; height: 24px; transform: translate(-50%, -50%);
 }
-/* 5 色旗标：小圆点按钮，颜色由行内 style 覆盖。 */
+/* 五色旗标使用标的自选颜色。 */
 .flag-btn { flex: 0 0 auto; width: 14px; height: 14px; display: inline-grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--line-2); font-size: 7px; line-height: 1; cursor: pointer; }
 .flag-btn:hover { border-color: var(--line-2); }
 .flag-btn.on { border-color: currentColor; background: color-mix(in srgb, currentColor 16%, transparent); }
@@ -1319,7 +1319,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 }
 .ind-picker header { display: flex; align-items: center; gap: 10px; }
 .ind-picker header strong { font-size: var(--text-lg); }
-.ind-picker header .mini { margin-left: auto; }
+.ind-picker header .icon-btn { margin-left: auto; }
 .ind-hint { color: var(--dim); font-size: var(--text-xs); }
 .ind-picker h4 { margin: 0 0 6px; font-size: var(--text-sm); color: var(--dim); font-weight: 600; }
 .ind-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1587,3 +1587,47 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   .chart-controls .toolbar-periods button { flex: 1; }
   .chart-controls > button { margin-left: auto; }
 }
+
+/* 图表操作与列表工具共享图标笔画、焦点环和按钮表面。 */
+:where(button, .chart-detail-link) > .lucide { flex: none; stroke-width: 1.75; pointer-events: none; }
+:is(.mini, .btn, .icon-btn, .command-launch, .action-btn, .tp-mini) { cursor: pointer; }
+:is(.mini, .btn, .icon-btn, .command-launch, .action-btn, .tp-mini):disabled { cursor: default; }
+:is(.mini, .btn, .icon-btn, .command-launch, .action-btn):focus-visible,
+.chart-menu-buttons a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.btn, .live-news-filter button, .ind-adds button, .chart-indicators .ci-log {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+}
+.mini { min-height: 23px; padding-inline: 7px; gap: 4px; }
+.mini:not(:disabled):hover, .icon-btn:not(:disabled):hover, .command-launch:hover {
+  color: var(--text); border-color: var(--line-3); background: var(--panel-2);
+}
+.mini.danger:not(:disabled):hover, .ind-chip-remove:not(:disabled):hover {
+  color: var(--status-error); border-color: currentColor; background: color-mix(in srgb, var(--status-error) 9%, var(--panel));
+}
+.modal-head .icon-btn, .ind-picker header .icon-btn {
+  border-color: transparent; background: transparent; color: var(--muted);
+}
+.modal-head .icon-btn:hover, .ind-picker header .icon-btn:hover { color: var(--text); background: var(--panel-2); }
+.quote-head { container: quote-toolbar / inline-size; }
+.chart-menu-buttons {
+  gap: 1px; padding: 2px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 7px;
+}
+.chart-menu-buttons .mini {
+  justify-content: center; min-height: 23px; gap: 4px; padding: 1px 5px;
+  border-color: transparent; background: transparent; border-radius: 4px; color: var(--text-2);
+}
+.chart-menu-buttons .mini:hover { background: var(--panel-2); color: var(--text); }
+.chart-menu-buttons .judge-btn, .chart-menu-buttons [aria-expanded="true"] { color: var(--accent-2); background: var(--accent-soft); }
+@container quote-toolbar (max-width: 450px) {
+  .chart-menu-buttons .mini { width: 25px; padding: 0; }
+  .chart-menu-buttons .mini span { display: none; }
+}
+.watch-tools { flex-wrap: wrap; height: auto; min-height: 28px; padding-block: 3px; }
+.watch-tools button { min-height: 22px; white-space: nowrap; }
+.flag-filter { padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
+.flag-btn { color: var(--muted); }
+.flag-filter button.on { box-shadow: inset 0 -2px currentColor; }
+.live-news-filter button { min-height: 24px; border-radius: 5px; gap: 5px; }
+.live-news-filter button:hover { background: var(--panel-2); color: var(--text); }
+.live-news-filter button.on { background: var(--accent-soft); color: var(--accent-2); }
+.ind-chip-toggle, .ind-chip-remove { display: inline-grid; place-items: center; }

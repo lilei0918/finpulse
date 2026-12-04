@@ -253,18 +253,18 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
             <button className={!isReal ? "active" : ""} onClick={() => setMode("paper")}>模拟</button>
             <button className={isReal ? "active" : ""} onClick={() => setMode("real")}>真实</button>
           </div>
-          <button className="icon-btn" data-tip={collapsed ? "展开" : "收起"} onClick={() => setCollapsed((v) => !v)}>
+          <button className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? "展开交易面板" : "收起交易面板"} data-tip={collapsed ? "展开" : "收起"} onClick={() => setCollapsed((v) => !v)}>
             {collapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
-          <button className="icon-btn" data-tip="刷新" onClick={() => load()}>
+          <button className="icon-btn" aria-label="刷新交易面板" data-tip="刷新" onClick={() => load()}>
             <RefreshCcw size={12} />
           </button>
           {!isReal && (
-            <button className="icon-btn" data-tip="重置账户" onClick={reset}>
+            <button className="icon-btn" aria-label="重置模拟账户" data-tip="重置账户" onClick={reset}>
               <Trash2 size={12} />
             </button>
           )}
-          <button className="icon-btn" data-tip="关闭" onClick={() => setOpen(false)}>
+          <button className="icon-btn" aria-label="关闭交易面板" data-tip="关闭" onClick={() => setOpen(false)}>
             <X size={13} />
           </button>
         </div>
