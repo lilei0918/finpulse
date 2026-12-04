@@ -1065,9 +1065,14 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 }
 .heat-cell:hover { border-color: var(--accent); }
 .heat-cell.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.heat-head { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; margin-bottom: 2px; }
+.heat-icon {
+  width: 18px; height: 18px; flex: none; display: grid; place-items: center;
+  border-radius: 4px; line-height: 1;
+}
 .heat-cell .heat-name {
   max-width: 100%; font-size: var(--text-2xs); color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .heat-basis { display: flex; align-items: baseline; gap: 5px; width: 100%; min-width: 0; }
 .heat-basis i { flex: none; width: 48px; font-style: normal; color: var(--muted); font-size: var(--text-2xs); white-space: nowrap; }

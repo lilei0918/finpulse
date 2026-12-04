@@ -12,5 +12,11 @@
     "outDir": ".tmp-heatmap-tests",
     "rootDir": "src"
   },
-  "include": ["src/heatmap.ts", "src/marketBuckets.ts", "src/classification.ts", "src/types.ts"]
+  "include": [
+    "src/heatmap.ts",
+    "src/marketBuckets.ts",
+    "src/classification.ts",
+    "src/types.ts",
+    "src/heatSectors.ts"
+  ]
 }

@@ -125,3 +125,21 @@ test("连接断开时缓存值不进入实时覆盖", () => {
   assert.equal(semi.stock.median, null);
   assert.equal(semi.rows.some((row) => row.cached), true);
 });
+
+test("主流板块映射、固定唯一顺序与图标配置", () => {
+  const { HEAT_SECTORS, sectorFor } = require("../.tmp-heatmap-tests/heatSectors.js");
+  assert.equal(new Set(HEAT_SECTORS.map((s) => s.id)).size, HEAT_SECTORS.length);
+  assert.equal(new Set(HEAT_SECTORS.map((s) => s.name)).size, HEAT_SECTORS.length);
+  for (const sector of HEAT_SECTORS) {
+    assert.match(sector.color, /^#[0-9a-f]{6}$/i);
+    assert.ok(sector.icon);
+  }
+  assert.equal(sectorFor("AI芯片与半导体", "存储芯片与HBM").name, "半导体");
+  assert.equal(sectorFor("AI硬件与数据中心", "光通信与CPO").name, "光通信");
+  assert.equal(sectorFor("加密货币与Web3", "核心加密资产").name, "加密");
+  assert.equal(sectorFor("加密货币与Web3", "AI智能体与Agent生态").name, "加密AI");
+  assert.equal(sectorFor("航天、国防与前沿科技", "量子计算").name, "量子");
+  assert.equal(sectorFor("金融与加密金融", "稳定币与RWA").name, "稳定币");
+  assert.equal(sectorFor("指数、ETF与杠杆产品", "单股杠杆ETF").name, "杠杆ETF");
+  assert.equal(sectorFor("未知", "未知").name, "其他");
+});

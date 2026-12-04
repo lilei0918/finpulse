@@ -132,6 +132,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(scanner, /stock_quote_time/);
   assert.match(scanner, /contract_quote_time/);
   assert.match(scanner, /price_mode/);
+  assert.match(scanner, /HEAT_ICONS/);
+  assert.match(scanner, /sectorById/);
+  assert.match(scanner, /heat-icon/);
+  assert.match(read("web/src/heatSectors.ts"), /HEAT_SECTORS/);
   assert.match(app, /PinnedSparkline/);
   assert.match(app, /setPinnedKeys/);
   assert.match(app, /quote-spark-line/);

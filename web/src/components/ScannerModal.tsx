@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import {
+  ArrowLeftRight, Atom, BadgeDollarSign, Blocks, Bot, BrainCircuit, Cable, Car, Cloud, Coins,
+  Cpu, CreditCard, Film, Fuel, Gem, Globe, HeartPulse, Landmark, Layers, LayoutGrid, Orbit,
+  Package, PieChart, Pill, Rocket, Server, Shield, ShoppingBag, Sparkles, TrendingUp, X, Zap,
+  type LucideIcon,
+} from "lucide-react";
 import { useFocusTrap } from "./useFocusTrap";
 import { useApp } from "../store";
-import { PRIMARY_ORDER, marketLabel, primaryOf } from "../classification";
+import { marketLabel, primaryOf, subOf } from "../classification";
 import { bucketLabel, bucketOf, classificationSymbol } from "../marketBuckets";
 import { buildHeatmap, productOfSource, type HeatCell, type HeatBasis, type HeatMarket, type HeatProduct, type HeatWindow } from "../heatmap";
+import { HEAT_SECTORS, sectorById, sectorFor } from "../heatSectors";
 import { fmtCompact, fmtPct, fmtPrice } from "../store";
 import { SESSION_LABEL, type Tick } from "../types";
 
@@ -127,6 +133,15 @@ function PremiumCompareCard({ id, row, meta, marketSessions, onOpen }: {
     </div>
   );
 }
+
+const HEAT_ICONS: Record<string, LucideIcon> = {
+  bitcoin: BadgeDollarSign, cpu: Cpu, cloud: Cloud, brain: BrainCircuit, server: Server,
+  cable: Cable, shield: Shield, blocks: Blocks, sparkles: Sparkles, zap: Zap, atom: Atom,
+  fuel: Fuel, gem: Gem, globe: Globe, film: Film, shopping: ShoppingBag, car: Car,
+  bank: Landmark, card: CreditCard, exchange: ArrowLeftRight, coins: Coins, rocket: Rocket,
+  bot: Bot, orbit: Orbit, pill: Pill, heart: HeartPulse, pie: PieChart, layers: Layers,
+  trend: TrendingUp, package: Package, currency: Coins, grid: LayoutGrid,
+};
 
 interface Props {
   open: boolean;
@@ -256,16 +271,17 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
 
   const heatCells = useMemo(() => {
     if (tab !== "heatmap" || !meta) return [];
-    const categories = PRIMARY_ORDER.map((group) => group.name);
-    if (!categories.includes("其他")) categories.push("其他");
+    const categories = HEAT_SECTORS.map((sector) => sector.id);
     const inputs = watchKeys.flatMap((key) => {
       const item = meta.items[key];
       if (!item || item.hidden) return [];
+      const symbol = classificationSymbol(item.symbol || item.key);
+      const sector = sectorFor(primaryOf(symbol), subOf(symbol));
       return [{
         key,
         symbol: item.symbol,
         label: item.label,
-        category: primaryOf(classificationSymbol(item.symbol || item.key)),
+        category: sector.id,
         market: bucketOf(item),
         product: productOfSource(item.source, item.symbol),
       }];
@@ -349,22 +365,31 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
                 )}
               </div>
               <div className="heatmap-grid">
-                {heatCells.map((cell) => (
-                  <button
-                    key={cell.id}
-                    className={`heat-cell ${selectedIndustry === cell.id ? "on" : ""}`}
-                    onClick={() => setSelectedIndustry(selectedIndustry === cell.id ? null : cell.id)}
-                    title={`${cell.name} · ${heatWindow} 分产品口径`}
-                  >
-                    <span className="heat-name">{cell.name}</span>
-                    <CellBases cell={cell} product={heatProduct} />
-                  </button>
-                ))}
+                {heatCells.map((cell) => {
+                  const sector = sectorById(cell.id);
+                  const Icon = HEAT_ICONS[sector.icon] || LayoutGrid;
+                  return (
+                    <button
+                      key={cell.id}
+                      className={`heat-cell ${selectedIndustry === cell.id ? "on" : ""}`}
+                      onClick={() => setSelectedIndustry(selectedIndustry === cell.id ? null : cell.id)}
+                      title={`${sector.name} · ${heatWindow} 分产品口径`}
+                    >
+                      <span className="heat-head">
+                        <span className="heat-icon" style={{ color: sector.color, background: `color-mix(in srgb, ${sector.color} 16%, transparent)` }}>
+                          <Icon size={12} />
+                        </span>
+                        <span className="heat-name">{sector.name}</span>
+                      </span>
+                      <CellBases cell={cell} product={heatProduct} />
+                    </button>
+                  );
+                })}
               </div>
               {selectedCell && (
                 <div className="heat-detail">
                   <div className="heat-detail-head">
-                    <b>{selectedCell.name}</b>
+                    <b>{sectorById(selectedCell.id).name}</b>
                     <CellBases cell={selectedCell} product={heatProduct} />
                     <button className="icon-btn" aria-label="关闭成分" title="关闭成分" onClick={() => setSelectedIndustry(null)}><X size={13} /></button>
                   </div>
