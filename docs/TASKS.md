@@ -86,5 +86,5 @@
 - [x] 只在热力图 tab 可见时每 1s 读取共享快照；离开 tab 停止定时器并把聚合结果置空，重新打开立即取最新值。
 - [x] 文案改为固定分类顺序，并按 5m/24h 切换口径说明；回归与扫描器交互复查完成。
 
-验证：后端 458 passed；前端静态 90、heatmap 6、chart-links 5、session 4；TypeScript 与生产构建通过。Windows 实机仍未验证。
+验证：后端 458 passed；前端静态 90、heatmap 7、chart-links 5、session 4；TypeScript 与生产构建通过。Windows 实机仍未验证。
 

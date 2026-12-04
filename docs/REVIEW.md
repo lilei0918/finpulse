@@ -132,4 +132,4 @@
 
 市场过滤改用 `bucketOf`，行业使用 `classificationSymbol` + `primaryOf`，覆盖动态 crypto、us_perp 和 `.HK/.SS` 后缀。热力图只在 tab 可见时每 1 秒读取共享快照，离开即停止并清空聚合；说明文案改为固定分类顺序，5m/24h 分开描述。
 
-验证：`heatmap 6 passed`（含两产品相反方向、断线/无数据、休市、分类表外市场样本）；前端静态 90、chart-links 5、session 4、后端 458；构建通过。Windows 实机未验证。
+验证：`heatmap 7 passed`（含两产品相反方向、断线/无数据、休市、分类表外市场样本）；前端静态 90、chart-links 5、session 4、后端 458；构建通过。Windows 实机未验证。

@@ -74,3 +74,20 @@ test("市场归属复用 bucketOf，覆盖分类表外 crypto / us_perp / 交易
   assert.equal(bucketOf({ key: "NVDAUSDT.PERP", symbol: "NVDAUSDT", market: "us_perp", source: "binance_tradifi", tag: "" }), "us");
   assert.equal(bucketOf({ key: "0700.HK", symbol: "0700.HK", market: "hk", source: "global_stock", tag: "" }), "hk");
 });
+
+test("行业用标准化代码查表，分类表外样本仍进入市场分母", () => {
+  const { primaryOf } = require("../.tmp-heatmap-tests/classification.js");
+  const { classificationSymbol } = require("../.tmp-heatmap-tests/marketBuckets.js");
+  assert.match(primaryOf(classificationSymbol("NVDAUSDT.PERP")), /AI芯片/);
+  assert.match(primaryOf(classificationSymbol("0700.HK")), /互联网/);
+  assert.equal(primaryOf(classificationSymbol("NAORISUSDT")), "其他");
+
+  const outside = [{
+    key: "NAORISUSDT.WATCH", symbol: "NAORISUSDT", label: "NAORIS",
+    category: "其他", market: "crypto", product: "perp",
+  }];
+  const cells = buildHeatmap(outside, { "NAORISUSDT.WATCH": { price: 1, change_pct: 2, data_status: "live" } }, "24h", "crypto", "all", []);
+  const other = cells.find((c) => c.id === "其他");
+  assert.equal(other.perp.valid, 1);
+  assert.equal(other.perp.total, 1);
+});
