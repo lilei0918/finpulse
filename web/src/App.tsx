@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
-import { ChartPanel, INTERVALS, INTERVAL_LABEL } from "./Chart";
+import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
 import {
   CONCEPT_ORDER, MARKET_ORDER, PRIMARY_ORDER,
   listingStatusOf, marketLabel, marketOf, primaryOf, subOf, tagsOf,
@@ -1457,7 +1457,6 @@ export default function App() {
   const scrollNonceRef = useRef(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [chartKeys, setChartKeys] = useState<string[]>(initialUi.chartKeys);
-  const [chartInterval, setChartInterval] = useState(initialUi.chartInterval);
   const [activeChart, setActiveChart] = useState(initialUi.activeChart);
   const [slotPeriods, setSlotPeriods] = useState(initialUi.slotPeriods);
   const [singleChart, setSingleChart] = useState(initialWorkspace.singleChart);
@@ -1603,8 +1602,8 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
-    writeUiPrefs({ chartKeys, chartInterval, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion });
-  }, [chartKeys, chartInterval, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion]);
+    writeUiPrefs({ chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion });
+  }, [chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion]);
   useEffect(() => {
     document.documentElement.dataset.font = fontFamily;
     document.documentElement.style.setProperty("--font-scale", String(fontScale));
@@ -2049,7 +2048,6 @@ export default function App() {
 
   // 顶部周期 = 四图联动；图内周期条 = 只改当前图。两者互不干扰。
   const changeInterval = (value: string) => {
-    setChartInterval(value);
     setSlotPeriods(Array(4).fill(value));
   };
   const changeChartInterval = (index: number, value: string) => {
@@ -2060,6 +2058,8 @@ export default function App() {
   // 分析语境固定为单图并展示判读辅助条；切回四图时自动回到监控，避免两个控件语义冲突。
   const analysisMode = mode === "analysis";
   const singleLayout = singleChart || analysisMode;
+  // 顶部周期是四图联动：四图一致时高亮；图内单独改过则不高亮，点任一周期重新统一。
+  const linkedPeriod = new Set(slotPeriods).size === 1 ? slotPeriods[0] : null;
   const changeMode = (next: WorkspaceMode) => {
     setMode(next);
     if (next === "analysis") setSingleChart(true);
@@ -2083,18 +2083,21 @@ export default function App() {
               <button className={mode === "monitor" ? "on" : ""} onClick={() => changeMode("monitor")}>监控</button>
               <button className={mode === "analysis" ? "on" : ""} onClick={() => changeMode("analysis")}>分析</button>
             </div>
-            <select aria-label="图表布局" value={singleLayout ? "one" : "four"} onChange={e => changeLayout(e.target.value === "one" ? "one" : "four")}>
-              <option value="four">四图</option><option value="one">单图</option>
-            </select>
-            <select
-              aria-label="四图周期"
-              value={new Set(slotPeriods).size > 1 ? "__mixed" : chartInterval}
-              data-tip="选择后四张图一起切换；图内周期条只改当前图"
-              onChange={e => { if (e.target.value !== "__mixed") changeInterval(e.target.value); }}
+            <div
+              className="toolbar-periods"
+              role="group"
+              aria-label="四图联动周期"
+              data-tip="四图联动：点一下四张图一起切；图内周期条只改当前图"
             >
-              {new Set(slotPeriods).size > 1 && <option value="__mixed" disabled>四图周期（混合）</option>}
-              {INTERVALS.map(iv => <option key={iv} value={iv}>{INTERVAL_LABEL[iv] || iv}</option>)}
-            </select>
+              {QUICK_INTERVALS.map((iv) => (
+                <button
+                  key={iv}
+                  className={linkedPeriod === iv ? "on" : ""}
+                  aria-pressed={linkedPeriod === iv}
+                  onClick={() => changeInterval(iv)}
+                >{INTERVAL_LABEL[iv] || iv}</button>
+              ))}
+            </div>
             <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）">专注</button>
           </div>
           <SpotTicker onOpen={openCard} motion={motion} />

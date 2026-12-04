@@ -723,6 +723,10 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-controls { padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
 .chart-controls :is(button,select) { padding: 3px 6px; border: 0; border-radius: 4px; background: var(--panel); color: var(--text-2); font: inherit; font-size: var(--text-md); cursor: pointer; }
 .chart-controls button[aria-pressed="true"], .chart-menu-buttons button[aria-expanded="true"] { color: var(--blue); background: rgba(var(--blue-rgb),.12); }
+.chart-controls .toolbar-periods { display: flex; align-items: center; gap: 1px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.chart-controls .toolbar-periods button { padding: 2px 5px; font-size: var(--text-2xs); line-height: 1.5; border-radius: 3px; }
+.chart-controls .toolbar-periods button:hover { color: var(--text); background: var(--panel-2); }
+
 .chart-grid.single-chart { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
 .single-chart .chart-slot:not(.active) { display: none; }
 .chart-slot.active { border-color: var(--blue); box-shadow: none; }

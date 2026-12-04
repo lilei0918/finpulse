@@ -24,8 +24,8 @@ export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h"
 export const QUICK_INTERVALS = ["1m", "3m", "15m", "1h", "4h", "8h", "1d", "1w", "1M"] as const;
 
 export const INTERVAL_LABEL: Record<string, string> = {
-  "30m": "30M", "2h": "2H", "6h": "6H", "8h": "8H", "12h": "12H",
-  "1d": "1D", "3d": "3D", "1w": "1W", "1M": "1M", "1y": "1Y",
+  "30m": "30m", "2h": "2h", "6h": "6h", "8h": "8h", "12h": "12h",
+  "1d": "1d", "3d": "3d", "1w": "1w", "1M": "1M", "1y": "1y",
 };
 const INTERVAL_MS: Record<string, number> = {
   "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000,

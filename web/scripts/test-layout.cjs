@@ -135,8 +135,9 @@ test("专注文案与实际 CSS 行为一致", () => {
 
 test("四图/单图/专注三种布局均可达，快捷键保留", () => {
   assert.match(appSource, /const singleLayout = singleChart \|\| analysisMode;/, "分析模式应固定单图");
-  assert.match(appSource, /changeLayout\(e\.target\.value === "one" \? "one" : "four"\)/);
-  assert.match(appSource, /<option value="four">四图<\/option><option value="one">单图<\/option>/);
+  // 工具栏精简：不再保留「图表布局」下拉；双击图卡切换单图/四图。
+  assert.doesNotMatch(appSource, /aria-label="图表布局"/);
+  assert.match(appSource, /changeLayout\(singleLayout \? "four" : "one"\)/);
   assert.match(appSource, /aria-pressed=\{focusMode\}[^\n]*data-tip="隐藏资讯/);
   assert.match(appSource, /if \(analysisMode\) setMode\("monitor"\);/, "切回四图时应退出分析语境");
   assert.match(appSource, /\["1", "2", "3", "4"\]\.includes\(event\.key\)/);
