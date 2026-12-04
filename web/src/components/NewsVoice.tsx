@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../store";
 import type { LiveNewsItem } from "../types";
 
@@ -31,6 +31,8 @@ function cleanSpeechText(value: string): string {
 export function NewsVoice({ enabled, voice, rate }: Props) {
   const one = useApp((s) => s.news1ms);
   const eqn = useApp((s) => s.newsEqn);
+  // RSS/财联社/CNBC 等本地资讯不在 WebSocket store 里，轮询 same endpoint。
+  const [rss, setRss] = useState<LiveNewsItem[]>([]);
   const seen = useRef<Set<string>>(new Set());
   const recentTexts = useRef<Map<string, number>>(new Map());
   const wasEnabled = useRef(false);
@@ -131,7 +133,28 @@ export function NewsVoice({ enabled, voice, rate }: Props) {
   };
 
   useEffect(() => {
-    const items = [...one, ...eqn];
+    if (!enabled) {
+      setRss([]);
+      return;
+    }
+    let alive = true;
+    const load = async () => {
+      try {
+        const response = await fetch("/api/news/latest?limit=50", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (alive && Array.isArray(data.items)) setRss(data.items);
+      } catch {
+        /* RSS 暂时不可用不影响 1ms/EQN 播报 */
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 15_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [enabled]);
+
+  useEffect(() => {
+    const items = [...one, ...eqn, ...rss];
     if (!enabled) {
       wasEnabled.current = false;
       queue.current = [];
@@ -173,7 +196,7 @@ export function NewsVoice({ enabled, voice, rate }: Props) {
     for (const item of fresh.slice(0, 5).reverse()) queue.current.push(item);
     if (queue.current.length > 5) queue.current = queue.current.slice(-5);
     if (!speaking.current) scheduleNext(200);
-  }, [one, eqn, enabled, scheduleNext, cleanupAudio]);
+  }, [one, eqn, rss, enabled, scheduleNext, cleanupAudio]);
 
   useEffect(() => () => {
     abort.current?.abort();

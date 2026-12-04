@@ -107,6 +107,7 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(voice, /SpeechSynthesisUtterance/);
   assert.match(voice, /MAX_NEWS_AGE_MS/);
   assert.match(voice, /recentTexts/);
+  assert.match(voice, /\/api\/news\/latest/);
   assert.match(prefs, /ttsVoice/);
   assert.match(prefs, /ttsRate/);
   assert.match(app, /播报音色/);
