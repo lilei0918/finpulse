@@ -548,3 +548,9 @@ tests/               单元测试
 - 布局：2×2 四 K 线 + 右侧收藏/全部/TradFi + 下方实时资讯；已移除富途与顶部统计栏。
 - 桌面：`run.sh` 一键启动；`desktop/` 提供 .desktop 与 systemd 模板。
 - 性能：**T7 60 分钟长稳验收未执行**；现有长稳数字仅来自 5 分钟稳定态替代运行，不能当作 T7 通过结论。权威状态见 `docs/CURRENT_STATE.md`。
+
+
+## 资讯语音播报
+
+默认使用 Edge TTS（云扬新闻音色），Edge 失败时可用 Kokoro 82M + Sherpa-ONNX
+本地兜底；详见 [docs/TTS.md](docs/TTS.md)。在「设置 → 资讯语音播报」开启。
