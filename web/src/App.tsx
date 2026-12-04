@@ -28,6 +28,8 @@ import { setChartPrefs, useChartPrefs } from "./chartPrefs";
 import { FLAG_COLORS, useFlags, type FlagId } from "./flags";
 import { FlagButton } from "./components/FlagButton";
 import { SymbolDetails } from "./components/SymbolDetails";
+import { PinnedSparkline } from "./components/PinnedSparkline";
+import { setPinnedKeys } from "./sparklineStore";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { MoversStrip } from "./components/MoversStrip";
 import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
@@ -760,7 +762,9 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       <AssetLogo item={item} />
       <div className="quote-symbol">
         <span className="wl-sym" title={item.label}>{displaySymbol(item)}</span>
-        {editing ? <input className="wl-brief-input" autoFocus value={draft} aria-label="编辑备注"
+        {pinned ? (
+          <span className="quote-spark-line"><PinnedSparkline symbolKey={k} /></span>
+        ) : editing ? <input className="wl-brief-input" autoFocus value={draft} aria-label="编辑备注"
           onClick={e => e.stopPropagation()} onChange={e => setDraft(e.target.value)}
           onBlur={() => { onEditNote(k, draft); setEditing(false); }}
           onKeyDown={e => {
@@ -1800,6 +1804,7 @@ export default function App() {
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
   const pinned = useMemo(() => new Set(groups.pinned), [groups.pinned]);
+  useEffect(() => { setPinnedKeys(pinned); }, [pinned]);
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
   const sections = useMemo<WatchSection[]>(() => {
     if (tab === "watch") {

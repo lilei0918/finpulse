@@ -182,3 +182,12 @@ snapshot merge 回归从 5 项扩到 6 项，模拟两标的旧快照、close/op
 扫描器溢价行新增「对照」按钮和内联双栏卡，显示正股/永续价格与币种、Yahoo/Binance 来源、行情时间、本机取数、价格类型和正股市场时段；窄屏单栏。切换标的/tab/预热请求时清空旧 premium 与展开项，展开不发送额外请求。
 
 测试：港币本币 +1%、换算 +2%、无汇率、Last Close 缺失、标记价回退、未知时间；后端 462 passed，前端静态 90，构建通过。运行时验证 192 行溢价展开与数据展示；Windows 实机未验证。
+
+
+## 2026-12-05 · 置顶自选迷你走势
+
+**已实现，待复审。** 新增 `sparkline.ts`/`sparklineStore.ts`/`PinnedSparkline`：仅为 `groups.pinned` 的标的每 5 秒读取一次共享快照，按行情毫秒时间去重，5 分钟窗口淘汰、最多 120 点；缺报价/断线跳过，单点显示短横线，恒价画中线，断线/换源/时间跳跃分段。
+
+置顶行第二行显示 SVG 与区间涨跌；窄屏隐藏走势；标题/aria-label/tabIndex 提供键盘提示。取消置顶删除历史；App 根只调用 `setPinnedKeys`，采样通过 `useApp.getState()`，不订阅 ticks。
+
+测试：纯函数 3 项；后端 462 passed、前端静态 90、heatmap 9、sparkline 3；运行时验证置顶行 SVG 与 +0.19% 区间涨跌；多置顶渲染/缓存规模未定量对照，Windows 实机未验证。

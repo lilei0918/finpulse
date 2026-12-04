@@ -792,6 +792,17 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   gap: 4px; align-items: center; padding-inline: 6px;
 }
 .quote-list.selecting :is(.wl-row,.wl-cols) { grid-template-columns: 12px 14px 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px; }
+.quote-spark-line { display: flex; align-items: center; min-width: 0; height: 14px; }
+.wl-spark { display: inline-flex; align-items: center; gap: 3px; min-width: 0; height: 14px; color: var(--muted); }
+.wl-spark svg { display: block; width: 46px; height: 14px; flex: none; }
+.wl-spark small { color: inherit; font: var(--text-2xs) var(--mono); white-space: nowrap; }
+.wl-spark.up { color: var(--up-red); }
+.wl-spark.down { color: var(--down-green); }
+.wl-spark-empty { color: var(--dim); font: var(--text-2xs) var(--mono); }
+.wl-spark:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
+@media (max-width: 1100px) {
+  .quote-spark-line { display: none; }
+}
 .quote-list .wl-row { height: 34px; }
 .quote-list .wl-cols { height: 25px; }
 .quote-caption { grid-column: span 4; }

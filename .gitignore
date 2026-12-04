@@ -35,6 +35,7 @@ web/.tmp-search-tests/
 web/.tmp-chart-links-tests/
 web/.tmp-session-tests/
 web/.tmp-heatmap-tests/
+web/.tmp-sparkline-tests/
 *.tsbuildinfo
 
 # ===== Windows packaging =====
