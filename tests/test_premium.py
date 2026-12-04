@@ -114,7 +114,7 @@ def _batch_tick(price=None, mark=None, ts_exchange=0, ts_recv=0):
 async def test_hk_quanto_local_currency_uses_hkd_without_fx(monkeypatch):
     monkeypatch.setattr(premium, "_ensure_batch", lambda _tickers: None)
     async def fx(*_args):
-        return 7.8, "HKD=X"
+        raise RuntimeError("no fx")
     monkeypatch.setattr(premium, "_fx_quote", fx)
     premium._batch_cache["0700.HK"] = (__import__("time").time(), 400.0, "HKD", 1_700_000_000_000)
     item = _item("HK0700USDT")

@@ -335,7 +335,10 @@ async def premium_batch(items: list, ticks: dict) -> dict[str, dict[str, Any]]:
         if now - fetched_at >= _BATCH_TTL:
             out[item.key] = {"available": False, "reason": "warming", "symbol": item.symbol}
             continue
-        fx_needed[currency] = currency
+        # HK0700/HK0992/HK1810 直接以港币计价，不需要汇率；缺汇率也能算。
+        local_priced = item.symbol.startswith("HK") and item.symbol[2:-4].isdigit()
+        if not local_priced:
+            fx_needed[currency] = currency
         rows.append((item, yahoo, currency, float(stock), fetched_at, quote_time))
 
     fx: dict[str, tuple[float, str]] = {}
@@ -345,10 +348,13 @@ async def premium_batch(items: list, ticks: dict) -> dict[str, dict[str, Any]]:
         except Exception as exc:  # noqa: BLE001
             log.debug("批量汇率失败 %s: %s", currency, exc)
     for item, yahoo, currency, stock, fetched_at, quote_time in rows:
+        local_priced = item.symbol.startswith("HK") and item.symbol[2:-4].isdigit()
         pair = fx.get(currency)
         if pair is None:
-            out[item.key] = {"available": False, "reason": "fx_unavailable", "symbol": item.symbol}
-            continue
+            if not local_priced:
+                out[item.key] = {"available": False, "reason": "fx_unavailable", "symbol": item.symbol}
+                continue
+            pair = (1.0, "")
         out[item.key] = _compose(
             item, ticks.get(item.key), yahoo, currency, stock, pair[0], pair[1],
             fetched_at, stock_quote_time=quote_time,
