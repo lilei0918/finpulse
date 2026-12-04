@@ -29,7 +29,8 @@ tboard_news.db-*
 .workbuddy/
 web/node_modules/
 web/dist/
-web/.tmp-indicator-tests/
+web/.tmp-indicator-tests/*
+!web/.tmp-indicator-tests/package.json
 web/.tmp-search-tests/
 *.tsbuildinfo
 

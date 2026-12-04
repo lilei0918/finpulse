@@ -126,3 +126,7 @@
 - VWAP：`session` 模式内置 us/hk/cn/jp/tw/kr/crypto 日历；输出 1σ/2σ/3σ 标准差带。
 - RSI：`flatMode` UI 开关（finpulse=50 / talib=0）。
 - 新增测试：`tests/test_indicators_vwap.py`、`web/scripts/indicator-tests.cjs` 扩展 VWAP 与 RSI 兼容模式用例。
+
+## 2026-12-04 联合审查
+
+本次实测后端 451 项通过，前端指标 fixture 与生产构建通过。指标测试已加入 CI；系统时段、图卡市场身份和 Windows 端到端验收见 TASKS.md 最新执行单，证据见 REVIEW.md。

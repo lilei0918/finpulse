@@ -45,7 +45,7 @@ jobs:
         run: uv run pytest -q
 
   web:
-    name: Web · tsc + vite + static
+    name: Web · build and tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -74,7 +74,16 @@ jobs:
         run: pnpm exec tsc --noEmit
 
       - name: Build
-        run: pnpm exec vite build
+        run: pnpm run build
 
       - name: Static tests
         run: npm run test:static
+
+      - name: Indicator golden fixtures and incremental updates
+        run: npm run test:indicators
+
+      - name: Search behavior
+        run: npm run test:search
+
+      - name: Snapshot merge behavior
+        run: npm run test:snapshot
