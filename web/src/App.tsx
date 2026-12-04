@@ -1708,7 +1708,7 @@ export default function App() {
   }, [alertEvent]);
 
   const chartItems = chartKeys.map((k) => (k && meta ? meta.items[k] : undefined));
-  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState())
+  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => favKeys.includes(k))
     : tab === "all" ? visibleAllSystemKeys
     : tradfiKeys;
   const filtered = useMemo(() => {
@@ -1750,21 +1750,8 @@ export default function App() {
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
   const sections = useMemo<WatchSection[]>(() => {
     if (tab === "watch") {
-      if (!groups.groupView) {
-        return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
-      }
-      // 收藏页按用户移动后的自定义分组展示；未分组的仍在「收藏」。
-      const names = new Map(groups.groups.map((g) => [g.id, g.name]));
-      const order = [DEFAULT_GROUP, ...groups.groups.map((g) => g.id).filter((id) => id !== DEFAULT_GROUP)];
-      return order.map((gid) => {
-        const id = `watch:${gid}`;
-        return {
-          id,
-          name: gid === DEFAULT_GROUP ? "收藏" : names.get(gid) || gid,
-          keys: filtered.filter((key) => (groups.assignments[key] || DEFAULT_GROUP) === gid),
-          collapsed: collapsed.has(id),
-        };
-      }).filter((section) => section.keys.length > 0);
+      // 收藏页只显示默认「收藏」里的标的，不再按自定义分组拆段。
+      return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
     }
     if (tab !== "all" || !meta) return [];
     // 同一市场内先正股、后合约/永续，再按成交额排序；避免正股和合约完全按成交额乱序混排。
@@ -2297,7 +2284,7 @@ export default function App() {
                   ))}
                 </span>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
-                <span className="dim">{watchKeys.length} 个自选 · 星标取消收藏</span>
+                <span className="dim">{favKeys.length} 个收藏 · 星标取消收藏</span>
               </div>
             )}
             {tab === "all" && (
@@ -2371,7 +2358,7 @@ export default function App() {
                       watchSet={watchSet}
                       favSet={favSet}
                       notes={notes}
-                      hideSectionHeaders={sections.length === 1 && sections[0]?.id === "fav"}
+                      hideSectionHeaders
                       onToggleFav={toggleFav}
                       onEditNote={editNote}
                       onToggleSelect={toggleSelect}

@@ -96,8 +96,9 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(chart, /item\.source === "cn_stock" \|\| item\.source === "global_stock" \? item\.label/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);
-  assert.match(app, /watch:\$\{gid\}/);
-  assert.match(app, /groups\.assignments\[key\] \|\| DEFAULT_GROUP/);
+  // 收藏页不再按自定义分组拆段，只显示默认收藏。
+  assert.match(app, /sortedWatchKeys\(useApp\.getState\(\)\)\.filter\(\(k\) => favKeys\.includes\(k\)\)/);
+  assert.doesNotMatch(app, /watch:\$\{gid\}/);
   assert.match(app, /NewsVoice enabled=/);
   assert.match(app, /资讯语音播报/);
   assert.match(prefs, /voiceNews/);
