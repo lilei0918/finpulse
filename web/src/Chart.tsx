@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
+import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
 import { extendedLabel, extendedOf } from "./extended";
@@ -312,77 +312,57 @@ function marketDateParts(ms: number, tz: string) {
   };
 }
 
-/** 股票 K 线的开/收盘与美股盘前/盘中/盘后/夜盘时间标记。 */
-function buildSessionMarkers(item: MetaItem, interval: string, candles: { time: number; high: number; low: number }[]): SeriesMarker<Time>[] {
-  if (candles.length < 2) return [];
-  if (!(item.source === "cn_stock" || item.source === "global_stock")) return [];
+/** 股票 K 线的开/收盘与美股盘前/盘中/盘后/夜盘细分隔线（无文字，避免干扰）。 */
+function buildSessionLines(item: MetaItem, interval: string, candles: { time: number }[], chart: IChartApi) {
+  const empty: { x: number; kind: string }[] = [];
+  if (candles.length < 2) return empty;
+  if (!(item.source === "cn_stock" || item.source === "global_stock")) return empty;
   const stepMs = INTERVAL_MS[interval] || 0;
-  // 4h 及以上一根 K 线跨多个时段，边界会挤在同一根，只给 1h 及以下画标记。
-  if (!stepMs || stepMs > 3_600_000) return [];
+  if (!stepMs || stepMs > 3_600_000) return empty;
   const market = item.source === "cn_stock" ? "CN" : item.market === "hk" ? "HK" : "US";
   const tz = SESSION_MARKER_TZ[market];
-  if (!tz) return [];
-  const boundaries: { minutes: number; text: string; side: "above" | "below"; color: string }[] = [];
+  if (!tz) return empty;
+  const boundaries: { minutes: number; kind: string }[] = [];
   if (market === "CN") {
-    boundaries.push(
-      { minutes: 9 * 60 + 30, text: "开盘", side: "below", color: "#2f9e44" },
-      { minutes: 15 * 60, text: "收盘", side: "above", color: "#e8590c" },
-    );
+    boundaries.push({ minutes: 9 * 60 + 30, kind: "open" }, { minutes: 15 * 60, kind: "close" });
   } else if (market === "HK") {
-    boundaries.push(
-      { minutes: 9 * 60 + 30, text: "开盘", side: "below", color: "#2f9e44" },
-      { minutes: 16 * 60, text: "收盘", side: "above", color: "#e8590c" },
-    );
+    boundaries.push({ minutes: 9 * 60 + 30, kind: "open" }, { minutes: 16 * 60, kind: "close" });
   } else {
     boundaries.push(
-      { minutes: 4 * 60, text: "盘前", side: "below", color: "#868e96" },
-      { minutes: 9 * 60 + 30, text: "盘中", side: "below", color: "#2f9e44" },
-      { minutes: 16 * 60, text: "收盘", side: "above", color: "#e8590c" },
-      { minutes: 20 * 60, text: "盘后", side: "above", color: "#868e96" },
+      { minutes: 4 * 60, kind: "pre" },
+      { minutes: 9 * 60 + 30, kind: "open" },
+      { minutes: 16 * 60, kind: "close" },
+      { minutes: 20 * 60, kind: "post" },
     );
-    if (Date.now() >= US_23H_START_MS) {
-      boundaries.push({ minutes: 21 * 60, text: "夜盘", side: "below", color: "#7048e8" });
-    }
+    if (Date.now() >= US_23H_START_MS) boundaries.push({ minutes: 21 * 60, kind: "night" });
   }
-  const intervalSec = stepMs / 1000;
-  const markers: SeriesMarker<Time>[] = [];
+  const width = chart.timeScale().width();
+  const lines: { x: number; kind: string }[] = [];
   const first = new Date(candles[0].time * 1000 - 86_400_000);
   const last = new Date(candles[candles.length - 1].time * 1000 + 86_400_000);
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   for (let cursor = first.getTime(); cursor <= last.getTime(); cursor += 86_400_000) {
     const date = marketDateParts(cursor, tz);
     if (date.weekday === "Sat") continue;
     if (market !== "US" && date.weekday === "Sun") continue;
     for (const boundary of boundaries) {
       if (market === "US" && date.weekday === "Sun" && boundary.minutes < 21 * 60) continue;
-      if (market === "US" && date.weekday === "Fri" && boundary.minutes >= 21 * 60) continue;
-      if (market === "US" && date.weekday === "Sun" && boundary.minutes === 21 * 60) {
-        // 周日 21:00 起才有夜盘
+      if (market === "US" && date.weekday === "Fri" && boundary.kind === "night") continue;
+      const target = Math.round(wallTimeToUtcMs(date, boundary.minutes, tz) / 1000);
+      if (seen.has(target)) continue;
+      seen.add(target);
+      let x = chart.timeScale().timeToCoordinate(target as Time);
+      if (x == null) {
+        // 盘前/盘后边界可能没有精确 bar：贴到最近 bar 的坐标，仍保持低干扰。
+        const nearest = candles.reduce((best, candle) =>
+          Math.abs(candle.time - target) < Math.abs(best - target) ? candle.time : best, candles[0].time);
+        if (Math.abs(nearest - target) > Math.max(stepMs / 1000 * 1.5, 180)) continue;
+        x = chart.timeScale().timeToCoordinate(nearest as Time);
       }
-      const target = wallTimeToUtcMs(date, boundary.minutes, tz) / 1000;
-      let low = 0;
-      let high = candles.length - 1;
-      let index = -1;
-      while (low <= high) {
-        const mid = (low + high) >> 1;
-        if (candles[mid].time >= target) { index = mid; high = mid - 1; } else low = mid + 1;
-      }
-      if (index < 0) index = candles.length - 1;
-      const candle = candles[index];
-      if (Math.abs(candle.time - target) > Math.max(intervalSec * 1.6, 180)) continue;
-      const key = `${candle.time}|${boundary.text}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      markers.push({
-        time: candle.time as Time,
-        position: boundary.side === "below" ? "belowBar" : "aboveBar",
-        color: boundary.color,
-        shape: "circle",
-        text: boundary.text,
-      });
+      if (x != null && x >= 0 && x <= width) lines.push({ x, kind: boundary.kind });
     }
   }
-  return markers.sort((a, b) => Number(a.time) - Number(b.time));
+  return lines;
 }
 
 function klineSourceLabel(source: string | null, cache: string | null, tickSource?: string): string {
@@ -546,6 +526,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const theme = useApp((s) => s.theme);
   const chartPrefs = useChartPrefs();
   const [extremes, setExtremes] = useState<{ high: number; low: number; highY: number | null; lowY: number | null } | null>(null);
+  const [sessionLines, setSessionLines] = useState<{ x: number; kind: string }[]>([]);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
   const connected = useApp(s => s.connected);
@@ -1057,9 +1038,17 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   }, [refreshExtremes, latest?.time, interval]);
 
   useEffect(() => {
-    const series = candleRef.current;
-    if (!series) return;
-    series.setMarkers(buildSessionMarkers(item, interval, candleListRef.current) as SeriesMarker<Time>[]);
+    const chart = chartRef.current;
+    if (!chart) return;
+    const refresh = () => setSessionLines(buildSessionLines(item, interval, candleListRef.current, chart));
+    chart.timeScale().subscribeVisibleLogicalRangeChange(refresh);
+    const onResize = () => refresh();
+    window.addEventListener("resize", onResize);
+    refresh();
+    return () => {
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(refresh);
+      window.removeEventListener("resize", onResize);
+    };
   }, [item, interval, latest?.time]);
 
   useEffect(() => {
@@ -1377,6 +1366,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       <div className="chart-body">
         <div className="chart-host" ref={host} style={height ? { height } : undefined} />
+        {sessionLines.length > 0 && (
+          <div className="session-lines" aria-hidden="true">
+            {sessionLines.map((line, index) => (
+              <span key={`${line.x}-${line.kind}-${index}`} className={`session-line ${line.kind}`} style={{ left: line.x }} />
+            ))}
+          </div>
+        )}
         {chartPrefs.legend && legendItems.length > 0 && (
           <div className="chart-legend" aria-label="指标图例">
             {legendItems.map((item) => (

@@ -601,6 +601,12 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-extreme { position: absolute; right: 70px; transform: translateY(-50%); z-index: 6; pointer-events: none; padding: 0 4px; border-radius: 3px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--muted); font: var(--text-2xs) var(--mono); line-height: 1.4; }
 .chart-extreme.high { color: var(--text-2); }
 
+/* 交易时段分隔线：无文字、低对比，只提示开/收盘与美股盘前后。 */
+.session-lines { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.session-line { position: absolute; top: 14px; bottom: 24px; width: 1px; background: var(--line-2); opacity: .18; }
+.session-line.open, .session-line.close { opacity: .28; }
+.session-line.pre, .session-line.post, .session-line.night { width: 0; border-left: 1px dashed var(--line-2); opacity: .14; }
+
 /* 区间预设：图表底部独立一窄行，避免盖住成交量与时间轴。 */
 .chart-ranges { flex: none; height: 22px; display: flex; align-items: center; gap: 1px; padding: 0 7px; border-top: 1px solid var(--line); background: var(--panel-2); }
 .chart-ranges button { border: 0; background: transparent; color: var(--text-2); font: var(--text-xs) var(--mono); padding: 0 5px; line-height: 1.4; border-radius: 3px; }
