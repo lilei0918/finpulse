@@ -69,3 +69,17 @@ test("盘前/盘后涨跌幅展示", () => {
   assert.match(css, /\.quote-ext \{/);
   assert.match(ext, /session !== "pre"/);
 });
+
+test("全部页：动态正股市场兜底、正股优先排序、删除入口可见", () => {
+  const app = read("web/src/App.tsx");
+  const css = read("web/src/styles.css");
+  assert.match(app, /const marketBucket =/);
+  assert.match(app, /item\.source === "cn_stock" \|\| item\.market === "cn"/);
+  assert.match(app, /const typeRank =/);
+  assert.match(app, /typeRank\(a\) - typeRank\(b\) \|\|/);
+  assert.match(app, /name: "正股"/);
+  assert.match(app, /name: "合约 \/ 永续"/);
+  assert.match(css, /12px 12px/);
+  assert.match(app, /wl-remove \$\{showRemove \? "always" : ""\}/);
+  assert.match(css, /\.wl-remove\.always/);
+});

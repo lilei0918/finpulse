@@ -363,6 +363,9 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .wl-row:hover .wl-remove, .tf-row:hover .wl-remove,
 .wl-row:focus-within .wl-remove, .tf-row:focus-within .wl-remove { opacity: 1; }
 .wl-remove:hover { color: var(--status-error); background: color-mix(in srgb, var(--status-error) 12%, transparent); }
+/* 全部页没有 hover 也要能看见删除入口，避免以为没有删除方式。 */
+.wl-remove.always { opacity: .78; }
+.wl-row:hover .wl-remove.always { opacity: 1; }
 .tf-row .wl-remove { opacity: 0.55; }
 .wl-trade {
   flex: 0 0 auto; opacity: 0; border: 0; background: transparent; color: var(--accent); cursor: pointer;
@@ -797,7 +800,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 
 /* The header and every quote share the same price and percentage tracks. */
 .quote-list .wl-row, .quote-list .wl-cols {
-  display: grid; grid-template-columns: 14px 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px;
+  display: grid; grid-template-columns: 14px 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px 12px;
   gap: 4px; align-items: center; padding-inline: 6px;
 }
 .quote-list.selecting :is(.wl-row,.wl-cols) { grid-template-columns: 12px 14px 14px 16px minmax(44px,.9fr) minmax(58px,1fr) minmax(68px,.8fr) minmax(68px,.8fr) 12px; }

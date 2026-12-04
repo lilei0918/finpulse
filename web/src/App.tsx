@@ -754,7 +754,12 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         </button>
       )}
       {removable && (inWatch || showRemove) && !selectMode && (
-        <button className="wl-remove" data-tip={inWatch ? "从自选移除" : "从全部隐藏"} onClick={(e) => { e.stopPropagation(); onRemove(k); }}>
+        <button
+          className={`wl-remove ${showRemove ? "always" : ""}`}
+          aria-label={inWatch ? "从自选移除并隐藏" : "从全部隐藏"}
+          data-tip={inWatch ? "从自选移除并隐藏" : "从全部隐藏"}
+          onClick={(e) => { e.stopPropagation(); onRemove(k); }}
+        >
           <X size={11} />
         </button>
       )}
@@ -1719,10 +1724,27 @@ export default function App() {
       return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
     }
     if (tab !== "all" || !meta) return [];
+    // 同一市场内先正股、后合约/永续，再按成交额排序；避免正股和合约完全按成交额乱序混排。
+    const typeRank = (key: string) => {
+      const item = meta.items[key];
+      if (!item) return 9;
+      if (item.source === "global_stock" || item.source === "cn_stock") return 0;
+      if (item.source === "binance_tradifi") return 1;
+      return 2;
+    };
     const sortByTurnover = (keys: string[]) => [...keys].sort(
-      (a, b) => Number(turnover[b] ?? -1) - Number(turnover[a] ?? -1),
+      (a, b) => typeRank(a) - typeRank(b) || Number(turnover[b] ?? -1) - Number(turnover[a] ?? -1),
     );
     const itemFor = (key: string) => meta.items[key];
+    // 动态搜索加入的股票可能不在分类表里，按 item.market 兜底，避免落入“欧洲及其他”。
+    const marketBucket = (item: { symbol: string; source: string; market: string }) => {
+      const classified = marketOf(item.symbol);
+      if (classified !== "OTHER") return classified;
+      if (item.source === "cn_stock" || item.market === "cn") return "CN";
+      if (item.source === "global_stock") return item.market === "hk" ? "HK" : "US";
+      if (item.market === "crypto") return "CRYPTO";
+      return classified;
+    };
     const validGroups = groups.groups.filter((g) => g.id !== DEFAULT_GROUP);
     if (allView === "custom") {
       return validGroups.map((g) => {
@@ -1757,12 +1779,25 @@ export default function App() {
       const ipoSet = new Set(ipoKeys);
       const marketSections = MARKET_ORDER.map((market) => {
         const id = `all:market:${market}`;
-        const keys = filtered.filter((k) => {
+        const keys = sortByTurnover(filtered.filter((k) => {
           if (ipoSet.has(k)) return false;
           const item = itemFor(k);
-          return item ? marketOf(item.symbol) === market : false;
-        });
-        return { id, name: marketLabel(market), keys: sortByTurnover(keys), collapsed: collapsed.has(id) };
+          return item ? marketBucket(item) === market : false;
+        }));
+        // 同一市场内再分「正股 / 合约」两段，避免两类标的按成交额混排。
+        const stockKeys = keys.filter((k) => typeRank(k) === 0);
+        const contractKeys = keys.filter((k) => typeRank(k) !== 0);
+        const subsections = stockKeys.length && contractKeys.length ? [
+          { id: `${id}:stock`, name: "正股", keys: stockKeys, collapsed: false },
+          { id: `${id}:contract`, name: "合约 / 永续", keys: contractKeys, collapsed: false },
+        ] : undefined;
+        return {
+          id,
+          name: marketLabel(market),
+          keys,
+          collapsed: collapsed.has(id),
+          subsections,
+        };
       }).filter((s) => s.keys.length > 0);
       return [...ipoSection, ...marketSections];
     }
