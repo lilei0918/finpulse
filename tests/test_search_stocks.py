@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.search import search_tencent
-from app.sources.stock_global import _tencent_history_code, fetch_klines_with_source
+from app.sources.stock_global import fetch_klines_with_source
 
 
 class _Resp:
@@ -52,56 +52,63 @@ async def test_search_tencent_parses_us_hk_cn():
 
 
 class _KlineClient:
-    def __init__(self, tencent_rows: list, yahoo_chart: dict):
-        self.tencent_rows = tencent_rows
+    def __init__(self, yahoo_chart: dict):
         self.yahoo_chart = yahoo_chart
 
-    async def get(self, url, *_args, **_kwargs):
-        if "fqkline" in url:
-            return _Resp({"data": {"hk00700": {"day": self.tencent_rows}}})
+    async def get(self, *_args, **_kwargs):
         return _Resp({"chart": {"result": [self.yahoo_chart]}})
 
 
-def _tencent_rows(n: int) -> list[list]:
-    from datetime import date, timedelta
-    start = date(2026, 1, 1)
-    return [
-        [(start + timedelta(days=i)).isoformat(), "10.0", "10.5", "11.0", "9.5", "1000"]
-        for i in range(n)
-    ]
-
-
 @pytest.mark.asyncio
-async def test_global_kline_prefers_tencent_when_history_enough():
-    chart = {"timestamp": [1_700_000_000], "indicators": {"quote": [{
-        "open": [10.0], "high": [11.0], "low": [9.5], "close": [10.5], "volume": [1],
-    }]}}
-    item = SimpleNamespace(symbol="00700", market="hk")
-    rows, source = await fetch_klines_with_source(_KlineClient(_tencent_rows(40), chart), item, "1d", 40)
-    assert source == "global-tencent"
-    assert len(rows) == 40
-
-
-@pytest.mark.asyncio
-async def test_global_kline_falls_back_to_yahoo_when_tencent_history_short():
+async def test_global_kline_unified_yahoo_for_all_periods():
     chart = {"timestamp": [1_700_000_000], "indicators": {"quote": [{
         "open": [10.0], "high": [11.0], "low": [9.5], "close": [10.5], "volume": [1],
     }]}}
     item = SimpleNamespace(symbol="AAPL", market="us")
-    rows, source = await fetch_klines_with_source(_KlineClient(_tencent_rows(2), chart), item, "1d", 40)
-    assert source == "global-yahoo"
-    assert len(rows) == 1
+    for interval in ("1d", "4h"):
+        rows, source = await fetch_klines_with_source(_KlineClient(chart), item, interval, 40)
+        assert source == "global-yahoo"
+        assert len(rows) == 1
 
 
-class _QuoteClient:
+class _ExtClient:
+    def __init__(self, line: str):
+        self.line = line
+
     async def get(self, *_args, **_kwargs):
-        return _Resp(content=b'v_usAAPL="200~Apple~AAPL.OQ~346.85";')
+        return _Resp(content=self.line.encode("gbk"))
+
+
+def _sina_line(ext_price: str, ext_pct: str = "1.00") -> str:
+    fields = ["0"] * 40
+    fields[0] = "Apple"
+    fields[1] = "100.00"
+    fields[2] = "1.00"
+    fields[21] = ext_price
+    fields[22] = "0.50"
+    fields[23] = ext_pct
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    fields[24] = datetime.now(ZoneInfo("America/New_York")).strftime("%b %d %I:%M%p EST")
+    return 'var hq_str_gb_aapl="' + ",".join(fields) + '";'
 
 
 @pytest.mark.asyncio
-async def test_tencent_us_history_code_uses_exchange_suffix():
+async def test_extended_quotes_use_sina_when_us_pre_or_post(monkeypatch):
     from app.sources import stock_global
-    stock_global._TENCENT_HISTORY_CODE.clear()
-    code = await _tencent_history_code(_QuoteClient(), SimpleNamespace(symbol="AAPL", market="us"))
-    assert code == "usAAPL.OQ"
-    stock_global._TENCENT_HISTORY_CODE.clear()
+    monkeypatch.setattr(stock_global, "session_for", lambda *_: {"session": "post"})
+    monkeypatch.setattr(stock_global, "_EXTENDED_CACHE", (0.0, {}))
+    items = [SimpleNamespace(symbol="AAPL", market="us")]
+    rows = await stock_global.fetch_extended_quotes(_ExtClient(_sina_line("101.00")), items)
+    assert rows["AAPL"]["session"] == "post"
+    assert rows["AAPL"]["price"] == 101.0
+    assert abs(rows["AAPL"]["change_pct"] - 1.0) < 1e-9
+
+
+@pytest.mark.asyncio
+async def test_extended_quotes_skip_regular_session(monkeypatch):
+    from app.sources import stock_global
+    monkeypatch.setattr(stock_global, "session_for", lambda *_: {"session": "regular"})
+    items = [SimpleNamespace(symbol="AAPL", market="us")]
+    rows = await stock_global.fetch_extended_quotes(_ExtClient(_sina_line("101.00")), items)
+    assert rows == {}

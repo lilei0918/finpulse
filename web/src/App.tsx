@@ -17,6 +17,7 @@ import { DOCK_MAX, DOCK_MIN, readWorkspace, writeWorkspace, type WorkspaceMode }
 import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
+import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
 const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
@@ -297,7 +298,9 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   const group = groupFor(item);
   const price = tick?.price;
   const pct = tick?.change_pct;
-  const tier = tierFor(pct, item.market);
+  const extended = extendedOf(tick);
+  const shownPct = extended ? extended.change_pct : pct;
+  const tier = tierFor(shownPct, item.market);
   const volume = tick?.extra?.turnover;
   const funding = tick?.extra?.funding_rate;
   const sess = quality?.session ? SESSION_LABEL[quality.session] || quality.session : "";
@@ -349,7 +352,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   }, [price, offline, motion]);
 
   return (
-    <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pinned ? "pinned" : ""} ${selected ? "selected" : ""} ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""} ${delayed ? "delayed" : ""} ${closed ? "closed" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}${statusText ? ` · ${statusText}` : ""}${pinned ? " · 已置顶" : ""}`} role="button" tabIndex={0} aria-label={`${displaySymbol(item)} ${item.label}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectMode ? onToggleSelect?.(item.key) : onOpen(item.key); } }} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={() => selectMode ? onToggleSelect?.(item.key) : onOpen(item.key)} data-key={item.key}>
+    <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pinned ? "pinned" : ""} ${selected ? "selected" : ""} ${shownPct != null && shownPct >= 0 ? "up" : shownPct != null ? "down" : ""} ${offline ? "offline" : ""} ${delayed ? "delayed" : ""} ${closed ? "closed" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}${statusText ? ` · ${statusText}` : ""}${pinned ? " · 已置顶" : ""}`} role="button" tabIndex={0} aria-label={`${displaySymbol(item)} ${item.label}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectMode ? onToggleSelect?.(item.key) : onOpen(item.key); } }} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={() => selectMode ? onToggleSelect?.(item.key) : onOpen(item.key)} data-key={item.key}>
       <div className="card-head">
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>
@@ -365,7 +368,10 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
       <div className="name" title={item.label}>{item.label}</div>
       <div className="quote">
         <span ref={priceRef} className="price">{fmtPrice(price)}</span>
-        <span className="pct">{fmtPct(pct)}</span>
+        <span className="pct" title={extended ? `常规收盘 ${fmtPct(pct)}` : undefined}>
+          {extended && <i className="ext-tag">{extendedLabel(extended.session)}</i>}
+          {fmtPct(shownPct)}
+        </span>
       </div>
       <div className="sub">
         {statusText && <span className={`status-tag ${offline ? "offline" : delayed ? "delayed" : "closed"}`}>{statusText}</span>}
@@ -649,7 +655,9 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
     || dataStatus === "no_data"
     || (!dataStatus && (!!tick.stale || !sourceConnected));
   const pct = tick?.change_pct;
-  const tier = tierFor(pct, item.market);
+  const extended = extendedOfWatch(tick);
+  const shownPct = extended ? extended.change_pct : pct;
+  const tier = tierFor(shownPct, item.market);
   const info = infoFor(item.symbol);
   const brief = note || info?.brief;
 
@@ -681,7 +689,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
 
   return (
     <div
-      className={`wl-row ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${pct != null && pct >= 0 ? "tier-up" : "tier-down"}` : ""}`}
+      className={`wl-row ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${shownPct != null && shownPct >= 0 ? "tier-up" : "tier-down"}` : ""}`}
       role="button"
       tabIndex={0}
       aria-label={`${displaySymbol(item)} ${item.label}`}
@@ -733,7 +741,13 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         </small>}
       </span>
       <span className={`wl-pct ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
-      <span className={`wl-pct ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}>{fmtPct(pct)}</span>
+      <span
+        className={`wl-pct ${shownPct != null && shownPct >= 0 ? "up" : shownPct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
+        title={extended ? `常规收盘 ${fmtPct(pct)}；${extendedLabel(extended.session)} ${fmtPct(extended.change_pct)}` : undefined}
+      >
+        {extended && <i className="ext-tag">{extendedLabel(extended.session)}</i>}
+        {fmtPct(shownPct)}
+      </span>
       {!selectMode && (
         <button className="wl-trade" data-tip="交易" onClick={(e) => { e.stopPropagation(); useApp.getState().openTradingDock(item.symbol, "buy"); }}>
           <DollarSign size={10} />

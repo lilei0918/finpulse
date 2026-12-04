@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
+import { extendedLabel, extendedOf } from "./extended";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
 import { classificationFor, marketLabel } from "./classification";
 import { useRenderCount } from "./perf";
@@ -440,6 +441,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     && BACKFILL_INTERVALS.has(interval);
   const market = marketInfo(item);
   const sourceLabel = klineSourceLabel(feedSource, feedCache, tick?.source);
+  const extended = extendedOf(tick);
   const quoteTime = quality?.ts_exchange ?? quality?.ts_recv ?? tick?.ts_exchange ?? tick?.ts_recv;
   const quoteStatus = !connected || quality?.data_status === "source_offline" ? "离线" : quality?.data_status === "delayed" ? `延迟 ${Math.round((quality.age_ms ?? 0) / 1000)} 秒` : quality?.data_status === "closed" ? "休市" : "";
 
@@ -1055,6 +1057,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           <div className="qh-price">
             <b className="quote-price">{fmtPrice(tick?.price)}</b>
             <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
+            {extended && (
+              <span
+                className={`quote-ext ${extended.change_pct >= 0 ? "up" : "down"}`}
+                title={`${extendedLabel(extended.session)} ${fmtPrice(extended.price)}（相对常规收盘 ${fmtPrice(extended.regular_price ?? null)}）`}
+              >
+                {extendedLabel(extended.session)} {fmtPct(extended.change_pct)}
+              </span>
+            )}
           </div>
         </div>
         <div className="qh-actions">

@@ -56,3 +56,16 @@ test("个股详情卡展示腾讯估值/成交/52周字段", () => {
   assert.match(quote, /"high_52w": _num\(fields\[48\]\)/);
   assert.match(quote, /"float_mcap"/);
 });
+
+test("盘前/盘后涨跌幅展示", () => {
+  const chart = read("web/src/Chart.tsx");
+  const app = read("web/src/App.tsx");
+  const css = read("web/src/styles.css");
+  const ext = read("web/src/extended.ts");
+  for (const source of [chart, app]) assert.match(source, /extendedOf|extendedOfWatch/);
+  assert.match(chart, /className=\{`quote-ext/);
+  assert.match(app, /className="ext-tag"/);
+  assert.match(css, /\.ext-tag \{/);
+  assert.match(css, /\.quote-ext \{/);
+  assert.match(ext, /session !== "pre"/);
+});

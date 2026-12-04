@@ -9,16 +9,21 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 import httpx
 
+from ..market_sessions import session_for
 from ..models import QUALITY_REALTIME, SourceStatus, Tick
 from .base import DataSource, EmitFn, now_ms
 
 log = logging.getLogger(__name__)
 
 QUOTE_URL = "https://qt.gtimg.cn/q="
+SINA_QUOTE = "https://hq.sinajs.cn/list="
+_EXTENDED_CACHE: tuple[float, dict[str, dict]] = (0.0, {})
+_EXTENDED_TTL = 10.0
 YAHOO_CHART = "https://query2.finance.yahoo.com/v8/finance/chart"
 MINUTE_MS = {
     "1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000,
@@ -106,6 +111,75 @@ def parse_quotes(text: str) -> dict[str, dict]:
     return out
 
 
+def _extended_fresh(text: str, now_et) -> bool:
+    """新浪扩展时间形如 `Dec 03 07:17PM EST`；只接受美东当天，防止把昨日盘后当今日盘前。"""
+    try:
+        stamp = " ".join(str(text).split()[:-1])
+        parsed = datetime.strptime(f"{now_et.year} {stamp}", "%Y %b %d %I:%M%p")
+        return parsed.date() == now_et.date()
+    except (TypeError, ValueError):
+        return False
+
+
+async def fetch_extended_quotes(client: httpx.AsyncClient,
+                                 items: list) -> dict[str, dict]:
+    """美股盘前/盘后价（新浪 gb_ 接口）；仅在 pre/post 时段返回。
+
+    腾讯 qt 只有常规时段价，盘前盘后会显示前收；新浪字段 21-23 是
+    扩展时段最新价/涨跌额/涨跌幅，这里用「扩展价 / 常规收盘价」重算
+    同一口径的涨跌幅。
+    """
+    global _EXTENDED_CACHE
+    symbols = [str(it.symbol or "").upper() for it in items if it.market == "us"]
+    symbols = [s for s in symbols if re.fullmatch(r"[A-Z0-9.-]{1,10}", s)]
+    if not symbols:
+        return {}
+    now = time.time()
+    now_et = datetime.now(ZoneInfo("America/New_York"))
+    session = session_for("us", int(now * 1000)).get("session")
+    if session not in ("pre", "post"):
+        return {}
+    cached_at, cached = _EXTENDED_CACHE
+    if cached and now - cached_at < _EXTENDED_TTL:
+        return cached
+    try:
+        response = await client.get(
+            SINA_QUOTE + ",".join(f"gb_{s.lower()}" for s in symbols),
+            headers={"Referer": "https://finance.sina.com.cn",
+                     "User-Agent": "Mozilla/5.0"},
+            timeout=8,
+        )
+        response.raise_for_status()
+        text = response.content.decode("gbk", errors="replace")
+        out: dict[str, dict] = {}
+        for line in text.splitlines():
+            match = re.match(r'var hq_str_gb_([a-z0-9.\-]+)="(.*)";', line.strip())
+            if not match:
+                continue
+            fields = match.group(2).split(",")
+            if len(fields) < 24:
+                continue
+            if not _extended_fresh(fields[24] if len(fields) > 24 else "", now_et):
+                continue
+            regular = _num(fields[1])
+            extended = _num(fields[21])
+            if regular is None or extended is None or extended <= 0 or regular <= 0:
+                continue
+            symbol = match.group(1).upper()
+            out[symbol] = {
+                "session": session,
+                "price": extended,
+                "change_pct": (extended / regular - 1) * 100,
+                "regular_price": regular,
+                "ts": int(now * 1000),
+            }
+        _EXTENDED_CACHE = (now, out)
+        return out
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        log.debug("新浪盘前/盘后行情失败: %s", exc)
+        return {}
+
+
 async def fetch_quotes(client: httpx.AsyncClient, items: list) -> dict[str, dict]:
     if not items:
         return {}
@@ -152,89 +226,15 @@ def _group(rows: list, target_ms: int) -> list:
     return out
 
 
-TENCENT_FQ = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-_TENCENT_PERIOD = {"1d": "day", "3d": "day", "1w": "week", "1M": "month"}
-# 美股历史 K 线要求带交易所后缀（AAPL.OQ / SOXL.AM），后缀先从实时报价解析。
-_TENCENT_HISTORY_CODE: dict[str, tuple[float, str]] = {}
-_TENCENT_CODE_TTL = 86_400.0
-
-
-async def _tencent_history_code(client: httpx.AsyncClient, item) -> str:
-    symbol = str(item.symbol or "").upper()
-    if item.market == "hk":
-        return "hk" + re.sub(r"\D", "", symbol).zfill(5)
-    cached = _TENCENT_HISTORY_CODE.get(symbol)
-    now = time.time()
-    if cached and now - cached[0] < _TENCENT_CODE_TTL:
-        return "us" + cached[1]
-    try:
-        response = await client.get(
-            QUOTE_URL + f"us{symbol}",
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=6,
-        )
-        response.raise_for_status()
-        text = response.content.decode("gbk", errors="replace")
-        match = re.search(r'v_us\w+="([^"]+)"', text)
-        if match:
-            fields = match.group(1).split("~")
-            code = fields[2].strip() if len(fields) > 2 else ""
-            if code and "." in code:
-                _TENCENT_HISTORY_CODE[symbol] = (now, code)
-                return "us" + code
-    except (httpx.HTTPError, OSError, ValueError) as exc:
-        log.debug("腾讯美股代码解析失败 %s: %s", symbol, exc)
-    return "us" + symbol
-
-
-async def _tencent_klines(client: httpx.AsyncClient, item, interval: str,
-                          limit: int) -> list:
-    """腾讯日/周/月 K 线；美股历史只有少数点、盘中周期不支持，交给 Yahoo。"""
-    period = _TENCENT_PERIOD.get(interval)
-    if period is None:
-        return []
-    code = await _tencent_history_code(client, item)
-    count = min(320, max(1, int(limit)))
-    try:
-        response = await client.get(
-            TENCENT_FQ,
-            params={"param": f"{code},{period},,,{count},qfq"},
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=8,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        block = ((payload.get("data") or {}).get(code) or {})
-        rows = block.get(period) or []
-        out = []
-        for row in rows:
-            if not isinstance(row, list) or len(row) < 6:
-                continue
-            try:
-                stamp = datetime.strptime(str(row[0])[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-                ts = int(stamp.timestamp() * 1000)
-                open_, close_, high, low = (float(x) for x in row[1:5])
-                volume = _num(row[5])
-            except (TypeError, ValueError):
-                continue
-            out.append(_stock_row(ts, open_, high, low, close_, volume))
-        if interval == "3d":
-            out = _group(out, 3 * 86_400_000)
-        return out
-    except (httpx.HTTPError, OSError, ValueError, KeyError) as exc:
-        log.debug("腾讯 K线失败 %s %s: %s", code, interval, exc)
-        return []
-
-
 async def fetch_klines_with_source(client: httpx.AsyncClient, item, interval: str,
                                    limit: int) -> tuple[list, str]:
-    """腾讯优先；历史不足（美股仅 2 个点）或盘中周期回退 Yahoo。"""
-    if interval in _TENCENT_PERIOD:
-        rows = await _tencent_klines(client, item, interval, limit)
-        # 腾讯返回 10+ 根就认为有效（新股/次新股可能只有十几天）；
-        # 1-2 个点视为接口降级，交给 Yahoo 的完整序列。
-        if len(rows) >= min(10, max(1, int(limit))):
-            return rows[-int(limit):], "global-tencent"
+    """美股/港股 K 线统一走 Yahoo。
+
+    腾讯只有美股/港股日/周/月线，盘中 K 线接口不可用；如果按周期混用
+    腾讯/Yahoo，同一标的在 1d 和 4h 会显示不同来源。统一 Yahoo 后所有
+    周期来源一致；腾讯负责实时行情/搜索，盘前盘后由新浪扩展行情提供。
+    A股仍由 `stock_cn` 走腾讯。
+    """
     rows = await fetch_klines(client, item, interval, limit)
     return rows, "global-yahoo"
 
@@ -331,7 +331,10 @@ class GlobalStockSource(DataSource):
         while True:
             try:
                 assert self._client is not None
-                quotes = await fetch_quotes(self._client, self.items)
+                quotes, extended = await asyncio.gather(
+                    fetch_quotes(self._client, self.items),
+                    fetch_extended_quotes(self._client, self.items),
+                )
                 now = now_ms()
                 emitted = 0
                 for item in self.items:
@@ -359,6 +362,7 @@ class GlobalStockSource(DataSource):
                             "pe_ttm": quote.get("pe"), "pb": quote.get("pb"),
                             "high_52w": quote.get("high_52w"),
                             "low_52w": quote.get("low_52w"),
+                            "extended": extended.get(str(item.symbol or "").upper()),
                         },
                     ))
                     emitted += 1

@@ -752,6 +752,12 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .qh-sub .cs-item em { font-style: normal; color: var(--text-2); font-size: var(--text-2xs); font-weight: 600; }
 .qh-sub .cs-item em.up { color: var(--up-red); }
 .qh-sub .cs-item em.down { color: var(--down-green); }
+/* 盘前/盘后：扩展时段涨跌幅标签（自选行、卡片、图卡头部共用）。 */
+.ext-tag { font-style: normal; font-size: 9px; line-height: 1; padding: 1px 2px; margin-right: 3px; border-radius: 2px; background: rgba(var(--amber-rgb, 240, 180, 60), .14); color: var(--amber); vertical-align: 1px; }
+.quote-ext { font-family: var(--ui); font-size: var(--text-2xs); padding: 0 3px; border: 1px solid currentColor; border-radius: 3px; opacity: .9; }
+.quote-ext.up { color: var(--up-red); }
+.quote-ext.down { color: var(--down-green); }
+
 .quote-head small { color: var(--muted); }
 .quote-price { color: var(--text); font-size: var(--text-xl); }
 .quote-source, .market-state, .quote-premium { font-family: var(--ui); font-size: inherit; line-height: 1.2; padding: 0; border: 0; border-radius: 0; background: none; white-space: nowrap; }
