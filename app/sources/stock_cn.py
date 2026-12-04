@@ -86,16 +86,24 @@ def parse_quotes(text: str) -> dict[str, dict]:
         amount_wan = _num(fields[37]) or 0.0
         out[key[2:] if key[:2] in ("sh", "sz", "bj") else key] = {
             "name": fields[1],
+            "currency": "CNY",
             "price": price,
             "prev_close": prev,
+            "open": _num(fields[5]),
             "change_pct": _num(fields[32]),
             "high": _num(fields[33]),
             "low": _num(fields[34]),
+            # 腾讯 A股 volume 单位为手（100 股），统一换算成股。
+            "volume": (_num(fields[6]) or 0.0) * 100,
             "amount": amount_wan * 10_000,
             "turnover_pct": _num(fields[38]),
+            "amplitude": _num(fields[43]),
             "mcap": (_num(fields[45]) or 0) * 100_000_000,
+            "float_mcap": (_num(fields[44]) or 0) * 100_000_000,
             "pe": _num(fields[39]),
             "pb": _num(fields[46]),
+            "high_52w": _num(fields[47]),
+            "low_52w": _num(fields[48]),
             "stale": amount_wan == 0 and price == prev and price > 0,
         }
     return out
@@ -277,14 +285,21 @@ class CnStockSource(DataSource):
                         quality=QUALITY_REALTIME, session="closed" if quote.get("stale") else "regular",
                         ts_exchange=now,
                         extra={
+                            "currency": quote.get("currency"),
                             "prev_close": quote.get("prev_close"),
+                            "open": quote.get("open"),
                             "high": quote.get("high"),
                             "low": quote.get("low"),
+                            "volume": quote.get("volume"),
                             "turnover": quote.get("amount"),
                             "turnover_pct": quote.get("turnover_pct"),
+                            "amplitude": quote.get("amplitude"),
                             "market_cap": quote.get("mcap"),
+                            "float_mcap": quote.get("float_mcap"),
                             "pe_ttm": quote.get("pe"),
                             "pb": quote.get("pb"),
+                            "high_52w": quote.get("high_52w"),
+                            "low_52w": quote.get("low_52w"),
                         },
                     ))
                     emitted += 1

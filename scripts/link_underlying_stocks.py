@@ -36,7 +36,7 @@ MAP_JSON = ROOT / "web" / "src" / "underlying-map.generated.json"
 # 没有可交易正股/私有公司，避免生成假代码。
 PRIVATE = {
     "OPENAIUSDT", "ANTHROPICUSDT", "MINIMAXUSDT", "ZHIPUUSDT", "MOONSHOTUSDT",
-    "UNITREEUSDT", "BOTUSDT", "SPCXUSDT", "SPCXUSD1", "ANTUSDT", "CXMTUSDT",
+    "UNITREEUSDT", "BOTUSDT", "SPCXUSDT", "SPCXUSD1", "CXMTUSDT",
 }
 CN_FALLBACK = {"ZHONGJIUSDT": "300308.SZ"}
 
@@ -95,7 +95,10 @@ def apply_sources(items: list[dict]) -> None:
                 existing.update(str(k) for k in section)
     except Exception:  # noqa: BLE001
         pass
-    pending = [item for item in items if item["key"] not in existing]
+    pending = sorted(
+        (item for item in items if item["key"] not in existing),
+        key=lambda item: item["key"],
+    )
     if not pending:
         SOURCES.write_text(text, encoding="utf-8")
         return

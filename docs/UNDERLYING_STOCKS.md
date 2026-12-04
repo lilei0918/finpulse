@@ -17,7 +17,8 @@
 - 美股：`AAPL.US`、`MSFT.US`、`NVDA.US`、`TSLA.US`、`AMD.US`、`AVGO.US`、`GOOGL.US`、`AMZN.US`、`META.US`、`MSTR.US`、`MU.US`、`SMCI?` 等（以脚本输出为准）。
 - 港股：`0700.HK`（腾讯）。
 - A股：`300308.SZ`（中际旭创）。
-- 排除：OpenAI/Anthropic/MiniMax/智谱/宇树/SpaceX 等无公开正股或私有公司，避免生成假代码。
+- 排除：OpenAI/MiniMax/智谱/宇树/SpaceX 等无公开正股或私有公司，避免生成假代码。
+- `ANTUSDT`（Anthropic）已确认有美股正股 `ANT.US`，已加入（新股/次新股历史只有 10+ 天，K 线用腾讯）。
 - 同一正股对应多个合约（WATCH/PERP）时只加一次。
 
 ## 使用

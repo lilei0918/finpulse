@@ -46,3 +46,13 @@ test("搜索合并腾讯现货并可直接加入自选", () => {
   assert.match(app, /添加中|加入中/);
   assert.match(app, /腾讯美股\/港股\/A股/);
 });
+
+test("个股详情卡展示腾讯估值/成交/52周字段", () => {
+  const details = read("web/src/components/SymbolDetails.tsx");
+  for (const field of ["extra.open", "extra.pe_ttm", "extra.pb", "extra.amplitude", "extra.high_52w", "extra.float_mcap"]) {
+    assert.match(details, new RegExp(field.replace(".", "\\.")));
+  }
+  const quote = read("app/sources/stock_global.py");
+  assert.match(quote, /"high_52w": _num\(fields\[48\]\)/);
+  assert.match(quote, /"float_mcap"/);
+});

@@ -82,21 +82,49 @@ global_stock:
 
 # ---- 自选合约对应的正股（scripts/link_underlying_stocks.py 生成）----
 underlying_stocks:
-  SOXL.US:
+  AAOI.US:
     source: global_stock
-    symbol: "SOXL"
+    symbol: "AAOI"
     tag: 美股
-  MUU.US:
+  AMD.US:
     source: global_stock
-    symbol: "MUU"
+    symbol: "AMD"
     tag: 美股
-  SQQQ.US:
+  AMZN.US:
     source: global_stock
-    symbol: "SQQQ"
+    symbol: "AMZN"
+    tag: 美股
+  ANT.US:
+    source: global_stock
+    symbol: "ANT"
+    tag: 美股
+  AVGO.US:
+    source: global_stock
+    symbol: "AVGO"
+    tag: 美股
+  CRCL.US:
+    source: global_stock
+    symbol: "CRCL"
+    tag: 美股
+  CRWV.US:
+    source: global_stock
+    symbol: "CRWV"
+    tag: 美股
+  DELL.US:
+    source: global_stock
+    symbol: "DELL"
+    tag: 美股
+  GOOGL.US:
+    source: global_stock
+    symbol: "GOOGL"
     tag: 美股
   INTC.US:
     source: global_stock
     symbol: "INTC"
+    tag: 美股
+  KSTR.US:
+    source: global_stock
+    symbol: "KSTR"
     tag: 美股
   LITE.US:
     source: global_stock
@@ -106,87 +134,67 @@ underlying_stocks:
     source: global_stock
     symbol: "META"
     tag: 美股
+  MSTR.US:
+    source: global_stock
+    symbol: "MSTR"
+    tag: 美股
+  MU.US:
+    source: global_stock
+    symbol: "MU"
+    tag: 美股
+  MUU.US:
+    source: global_stock
+    symbol: "MUU"
+    tag: 美股
   NBIS.US:
     source: global_stock
     symbol: "NBIS"
     tag: 美股
-  SNDK.US:
+  NFLX.US:
     source: global_stock
-    symbol: "SNDK"
-    tag: 美股
-  TSLA.US:
-    source: global_stock
-    symbol: "TSLA"
-    tag: 美股
-  QQQ.US:
-    source: global_stock
-    symbol: "QQQ"
-    tag: 美股
-  UVXY.US:
-    source: global_stock
-    symbol: "UVXY"
-    tag: 美股
-  CRCL.US:
-    source: global_stock
-    symbol: "CRCL"
-    tag: 美股
-  TQQQ.US:
-    source: global_stock
-    symbol: "TQQQ"
-    tag: 美股
-  SOXS.US:
-    source: global_stock
-    symbol: "SOXS"
+    symbol: "NFLX"
     tag: 美股
   ORCL.US:
     source: global_stock
     symbol: "ORCL"
     tag: 美股
-  AVGO.US:
+  QQQ.US:
     source: global_stock
-    symbol: "AVGO"
+    symbol: "QQQ"
     tag: 美股
-  KSTR.US:
+  SNDK.US:
     source: global_stock
-    symbol: "KSTR"
+    symbol: "SNDK"
     tag: 美股
-  AAOI.US:
+  SOXL.US:
     source: global_stock
-    symbol: "AAOI"
+    symbol: "SOXL"
     tag: 美股
-  DELL.US:
+  SOXS.US:
     source: global_stock
-    symbol: "DELL"
+    symbol: "SOXS"
     tag: 美股
-  AMZN.US:
+  SQQQ.US:
     source: global_stock
-    symbol: "AMZN"
-    tag: 美股
-  AMD.US:
-    source: global_stock
-    symbol: "AMD"
-    tag: 美股
-  MSTR.US:
-    source: global_stock
-    symbol: "MSTR"
-    tag: 美股
-  CRWV.US:
-    source: global_stock
-    symbol: "CRWV"
+    symbol: "SQQQ"
     tag: 美股
   TEM.US:
     source: global_stock
     symbol: "TEM"
     tag: 美股
-  GOOGL.US:
+  TQQQ.US:
     source: global_stock
-    symbol: "GOOGL"
+    symbol: "TQQQ"
+    tag: 美股
+  TSLA.US:
+    source: global_stock
+    symbol: "TSLA"
     tag: 美股
   TSM.US:
     source: global_stock
     symbol: "TSM"
     tag: 美股
-  MU.US:
+  UVXY.US:
     source: global_stock
-    symbol: "MU"
+    symbol: "UVXY"
     tag: 美股

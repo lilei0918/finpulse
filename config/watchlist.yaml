@@ -114,6 +114,13 @@ us:
         label: CoreWeave·正股
         market: us
 
+      - key: ANT.US
+        label: Anthropic·正股
+        market: us
+      - key: NFLX.US
+        label: 奈飞·正股
+        market: us
+
 # ---- A股现货 ----
 cn:
   items:

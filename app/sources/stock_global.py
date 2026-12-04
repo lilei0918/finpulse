@@ -85,16 +85,23 @@ def parse_quotes(text: str) -> dict[str, dict]:
         amount = _num(fields[37]) or 0.0
         out[f"{market}:{code}"] = {
             "name": fields[1],
+            "currency": fields[35] or ("HKD" if market == "hk" else "USD"),
             "price": price,
             "prev_close": _num(fields[4]),
+            "open": _num(fields[5]),
             "change_pct": _num(fields[32]),
             "high": _num(fields[33]),
             "low": _num(fields[34]),
             "volume": volume,
             "amount": amount if market == "hk" else volume * price,
+            "turnover_pct": _num(fields[38]),
+            "amplitude": _num(fields[43]),
+            "float_mcap": (_num(fields[44]) or 0) * 100_000_000 if market == "us" else None,
             "mcap": (_num(fields[45]) or 0) * 100_000_000,
             "pe": _num(fields[39]),
             "pb": _num(fields[58] if market == "hk" else fields[51]),
+            "high_52w": _num(fields[48]),
+            "low_52w": _num(fields[49]),
         }
     return out
 
@@ -224,8 +231,9 @@ async def fetch_klines_with_source(client: httpx.AsyncClient, item, interval: st
     """腾讯优先；历史不足（美股仅 2 个点）或盘中周期回退 Yahoo。"""
     if interval in _TENCENT_PERIOD:
         rows = await _tencent_klines(client, item, interval, limit)
-        # 至少覆盖可见窗口（30 根）才用腾讯，否则 Yahoo 的完整历史更有价值。
-        if len(rows) >= min(30, max(1, int(limit))):
+        # 腾讯返回 10+ 根就认为有效（新股/次新股可能只有十几天）；
+        # 1-2 个点视为接口降级，交给 Yahoo 的完整序列。
+        if len(rows) >= min(10, max(1, int(limit))):
             return rows[-int(limit):], "global-tencent"
     rows = await fetch_klines(client, item, interval, limit)
     return rows, "global-yahoo"
@@ -338,11 +346,19 @@ class GlobalStockSource(DataSource):
                         quality=QUALITY_REALTIME, session="regular",
                         ts_exchange=now,
                         extra={
+                            "currency": quote.get("currency"),
                             "prev_close": quote.get("prev_close"),
+                            "open": quote.get("open"),
                             "high": quote.get("high"), "low": quote.get("low"),
+                            "volume": quote.get("volume"),
                             "turnover": quote.get("amount"),
+                            "turnover_pct": quote.get("turnover_pct"),
+                            "amplitude": quote.get("amplitude"),
                             "market_cap": quote.get("mcap"),
+                            "float_mcap": quote.get("float_mcap"),
                             "pe_ttm": quote.get("pe"), "pb": quote.get("pb"),
+                            "high_52w": quote.get("high_52w"),
+                            "low_52w": quote.get("low_52w"),
                         },
                     ))
                     emitted += 1
