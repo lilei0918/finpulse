@@ -13,7 +13,7 @@
 #   scripts/backup_kline.sh [选项]
 #     --db PATH               默认 $FINPULSE_DB 或 ~/.local/share/finpulse/kline.db
 #     --backup-dir DIR        默认 $FINPULSE_BACKUP_DIR 或 ~/.local/share/finpulse/backups
-#     --config-dir DIR        默认 ~/.config/tboard（新目录已有用户文件时优先 ~/.config/finpulse）
+#     --config-dir DIR        默认 ~/.config/finpulse（旧 tboard 仅兼容回退）
 #     --keep-days N           备份保留天数（默认 7）
 #     --stale-bak-days N      kline.db.bak-* 清理阈值（默认 30）
 #     --purge-stale-bak       真正删除过期 .bak（默认只 dry-run 提示）
@@ -125,8 +125,8 @@ is_uint "$KEEP_DAYS" && (( KEEP_DAYS > 0 )) || die "--keep-days 必须是正整�
 is_uint "$STALE_BAK_DAYS" && (( STALE_BAK_DAYS > 0 )) || die "--stale-bak-days 必须是正整数: $STALE_BAK_DAYS"
 
 if [[ -z "$CONFIG_DIR" ]]; then
-    # 与 app/paths.py 的兼容策略一致：新目录已有用户文件时优先新目录，
-    # 否则继续读 legacy ~/.config/tboard。
+    # 与 app/paths.py 的兼容策略一致：优先新目录 ~/.config/finpulse，
+    # 旧 tboard 目录只在迁移前保留兼容回退。
     if [[ -d "$HOME/.config/finpulse" ]] && {
         [[ -f "$HOME/.config/finpulse/watchlist.json" ]] ||
         [[ -f "$HOME/.config/finpulse/alerts.json" ]] ||
@@ -138,7 +138,7 @@ if [[ -z "$CONFIG_DIR" ]]; then
     elif [[ -d "$HOME/.config/finpulse" ]]; then
         CONFIG_DIR="$HOME/.config/finpulse"
     else
-        CONFIG_DIR="$HOME/.config/tboard"
+        CONFIG_DIR="$HOME/.config/finpulse"
     fi
 fi
 

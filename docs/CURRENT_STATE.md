@@ -15,6 +15,7 @@
 | 指标判读 | 已实现，多周期（1D / 4H / 1H / 15m / 3m / 1m）指标方向汇总，仅辅助判断，不包装成交易信号。 | `web/src/components/IndicatorJudge.tsx`、`app/indicators/judge.py` |
 | 模拟交易面板 | 已实现，模拟账户 / 持仓 / 订单；真实标签下正式网只读、测试网虚拟资金可下单。 | `web/src/components/TradingDock.tsx`、`app/paper_trading.py` |
 | 归档缓存 | 进程内 FeedCache（上限 64 条）、单图历史 20k 根、闲置 feed 退出时回收；HTTP 200 但零有效行的分片按 60/120/300/600s 退避重试。 | `app/sources/futures_klines.py` |
+| 数据目录迁移 | `~/.config/tboard` 已重命名为 `~/.config/finpulse`；`~/.local/share/tboard` 旧资讯缓存已迁入 `~/.local/share/finpulse/legacy-tboard-cache`。K 线库、自选、提醒、密钥、Kokoro 模型均已在新目录验证。 | `app/paths.py`、`scripts/backup_kline.sh`、`web/electron/main.cjs` |
 | 命名兼容 | 默认目录改为 FinPulse / finpulse；旧 Tboard 目录与 `TBOARD_*` 环境变量继续兼容读取；`tboard_*` localStorage key、配置文件名与资讯库文件名保持不变。 | `app/paths.py`、`web/electron/main.cjs` |
 | 现货胶囊 | 6 个真实现货基准：BTC / ETH / BNB / USDC / SOL / HYPE。USDT 无真实数据源，已从胶囊移除。 | `web/src/spotAssets.ts`、`config/sources.yaml` |
 | 动效开关 | `motion` 参与两个闪烁 effect 依赖；关闭时立即清除 flash class，CSS 同时关闭伪元素动画；JS / CSS 时长统一 220ms。 | `web/src/App.tsx`、`web/src/styles.css` |

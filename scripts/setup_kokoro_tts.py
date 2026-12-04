@@ -4,8 +4,8 @@
     uv sync --extra tts-local
     .venv/bin/python scripts/setup_kokoro_tts.py
 
-模型默认解压到用户数据目录：
-    ~/.local/share/finpulse/tts/kokoro-multi-lang-v1_1
+模型默认解压到用户配置目录：
+    ~/.config/finpulse/tts/kokoro-multi-lang-v1_1
 可用 FINPULSE_KOKORO_DIR 覆盖。
 
 Windows 安装包默认只带 Edge TTS；如果要离线兜底，在源码环境安装可选依赖并

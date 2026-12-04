@@ -11,7 +11,7 @@
 |---|---|---|
 | K 线库 | `~/.local/share/finpulse/kline.db` | SQLite WAL；`cache_dir()`，可用 `FINPULSE_CACHE_DIR` 覆盖 |
 | 备份目录 | `~/.local/share/finpulse/backups` | 可用 `FINPULSE_BACKUP_DIR` 覆盖 |
-| 用户配置 | `~/.config/tboard`（旧目录）或 `~/.config/finpulse` | `alerts.json`、`watchlist.json`、`paper_trading.json`；新目录已有用户文件时优先 |
+| 用户配置 | `~/.config/finpulse` | `alerts.json`、`watchlist.json`、`paper_trading.json`；旧 tboard 目录已迁移，仅代码兼容读取 |
 | 后端服务 | `finpulse-backend.service` | 用户 systemd，`127.0.0.1:8765` |
 | 日志 | `journalctl --user -u finpulse-backend.service` | `run.sh` 启动时另写 `logs/server.log` |
 
@@ -247,7 +247,6 @@ ProtectHome=read-only
 # 只开放实际要写的目录；不存在的路径用 "-" 前缀忽略，避免 unit 启动失败。
 ReadWritePaths=%h/.local/share/finpulse
 ReadWritePaths=-%h/.config/finpulse
-ReadWritePaths=-%h/.config/tboard
 LimitNOFILE=65535
 UMask=0077
 ```

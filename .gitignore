@@ -47,7 +47,7 @@ build/pyinstaller/
 futu_key.json
 futu.json
 
-# 1ms.news / Telegram secrets (actual files live in ~/.config/tboard/)
+# 1ms.news / Telegram secrets (actual files live in ~/.config/finpulse/)
 1ms_key
 1ms_last_id
 telegram_bot_token

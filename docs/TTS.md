@@ -32,8 +32,8 @@ FastAPI app/tts.py
 ```bash
 uv sync --extra tts-local
 .venv/bin/python scripts/setup_kokoro_tts.py
-# 下载 ~348MB 模型到 ~/.local/share/finpulse/tts/kokoro-multi-lang-v1_1
-# （旧数据目录会继续使用 ~/.config/tboard）
+# 下载 ~348MB 模型到 ~/.config/finpulse/tts/kokoro-multi-lang-v1_1
+# 旧 tboard 目录仅作兼容读取，新目录 finpulse 已为默认。
 systemctl --user restart finpulse-backend.service
 ```
 

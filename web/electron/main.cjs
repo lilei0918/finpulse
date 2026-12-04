@@ -102,15 +102,21 @@ let stopping = false;
 let saveTimer = null;
 
 function stateFile() {
+  return path.join(app.getPath("userData"), "finpulse-window.json");
+}
+
+function legacyStateFile() {
   return path.join(app.getPath("userData"), "tboard-window.json");
 }
 
 function loadWindowState() {
-  try {
-    return JSON.parse(fs.readFileSync(stateFile(), "utf8"));
-  } catch {
-    return {};
+  // 首次升级读取旧文件名，之后统一写 finpulse-window.json。
+  for (const file of [stateFile(), legacyStateFile()]) {
+    try {
+      return JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch { /* try legacy */ }
   }
+  return {};
 }
 
 function saveWindowState() {
