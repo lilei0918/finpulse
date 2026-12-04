@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { markSnapshot } from "./perf";
-import { mergeSources, mergeTicks, type TickQuality } from "./snapshotMerge";
+import { deltaBase, mergeSources, mergeTicks, type TickQuality } from "./snapshotMerge";
 import { readTheme, readUpdown, writeTheme, writeUpdown, type ThemeId, type Updown } from "./theme";
 import {
   bulkAlerts as bulkAlertsApi,
@@ -358,13 +358,16 @@ export const useApp = create<AppState>((set, get) => ({
       ws = new WebSocket(`${proto}://${location.host}/ws`);
       ws.onopen = () => {
         retryDelay = 2000;
-        // 握手成功不代表已经有新帧；等首个快照/增量到达后才算实时。
+        // 新连接不能继承旧连接的完整帧；首个完整快照到达前，增量无基准可合并。
+        pendingSnapshot = null;
+        lastSnapshot = null;
         set({ connected: true, snapshotAt: 0 });
         get().loadAlerts();
       };
       ws.onclose = () => {
         samples.length = 0;
         pendingSnapshot = null;
+        lastSnapshot = null;
         set({ connected: false, snapshotAt: 0, fiveMinute: {} });
         if (!closed) {
           // 指数退避 + 上限：网络/后端长时间不可用时不要每 2 秒重连。
@@ -523,7 +526,7 @@ export const useApp = create<AppState>((set, get) => ({
   applySnapshotDelta: (delta) => {
     // 服务端每秒只发变化的 tick；没有基准帧（极少数握手竞态）时丢弃，
     // 下一帧 30 秒全量会补齐。
-    const base = pendingSnapshot ?? lastSnapshot;
+    const base = deltaBase(pendingSnapshot, lastSnapshot);
     if (!base) return;
     const ticks = { ...base.ticks };
     for (const [key, patch] of Object.entries(delta.ticks || {})) {

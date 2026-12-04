@@ -154,3 +154,16 @@
 3. `heatChange` 排除无 `data_status` 且 `session=closed` 的 5m 样本；全部产品/正股统一使用 `正股[收盘N]` 标签，覆盖全部开市、全部收市和混合开收样本。
 
 验证：后端 459 passed；前端静态 90、heatmap 9、chart-links 5、session 4；TypeScript 与生产构建通过。Windows 实机未验证。
+
+## 2026-12-05 · 独立复审 1eddd44
+
+需要修复一处重连边界。后端真实 SnapshotStore 输出交由编译后的 buildHeatmap，按分钟/价格依次输入 0/100、5/110、16/120、21/126，五分钟中位数依次为缺失、+10%、缺失、+5%，覆盖依次 0/1、1/1、0/1、1/1。收盘计数由两个筛选入口共用。后端 459 项、前端静态和指标及热力图测试、类型检查和生产构建通过。Windows / Electron 实机未验证。
+
+模拟 WebSocket 驱动实际前端 store.init 消息处理与热力图聚合。旧连接有 A/B 两项，断开及新握手后均为 0/2；新连接先收到仅修改 A 价格的增量时错误恢复为 2/2；随后收到仅有 A 的完整帧才变为 1/2。ws.onclose 清除了 pendingSnapshot，却保留了 applySnapshotDelta 使用的 lastSnapshot。单独以真实 ClientSender 验证，在尚未发出时依次入队 meta、完整帧、增量、新完整帧，实际待发顺序为 meta、增量、新完整帧。属于积压条件下的可达路径，未对运行中服务注入故障。
+
+
+## 2026-12-05 · 1eddd44 重连增量基准修复
+
+**已修复。** `ws.onopen` 和 `ws.onclose` 都清空 `pendingSnapshot` / `lastSnapshot`，重连后首个完整帧前到达的增量无基准，直接丢弃；当前连接首个完整帧已入队但尚未绘制时，`applySnapshotDelta` 仍以 pending 帧为基准合并。基准选择抽成 `deltaBase(pending,last)` 并加回归。
+
+snapshot merge 回归从 5 项扩到 6 项，模拟两标的旧快照、close/open 重置、首个完整帧、已提交帧及静态断言；后端 459 passed，前端静态 90、heatmap 9、snapshot 6、chart-links 5、session 4，构建通过。Windows 实机未验证。

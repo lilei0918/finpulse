@@ -105,3 +105,13 @@
 - [x] 新增 5m 有效标记/断线缓存/收盘数量回归；运行时断开后端验证 `128/128 → 0/128 +“行情连接断开，显示缓存”`，重启后恢复。
 
 验证：后端 459 passed；前端静态 90、heatmap 9、chart-links 5、session 4；TypeScript 与生产构建通过。Windows 实机未验证。
+
+## 2026-12-05 · 1eddd44 复审修复（已完成）
+
+- [x] 将增量合并基准限定为当前连接的完整快照；重连首个完整帧前丢弃无基准增量，界面保持缓存提示和零实时覆盖。
+- [x] 保留当前连接首个完整帧已入队、尚未绘制时紧随增量的正常合并。
+- [x] `ws.onopen` / `ws.onclose` 都清空 `pendingSnapshot` 与 `lastSnapshot`；`applySnapshotDelta` 改用 `deltaBase`。
+- [x] snapshot merge 回归扩到 6 项，覆盖旧快照、断线/新握手、首个完整帧入队、已绘制基准和静态重置断言。
+
+验证：后端 459 passed；前端静态 90、heatmap 9、snapshot 6、chart-links 5、session 4；TypeScript 与生产构建通过。Windows 实机未验证。
+

@@ -116,3 +116,8 @@ export function mergeSources(
   }
   return sources;
 }
+
+/** 增量帧只能合并到当前连接的完整帧；pending 优先于已提交的 last。 */
+export function deltaBase<T>(pending: T | null, last: T | null): T | null {
+  return pending ?? last;
+}

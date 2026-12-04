@@ -74,4 +74,25 @@ const base = {
   assert.equal(Object.keys(merged.quality).length, 1);
 }
 
-console.log("snapshot-merge: 5 checks passed");
+console.log("snapshot-merge: 6 checks passed");
+
+// 6. 增量基准只允许来自当前连接：旧连接完整帧在 close/open 后必须失效，
+//    但当前连接的首个完整帧已入队、尚未绘制时，紧随增量仍应合并到它。
+{
+  const oldFull = { type: "snapshot", ticks: { A: base, B: base } };
+  const session = { pending: oldFull, last: oldFull };
+  // ws.onclose / ws.onopen 的等价重置
+  session.pending = null;
+  session.last = null;
+  assert.equal(mod.deltaBase(session.pending, session.last), null, "重连首个完整帧前增量必须丢弃");
+  const firstFull = { type: "snapshot", ticks: { A: base } };
+  session.pending = firstFull;
+  assert.equal(mod.deltaBase(session.pending, session.last), firstFull, "当前连接首个完整帧入队后增量可合并");
+  session.last = firstFull;
+  session.pending = null;
+  assert.equal(mod.deltaBase(session.pending, session.last), firstFull, "已绘制的当前连接完整帧可作增量基准");
+  const storeSource = fs.readFileSync(new URL("../src/store.ts", import.meta.url), "utf8");
+  assert.match(storeSource, /ws\.onopen[\s\S]{0,220}lastSnapshot = null/, "onopen 必须清掉旧连接 lastSnapshot");
+  assert.match(storeSource, /ws\.onclose[\s\S]{0,220}lastSnapshot = null/, "onclose 必须清掉旧连接 lastSnapshot");
+  assert.match(storeSource, /deltaBase\(pendingSnapshot, lastSnapshot\)/);
+}

@@ -20,4 +20,4 @@ def test_snapshot_merge_keeps_latest_times_without_invalidating_quotes():
         cwd=WEB, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    assert "5 checks passed" in result.stdout
+    assert "6 checks passed" in result.stdout

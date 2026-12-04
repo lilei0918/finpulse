@@ -18,7 +18,7 @@ test("客户端声明并处理 snapshot_delta", () => {
   assert.match(store, /msg\.type === "snapshot_delta"/);
   assert.match(store, /delta\.removed/);
   assert.match(store, /extra_removed/);
-  assert.match(store, /pendingSnapshot \?\? lastSnapshot/);
+  assert.match(store, /deltaBase\(pendingSnapshot, lastSnapshot\)/);
 });
 
 test("服务端只发变化 tick，并保留 30 秒全量兜底", () => {
