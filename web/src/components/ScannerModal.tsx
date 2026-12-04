@@ -1,16 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowLeftRight, Atom, BadgeDollarSign, Blocks, Bot, BrainCircuit, Cable, Car, Cloud, Coins,
-  Cpu, CreditCard, Factory, Film, Fuel, Gem, Globe, HeartPulse, Landmark, Layers, LayoutGrid, Orbit,
-  Package, PieChart, Pill, Rocket, Server, Shield, ShoppingBag, Sparkles, TrendingUp, X, Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { X } from "lucide-react";
 import { useFocusTrap } from "./useFocusTrap";
 import { useApp } from "../store";
 import { marketLabel, primaryOf, subOf } from "../classification";
 import { bucketLabel, bucketOf, classificationSymbol } from "../marketBuckets";
 import { buildHeatmap, productOfSource, type HeatCell, type HeatBasis, type HeatMarket, type HeatProduct, type HeatWindow } from "../heatmap";
 import { HEAT_SECTORS, sectorById, sectorFor } from "../heatSectors";
+import { heatIcon } from "../heatIcons";
 import { fmtCompact, fmtPct, fmtPrice } from "../store";
 import { SESSION_LABEL, type Tick } from "../types";
 
@@ -133,15 +129,6 @@ function PremiumCompareCard({ id, row, meta, marketSessions, onOpen }: {
     </div>
   );
 }
-
-const HEAT_ICONS: Record<string, LucideIcon> = {
-  bitcoin: BadgeDollarSign, cpu: Cpu, cloud: Cloud, brain: BrainCircuit, server: Server,
-  cable: Cable, shield: Shield, blocks: Blocks, sparkles: Sparkles, zap: Zap, atom: Atom,
-  fuel: Fuel, gem: Gem, globe: Globe, film: Film, shopping: ShoppingBag, car: Car,
-  bank: Landmark, card: CreditCard, exchange: ArrowLeftRight, coins: Coins, rocket: Rocket,
-  bot: Bot, orbit: Orbit, pill: Pill, heart: HeartPulse, pie: PieChart, layers: Layers,
-  trend: TrendingUp, package: Package, currency: Coins, factory: Factory, grid: LayoutGrid,
-};
 
 interface Props {
   open: boolean;
@@ -367,7 +354,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
               <div className="heatmap-grid">
                 {heatCells.map((cell) => {
                   const sector = sectorById(cell.id);
-                  const Icon = HEAT_ICONS[sector.icon] || LayoutGrid;
+                  const Icon = heatIcon(sector.icon);
                   return (
                     <button
                       key={cell.id}

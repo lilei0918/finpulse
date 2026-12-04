@@ -6,7 +6,10 @@ import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries, US_23H_START_MS } from "./sessionBoundaries";
 import { extendedLabel, extendedOf } from "./extended";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
-import { classificationFor, marketLabel } from "./classification";
+import { classificationFor, marketLabel, primaryOf, subOf } from "./classification";
+import { classificationSymbol } from "./marketBuckets";
+import { sectorFor } from "./heatSectors";
+import { heatIcon } from "./heatIcons";
 import { useRenderCount } from "./perf";
 import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
 import { ChartIndicatorLayer } from "./indicators/chartIndicators";
@@ -498,6 +501,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const autoBackfill = (item.source.startsWith("binance") || item.source.startsWith("okx"))
     && BACKFILL_INTERVALS.has(interval);
   const market = marketInfo(item);
+  const sector = useMemo(() => {
+    const symbol = classificationSymbol(item.symbol || item.key);
+    return sectorFor(primaryOf(symbol), subOf(symbol));
+  }, [item.symbol, item.key]);
+  const SectorIcon = heatIcon(sector.icon);
   const sourceLabel = klineSourceLabel(feedSource, feedCache, tick?.source);
   // 健康徽标只对币安加密 K 线有意义：股票/港股是 Yahoo 交易日数据，
   // TradFi 合约也有休市缺口，按币安连续 24/7 口径会误报「缺 N 根」。
@@ -1159,6 +1167,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           {loading && <RefreshCw size={10} className="spin" aria-label="加载中" />}
           <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
           <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} {market.state}</span>
+          <span className="chart-sector" style={{ color: sector.color }} title={`所属板块：${sector.name}`}>
+            <SectorIcon size={10} /><span>{sector.name}</span>
+          </span>
           {premium?.available && premium.premium_pct != null && (
             <span
               className={`quote-premium ${premium.premium_pct >= 0 ? "up" : "down"}`}

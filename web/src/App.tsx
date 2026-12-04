@@ -32,7 +32,8 @@ import { PinnedSparkline } from "./components/PinnedSparkline";
 import { setPinnedKeys } from "./sparklineStore";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { MoversStrip } from "./components/MoversStrip";
-import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
+import { bucketLabel, bucketOf, classificationSymbol, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
+import { HEAT_SECTORS, sectorFor } from "./heatSectors";
 import { pushRecentKey, readMarketFocusPrefs, writeMarketFocusPrefs } from "./uxPrefs";
 import { STORAGE_KEYS, readFlag, readJson, readText, writeFlag, writeJson, writeText } from "./storage";
 import { Header } from "./components/Header";
@@ -1578,9 +1579,9 @@ export default function App() {
     // 只在首次挂载时同步；后续由 groups 变更写回。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [allView, setAllView] = useState<"industry" | "concept" | "market" | "custom">(() => {
+  const [allView, setAllView] = useState<"industry" | "concept" | "market" | "custom" | "sector">(() => {
     const saved = readText(STORAGE_KEYS.allView, "");
-    if (saved === "concept" || saved === "market" || saved === "custom") return saved;
+    if (saved === "concept" || saved === "market" || saved === "custom" || saved === "sector") return saved;
     return "industry";
   });
   useEffect(() => { writeText(STORAGE_KEYS.allView, allView); }, [allView]);
@@ -1844,6 +1845,29 @@ export default function App() {
           collapsed: collapsed.has(id),
         };
       }).filter((s) => s.keys.length > 0);
+    }
+    if (allView === "sector") {
+      const bySector = new Map<string, string[]>();
+      for (const key of filtered) {
+        const item = itemFor(key);
+        if (!item) continue;
+        const symbol = classificationSymbol(item.symbol || item.key);
+        const sector = sectorFor(primaryOf(symbol), subOf(symbol));
+        const list = bySector.get(sector.id) || [];
+        list.push(key);
+        bySector.set(sector.id, list);
+      }
+      return HEAT_SECTORS.map((sector) => {
+        const keys = sortByTurnover(bySector.get(sector.id) || []);
+        const stockKeys = keys.filter((k) => typeRank(k) === 0);
+        const contractKeys = keys.filter((k) => typeRank(k) !== 0);
+        const id = `all:sector:${sector.id}`;
+        const subsections = stockKeys.length && contractKeys.length ? [
+          { id: `${id}:stock`, name: "正股", keys: stockKeys, collapsed: false },
+          { id: `${id}:contract`, name: "合约 / 永续", keys: contractKeys, collapsed: false },
+        ] : undefined;
+        return { id, name: sector.name, keys, collapsed: collapsed.has(id), subsections };
+      }).filter((section) => section.keys.length > 0);
     }
     if (allView === "concept") {
       return CONCEPT_ORDER.map((tag) => {
@@ -2368,6 +2392,7 @@ export default function App() {
             {tab === "all" && (
               <div className="watch-tools">
                 <button className={allView === "industry" ? "on" : ""} onClick={() => setAllView("industry")} data-tip="按 11 个一级产业和二级赛道分组">产业</button>
+                <button className={allView === "sector" ? "on" : ""} onClick={() => setAllView("sector")} data-tip="按主流板块分组，正股与合约分开">主流</button>
                 <button className={allView === "concept" ? "on" : ""} onClick={() => setAllView("concept")} data-tip="按跨板块概念标签分组">概念</button>
                 <button className={allView === "market" ? "on" : ""} onClick={() => setAllView("market")} data-tip="按底层资产市场分组">市场</button>
                 <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} data-tip="查看手动创建的分组">我的分组</button>

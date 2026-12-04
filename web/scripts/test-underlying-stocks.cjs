@@ -94,6 +94,8 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   const prefs = read("web/src/prefs.ts");
   const voice = read("web/src/components/NewsVoice.tsx");
   assert.match(chart, /item\.source === "cn_stock" \|\| item\.source === "global_stock"[\s\S]{0,80}?item\.label/);
+  assert.match(chart, /chart-sector/);
+  assert.match(chart, /sectorFor\(primaryOf\(symbol\)/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);
   // 收藏页不再按自定义分组拆段，只显示默认收藏。
@@ -132,7 +134,7 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(scanner, /stock_quote_time/);
   assert.match(scanner, /contract_quote_time/);
   assert.match(scanner, /price_mode/);
-  assert.match(scanner, /HEAT_ICONS/);
+  assert.match(scanner, /heatIcon/);
   assert.match(scanner, /sectorById/);
   assert.match(scanner, /heat-icon/);
   assert.match(read("web/src/heatSectors.ts"), /HEAT_SECTORS/);
@@ -141,6 +143,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(app, /PinnedSparkline/);
   assert.match(app, /setPinnedKeys/);
   assert.match(app, /quote-spark-line/);
+  assert.match(app, /allView === "sector"/);
+  assert.match(app, />主流</);
+  assert.match(app, /HEAT_SECTORS/);
+
   const sparkStore = read("web/src/sparklineStore.ts");
   assert.match(sparkStore, /SPARK_MAX_SAMPLES|SPARK_SAMPLE_MS/);
   assert.match(sparkStore, /tickQuality/);

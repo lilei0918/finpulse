@@ -758,6 +758,9 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .quote-price { color: var(--text); font-size: var(--text-xl); }
 .quote-source, .market-state, .quote-premium { font-family: var(--ui); font-size: inherit; line-height: 1.2; padding: 0; border: 0; border-radius: 0; background: none; white-space: nowrap; }
 .quote-source { color: var(--blue); opacity: .9; }
+.chart-sector { display: inline-flex; align-items: center; gap: 2px; min-width: 0; font: var(--text-2xs) var(--ui); white-space: nowrap; }
+.chart-sector svg { flex: none; }
+.chart-sector span { overflow: hidden; text-overflow: ellipsis; }
 .market-state { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
 .market-state::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .market-state.open { color: var(--accent); }
