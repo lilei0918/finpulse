@@ -23,6 +23,7 @@
 | 布局收敛 | `singleChart` / `focusMode` 纳入 workspace 持久化；专注 tooltip 与真实行为一致；分析模式等价于单图并附带判读辅助条，切回四图自动回监控；删除重复的图表单列 CSS 规则。 | `web/src/workspace.ts`、`web/src/App.tsx`、`web/src/styles.css` |
 | 消息量与内存 | **bookTicker（买一卖一）默认不订阅**：前端全仓无 `bid`/`ask` 消费方，而 BTC/ETH 的 bookTicker 实测约 981 条/秒、占全部 WS 消息七成以上。`FINPULSE_BOOK_TICKER=1` 可恢复。五分钟涨跌幅历史改为 **1 秒采样**（同桶只留最新一笔），6 分钟窗口样本数不再随成交速率增长（按实测速率从数千到数万条降到约 360 条，量级为几 MB）。线上实测：WS 消息 990 → 484 条/秒、后端 CPU 15.2% → 8.1%，`change_5m` 覆盖 296/296 标的。 | `app/sources/binance_futures.py`、`app/store.py`、`docs/PERFORMANCE_BACKEND_2026-12-03.md` |
 | 全部页排序/删除 | 市场分组内先「正股」后「合约/永续」并按成交额排序；动态搜索的正股按 `item.market` 兜底归入中国内地/美国/香港，不再落入「欧洲及其他」；自选行删除按钮修复被网格挤出问题并常显；动态搜索标的删除时后端真删除，内置配置项才走内部过滤，界面不再出现「恢复隐藏」入口。 | `web/src/App.tsx`、`styles.css` |
+| K线标题/健康/收藏分组/播报 | 股票图标题显示中文名；健康徽标只对加密 K 线显示，避免股票/TradFi 休市缺口误报「缺 N 根」；收藏页按自定义分组展示全部自选；新增资讯语音播报设置（SpeechSynthesis）。 | `web/src/Chart.tsx`、`web/src/App.tsx`、`NewsVoice.tsx` |
 | 盘前/盘后 | 美股 pre/post 用新浪扩展行情自动写入 tick，图卡头部与自选右侧涨跌幅按交易时段切换为盘前/盘后；常规时段自动恢复 24h。 | `app/sources/stock_global.py`、`web/src/extended.ts`、`SymbolDetails`/`WatchRow` |
 | 个股看板/四图工具栏 | 个股速览卡接入腾讯 PE/PB/成交/换手/振幅/52 周等字段；四图顶部改为 9 个内联周期按钮（1m…1M）并移除冗余布局/周期下拉。 | `web/src/components/SymbolDetails.tsx`、`web/src/App.tsx` |
 | 搜索/加自选/正股K线 | 搜索并发 Binance + 腾讯 smartbox（美股/港股/A股 GP/ETF）；动态现货写入 watchlist `stocks`；加自选不再等待币安 WS/REST，接口毫秒级返回；美股/港股 K 线统一 Yahoo（腾讯无盘中接口），A股继续腾讯；腾讯负责实时报价/搜索/盘前盘后。详见 `docs/SEARCH_AND_KLINES.md`。 | `app/search.py`、`app/main.py`、`app/watchlist.py`、`app/sources/stock_global.py` |

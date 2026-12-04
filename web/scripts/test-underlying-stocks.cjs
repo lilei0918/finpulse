@@ -87,3 +87,23 @@ test("全部页：动态正股市场兜底、正股优先排序、删除入口�
   assert.match(read("web/src/hidden.ts"), /pruneHidden/);
   assert.match(app, /aria-label=\{showRemove \? "删除"/);
 });
+
+test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", () => {
+  const chart = read("web/src/Chart.tsx");
+  const app = read("web/src/App.tsx");
+  const prefs = read("web/src/prefs.ts");
+  const voice = read("web/src/components/NewsVoice.tsx");
+  assert.match(chart, /item\.source === "cn_stock" \|\| item\.source === "global_stock" \? item\.label/);
+  assert.match(chart, /const showKlineHealth =/);
+  assert.match(chart, /showKlineHealth && \(/);
+  assert.match(app, /watch:\$\{gid\}/);
+  assert.match(app, /groups\.assignments\[key\] \|\| DEFAULT_GROUP/);
+  assert.match(app, /NewsVoice enabled=/);
+  assert.match(app, /资讯语音播报/);
+  assert.match(prefs, /voiceNews/);
+  assert.match(voice, /speechSynthesis/);
+  assert.match(voice, /SpeechSynthesisUtterance/);
+  assert.match(read("finpulse-backend.spec"), /collect_data_files\("tzdata"\)/);
+  assert.match(read("pyproject.toml"), /tzdata/);
+  assert.match(read("app/sources/stock_global.py"), /CNBC_QUOTE/);
+});

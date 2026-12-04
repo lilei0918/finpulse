@@ -10,6 +10,7 @@ import {
 } from "./classification";
 import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
+import { NewsVoice } from "./components/NewsVoice";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
 import { THEMES, readLastDark, themeLabel, type ThemeId, type Updown } from "./theme";
 import { tierFor } from "./thresholds";
@@ -1304,11 +1305,12 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   );
 }
 
-function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion }: {
+function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion, voiceNews, setVoiceNews }: {
   cardSize: CardSize; setCardSize: (size: CardSize) => void;
   fontFamily: FontFamily; setFontFamily: (font: FontFamily) => void;
   fontScale: FontScale; setFontScale: (scale: FontScale) => void;
   motion: boolean; setMotion: (on: boolean) => void;
+  voiceNews: boolean; setVoiceNews: (on: boolean) => void;
 }) {
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
@@ -1349,6 +1351,10 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
           <div className="setting-row"><span>价格动效</span><div className="seg">
             <button className={motion ? "on" : ""} onClick={() => setMotion(true)}>闪烁</button>
             <button className={!motion ? "on" : ""} onClick={() => setMotion(false)}>关闭</button>
+          </div></div>
+          <div className="setting-row"><span>资讯语音播报</span><div className="seg">
+            <button className={voiceNews ? "on" : ""} onClick={() => setVoiceNews(true)}>开启</button>
+            <button className={!voiceNews ? "on" : ""} onClick={() => setVoiceNews(false)}>关闭</button>
           </div></div>
           <div className="setting-row"><span>图上指标图例</span><div className="seg">
             <button className={chartPrefs.legend ? "on" : ""} onClick={() => setChartPrefs({ legend: true })}>显示</button>
@@ -1486,6 +1492,7 @@ export default function App() {
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
   const [motion, setMotion] = useState<boolean>(initialUi.motion);
+  const [voiceNews, setVoiceNews] = useState<boolean>(initialUi.voiceNews);
   const [groups, setGroups] = useState<GroupConfig>(() => {
     const cfg = readGroups();
     try {
@@ -1623,8 +1630,8 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
-    writeUiPrefs({ chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion });
-  }, [chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion]);
+    writeUiPrefs({ chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews });
+  }, [chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews]);
   useEffect(() => {
     document.documentElement.dataset.font = fontFamily;
     document.documentElement.style.setProperty("--font-scale", String(fontScale));
@@ -1681,7 +1688,7 @@ export default function App() {
   }, [alertEvent]);
 
   const chartItems = chartKeys.map((k) => (k && meta ? meta.items[k] : undefined));
-  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => favKeys.includes(k))
+  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState())
     : tab === "all" ? visibleAllSystemKeys
     : tradfiKeys;
   const filtered = useMemo(() => {
@@ -1723,7 +1730,21 @@ export default function App() {
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
   const sections = useMemo<WatchSection[]>(() => {
     if (tab === "watch") {
-      return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
+      if (!groups.groupView) {
+        return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
+      }
+      // 收藏页按用户移动后的自定义分组展示；未分组的仍在「收藏」。
+      const names = new Map(groups.groups.map((g) => [g.id, g.name]));
+      const order = [DEFAULT_GROUP, ...groups.groups.map((g) => g.id).filter((id) => id !== DEFAULT_GROUP)];
+      return order.map((gid) => {
+        const id = `watch:${gid}`;
+        return {
+          id,
+          name: gid === DEFAULT_GROUP ? "收藏" : names.get(gid) || gid,
+          keys: filtered.filter((key) => (groups.assignments[key] || DEFAULT_GROUP) === gid),
+          collapsed: collapsed.has(id),
+        };
+      }).filter((section) => section.keys.length > 0);
     }
     if (tab !== "all" || !meta) return [];
     // 同一市场内先正股、后合约/永续，再按成交额排序；避免正股和合约完全按成交额乱序混排。
@@ -2256,7 +2277,7 @@ export default function App() {
                   ))}
                 </span>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
-                <span className="dim">{favKeys.length} 个收藏 · 星标取消收藏</span>
+                <span className="dim">{watchKeys.length} 个自选 · 星标取消收藏</span>
               </div>
             )}
             {tab === "all" && (
@@ -2330,7 +2351,7 @@ export default function App() {
                       watchSet={watchSet}
                       favSet={favSet}
                       notes={notes}
-                      hideSectionHeaders
+                      hideSectionHeaders={sections.length === 1 && sections[0]?.id === "fav"}
                       onToggleFav={toggleFav}
                       onEditNote={editNote}
                       onToggleSelect={toggleSelect}
@@ -2427,7 +2448,8 @@ export default function App() {
       <AlertModal />
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
-      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} />
+      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} />
+      <NewsVoice enabled={voiceNews} />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
     </div>
   );

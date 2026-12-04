@@ -441,6 +441,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     && BACKFILL_INTERVALS.has(interval);
   const market = marketInfo(item);
   const sourceLabel = klineSourceLabel(feedSource, feedCache, tick?.source);
+  // 健康徽标只对币安加密 K 线有意义：股票/港股是 Yahoo 交易日数据，
+  // TradFi 合约也有休市缺口，按币安连续 24/7 口径会误报「缺 N 根」。
+  const showKlineHealth = item.source === "binance_futures" || item.source === "binance_spot";
   const extended = extendedOf(tick);
   const quoteTime = quality?.ts_exchange ?? quality?.ts_recv ?? tick?.ts_exchange ?? tick?.ts_recv;
   const quoteStatus = !connected || quality?.data_status === "source_offline" ? "离线" : quality?.data_status === "delayed" ? `延迟 ${Math.round((quality.age_ms ?? 0) / 1000)} 秒` : quality?.data_status === "closed" ? "休市" : "";
@@ -1051,7 +1054,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       }} title="双击图头放大或还原">
         <div className="qh-main">
           <div className="qh-id">
-            <strong className="chart-sym">{displaySymbol(item)}</strong>
+            <strong className="chart-sym" title={`${item.label} ${displaySymbol(item)}`}>
+              {item.source === "cn_stock" || item.source === "global_stock" ? item.label : displaySymbol(item)}
+            </strong>
             <small>{interval}</small>
           </div>
           <div className="qh-price">
@@ -1109,11 +1114,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               正股溢价 {fmtPct(premium.premium_pct)}
             </span>
           )}
-          <KlineHealthBadge
-            symbol={item.symbol}
-            interval={interval}
-            market={item.source === "binance_spot" ? "spot" : "futures"}
-          />
+          {showKlineHealth && (
+            <KlineHealthBadge
+              symbol={item.symbol}
+              interval={interval}
+              market={item.source === "binance_spot" ? "spot" : "futures"}
+            />
+          )}
           {quoteStatus && <strong>{quoteStatus}</strong>}
           {feedCache === "stale" && <strong>历史缓存</strong>}
           {feedSource === "binance-contract-stream" && feedCache !== "stream" && <span className="archive-status">合约历史 · 等待实时流</span>}

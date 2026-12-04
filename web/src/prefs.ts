@@ -32,6 +32,8 @@ export interface UiPrefs {
   fontScale: FontScale;
   /** 价格闪烁等动效；关闭后行情变化只留静态高亮。 */
   motion: boolean;
+  /** 实时资讯语音播报（浏览器/Electron SpeechSynthesis）。 */
+  voiceNews: boolean;
 }
 
 const STORAGE_KEY = STORAGE_KEYS.ui;
@@ -56,6 +58,7 @@ const DEFAULTS: UiPrefs = {
   fontFamily: "pro",
   fontScale: 1,
   motion: true,
+  voiceNews: false,
 };
 
 function asString(value: unknown): string | null {
@@ -120,6 +123,7 @@ export function readUiPrefs(): UiPrefs {
     fontFamily: family,
     fontScale: [0.9, 1, 1.12, 1.25].includes(raw.fontScale) ? raw.fontScale : 1,
     motion: raw.motion !== false,
+    voiceNews: raw.voiceNews === true,
   };
 }
 
