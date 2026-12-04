@@ -124,3 +124,29 @@ def test_yahoo_intraday_ranges_respect_limits():
     # range=max 会返回 170 个季度点，1d/1w/1M 相同；必须用 period1/period2。
     for interval in ("1d", "1w", "1M", "3d", "1y"):
         assert _interval(interval)[1] == "period"
+
+
+class _FallbackClient:
+    async def get(self, url, *_args, **_kwargs):
+        if "sinajs" in url:
+            return _Resp(content=b"")
+        return _Resp({
+            "FormattedQuoteResult": {"FormattedQuote": [{
+                "symbol": "AAPL", "last": "100.00",
+                "ExtendedMktQuote": {
+                    "type": "POST_MKT", "last": "101.00",
+                },
+            }]},
+        })
+
+
+@pytest.mark.asyncio
+async def test_extended_quotes_fall_back_to_cnbc(monkeypatch):
+    from app.sources import stock_global
+    monkeypatch.setattr(stock_global, "session_for", lambda *_: {"session": "post"})
+    monkeypatch.setattr(stock_global, "_EXTENDED_CACHE", (0.0, {}))
+    items = [SimpleNamespace(symbol="AAPL", market="us")]
+    rows = await stock_global.fetch_extended_quotes(_FallbackClient(), items)
+    assert rows["AAPL"]["session"] == "post"
+    assert rows["AAPL"]["price"] == 101.0
+    assert abs(rows["AAPL"]["change_pct"] - 1.0) < 1e-9

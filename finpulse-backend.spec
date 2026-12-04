@@ -8,7 +8,7 @@ Build (Windows):
 import os
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 ROOT = Path(os.path.abspath(SPECPATH))
 
@@ -25,6 +25,10 @@ hiddenimports = (
 
 # yfinance / curl_cffi 有动态导入和原生库，显式收集，避免 Windows 打包后
 # 首次打开 TradFi 溢价时报 ModuleNotFoundError。
+# Windows 没有系统 tzdata，ZoneInfo("America/New_York") 会失败，
+# 直接导致盘前/盘后扩展行情拿不到。必须把 tzdata 的 zoneinfo 数据一起打包。
+datas += collect_data_files("tzdata")
+
 for package in ("yfinance", "curl_cffi"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
     datas += pkg_datas

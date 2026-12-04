@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 
 QUOTE_URL = "https://qt.gtimg.cn/q="
 SINA_QUOTE = "https://hq.sinajs.cn/list="
+CNBC_QUOTE = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
 _EXTENDED_CACHE: tuple[float, dict[str, dict]] = (0.0, {})
 _EXTENDED_TTL = 10.0
 YAHOO_CHART = "https://query2.finance.yahoo.com/v8/finance/chart"
@@ -121,6 +122,51 @@ def _extended_fresh(text: str, now_et) -> bool:
         return False
 
 
+async def _cnbc_extended(client: httpx.AsyncClient, symbols: list[str],
+                       session: str, now: float) -> dict[str, dict]:
+    """新浪不可用时的盘前/盘后兜底（CNBC ExtendedMktQuote）。"""
+    want = {"pre": "PRE_MKT", "post": "POST_MKT"}.get(session)
+    if not want:
+        return {}
+    try:
+        response = await client.get(
+            CNBC_QUOTE,
+            params={
+                "symbols": ",".join(symbols[:40]), "requestMethod": "itv",
+                "noform": "1", "partnerId": "2", "fund": "1",
+                "exthrs": "1", "output": "json", "events": "1",
+            },
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=10,
+        )
+        response.raise_for_status()
+        quotes = (((response.json().get("FormattedQuoteResult") or {})
+                   .get("FormattedQuote")) or [])
+        out: dict[str, dict] = {}
+        for quote in quotes:
+            ext = quote.get("ExtendedMktQuote") or {}
+            if str(ext.get("type") or "").upper() != want:
+                continue
+            regular = _num(quote.get("last"))
+            price = _num(ext.get("last"))
+            if regular is None or price is None or regular <= 0 or price <= 0:
+                continue
+            symbol = str(quote.get("symbol") or "").upper()
+            if not symbol:
+                continue
+            out[symbol] = {
+                "session": session,
+                "price": price,
+                "change_pct": (price / regular - 1) * 100,
+                "regular_price": regular,
+                "ts": int(now * 1000),
+            }
+        return out
+    except (httpx.HTTPError, OSError, ValueError, KeyError) as exc:
+        log.debug("CNBC 盘前/盘后行情失败: %s", exc)
+        return {}
+
+
 async def fetch_extended_quotes(client: httpx.AsyncClient,
                                  items: list) -> dict[str, dict]:
     """美股盘前/盘后价（新浪 gb_ 接口）；仅在 pre/post 时段返回。
@@ -135,8 +181,12 @@ async def fetch_extended_quotes(client: httpx.AsyncClient,
     if not symbols:
         return {}
     now = time.time()
-    now_et = datetime.now(ZoneInfo("America/New_York"))
-    session = session_for("us", int(now * 1000)).get("session")
+    try:
+        now_et = datetime.now(ZoneInfo("America/New_York"))
+        session = session_for("us", int(now * 1000)).get("session")
+    except Exception as exc:  # noqa: BLE001 - 时区数据缺失不能拖垮整个行情循环
+        log.warning("盘前/盘后时段判定失败: %s", exc)
+        return {}
     if session not in ("pre", "post"):
         return {}
     cached_at, cached = _EXTENDED_CACHE
@@ -173,11 +223,17 @@ async def fetch_extended_quotes(client: httpx.AsyncClient,
                 "regular_price": regular,
                 "ts": int(now * 1000),
             }
-        _EXTENDED_CACHE = (now, out)
-        return out
+        if out:
+            _EXTENDED_CACHE = (now, out)
+            return out
+        fallback = await _cnbc_extended(client, symbols, session, now)
+        _EXTENDED_CACHE = (now, fallback)
+        return fallback
     except (httpx.HTTPError, OSError, ValueError) as exc:
-        log.debug("新浪盘前/盘后行情失败: %s", exc)
-        return {}
+        log.warning("新浪盘前/盘后行情失败: %s", exc)
+        fallback = await _cnbc_extended(client, symbols, session, now)
+        _EXTENDED_CACHE = (now, fallback)
+        return fallback
 
 
 async def fetch_quotes(client: httpx.AsyncClient, items: list) -> dict[str, dict]:
