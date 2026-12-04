@@ -8,6 +8,9 @@ interface Props {
   rate: string;
 }
 
+/** 只播报近 3 分钟的资讯；开启播报时 WebSocket 可能先推历史快照。 */
+const MAX_NEWS_AGE_MS = 3 * 60_000;
+
 /**
  * 实时资讯语音播报：后端 `/api/tts` 优先（Edge TTS），失败时浏览器
  * SpeechSynthesis 兜底。只在开关打开后播报「新收到」的 1ms/EQN 标题。
@@ -16,6 +19,7 @@ export function NewsVoice({ enabled, voice, rate }: Props) {
   const one = useApp((s) => s.news1ms);
   const eqn = useApp((s) => s.newsEqn);
   const seen = useRef<Set<string>>(new Set());
+  const recentTexts = useRef<Map<string, number>>(new Map());
   const wasEnabled = useRef(false);
   const queue = useRef<LiveNewsItem[]>([]);
   const speaking = useRef(false);
@@ -133,10 +137,22 @@ export function NewsVoice({ enabled, voice, rate }: Props) {
       seen.current = new Set(items.map(tokenOf));
       return;
     }
+    const now = Date.now();
     const fresh = items.filter((item) => {
       const token = tokenOf(item);
       if (seen.current.has(token)) return false;
       seen.current.add(token);
+      // 快照里可能包含刚开启播报前的历史资讯；太旧的只标记已读，不朗读。
+      const rawTs = Number(item.ts || 0);
+      const ts = rawTs > 1e12 ? rawTs : rawTs > 0 ? rawTs * 1000 : 0;
+      if (!ts) return false;
+      const age = now - ts;
+      if (age < -60_000 || age > MAX_NEWS_AGE_MS) return false;
+      // 同一标题在 10 分钟内只播一次；避免快照/重连后 id 变化导致重复朗读。
+      const titleKey = String(item.title || "").replace(/\s+/g, " ").trim().slice(0, 160);
+      const last = recentTexts.current.get(titleKey);
+      if (last && now - last < 10 * 60_000) return false;
+      if (titleKey) recentTexts.current.set(titleKey, now);
       return true;
     });
     if (!fresh.length) return;
