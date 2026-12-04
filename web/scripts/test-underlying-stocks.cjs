@@ -82,4 +82,8 @@ test("全部页：动态正股市场兜底、正股优先排序、删除入口�
   assert.match(css, /12px 12px/);
   assert.match(app, /wl-remove \$\{showRemove \? "always" : ""\}/);
   assert.match(css, /\.wl-remove\.always/);
+  assert.doesNotMatch(app, /恢复隐藏/);
+  assert.match(app, /const deleteFromAll =/);
+  assert.match(read("web/src/hidden.ts"), /pruneHidden/);
+  assert.match(app, /aria-label=\{showRemove \? "删除"/);
 });

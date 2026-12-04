@@ -18,6 +18,7 @@ import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
 import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
+import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
 const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
@@ -225,6 +226,7 @@ function SearchBox({ onPick }: { onPick: () => void }) {
         payload.code = it.code;
       }
       await addWatchlist(payload);
+      revealSymbol(it.symbol);
       await useApp.getState().reloadWatchlist();
       setQ("");
       setOpen(false);
@@ -756,8 +758,8 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       {removable && (inWatch || showRemove) && !selectMode && (
         <button
           className={`wl-remove ${showRemove ? "always" : ""}`}
-          aria-label={inWatch ? "从自选移除并隐藏" : "从全部隐藏"}
-          data-tip={inWatch ? "从自选移除并隐藏" : "从全部隐藏"}
+          aria-label={showRemove ? "删除" : "从自选移除"}
+          data-tip={showRemove ? "删除" : "从自选移除"}
           onClick={(e) => { e.stopPropagation(); onRemove(k); }}
         >
           <X size={11} />
@@ -1431,12 +1433,12 @@ export default function App() {
   const alertEvent = useApp((s) => s.alertEvent);
   const setSettingsOpen = useApp((s) => s.setSettingsOpen);
   const watchKeys = useApp((s) => s.watchKeys);
-  const [hiddenSymbols, setHiddenSymbols] = useState<Set<string>>(
-    () => new Set(readJson<string[]>(STORAGE_KEYS.hiddenSymbols, [])),
-  );
+  const hiddenSymbols = useHiddenSymbols();
+  // 动态标的删除后，清掉浏览器里残留的旧删除标记。
   useEffect(() => {
-    writeJson(STORAGE_KEYS.hiddenSymbols, [...hiddenSymbols]);
-  }, [hiddenSymbols]);
+    if (!meta) return;
+    pruneHidden(new Set(Object.values(meta.items).map((item) => item.symbol)));
+  }, [meta]);
   const tradfiKeys = useMemo(
     () => (meta ? TRADFI_KEYS.filter((k) => meta.items[k] && !hiddenSymbols.has(meta.items[k].symbol)) : TRADFI_KEYS),
     [meta, hiddenSymbols],
@@ -1989,21 +1991,31 @@ export default function App() {
     if (useApp.getState().selectedKey === key) selectKey(null);
   }, [selectKey]);
 
-  const hideFromAll = useCallback(async (key: string) => {
+  const deleteFromAll = useCallback(async (key: string) => {
     const item = meta?.items[key];
     const symbol = item?.symbol || key;
     const label = item?.label || symbol;
     const watchKey = watchKeys.find((k) => meta?.items[k]?.symbol === symbol);
-    const message = watchKey
-      ? `从自选移除「${label}」并从全部隐藏？`
-      : `从「全部」隐藏「${label}」？`;
-    if (!window.confirm(message)) return;
+    if (!window.confirm(`删除「${label}」？将从自选和「全部」移除。`)) return;
     if (watchKey) {
-      await removeWatchlist(watchKey);
+      try {
+        await removeWatchlist(watchKey);
+      } catch {
+        return;
+      }
       await useApp.getState().reloadWatchlist();
       if (useApp.getState().selectedKey === watchKey) selectKey(null);
+      // 清掉分组/置顶里的残留引用，避免删完后出现空分组或悬空 key。
+      setGroups((prev) => {
+        const assignments = { ...prev.assignments };
+        delete assignments[key];
+        if (watchKey !== key) delete assignments[watchKey];
+        return { ...prev, assignments, pinned: prev.pinned.filter((k) => k !== key && k !== watchKey) };
+      });
+      // 动态股票/合约在后端已被真正删除；只有内置配置项仍需过滤。
+      if (!useApp.getState().meta?.items[key]) return;
     }
-    setHiddenSymbols((prev) => new Set(prev).add(symbol));
+    hideSymbol(symbol);
   }, [meta, watchKeys, selectKey]);
 
   const quickAlert = (key: string, price: number) => {
@@ -2258,10 +2270,7 @@ export default function App() {
                 <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
-                {hiddenSymbols.size > 0 && (
-                  <button onClick={() => setHiddenSymbols(new Set())} data-tip="恢复全部已隐藏的标的">恢复隐藏 {hiddenSymbols.size}</button>
-                )}
-                <span className="dim">{visibleAllSystemKeys.length} 个标的{hiddenSymbols.size ? ` · 已隐藏 ${hiddenSymbols.size}` : ""}</span>
+                <span className="dim">{visibleAllSystemKeys.length} 个标的</span>
               </div>
             )}
             {tab === "tradfi" && (
@@ -2363,7 +2372,7 @@ export default function App() {
                     onToggleSelect={toggleSelect}
                     onToggleCollapse={toggleCollapse}
                     onOpen={openCard}
-                    onRemove={hideFromAll}
+                    onRemove={deleteFromAll}
                     onReorder={reorder}
                     showRemove
                     dragEnabled={false}
