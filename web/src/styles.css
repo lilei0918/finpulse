@@ -568,15 +568,6 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .dock-empty { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: var(--text-sm); }
 .chart-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chart-toolbar { flex: none; height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-bottom: 1px solid var(--line); }
-.chart-stats { flex: none; height: 23px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.chart-stats .cs-price { flex: none; color: var(--text); font-size: var(--text-md); font-weight: 700; }
-.chart-stats .cs-price.up { color: var(--up-red); }
-.chart-stats .cs-price.down { color: var(--down-green); }
-.chart-stats .cs-item { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; }
-.chart-stats .cs-item i { font-style: normal; color: var(--dim); font-size: var(--text-2xs); }
-.chart-stats .cs-item em { font-style: normal; color: var(--text-2); font-size: var(--text-2xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.chart-stats .cs-item em.up { color: var(--up-red); }
-.chart-stats .cs-item em.down { color: var(--down-green); }
 .chart-info { flex: none; padding: 2px 8px; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: var(--text-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 每张图独立的快捷周期条：1m…1M；只改本图，顶部选择才四图联动。 */
 .chart-periods { flex: none; height: 21px; display: flex; align-items: center; gap: 1px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); overflow: hidden; }
@@ -779,12 +770,8 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .quote-premium.up { color: var(--up-red); }
 .quote-premium.down { color: var(--down-green); }
 .chart-menu-buttons { display: flex; align-items: center; gap: 3px; margin-left: auto; }
-.chart-menu-buttons button { font-family: var(--ui); }
-.chart-trade-btns { display: flex; gap: 3px; }
-.chart-trade-btns .mini { padding: 2px 8px; font-weight: 600; }
-.chart-trade-btns .mini.long { background: rgba(var(--up-rgb),.15); color: var(--up); border-color: rgba(var(--up-rgb),.35); }
-.chart-trade-btns .mini.short { background: rgba(var(--down-rgb),.15); color: var(--down); border-color: rgba(var(--down-rgb),.35); }
-.chart-trade-btns .mini:hover { filter: brightness(1.15); }
+.chart-menu-buttons button, .chart-menu-buttons a.mini { font-family: var(--ui); }
+.chart-menu-buttons a.mini { text-decoration: none; }
 /* 四图空间有限：只留状态事实，隐藏可推断的指标读数。 */
 .chart-grid:not(.single-chart) .chart-metric, .chart-grid:not(.single-chart) .archive-status { display: none; }
 .chart-position-summary {
@@ -793,7 +780,6 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   font-size: var(--text-2xs); white-space: nowrap;
 }
 .qh-sub-end .chart-position-summary { margin-left: 0; }
-.chart-details { height: auto; min-height: 26px; flex-wrap: wrap; padding-block: 4px; }
 .focus-mode .live-news, .focus-mode .clock-row, .focus-mode .spot-ticker { display: none; }
 .focus-mode .toolbar-right { grid-column: 3; }
 .live.on { color: var(--status-ok); border-color: color-mix(in srgb, var(--status-ok) 45%, transparent); }

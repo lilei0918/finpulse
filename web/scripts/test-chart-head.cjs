@@ -46,12 +46,43 @@ test("报价头与雷达条已收紧，为 K 线让出空间", () => {
   assert.match(cssSource, /grid-template-rows: minmax\(0, 1fr\) minmax\(0, 1fr\); gap: 6px;/);
 });
 
-test("原有交互入口全部保留", () => {
-  for (const token of ["chart-trade-btns", "chart-menu-buttons", "judge-btn", "quote-premium", "market-state", "quote-source"]) {
+test("图卡操作只留指标 / 详情外链 / 判读，买卖按钮已移除", () => {
+  for (const token of ["chart-menu-buttons", "judge-btn", "quote-premium", "market-state", "quote-source"]) {
     assert.match(chartSource, new RegExp(token), `不应丢失 ${token}`);
   }
-  assert.match(chartSource, /aria-label="买入"/);
-  assert.match(chartSource, /aria-label="卖出"/);
+  for (const token of ["chart-trade-btns", 'aria-label="买入"', 'aria-label="卖出"', "openTradingDock"]) {
+    assert.doesNotMatch(chartSource, new RegExp(token), `买卖入口应从图卡移除：${token}`);
+  }
+  assert.match(chartSource, /className="mini chart-detail-link" href={detailUrl\.url} target="_blank" rel="noopener"/,
+    "详情应是新窗口外链");
+});
+
+test("桌面端外链白名单覆盖图卡详情的目标站点", () => {
+  const mainSource = fs.readFileSync(path.join(root, "web/electron/main.cjs"), "utf8");
+  const allowlist = mainSource.match(/const EXTERNAL_ALLOWED_DOMAINS = \[([\s\S]*?)\];/);
+  assert.ok(allowlist, "缺少外链白名单");
+  for (const host of ["binance.com", "xueqiu.com"]) {
+    assert.match(allowlist[1], new RegExp(`"${host.replace(/\./g, "\\.")}"`), `白名单应覆盖 ${host}`);
+  }
+  assert.doesNotMatch(allowlist[1], /gu\.qq\.com/, "腾讯行情页已不再使用，白名单不应保留");
+});
+
+test("详情外链：币安来源走合约页，港股/A股/美股正股走雪球个股页", () => {
+  const linksSource = fs.readFileSync(path.join(root, "web/src/chartLinks.ts"), "utf8");
+  assert.match(chartSource, /from "\.\/chartLinks"/, "Chart 应引用独立的详情外链函数");
+  const helper = linksSource.match(/export function chartDetailUrl\(item: ChartDetailItem\)[\s\S]*?\n}/);
+  assert.ok(helper, "缺少 chartDetailUrl 映射函数");
+  assert.match(helper[0], /binance_spot/, "币安现货应走现货页");
+  assert.match(helper[0], /https:\/\/www\.binance\.com\/zh-CN\/trade\//, "现货链接应为现货交易页");
+  assert.match(helper[0], /source\.startsWith\("binance"\)/, "币安来源应走币安");
+  assert.match(helper[0], /https:\/\/www\.binance\.com\/zh-CN\/futures\//, "合约链接应为合约页");
+  assert.match(helper[0], /https:\/\/xueqiu\.com\/S\/\$\{exchange\}\$\{code\}/, "A 股应走雪球 SH/SZ/BJ 页面");
+  assert.match(helper[0], /https:\/\/xueqiu\.com\/S\/\$\{code\}/, "港股应走雪球 5 位代码页面");
+  assert.match(helper[0], /https:\/\/xueqiu\.com\/S\/\$\{ticker\}/, "美股应走雪球 ticker 页面");
+  assert.doesNotMatch(chartSource, /gu\.qq\.com/, "不再使用腾讯行情页");
+  // 详情下拉面板与 F10 统计条已删除
+  assert.doesNotMatch(chartSource, /chart-stats chart-details/);
+  assert.doesNotMatch(chartSource, /menu === "详情"/);
 });
 
 // ---------------------------------------------------------------- W2 图表修复门禁

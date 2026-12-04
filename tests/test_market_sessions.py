@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.config import MARKET_SESSION_SPECS
+from app.config import MARKET_SESSION_SPECS, US_23H_START_MS
 from app.market_sessions import all_sessions, session_for
 
 ET = "America/New_York"
@@ -59,17 +59,35 @@ def test_us_pre_and_post_sessions():
 
 
 def test_us_weekend_closed_next_boundary_is_monday_open():
-    saturday = at(ET, 2026, 12, 5, 12, 0)
+    # 旧制周末用例放在 23/5 生效前，避免把规则切换当成周一开盘。
+    saturday = at(ET, 2026, 11, 21, 12, 0)
     row = session_for("us", saturday)
     assert row["session"] == "closed"
-    assert row["next_change_ts"] == at(ET, 2026, 12, 7, 4, 0), "周末应指向下周一 04:00 盘前开盘"
+    assert row["next_change_ts"] == at(ET, 2026, 11, 23, 4, 0), "周末应指向下周一 04:00 盘前开盘"
     assert local(ET, row["next_change_ts"]).weekday() == 0
 
 
 def test_us_after_post_market_points_to_next_weekday_pre():
-    row = session_for("us", at(ET, 2026, 12, 4, 22, 0))  # 周五 22:00 ET
+    row = session_for("us", at(ET, 2026, 11, 20, 22, 0))  # 23/5 生效前周五 22:00 ET
     assert row["session"] == "closed"
-    assert row["next_change_ts"] == at(ET, 2026, 12, 7, 4, 0)
+    assert row["next_change_ts"] == at(ET, 2026, 11, 23, 4, 0)
+
+
+def test_us_switch_millisecond_before_and_at_effective_time():
+    before = session_for("us", US_23H_START_MS - 1)
+    assert before["session"] == "closed"
+    assert before["next_change_ts"] == US_23H_START_MS
+    at_switch = session_for("us", US_23H_START_MS)
+    assert at_switch["session"] == "overnight"
+
+
+def test_us_weekend_before_switch_points_to_rule_start():
+    saturday = session_for("us", at(ET, 2026, 12, 5, 12, 0))
+    assert saturday["session"] == "closed"
+    assert saturday["next_change_ts"] == US_23H_START_MS
+    friday = session_for("us", at(ET, 2026, 12, 4, 22, 0))
+    assert friday["session"] == "closed"
+    assert friday["next_change_ts"] == US_23H_START_MS
 
 
 def test_cn_lunch_break_closed_and_reopens_at_13():
@@ -183,3 +201,19 @@ def test_us_23h_friday_close_and_weekend():
     assert friday_close["next_change_ts"] == at(ET, 2026, 12, 13, 21, 0)
     assert session_for("us", at(ET, 2026, 12, 12, 12, 0))["session"] == "closed"
     assert session_for("us", at(ET, 2026, 12, 13, 21, 0))["session"] == "overnight"
+
+
+def test_us_23h_timezone_failure_does_not_break_other_markets(monkeypatch):
+    import app.market_sessions as ms
+
+    class BoomZone:
+        def __init__(self, *_args, **_kwargs):
+            raise RuntimeError("no tzdata")
+
+    monkeypatch.setattr(ms, "ZoneInfo", BoomZone)
+    row = ms.session_for("us", US_23H_START_MS + 60_000)
+    assert row["session"] == "unknown"
+    assert "时区" in (row["detail"] or "")
+    rows = ms.all_sessions(US_23H_START_MS + 60_000)
+    assert len(rows) == len(MARKET_SESSION_SPECS)
+    assert all(item["market"] for item in rows)

@@ -87,3 +87,9 @@ jobs:
 
       - name: Snapshot merge behavior
         run: npm run test:snapshot
+
+      - name: Chart detail links behavior
+        run: npm run test:chart-links
+
+      - name: Session boundary behavior
+        run: npm run test:session

@@ -32,6 +32,8 @@ web/dist/
 web/.tmp-indicator-tests/*
 !web/.tmp-indicator-tests/package.json
 web/.tmp-search-tests/
+web/.tmp-chart-links-tests/
+web/.tmp-session-tests/
 *.tsbuildinfo
 
 # ===== Windows packaging =====

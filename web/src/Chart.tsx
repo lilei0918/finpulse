@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
+import { chartDetailUrl } from "./chartLinks";
+import { buildSessionBoundaries, US_23H_START_MS } from "./sessionBoundaries";
 import { extendedLabel, extendedOf } from "./extended";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
 import { classificationFor, marketLabel } from "./classification";
@@ -278,89 +280,46 @@ function marketInfo(item: MetaItem) {
   return { name, state: open ? "交易中" : "休市", open };
 }
 
-const US_23H_START_MS = 1_796_608_800_000;
-const SESSION_MARKER_TZ: Record<string, string> = {
-  CN: "Asia/Shanghai",
-  HK: "Asia/Hong_Kong",
-  US: "America/New_York",
-};
-
-function wallTimeToUtcMs(date: { year: number; month: number; day: number }, minutes: number, tz: string): number {
-  const hour = Math.floor(minutes / 60);
-  const minute = minutes % 60;
-  const target = Date.UTC(date.year, date.month - 1, date.day, hour, minute);
-  // 用 Intl 求反向时区偏移，处理美东夏令时；迭代两次收敛。
-  const formatter = sessionFormatter(tz);
-  let guess = target;
-  for (let i = 0; i < 3; i += 1) {
-    const parts = formatter.formatToParts(new Date(guess));
-    const get = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
-    const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
-    const delta = target - asUtc;
-    if (delta === 0) break;
-    guess += delta;
+function nearestCandleTime(candles: { time: number }[], target: number, from: number, to: number): number {
+  let low = from;
+  let high = to;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (candles[mid].time < target) low = mid + 1;
+    else high = mid;
   }
-  return guess;
+  const next = candles[low]?.time ?? candles[to].time;
+  const prev = candles[Math.max(from, low - 1)]?.time ?? next;
+  return Math.abs(next - target) <= Math.abs(prev - target) ? next : prev;
 }
 
-function marketDateParts(ms: number, tz: string) {
-  const parts = sessionFormatter(tz).formatToParts(new Date(ms));
-  const get = (type: string) => parts.find((part) => part.type === type)?.value || "";
-  return {
-    year: Number(get("year")), month: Number(get("month")), day: Number(get("day")),
-    weekday: get("weekday"),
-  };
-}
-
-/** 股票 K 线的开/收盘与美股盘前/盘中/盘后/夜盘细分隔线（无文字，避免干扰）。 */
+/** 股票 K 线时段分隔线；只算可见区间，夜盘规则按历史日期而非查看日期决定。 */
 function buildSessionLines(item: MetaItem, interval: string, candles: { time: number }[], chart: IChartApi) {
-  const empty: { x: number; kind: string }[] = [];
-  if (candles.length < 2) return empty;
-  if (!(item.source === "cn_stock" || item.source === "global_stock")) return empty;
+  if (candles.length < 2) return [];
+  if (!(item.source === "cn_stock" || item.source === "global_stock")) return [];
   const stepMs = INTERVAL_MS[interval] || 0;
-  if (!stepMs || stepMs > 3_600_000) return empty;
+  if (!stepMs || stepMs > 3_600_000) return [];
   const market = item.source === "cn_stock" ? "CN" : item.market === "hk" ? "HK" : "US";
-  const tz = SESSION_MARKER_TZ[market];
-  if (!tz) return empty;
-  const boundaries: { minutes: number; kind: string }[] = [];
-  if (market === "CN") {
-    boundaries.push({ minutes: 9 * 60 + 30, kind: "open" }, { minutes: 15 * 60, kind: "close" });
-  } else if (market === "HK") {
-    boundaries.push({ minutes: 9 * 60 + 30, kind: "open" }, { minutes: 16 * 60, kind: "close" });
-  } else {
-    boundaries.push(
-      { minutes: 4 * 60, kind: "pre" },
-      { minutes: 9 * 60 + 30, kind: "open" },
-      { minutes: 16 * 60, kind: "close" },
-      { minutes: 20 * 60, kind: "post" },
-    );
-    if (Date.now() >= US_23H_START_MS) boundaries.push({ minutes: 21 * 60, kind: "night" });
+  const range = chart.timeScale().getVisibleLogicalRange();
+  let firstIndex = 0;
+  let lastIndex = candles.length - 1;
+  if (range) {
+    firstIndex = Math.max(0, Math.floor(range.from));
+    lastIndex = Math.min(candles.length - 1, Math.ceil(range.to));
   }
+  if (lastIndex <= firstIndex) return [];
+  const from = candles[firstIndex].time * 1000 - stepMs;
+  const to = candles[lastIndex].time * 1000 + stepMs;
   const width = chart.timeScale().width();
   const lines: { x: number; kind: string }[] = [];
-  const first = new Date(candles[0].time * 1000 - 86_400_000);
-  const last = new Date(candles[candles.length - 1].time * 1000 + 86_400_000);
-  const seen = new Set<number>();
-  for (let cursor = first.getTime(); cursor <= last.getTime(); cursor += 86_400_000) {
-    const date = marketDateParts(cursor, tz);
-    if (date.weekday === "Sat") continue;
-    if (market !== "US" && date.weekday === "Sun") continue;
-    for (const boundary of boundaries) {
-      if (market === "US" && date.weekday === "Sun" && boundary.minutes < 21 * 60) continue;
-      if (market === "US" && date.weekday === "Fri" && boundary.kind === "night") continue;
-      const target = Math.round(wallTimeToUtcMs(date, boundary.minutes, tz) / 1000);
-      if (seen.has(target)) continue;
-      seen.add(target);
-      let x = chart.timeScale().timeToCoordinate(target as Time);
-      if (x == null) {
-        // 盘前/盘后边界可能没有精确 bar：贴到最近 bar 的坐标，仍保持低干扰。
-        const nearest = candles.reduce((best, candle) =>
-          Math.abs(candle.time - target) < Math.abs(best - target) ? candle.time : best, candles[0].time);
-        if (Math.abs(nearest - target) > Math.max(stepMs / 1000 * 1.5, 180)) continue;
-        x = chart.timeScale().timeToCoordinate(nearest as Time);
-      }
-      if (x != null && x >= 0 && x <= width) lines.push({ x, kind: boundary.kind });
+  for (const boundary of buildSessionBoundaries(market, from, to)) {
+    let x = chart.timeScale().timeToCoordinate(boundary.ts as Time);
+    if (x == null) {
+      const nearest = nearestCandleTime(candles, boundary.ts, firstIndex, lastIndex);
+      if (Math.abs(nearest - boundary.ts) > Math.max(stepMs / 1000 * 1.5, 180)) continue;
+      x = chart.timeScale().timeToCoordinate(nearest as Time);
     }
+    if (x != null && x >= 0 && x <= width) lines.push({ x, kind: boundary.kind });
   }
   return lines;
 }
@@ -404,9 +363,9 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
   return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onAlert, onQuickAlert, note, onEditNote, slot, mode }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, note, onEditNote, slot, mode }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
-  height?: number; mcap?: number; onAlert?: (key: string) => void;
+  height?: number; mcap?: number;
   onQuickAlert?: (price: number) => void;
   note?: string;
   onEditNote?: (key: string, text: string) => void;
@@ -414,7 +373,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   mode: "monitor" | "analysis";
 }) {
   useRenderCount("ChartPanel");
-  const [menu, setMenu] = useState<"指标" | "详情" | null>(null);
+  const [menu, setMenu] = useState<"指标" | null>(null);
   const [noteEditing, setNoteEditing] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const noteCancelRef = useRef(false);
@@ -932,21 +891,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     };
   }, [paperPositions, paperAccount, item.symbol, item.key, interval, theme, updown]);
 
-  const binanceUrl = String(item.source).startsWith("binance")
-    ? `https://www.binance.com/zh-CN/futures/${encodeURIComponent(item.symbol)}`
-    : null;
-  const tvUrl = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent((item.source === "futu" ? "NASDAQ:" + item.symbol.replace(/^US\./i, "") : "BINANCE:" + item.symbol + ".P"))}`;
+  const detailUrl = chartDetailUrl(item);
   const shown = hovered || latest;
   const shownIndex = shown === latest ? candleListRef.current.length - 1 : shown ? candleListRef.current.findIndex((c) => c.time === shown.time) : -1;
   const prevClose = shownIndex > 0 ? candleListRef.current[shownIndex - 1]?.close : null;
   const basePrice = prevClose ?? shown?.open ?? 0;
   const changePct = shown && basePrice ? ((shown.close - basePrice) / basePrice) * 100 : 0;
   const candleClass = shown && shown.close >= shown.open ? "up" : "down";
-  const turnover = tick?.extra?.turnover;
-  const openInterest = tick?.extra?.open_interest;
-  const oiNotional = openInterest != null && tick?.price != null
-    ? Number(openInterest) * Number(tick.price)
-    : openInterest != null ? Number(openInterest) : null;
   const funding = tick?.extra?.funding_rate;
   const fundingText = funding != null && Number.isFinite(Number(funding))
     ? `${(Number(funding) * 100).toFixed(4)}%`
@@ -1188,12 +1139,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           </div>
         </div>
         <div className="qh-actions">
-          <div className="chart-trade-btns">
-            <button className="mini long" data-tip="买入" aria-label="买入" onClick={() => useApp.getState().openTradingDock(item.symbol, "buy")}>B</button>
-            <button className="mini short" data-tip="卖出" aria-label="卖出" onClick={() => useApp.getState().openTradingDock(item.symbol, "sell")}>S</button>
-          </div>
           <div className="chart-menu-buttons">
-            {(["指标", "详情"] as const).map(label => <button className="mini" key={label} aria-expanded={menu === label} onClick={() => setMenu(menu === label ? null : label)}>{label}</button>)}
+            <button className="mini" aria-expanded={menu === "指标"} onClick={() => setMenu(menu === "指标" ? null : "指标")}>指标</button>
+            {detailUrl && (
+              <a className="mini chart-detail-link" href={detailUrl.url} target="_blank" rel="noopener" data-tip={`在新页面查看${detailUrl.venue}行情`}>详情</a>
+            )}
             <button className="mini judge-btn" data-tip="一键判读 1D / 4H / 1H / 15m / 3m / 1m 指标" onClick={() => setJudgeOpen(true)}>判读</button>
           </div>
         </div>
@@ -1353,15 +1303,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         <button className="ci-log" title="添加或管理指标" onClick={() => setPickerOpen(true)}>＋ 指标</button>
         <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
         <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
-      </div>}
-      {menu === "详情" && <div className="chart-stats chart-details">
-        <span className="cs-item"><i>24h量</i><em>{turnover != null ? `$${fmtCompact(turnover)}` : "—"}</em></span>
-        <span className="cs-item"><i>OI</i><em>{oiNotional != null ? `$${fmtCompact(oiNotional)}` : "—"}</em></span>
-        <span className="cs-item"><i>费率</i><em>{fundingText}</em></span>
-        <span className="cs-item"><i>市值</i><em>{mcap != null ? `$${fmtCompact(mcap)}` : "—"}</em></span>
-        {binanceUrl && <a className="mini" href={binanceUrl} target="_blank" rel="noopener">币安</a>}
-        <a className="mini" href={tvUrl} target="_blank" rel="noopener">TradingView</a>
-        {onAlert && <button className="mini" onClick={() => onAlert(item.key)}>设提醒</button>}
       </div>}
       {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}>重试</button></div>}
       <div className="chart-body">

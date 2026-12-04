@@ -180,7 +180,10 @@ def session_for(market: str, now_ms: int) -> dict[str, Any]:
         return row
 
     if market == "us" and now_ms >= US_23H_START_MS:
-        return _us_23h_session(now_ms)
+        try:
+            return _us_23h_session(now_ms)
+        except Exception as exc:  # noqa: BLE001 - 单个市场失败不能拖垮全部时段
+            return _unknown_row("us", f"时区不可用：{type(exc).__name__}")
 
     rules = MARKET_SESSION_RULES.get(market) or []
     if not rules:
@@ -219,12 +222,18 @@ def session_for(market: str, now_ms: int) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - 时区数据缺失 / 非法时间都降级为 unknown
         return _unknown_row(market, f"时区不可用：{type(exc).__name__}")
 
+    next_ts = int(round(boundary.timestamp() * 1000)) if boundary is not None else None
+    if market == "us" and now_ms < US_23H_START_MS:
+        # 旧规则算出的下一个开盘可能落在 23/5 生效之后（例如周末→周一 04:00）；
+        # 真正的下一个变化是 2026-12-06 21:00 ET 的规则切换，不能被旧规则晚报。
+        if next_ts is None or next_ts > US_23H_START_MS:
+            next_ts = US_23H_START_MS
     row = _base_row(market, spec)
     row.update(
         session=session,
         quality=QUALITY_DERIVED,
         coverage_start=MARKET_SESSION_RULES_COVERAGE_START_MS,
-        next_change_ts=int(round(boundary.timestamp() * 1000)) if boundary is not None else None,
+        next_change_ts=next_ts,
         detail=DETAIL_NO_HOLIDAYS,
     )
     return row
