@@ -101,8 +101,12 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(app, /NewsVoice enabled=/);
   assert.match(app, /资讯语音播报/);
   assert.match(prefs, /voiceNews/);
+  assert.match(voice, /fetch\("\/api\/tts"/);
   assert.match(voice, /speechSynthesis/);
   assert.match(voice, /SpeechSynthesisUtterance/);
+  assert.match(prefs, /ttsVoice/);
+  assert.match(prefs, /ttsRate/);
+  assert.match(app, /播报音色/);
   assert.match(read("finpulse-backend.spec"), /collect_data_files\("tzdata"\)/);
   assert.match(read("pyproject.toml"), /tzdata/);
   assert.match(read("app/sources/stock_global.py"), /CNBC_QUOTE/);

@@ -32,8 +32,12 @@ export interface UiPrefs {
   fontScale: FontScale;
   /** 价格闪烁等动效；关闭后行情变化只留静态高亮。 */
   motion: boolean;
-  /** 实时资讯语音播报（浏览器/Electron SpeechSynthesis）。 */
+  /** 实时资讯语音播报（后端 Edge TTS，失败回退浏览器语音）。 */
   voiceNews: boolean;
+  /** Edge TTS 音色 id。 */
+  ttsVoice: string;
+  /** Edge TTS 语速，如 +15%。 */
+  ttsRate: string;
 }
 
 const STORAGE_KEY = STORAGE_KEYS.ui;
@@ -59,6 +63,8 @@ const DEFAULTS: UiPrefs = {
   fontScale: 1,
   motion: true,
   voiceNews: false,
+  ttsVoice: "zh-CN-YunyangNeural",
+  ttsRate: "+15%",
 };
 
 function asString(value: unknown): string | null {
@@ -124,6 +130,8 @@ export function readUiPrefs(): UiPrefs {
     fontScale: [0.9, 1, 1.12, 1.25].includes(raw.fontScale) ? raw.fontScale : 1,
     motion: raw.motion !== false,
     voiceNews: raw.voiceNews === true,
+    ttsVoice: typeof raw.ttsVoice === "string" ? raw.ttsVoice : "zh-CN-YunyangNeural",
+    ttsRate: typeof raw.ttsRate === "string" ? raw.ttsRate : "+15%",
   };
 }
 

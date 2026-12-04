@@ -44,7 +44,7 @@
 
 ## 4. 验证
 
-- `pytest`：446 passed（新增腾讯搜索解析、动态现货存取、统一 Yahoo K 线、盘前盘后解析）
+- `pytest`：449 passed（新增腾讯搜索解析、动态现货存取、统一 Yahoo K 线、盘前盘后解析）
 - `npm run test:static`：88 passed
 - `tsc` / `vite build` 通过
 - 实测：搜索「腾讯」返回合约 + 00700/01698/TCEHY 等正股；`01698.HK` 加入自选后立即出现，K 线统一为 `global-yahoo`，重启后仍在。
@@ -90,5 +90,9 @@
 - **K 线标题中文名**：A股/美股/港股正股图头显示 `贵州茅台 / 英伟达 / 腾讯控股`，不再只显示代码；代码保留在 title 提示中。
 - **健康徽标范围**：只对币安加密 K 线显示「数据健康 / 缺 N 根」。股票是 Yahoo 交易日数据、TradFi 合约有休市缺口，按币安 24/7 口径会误报缺失，已隐藏。
 - **收藏页分组**：收藏页显示全部自选，并按“我的分组”中的移动结果分段（默认「收藏」+ 自定义分组）；列表模式有分组标题，卡片模式仍平铺。
-- **资讯语音播报**：设置 → 资讯语音播报 → 开启后，新收到的 1ms/EQN 标题用 `SpeechSynthesis` 中文语音播报；默认关闭；播报队列最多 5 条，避免开盘刷屏。Windows 需要系统安装中文语音。
+- **资讯语音播报**：设置 → 资讯语音播报 → 开启后，新收到的 1ms/EQN 标题由后端合成：
+  - 首选 **Edge TTS**（默认 `zh-CN-YunyangNeural`，可选 Yunxi/Yunjian/Xiaoxiao/Xiaoyi，默认语速 `+15%`）
+  - Edge 失败时自动回退 **Kokoro 82M + Sherpa-ONNX** 本地模型（需 `uv sync --extra tts-local` 并运行 `scripts/setup_kokoro_tts.py`）
+  - 两者都失败时前端回退浏览器 `SpeechSynthesis`
+  - 结果缓存到 `cache/tts`，播报队列最多 5 条
 - **Windows 盘前盘后兜底**：`tzdata` 显式写入 PyInstaller；新浪扩展行情失败/为空时回退 CNBC `ExtendedMktQuote`，避免 Win11 上盘前盘后为空。

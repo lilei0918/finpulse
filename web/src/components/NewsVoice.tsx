@@ -2,11 +2,17 @@ import { useCallback, useEffect, useRef } from "react";
 import { useApp } from "../store";
 import type { LiveNewsItem } from "../types";
 
+interface Props {
+  enabled: boolean;
+  voice: string;
+  rate: string;
+}
+
 /**
- * 实时资讯语音播报：只在开关打开后播报「新收到」的 1ms/EQN 标题。
- * 用 SpeechSynthesis，不依赖外部 TTS 服务；Windows 会使用系统中文语音。
+ * 实时资讯语音播报：后端 `/api/tts` 优先（Edge TTS），失败时浏览器
+ * SpeechSynthesis 兜底。只在开关打开后播报「新收到」的 1ms/EQN 标题。
  */
-export function NewsVoice({ enabled }: { enabled: boolean }) {
+export function NewsVoice({ enabled, voice, rate }: Props) {
   const one = useApp((s) => s.news1ms);
   const eqn = useApp((s) => s.newsEqn);
   const seen = useRef<Set<string>>(new Set());
@@ -14,43 +20,97 @@ export function NewsVoice({ enabled }: { enabled: boolean }) {
   const queue = useRef<LiveNewsItem[]>([]);
   const speaking = useRef(false);
   const timer = useRef<number | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const objectUrl = useRef<string | null>(null);
   const speakNextRef = useRef<() => void>(() => undefined);
 
   const tokenOf = (item: LiveNewsItem) => `${item.provider || "news"}:${item.id}:${item.title}`;
 
-  const scheduleNext = useCallback((delay = 900) => {
+  const scheduleNext = useCallback((delay = 300) => {
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => speakNextRef.current(), delay);
   }, []);
+
+  const cleanupAudio = useCallback(() => {
+    if (audio.current) {
+      audio.current.pause();
+      audio.current.src = "";
+      audio.current = null;
+    }
+    if (objectUrl.current) {
+      URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = null;
+    }
+  }, []);
+
+  const fallbackSpeech = useCallback((text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window) ||
+        typeof SpeechSynthesisUtterance === "undefined") return false;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "zh-CN";
+    utterance.rate = 1.05;
+    const zh = window.speechSynthesis.getVoices().find((item) => item.lang.toLowerCase().startsWith("zh"));
+    if (zh) utterance.voice = zh;
+    utterance.onend = () => {
+      speaking.current = false;
+      scheduleNext(queue.current.length ? 1200 : 300);
+    };
+    utterance.onerror = utterance.onend;
+    window.speechSynthesis.speak(utterance);
+    return true;
+  }, [scheduleNext]);
 
   speakNextRef.current = () => {
     if (speaking.current) return;
     const next = queue.current.shift();
     if (!next) return;
-    if (!enabled || typeof window === "undefined" || !("speechSynthesis" in window) ||
-        typeof SpeechSynthesisUtterance === "undefined") {
-      return;
-    }
+    if (!enabled) return;
     const text = String(next.title || "").replace(/\s+/g, " ").trim().slice(0, 180);
     if (!text) {
       scheduleNext(0);
       return;
     }
-    const synth = window.speechSynthesis;
     speaking.current = true;
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "zh-CN";
-    utterance.rate = 1.05;
-    utterance.pitch = 1;
-    const zh = synth.getVoices().find((voice) => voice.lang.toLowerCase().startsWith("zh"));
-    if (zh) utterance.voice = zh;
-    const done = () => {
-      speaking.current = false;
-      scheduleNext(queue.current.length ? 1200 : 300);
-    };
-    utterance.onend = done;
-    utterance.onerror = done;
-    synth.speak(utterance);
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    void fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice, rate }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`tts ${response.status}`);
+        const blob = await response.blob();
+        if (!blob.size) throw new Error("empty audio");
+        cleanupAudio();
+        const url = URL.createObjectURL(blob);
+        objectUrl.current = url;
+        const player = new Audio(url);
+        audio.current = player;
+        player.onended = () => {
+          speaking.current = false;
+          cleanupAudio();
+          scheduleNext(queue.current.length ? 1200 : 300);
+        };
+        player.onerror = () => {
+          speaking.current = false;
+          cleanupAudio();
+          scheduleNext(300);
+        };
+        await player.play();
+      })
+      .catch((error) => {
+        if ((error as Error)?.name === "AbortError") return;
+        // 后端 Edge/Kokoro 都不可用时，退回系统语音，避免完全静默。
+        const ok = fallbackSpeech(text);
+        if (!ok) {
+          speaking.current = false;
+          scheduleNext(300);
+        }
+      });
   };
 
   useEffect(() => {
@@ -58,7 +118,9 @@ export function NewsVoice({ enabled }: { enabled: boolean }) {
     if (!enabled) {
       wasEnabled.current = false;
       queue.current = [];
+      abort.current?.abort();
       if (timer.current != null) window.clearTimeout(timer.current);
+      cleanupAudio();
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
@@ -82,14 +144,16 @@ export function NewsVoice({ enabled }: { enabled: boolean }) {
     for (const item of fresh.slice(0, 5).reverse()) queue.current.push(item);
     if (queue.current.length > 5) queue.current = queue.current.slice(-5);
     if (!speaking.current) scheduleNext(200);
-  }, [one, eqn, enabled, scheduleNext]);
+  }, [one, eqn, enabled, scheduleNext, cleanupAudio]);
 
   useEffect(() => () => {
+    abort.current?.abort();
     if (timer.current != null) window.clearTimeout(timer.current);
+    cleanupAudio();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
-  }, []);
+  }, [cleanupAudio]);
 
   return null;
 }

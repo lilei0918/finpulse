@@ -1305,12 +1305,22 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   );
 }
 
-function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion, voiceNews, setVoiceNews }: {
+const TTS_VOICES = [
+  ["zh-CN-YunyangNeural", "云扬 · 新闻男声"],
+  ["zh-CN-XiaoxiaoNeural", "晓晓 · 自然女声"],
+  ["zh-CN-YunxiNeural", "云希 · 自然男声"],
+  ["zh-CN-YunjianNeural", "云健 · 沉稳男声"],
+  ["zh-CN-XiaoyiNeural", "晓伊 · 活泼女声"],
+] as const;
+
+function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion, voiceNews, setVoiceNews, ttsVoice, setTtsVoice, ttsRate, setTtsRate }: {
   cardSize: CardSize; setCardSize: (size: CardSize) => void;
   fontFamily: FontFamily; setFontFamily: (font: FontFamily) => void;
   fontScale: FontScale; setFontScale: (scale: FontScale) => void;
   motion: boolean; setMotion: (on: boolean) => void;
   voiceNews: boolean; setVoiceNews: (on: boolean) => void;
+  ttsVoice: string; setTtsVoice: (voice: string) => void;
+  ttsRate: string; setTtsRate: (rate: string) => void;
 }) {
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
@@ -1355,6 +1365,14 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
           <div className="setting-row"><span>资讯语音播报</span><div className="seg">
             <button className={voiceNews ? "on" : ""} onClick={() => setVoiceNews(true)}>开启</button>
             <button className={!voiceNews ? "on" : ""} onClick={() => setVoiceNews(false)}>关闭</button>
+          </div></div>
+          <div className="setting-row"><span>播报音色</span><select aria-label="语音播报音色" value={ttsVoice} onChange={(e) => setTtsVoice(e.target.value)}>
+            {TTS_VOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></div>
+          <div className="setting-row"><span>播报语速</span><div className="seg">
+            {["+0%", "+15%", "+30%"].map((value) => (
+              <button key={value} className={ttsRate === value ? "on" : ""} onClick={() => setTtsRate(value)}>{value}</button>
+            ))}
           </div></div>
           <div className="setting-row"><span>图上指标图例</span><div className="seg">
             <button className={chartPrefs.legend ? "on" : ""} onClick={() => setChartPrefs({ legend: true })}>显示</button>
@@ -1493,6 +1511,8 @@ export default function App() {
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
   const [motion, setMotion] = useState<boolean>(initialUi.motion);
   const [voiceNews, setVoiceNews] = useState<boolean>(initialUi.voiceNews);
+  const [ttsVoice, setTtsVoice] = useState<string>(initialUi.ttsVoice);
+  const [ttsRate, setTtsRate] = useState<string>(initialUi.ttsRate);
   const [groups, setGroups] = useState<GroupConfig>(() => {
     const cfg = readGroups();
     try {
@@ -1630,8 +1650,8 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
-    writeUiPrefs({ chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews });
-  }, [chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews]);
+    writeUiPrefs({ chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews, ttsVoice, ttsRate });
+  }, [chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews, ttsVoice, ttsRate]);
   useEffect(() => {
     document.documentElement.dataset.font = fontFamily;
     document.documentElement.style.setProperty("--font-scale", String(fontScale));
@@ -2448,8 +2468,8 @@ export default function App() {
       <AlertModal />
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
-      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} />
-      <NewsVoice enabled={voiceNews} />
+      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} ttsVoice={ttsVoice} setTtsVoice={setTtsVoice} ttsRate={ttsRate} setTtsRate={setTtsRate} />
+      <NewsVoice enabled={voiceNews} voice={ttsVoice} rate={ttsRate} />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
     </div>
   );

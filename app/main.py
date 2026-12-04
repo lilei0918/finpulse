@@ -67,6 +67,7 @@ from .sources.stock_global import (
 from .sources.binance_spot import BinanceSpotSource
 from .store import SnapshotStore
 from .telegram import TelegramNotifier
+from . import tts as tts_service
 
 logging.basicConfig(
     level=logging.INFO,
@@ -1600,6 +1601,36 @@ async def api_search(q: str, limit: int = 12):
             item["key"] = found.key if found else item.get("key")
             items.append(item)
     return JSONResponse({"q": query, "items": items, "errors": errors})
+
+
+@app.get("/api/tts/voices")
+async def api_tts_voices():
+    return JSONResponse(tts_service.voices_payload())
+
+
+@app.post("/api/tts")
+async def api_tts(payload: dict):
+    """资讯语音：Edge TTS 优先，Kokoro 本地兜底。
+
+    前端拿到音频 Blob 后播放；失败时可用浏览器 SpeechSynthesis 作为最后兜底。
+    """
+    text = str(payload.get("text") or "")
+    voice = str(payload.get("voice") or "") or None
+    rate = str(payload.get("rate") or "") or None
+    if not tts_service.clean_text(text):
+        return JSONResponse({"error": "text 不能为空"}, status_code=400)
+    try:
+        data, media, engine = await tts_service.synthesize(text, voice=voice, rate=rate)
+    except tts_service.TTSUnavailable as exc:
+        return JSONResponse({"error": str(exc)[:500]}, status_code=503)
+    return Response(
+        content=data,
+        media_type=media,
+        headers={
+            "X-Tboard-TTS-Engine": engine,
+            "Cache-Control": "private, max-age=86400",
+        },
+    )
 
 
 _LOGO_CACHE: dict[str, tuple[bytes, str]] = {}
