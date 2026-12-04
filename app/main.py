@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import alerts as alert_store
+from . import user_settings
 from . import watchlist
 from .alerts import AlertEngine
 from .binance_client import BinanceAPIError, BinanceClient, BinanceRealTradingDisabledError, build_client
@@ -1819,6 +1820,24 @@ async def api_watchlist():
     keys = list(group.keys) if group else []
     return JSONResponse({"entries": watchlist.load(), "keys": keys},
                         headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/ui/groups")
+async def api_ui_groups_get():
+    """自选分组（收藏/我的分组）跨端共享；文件在 data_dir() 下。"""
+    config = await asyncio.to_thread(user_settings.load)
+    return JSONResponse({"config": config}, headers={"Cache-Control": "no-store"})
+
+
+@app.put("/api/ui/groups")
+async def api_ui_groups_put(payload: dict):
+    try:
+        config = await asyncio.to_thread(user_settings.save, payload.get("config"))
+    except (TypeError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError as exc:
+        return JSONResponse({"error": f"写入分组失败：{exc}"}, status_code=500)
+    return JSONResponse({"ok": True, "config": config})
 
 
 @app.put("/api/watchlist/order")

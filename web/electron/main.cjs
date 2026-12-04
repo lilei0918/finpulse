@@ -59,11 +59,29 @@ function isAllowedExternalUrl(rawUrl) {
   return externalDomainAllowed(parsed.hostname);
 }
 
+// 可移动数据根：U 盘/数据盘根目录放 portable.json + watchlist.json 时启用。
+// Windows 自动扫描 D:–Z: 下的 FinPulse，Linux 使用固定挂载点。
+function findPortableRoot() {
+  const candidates = [];
+  const override = env("PORTABLE_DIR");
+  if (override) candidates.push(path.resolve(override));
+  else if (process.platform === "win32") {
+    for (const letter of "DEFGHIJKLMNOPQRSTUVWXYZ") candidates.push(`${letter}:\\FinPulse`);
+  } else {
+    candidates.push("/run/media/lilei/DATATB/FinPulse");
+  }
+  return candidates.find((candidate) =>
+    fs.existsSync(path.join(candidate, "portable.json"))
+    && fs.existsSync(path.join(candidate, "watchlist.json"))) || null;
+}
+
 // 与 app/paths.py 的 data_dir() 使用同一套解析规则：默认 FinPulse，
 // 旧 Tboard 目录已有用户数据时继续沿用，避免丢失自选/提醒/密钥。
 function resolveUserDataDir() {
   const override = env("DATA_DIR");
   if (override) return path.resolve(override);
+  const portable = findPortableRoot();
+  if (portable) return portable;
   const markers = ["watchlist.json", "alerts.json", "telegram_bot_token", "1ms_key"];
   let current;
   let legacy;

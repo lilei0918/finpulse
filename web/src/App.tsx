@@ -1,14 +1,14 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
-import { addWatchRef, addWatchlist, removeWatchlist, saveWatchOrder, searchSymbols } from "./api";
+import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
 import {
   CONCEPT_ORDER, MARKET_ORDER, PRIMARY_ORDER,
   listingStatusOf, marketLabel, marketOf, primaryOf, subOf, tagsOf,
 } from "./classification";
-import { DEFAULT_GROUP, naturalGroupId, newGroupId, readGroups, writeGroups, type GroupConfig } from "./groups";
+import { DEFAULT_GROUP, naturalGroupId, newGroupId, normalizeGroups, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { NewsVoice } from "./components/NewsVoice";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
@@ -1528,6 +1528,21 @@ export default function App() {
     } catch { /* ignore */ }
     return cfg;
   });
+  const [groupsSynced, setGroupsSynced] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    fetchUiGroups()
+      .then(({ config }) => {
+        if (!alive) return;
+        if (config) setGroups(normalizeGroups(config));
+        else void saveUiGroups(groups).catch(() => {});
+        setGroupsSynced(true);
+      })
+      .catch(() => { if (alive) setGroupsSynced(true); });
+    return () => { alive = false; };
+    // 只在首次挂载时同步；后续由 groups 变更写回。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [allView, setAllView] = useState<"industry" | "concept" | "market" | "custom">(() => {
     const saved = readText(STORAGE_KEYS.allView, "");
     if (saved === "concept" || saved === "market" || saved === "custom") return saved;
@@ -1661,7 +1676,12 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.motion = motion ? "on" : "off";
   }, [motion]);
-  useEffect(() => { writeGroups(groups); }, [groups]);
+  useEffect(() => {
+    writeGroups(groups);
+    if (!groupsSynced) return;
+    const timer = window.setTimeout(() => { void saveUiGroups(groups).catch(() => {}); }, 350);
+    return () => window.clearTimeout(timer);
+  }, [groups, groupsSynced]);
   useEffect(() => {
     if (!bulkMode) setSelectedCards(new Set());
   }, [bulkMode]);

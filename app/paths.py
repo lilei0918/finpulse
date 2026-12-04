@@ -38,6 +38,21 @@ def _env_path(name: str) -> Path | None:
     return Path(value).expanduser() if value else None
 
 
+def portable_root() -> Path | None:
+    """显式指定的可移动数据根；只有根目录存在 marker 且已承载自选时才启用。
+
+    这样 U 盘/数据盘未挂载时会自动回退本地目录，不会因为路径存在就新建空数据。
+    """
+    candidate = _env_path("PORTABLE_DIR")
+    if candidate is None:
+        return None
+    if not (candidate / "portable.json").exists():
+        return None
+    if not (candidate / "watchlist.json").exists():
+        return None
+    return candidate
+
+
 def _prefer_legacy(new: Path, legacy: Path, markers: tuple[str, ...]) -> Path:
     """旧目录存在且新目录尚未承载用户数据时，继续沿用旧目录。"""
     if not legacy.exists() or new == legacy:
@@ -75,6 +90,9 @@ def data_dir() -> Path:
     override = _env_path("DATA_DIR")
     if override is not None:
         return override
+    portable = portable_root()
+    if portable is not None:
+        return portable
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
         return _prefer_legacy(base / "FinPulse", base / "Tboard", _DATA_MARKERS)

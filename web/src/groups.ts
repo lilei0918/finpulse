@@ -215,23 +215,32 @@ function applyUnderlyingGroups(cfg: GroupConfig): GroupConfig {
   return next;
 }
 
-export function readGroups(): GroupConfig {
-  let cfg: GroupConfig;
+export function normalizeGroups(raw: unknown): GroupConfig {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
-    const groups = Array.isArray(raw.groups)
-      ? raw.groups.filter((g: any) => g && typeof g.id === "string" && typeof g.name === "string")
+    const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, any>;
+    const groups = Array.isArray(value.groups)
+      ? value.groups.filter((g: any) => g && typeof g.id === "string" && typeof g.name === "string")
       : [];
     if (!groups.some((g: CustomGroup) => g.id === DEFAULT_GROUP)) {
       groups.unshift({ id: DEFAULT_GROUP, name: "收藏" });
     }
-    cfg = {
+    return {
       groups,
-      assignments: raw.assignments && typeof raw.assignments === "object" ? raw.assignments : {},
-      collapsed: Array.isArray(raw.collapsed) ? raw.collapsed.filter((x: any) => typeof x === "string") : [],
-      pinned: Array.isArray(raw.pinned) ? raw.pinned.filter((x: any) => typeof x === "string") : [],
-      groupView: raw.groupView !== false,
+      assignments: value.assignments && typeof value.assignments === "object" ? value.assignments : {},
+      collapsed: Array.isArray(value.collapsed) ? value.collapsed.filter((x: any) => typeof x === "string") : [],
+      pinned: Array.isArray(value.pinned) ? value.pinned.filter((x: any) => typeof x === "string") : [],
+      groupView: value.groupView !== false,
     };
+  } catch {
+    return defaults();
+  }
+}
+
+export function readGroups(): GroupConfig {
+  let cfg: GroupConfig;
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+    cfg = normalizeGroups(raw);
   } catch {
     cfg = defaults();
   }

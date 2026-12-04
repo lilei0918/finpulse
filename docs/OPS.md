@@ -11,7 +11,7 @@
 |---|---|---|
 | K 线库 | `~/.local/share/finpulse/kline.db` | SQLite WAL；`cache_dir()`，可用 `FINPULSE_CACHE_DIR` 覆盖 |
 | 备份目录 | `~/.local/share/finpulse/backups` | 可用 `FINPULSE_BACKUP_DIR` 覆盖 |
-| 用户配置 | `~/.config/finpulse` | `alerts.json`、`watchlist.json`、`paper_trading.json`；旧 tboard 目录已迁移，仅代码兼容读取 |
+| 用户配置 | `~/.config/finpulse`；设置 `FINPULSE_PORTABLE_DIR` 时改用共享根 | 共享时默认 `/run/media/lilei/DATATB/FinPulse`，含 `watchlist.json`、`ui-groups.json`、密钥等；旧 tboard 仅兼容读取 |
 | 后端服务 | `finpulse-backend.service` | 用户 systemd，`127.0.0.1:8765` |
 | 日志 | `journalctl --user -u finpulse-backend.service` | `run.sh` 启动时另写 `logs/server.log` |
 
@@ -317,3 +317,22 @@ stat -c '%y %n' run_backend.py web/dist/index.html
 | `desktop/finpulse-backup.timer` | 每日触发示例（未安装） |
 | `.github/workflows/test.yml` | CI：pytest + tsc + vite build + 静态测试 |
 | `run_backend.py` | `LOG_LEVEL` / `FINPULSE_LOG_JSON` 日志开关 |
+
+
+## 7. 自选/分组跨系统共享（DATATB）
+
+共享根目录：`/run/media/lilei/DATATB/FinPulse`
+
+- 根目录必须有 `portable.json` 和 `watchlist.json`，才会被识别为共享数据根。
+- Linux 后端使用用户 systemd drop-in：
+  `desktop/finpulse-shared-data.conf` → `~/.config/systemd/user/finpulse-backend.service.d/shared-data.conf`
+  ```ini
+  [Service]
+  Environment=FINPULSE_PORTABLE_DIR=/run/media/lilei/DATATB/FinPulse
+  ```
+- Windows Electron 打包版会自动扫描 `D:`–`Z:` 下的 `FinPulse` 目录；找到后把
+  userData 与后端 `FINPULSE_DATA_DIR` 都指向该目录，无需手填盘符。
+- `watchlist.json` 包含三个 tab 的个股/合约；`ui-groups.json` 保存收藏/自定义分组，
+  前端通过 `/api/ui/groups` 读写，NixOS 浏览器与 Windows Electron 看到同一组收藏。
+- K 线库仍在本地 `cache_dir()`，不放在可移动盘，避免 SQLite WAL 在 NTFS 上锁/损坏。
+- 数据盘未挂载时自动回退 `~/.config/finpulse`；不要把两边的修改当成自动合并。

@@ -251,3 +251,15 @@ export function fetchIndicatorJudge(symbol: string, limit = 400) {
     { cache: "no-store" },
   );
 }
+
+export function fetchUiGroups() {
+  return json<{ config: unknown | null }>("/api/ui/groups", { cache: "no-store" });
+}
+
+export function saveUiGroups(config: unknown) {
+  return json<{ ok: boolean; config: unknown }>("/api/ui/groups", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ config }),
+  });
+}
