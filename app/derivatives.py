@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from .paths import data_dir
+from .paths import cache_dir, env
 from .sources.binance_ws import BinanceWSConnection, ConnState
 
 log = logging.getLogger(__name__)
@@ -76,7 +76,12 @@ class DerivativeStore:
     """SQLite 存储（WAL，批量提交）。"""
 
     def __init__(self, path: Optional[Path] = None) -> None:
-        self.path = Path(path) if path is not None else (data_dir() / DB_FILE)
+        if path is not None:
+            target = Path(path)
+        else:
+            override = env("DERIVATIVES_DB")
+            target = Path(override).expanduser() if override else (cache_dir() / DB_FILE)
+        self.path = target
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(self.path, check_same_thread=False)

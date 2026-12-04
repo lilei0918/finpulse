@@ -9,7 +9,7 @@
 
 | 内容 | 默认路径 / 变量 | 说明 |
 |---|---|---|
-| K 线库 | `~/.local/share/finpulse/kline.db` | SQLite WAL；`cache_dir()`，可用 `FINPULSE_CACHE_DIR` 覆盖 |
+| K 线库 / 衍生品库 | `~/.local/share/finpulse/kline.db`、`derivatives.db` | SQLite WAL；`cache_dir()`，可用 `FINPULSE_CACHE_DIR` 覆盖；**不放 DATATB** |
 | 备份目录 | `~/.local/share/finpulse/backups` | 可用 `FINPULSE_BACKUP_DIR` 覆盖 |
 | 用户配置 | `~/.config/finpulse`；设置 `FINPULSE_PORTABLE_DIR` 时改用共享根 | 共享时默认 `/run/media/lilei/DATATB/FinPulse`，含 `watchlist.json`、`ui-groups.json`、密钥等；旧 tboard 仅兼容读取 |
 | 后端服务 | `finpulse-backend.service` | 用户 systemd，`127.0.0.1:8765` |
@@ -334,5 +334,7 @@ stat -c '%y %n' run_backend.py web/dist/index.html
   userData 与后端 `FINPULSE_DATA_DIR` 都指向该目录，无需手填盘符。
 - `watchlist.json` 包含三个 tab 的个股/合约；`ui-groups.json` 保存收藏/自定义分组，
   前端通过 `/api/ui/groups` 读写，NixOS 浏览器与 Windows Electron 看到同一组收藏。
-- K 线库仍在本地 `cache_dir()`，不放在可移动盘，避免 SQLite WAL 在 NTFS 上锁/损坏。
+- K 线库和衍生品库仍在本地 `cache_dir()`，不放在可移动盘，避免 SQLite WAL 在 NTFS 上锁/损坏；
+  关机时后端不持有 DATATB 上的 SQLite，避免 umount busy。
+- Linux 的 Kokoro 模型通过 `FINPULSE_KOKORO_DIR` 留在本地；Windows 仍可使用共享目录里的模型。
 - 数据盘未挂载时自动回退 `~/.config/finpulse`；不要把两边的修改当成自动合并。
