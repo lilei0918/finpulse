@@ -2521,7 +2521,7 @@ export default function App() {
 
       {scannerOpen && (
         <Suspense fallback={null}>
-          <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
+          <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} watchKeys={watchKeys} onPick={openCard} />
         </Suspense>
       )}
       {paletteOpen && (

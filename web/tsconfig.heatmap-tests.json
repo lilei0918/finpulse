@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "declaration": false,
+    "sourceMap": false,
+    "outDir": ".tmp-heatmap-tests",
+    "rootDir": "src"
+  },
+  "include": ["src/heatmap.ts"]
+}

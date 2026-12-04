@@ -115,6 +115,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(read("pyproject.toml"), /tzdata/);
   assert.match(read("app/sources/stock_global.py"), /CNBC_QUOTE/);
   // 资讯看板可恢复，详情卡默认折叠，避免挤压右侧栏。
+  const scanner = read("web/src/components/ScannerModal.tsx");
+  assert.match(scanner, /热力图/);
+  assert.match(scanner, /watchKeys/);
+  assert.match(app, /watchKeys=\{watchKeys\}/);
   assert.match(app, /newsOpen/);
   assert.match(app, /隐藏资讯/);
   assert.match(read("web/src/components/SymbolDetails.tsx"), /useState\(false\)/);

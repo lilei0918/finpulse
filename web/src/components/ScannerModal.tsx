@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useFocusTrap } from "./useFocusTrap";
 import { useApp } from "../store";
+import { PRIMARY_ORDER, marketLabel, marketOf, primaryOf } from "../classification";
+import { buildHeatmap, productOfSource, type HeatMarket, type HeatProduct, type HeatWindow } from "../heatmap";
 import { fmtCompact, fmtPct, fmtPrice } from "../store";
 
 interface PremiumRow {
@@ -20,6 +22,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   tradfiKeys: string[];
+  watchKeys: string[];
   onPick: (key: string) => void;
 }
 
@@ -29,10 +32,14 @@ interface Props {
  * 溢价数据来自 `/api/premium-batch`（后端已批量预热），异动数据直接读快照里的
  * `change_5m` / `change_pct` / `turnover`，不新增行情链路。
  */
-export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
+export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: Props) {
   const meta = useApp((s) => s.meta);
   const ticks = useApp((s) => s.ticks);
-  const [tab, setTab] = useState<"premium" | "movers">("premium");
+  const [tab, setTab] = useState<"premium" | "movers" | "heatmap">("premium");
+  const [heatMarket, setHeatMarket] = useState<HeatMarket>("all");
+  const [heatProduct, setHeatProduct] = useState<HeatProduct>("all");
+  const [heatWindow, setHeatWindow] = useState<HeatWindow>("24h");
+  const [selectedIndustry, setSelectedIndustry] = useState<string | null>(null);
   const [metric, setMetric] = useState<Metric>("5m");
   const [premium, setPremium] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(false);
@@ -100,6 +107,32 @@ export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
     return rows.sort((a, b) => value(b) - value(a)).slice(0, 120);
   }, [ticks, meta, metric]);
 
+  const heatCells = useMemo(() => {
+    if (!meta) return [];
+    const categories = PRIMARY_ORDER.map((group) => group.name);
+    if (!categories.includes("其他")) categories.push("其他");
+    const inputs = watchKeys.flatMap((key) => {
+      const item = meta.items[key];
+      if (!item || item.hidden) return [];
+      const rawMarket = marketOf(item.symbol);
+      const market = rawMarket === "US" || rawMarket === "CN" || rawMarket === "HK"
+        ? rawMarket.toLowerCase() as "us" | "cn" | "hk"
+        : rawMarket === "CRYPTO" ? "crypto" as const
+          : item.market === "us" || item.market === "cn" || item.market === "hk" ? item.market
+            : "other" as const;
+      return [{
+        key,
+        symbol: item.symbol,
+        label: item.label,
+        category: primaryOf(item.symbol),
+        market,
+        product: productOfSource(item.source, item.symbol),
+      }];
+    });
+    return buildHeatmap(inputs, ticks, heatWindow, heatMarket, heatProduct, categories);
+  }, [meta, ticks, watchKeys, heatWindow, heatMarket, heatProduct]);
+  const selectedCell = selectedIndustry ? heatCells.find((cell) => cell.id === selectedIndustry) : null;
+
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(panelRef, open);
 
@@ -116,6 +149,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
           <div className="seg">
             <button className={tab === "premium" ? "on" : ""} onClick={() => setTab("premium")}>正股溢价</button>
             <button className={tab === "movers" ? "on" : ""} onClick={() => setTab("movers")}>异动</button>
+            <button className={tab === "heatmap" ? "on" : ""} onClick={() => setTab("heatmap")}>热力图</button>
           </div>
           {tab === "movers" && (
             <div className="seg">
@@ -124,13 +158,77 @@ export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
               ))}
             </div>
           )}
+          {tab === "heatmap" && (
+            <>
+              <select className="select-mini" aria-label="市场" value={heatMarket} onChange={(e) => { setHeatMarket(e.target.value as HeatMarket); setSelectedIndustry(null); }}>
+                <option value="all">全部市场</option><option value="us">美股</option><option value="cn">A股</option>
+                <option value="hk">港股</option><option value="crypto">加密</option><option value="other">其他</option>
+              </select>
+              <select className="select-mini" aria-label="产品类型" value={heatProduct} onChange={(e) => { setHeatProduct(e.target.value as HeatProduct); setSelectedIndustry(null); }}>
+                <option value="all">全部产品</option><option value="stock">正股</option><option value="perp">永续</option><option value="spot">现货</option>
+              </select>
+              <div className="seg">
+                <button className={heatWindow === "5m" ? "on" : ""} onClick={() => setHeatWindow("5m")}>5m</button>
+                <button className={heatWindow === "24h" ? "on" : ""} onClick={() => setHeatWindow("24h")}>24h</button>
+              </div>
+            </>
+          )}
           <span className="scanner-count">
-            {tab === "premium" ? `${premiumRows.length} 个可计算` : `${moverRows.length} 个标的`}
+            {tab === "premium" ? `${premiumRows.length} 个可计算`
+              : tab === "movers" ? `${moverRows.length} 个标的`
+                : `${heatCells.reduce((sum, cell) => sum + cell.valid, 0)}/${heatCells.reduce((sum, cell) => sum + cell.total, 0)} 有效报价`}
           </span>
         </div>
 
         <div className="scanner-body">
-          {tab === "premium" ? (
+          {tab === "heatmap" ? (
+            <div className="heatmap-wrap">
+              <div className="heatmap-meta">
+                当前观察池 {watchKeys.length} 个标的 · 行业格按{heatWindow === "5m" ? "5 分钟" : "24 小时"}涨跌中位数排序 ·
+                股票为当日涨跌，永续为滚动 24 小时
+              </div>
+              <div className="heatmap-grid">
+                {heatCells.map((cell) => (
+                  <button
+                    key={cell.id}
+                    className={`heat-cell ${cell.median == null ? "flat" : cell.median >= 0 ? "up" : "down"} ${selectedIndustry === cell.id ? "on" : ""}`}
+                    onClick={() => setSelectedIndustry(selectedIndustry === cell.id ? null : cell.id)}
+                    title={`${cell.name} · 中位数 ${cell.median == null ? "—" : fmtPct(cell.median)} · 覆盖 ${cell.valid}/${cell.total}`}
+                  >
+                    <span className="heat-name">{cell.name}</span>
+                    <strong>{cell.median == null ? "—" : fmtPct(cell.median)}</strong>
+                    <small>{cell.total > 0 ? `${cell.valid}/${cell.total}` : "0/0"}</small>
+                    {(cell.stockMedian != null || cell.perpMedian != null) && (
+                      <em>
+                        正股 {cell.stockMedian == null ? "—" : fmtPct(cell.stockMedian)}
+                        {" · "}永续 {cell.perpMedian == null ? "—" : fmtPct(cell.perpMedian)}
+                      </em>
+                    )}
+                  </button>
+                ))}
+              </div>
+              {selectedCell && (
+                <div className="heat-detail">
+                  <div className="heat-detail-head">
+                    <b>{selectedCell.name}</b>
+                    <span>{selectedCell.median == null ? "—" : fmtPct(selectedCell.median)}</span>
+                    <span className="dim">覆盖 {selectedCell.valid}/{selectedCell.total}</span>
+                    <button className="icon-btn" aria-label="关闭成分" title="关闭成分" onClick={() => setSelectedIndustry(null)}><X size={13} /></button>
+                  </div>
+                  {selectedCell.rows.length === 0 && <div className="scanner-empty">当前筛选下暂无标的</div>}
+                  {selectedCell.rows.map((row) => (
+                    <button className="heat-component" key={row.key} onClick={() => { onPick(row.key); onClose(); }}>
+                      <span className="scanner-sym">{row.symbol}<em>{row.label}</em></span>
+                      <span className={`num mono ${row.change == null ? "dim" : row.change >= 0 ? "up" : "down"}`}>
+                        {row.change == null ? "无有效报价" : fmtPct(row.change)}
+                      </span>
+                      <span className="dim">{row.valid ? marketLabel(row.market.toUpperCase()) : "—"}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : tab === "premium" ? (
             <>
               <div className="scanner-row head">
                 <span>标的</span><span className="num">合约价</span><span className="num">正股价</span><span className="num">溢价</span>

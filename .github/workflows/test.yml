@@ -93,3 +93,6 @@ jobs:
 
       - name: Session boundary behavior
         run: npm run test:session
+
+      - name: Heatmap aggregation behavior
+        run: npm run test:heatmap
