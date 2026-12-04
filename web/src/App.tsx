@@ -1491,6 +1491,7 @@ export default function App() {
   const [mode, setMode] = useState<WorkspaceMode>(initialWorkspace.mode);
   const [sidebarWidth, setSidebarWidth] = useState(initialWorkspace.sidebarWidth);
   const [newsHeight, setNewsHeight] = useState(initialWorkspace.newsHeight);
+  const [newsOpen, setNewsOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(initialWorkspace.dockHeight);
   const [query, setQuery] = useState("");
   /** 市场胶囊的过滤焦点；`solo` 为 true 时持久化（Alt+点击）。 */
@@ -2270,6 +2271,14 @@ export default function App() {
               <div className="watch-tools">
                 <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} data-tip={groups.groupView ? "切换为平铺卡片" : "切换为列表"}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
+                <button
+                  className={newsOpen && !focusMode ? "on" : ""}
+                  data-tip={focusMode ? "退出专注并恢复资讯看板" : newsOpen ? "隐藏资讯看板" : "显示资讯看板"}
+                  onClick={() => {
+                    if (focusMode) setFocusMode(false);
+                    setNewsOpen((value) => (focusMode ? true : !value));
+                  }}
+                >{focusMode ? "显示资讯" : newsOpen ? "隐藏资讯" : "显示资讯"}</button>
                 <span className="flag-filter" role="group" aria-label="按旗标过滤">
                   <button className={!flagFilter ? "on" : ""} onClick={() => setFlagFilter(null)}>全部</button>
                   {FLAG_COLORS.map((flag) => (
@@ -2297,6 +2306,14 @@ export default function App() {
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
                 <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}>批量</button>
+                <button
+                  className={newsOpen && !focusMode ? "on" : ""}
+                  data-tip={focusMode ? "退出专注并恢复资讯看板" : newsOpen ? "隐藏资讯看板" : "显示资讯看板"}
+                  onClick={() => {
+                    if (focusMode) setFocusMode(false);
+                    setNewsOpen((value) => (focusMode ? true : !value));
+                  }}
+                >{focusMode ? "显示资讯" : newsOpen ? "隐藏资讯" : "显示资讯"}</button>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
                 <span className="dim">{visibleAllSystemKeys.length} 个标的</span>
               </div>
@@ -2428,8 +2445,12 @@ export default function App() {
                 <div className="dock-resizer" onPointerDown={resize("dock")} title="拖动调整交易面板高度" />
               </>
             )}
-            <div className="news-resizer" onPointerDown={resize("news")} title="拖动调整资讯高度" />
-            <LiveNews />
+            {newsOpen && (
+              <>
+                <div className="news-resizer" onPointerDown={resize("news")} title="拖动调整资讯高度" />
+                <LiveNews />
+              </>
+            )}
           </aside>
         </div>
       </div>

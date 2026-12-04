@@ -7,7 +7,7 @@ export function SymbolDetails() {
   const selectedKey = useApp((s) => s.selectedKey);
   const meta = useApp((s) => s.meta);
   const tick = useApp((s) => (selectedKey ? s.ticks[selectedKey] : undefined));
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const item = selectedKey ? meta?.items[selectedKey] : undefined;
   if (!item || !selectedKey) return null;
 
