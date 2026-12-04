@@ -136,12 +136,16 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(scanner, /sectorById/);
   assert.match(scanner, /heat-icon/);
   assert.match(read("web/src/heatSectors.ts"), /HEAT_SECTORS/);
+  assert.match(read("web/src/styles.css"), /repeat\(6, minmax\(0, 1fr\)\)/);
+  assert.match(read("web/src/styles.css"), /\.heat-cell \{[^}]*min-height: 62px/);
   assert.match(app, /PinnedSparkline/);
   assert.match(app, /setPinnedKeys/);
   assert.match(app, /quote-spark-line/);
   const sparkStore = read("web/src/sparklineStore.ts");
   assert.match(sparkStore, /SPARK_MAX_SAMPLES|SPARK_SAMPLE_MS/);
   assert.match(sparkStore, /tickQuality/);
+  assert.match(sparkStore, /useApp\.subscribe/);
+  assert.match(sparkStore, /connectionBreak/);
   assert.match(sparkStore, /SPARK_MAX_KEYS|pruneSparkSamples/);
   assert.match(read("web/src/sparkline.ts"), /break\?: boolean/);
   assert.match(scanner, /attempts < 6/);

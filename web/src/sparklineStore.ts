@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { useApp } from "./store";
 import {
-  appendSparkSample, pruneSparkSamples, SPARK_MAX_KEYS, SPARK_SAMPLE_MS,
+  appendSparkSample, connectionBreak, pruneSparkSamples, SPARK_MAX_KEYS, SPARK_SAMPLE_MS,
   type SparkSample,
 } from "./sparkline";
 
@@ -10,6 +10,7 @@ const EMPTY: SparkSample[] = [];
 let pinnedKeys = new Set<string>();
 const breakPending = new Set<string>();
 let timer: number | undefined;
+let unsubscribeConnection: (() => void) | undefined;
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -60,7 +61,17 @@ function sample() {
   if (changed) emit();
 }
 
+function ensureConnectionWatcher() {
+  if (unsubscribeConnection) return;
+  unsubscribeConnection = useApp.subscribe((state, previous) => {
+    if (!connectionBreak(previous.connected, state.connected)) return;
+    // 五秒采样之间也可能完成一次断开+重连；store 状态入口必须留下断点。
+    for (const key of pinnedKeys) breakPending.add(key);
+  });
+}
+
 export function setPinnedKeys(keys: Iterable<string>) {
+  ensureConnectionWatcher();
   // 总采样键有上限，避免大量置顶时 histories 和行渲染无界增长。
   const next = new Set([...keys].slice(0, SPARK_MAX_KEYS));
   for (const key of [...histories.keys()]) {

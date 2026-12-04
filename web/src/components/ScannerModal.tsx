@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight, Atom, BadgeDollarSign, Blocks, Bot, BrainCircuit, Cable, Car, Cloud, Coins,
-  Cpu, CreditCard, Film, Fuel, Gem, Globe, HeartPulse, Landmark, Layers, LayoutGrid, Orbit,
+  Cpu, CreditCard, Factory, Film, Fuel, Gem, Globe, HeartPulse, Landmark, Layers, LayoutGrid, Orbit,
   Package, PieChart, Pill, Rocket, Server, Shield, ShoppingBag, Sparkles, TrendingUp, X, Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -140,7 +140,7 @@ const HEAT_ICONS: Record<string, LucideIcon> = {
   fuel: Fuel, gem: Gem, globe: Globe, film: Film, shopping: ShoppingBag, car: Car,
   bank: Landmark, card: CreditCard, exchange: ArrowLeftRight, coins: Coins, rocket: Rocket,
   bot: Bot, orbit: Orbit, pill: Pill, heart: HeartPulse, pie: PieChart, layers: Layers,
-  trend: TrendingUp, package: Package, currency: Coins, grid: LayoutGrid,
+  trend: TrendingUp, package: Package, currency: Coins, factory: Factory, grid: LayoutGrid,
 };
 
 interface Props {
@@ -376,7 +376,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, watchKeys, onPick }: P
                       title={`${sector.name} · ${heatWindow} 分产品口径`}
                     >
                       <span className="heat-head">
-                        <span className="heat-icon" style={{ color: sector.color, background: `color-mix(in srgb, ${sector.color} 16%, transparent)` }}>
+                        <span className="heat-icon" style={{ color: sector.color }}>
                           <Icon size={12} />
                         </span>
                         <span className="heat-name">{sector.name}</span>

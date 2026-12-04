@@ -131,7 +131,8 @@ test("主流板块映射、固定唯一顺序与图标配置", () => {
   assert.equal(new Set(HEAT_SECTORS.map((s) => s.id)).size, HEAT_SECTORS.length);
   assert.equal(new Set(HEAT_SECTORS.map((s) => s.name)).size, HEAT_SECTORS.length);
   for (const sector of HEAT_SECTORS) {
-    assert.match(sector.color, /^#[0-9a-f]{6}$/i);
+    assert.match(sector.color, /var\(--|color-mix\(/);
+    assert.doesNotMatch(sector.color, /#[0-9a-f]{3,8}/i);
     assert.ok(sector.icon);
   }
   assert.equal(sectorFor("AI芯片与半导体", "存储芯片与HBM").name, "半导体");
@@ -141,5 +142,15 @@ test("主流板块映射、固定唯一顺序与图标配置", () => {
   assert.equal(sectorFor("航天、国防与前沿科技", "量子计算").name, "量子");
   assert.equal(sectorFor("金融与加密金融", "稳定币与RWA").name, "稳定币");
   assert.equal(sectorFor("指数、ETF与杠杆产品", "单股杠杆ETF").name, "杠杆ETF");
+  assert.equal(sectorFor("电力、能源与关键矿产", "工业制造与工程机械").name, "工业制造");
   assert.equal(sectorFor("未知", "未知").name, "其他");
+
+  const cat = [{
+    key: "CATUSDT.PERP", symbol: "CATUSDT", label: "Caterpillar",
+    category: sectorFor("电力、能源与关键矿产", "工业制造与工程机械").id,
+    market: "us", product: "perp",
+  }];
+  const cell = buildHeatmap(cat, { "CATUSDT.PERP": { price: 1, change_pct: 2, data_status: "live" } }, "24h", "us", "all", []);
+  assert.equal(cell[0].perp.valid, 1);
+  assert.equal(cell[0].perp.total, 1);
 });

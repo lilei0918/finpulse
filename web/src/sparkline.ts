@@ -28,6 +28,7 @@ export const SPARK_MAX_KEYS = 16;
 
 /** 不改数据时返回原数组引用，避免置顶行在恒价/重复采样时无谓重渲染。 */
 export function pruneSparkSamples(samples: readonly SparkSample[], now: number): SparkSample[] {
+  if (samples.length === 0) return samples as SparkSample[];
   const cutoff = now - SPARK_WINDOW_MS;
   const firstKept = samples.findIndex((item) => item.recvAt >= cutoff);
   if (firstKept === 0) return samples as SparkSample[];
@@ -112,4 +113,9 @@ export function sparkChange(samples: readonly SparkSample[], gapMs = SPARK_GAP_M
   const last = segment[segment.length - 1];
   if (first.price <= 0) return null;
   return (last.price / first.price - 1) * 100;
+}
+
+/** 连接状态变化本身就要在下一有效点分段，即使断连发生在两次 5 秒采样之间。 */
+export function connectionBreak(previousConnected: boolean, connected: boolean): boolean {
+  return previousConnected !== connected;
 }

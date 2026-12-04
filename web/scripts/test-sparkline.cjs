@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  appendSparkSample, buildSparkGeometry, lastSparkSegment, pruneSparkSamples, sparkChange,
+  appendSparkSample, buildSparkGeometry, connectionBreak, lastSparkSegment, pruneSparkSamples, sparkChange,
   SPARK_MAX_SAMPLES, SPARK_WINDOW_MS,
 } = require("../.tmp-sparkline-tests/sparkline.js");
 
@@ -23,6 +23,9 @@ test("行情时间去重、窗口淘汰、样本上限与数组引用", () => {
   }
   assert.equal(many.length, SPARK_MAX_SAMPLES);
   assert.equal(pruneSparkSamples(many, t0 + 1), many, "未淘汰时保持引用");
+  const empty = [];
+  assert.equal(pruneSparkSamples(empty, t0), empty, "空历史保持引用");
+
 });
 
 test("单点不画线，恒价在中间，断线/换源分段", () => {
@@ -65,4 +68,21 @@ test("缺报价不补零：无效样本不改变历史", () => {
   const history = [{ ts: t0, price: 10, source: "s", recvAt: t0 }];
   assert.equal(appendSparkSample(history, { ts: t0 + 1, price: 0, source: "s", recvAt: t0 + 1 }, t0 + 1), history);
   assert.equal(appendSparkSample(history, { ts: t0 + 1, price: Number.NaN, source: "s", recvAt: t0 + 1 }, t0 + 1), history);
+});
+
+
+test("连接状态变化留下断点，即使采样间隔内完成断开+重连", () => {
+  assert.equal(connectionBreak(true, false), true);
+  assert.equal(connectionBreak(false, true), true);
+  assert.equal(connectionBreak(true, true), false);
+  const before = [
+    { ts: t0, price: 10, source: "s", recvAt: t0 },
+    { ts: t0 + 5000, price: 11, source: "s", recvAt: t0 + 5000 },
+  ];
+  // 5 秒内断开又重连：下一有效点带 break，首点不足，第二点恢复同段涨跌。
+  const after = appendSparkSample(before, { ts: t0 + 8000, price: 12, source: "s", recvAt: t0 + 8000, break: true }, t0 + 8000);
+  assert.equal(buildSparkGeometry(after).segments.length, 2);
+  assert.equal(sparkChange(after), null);
+  const second = appendSparkSample(after, { ts: t0 + 9000, price: 13, source: "s", recvAt: t0 + 9000 }, t0 + 9000);
+  assert.equal(sparkChange(second), 100 * (13 / 12 - 1));
 });
