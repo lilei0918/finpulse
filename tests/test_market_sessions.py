@@ -206,14 +206,20 @@ def test_us_23h_friday_close_and_weekend():
 def test_us_23h_timezone_failure_does_not_break_other_markets(monkeypatch):
     import app.market_sessions as ms
 
-    class BoomZone:
-        def __init__(self, *_args, **_kwargs):
-            raise RuntimeError("no tzdata")
+    real_zone = ms.ZoneInfo
 
-    monkeypatch.setattr(ms, "ZoneInfo", BoomZone)
+    def fake_zone(name):
+        if name == "America/New_York":
+            raise RuntimeError("no tzdata")
+        return real_zone(name)
+
+    monkeypatch.setattr(ms, "ZoneInfo", fake_zone)
     row = ms.session_for("us", US_23H_START_MS + 60_000)
     assert row["session"] == "unknown"
     assert "时区" in (row["detail"] or "")
-    rows = ms.all_sessions(US_23H_START_MS + 60_000)
+    rows = {item["market"]: item for item in ms.all_sessions(US_23H_START_MS + 60_000)}
     assert len(rows) == len(MARKET_SESSION_SPECS)
-    assert all(item["market"] for item in rows)
+    assert rows["us"]["session"] == "unknown"
+    assert rows["crypto"]["session"] == "24x7"
+    assert rows["cn"]["session"] != "unknown"
+    assert rows["hk"]["session"] != "unknown"
