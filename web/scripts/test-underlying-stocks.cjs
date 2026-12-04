@@ -93,7 +93,7 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   const app = read("web/src/App.tsx");
   const prefs = read("web/src/prefs.ts");
   const voice = read("web/src/components/NewsVoice.tsx");
-  assert.match(chart, /item\.source === "cn_stock" \|\| item\.source === "global_stock" \? item\.label/);
+  assert.match(chart, /item\.source === "cn_stock" \|\| item\.source === "global_stock"[\s\S]{0,80}?item\.label/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);
   // 收藏页不再按自定义分组拆段，只显示默认收藏。

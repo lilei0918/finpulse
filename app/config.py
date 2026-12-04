@@ -66,6 +66,10 @@ SECTION_ORDER = ["crypto", "macro", "us", "cn"]
 # 规则表覆盖起点（模块常量，非运行时数据）：2025-12-01T00:00:00Z。
 MARKET_SESSION_RULES_COVERAGE_START_MS = 1_764_547_200_000
 
+# 2026-12-06 21:00 ET 起，美股进入 23/5 交易：周日 21:00 至周五 20:00，
+# 每天只留 20:00–21:00（ET）维护窗口。此时间之后的判定走新规则表。
+US_23H_START_MS = 1_796_608_800_000
+
 # market -> 时区 / 口径 / 判定依据 / 中文名。顺序即 `/api/market-sessions` 的返回顺序。
 MARKET_SESSION_SPECS: dict[str, dict[str, str]] = {
     "crypto": {

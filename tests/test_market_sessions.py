@@ -156,3 +156,30 @@ def test_next_boundary_is_always_in_the_future(market: str):
         assert row["next_change_ts"] > now
         # 边界落在 8 天以内，说明周末跳跃有上界。
         assert row["next_change_ts"] - now <= 8 * 86_400_000
+
+
+def test_us_23h_sessions_start_2026_12_06():
+    # 周日晚 21:00 ET 起进入 23/5；周一凌晨是 overnight。
+    assert session_for("us", at(ET, 2026, 12, 6, 20, 59))["session"] == "closed"
+    sunday = session_for("us", at(ET, 2026, 12, 6, 21, 0))
+    assert sunday["session"] == "overnight"
+    assert sunday["coverage_start"] is not None
+    assert "23/5" in (sunday["detail"] or "")
+
+    assert session_for("us", at(ET, 2026, 12, 7, 2, 0))["session"] == "overnight"
+    assert session_for("us", at(ET, 2026, 12, 7, 5, 0))["session"] == "pre"
+    regular = session_for("us", at(ET, 2026, 12, 7, 10, 0))
+    assert regular["session"] == "regular"
+    assert regular["next_change_ts"] == at(ET, 2026, 12, 7, 16, 0)
+    assert session_for("us", at(ET, 2026, 12, 7, 17, 0))["session"] == "post"
+    assert session_for("us", at(ET, 2026, 12, 7, 20, 30))["session"] == "closed"
+    assert session_for("us", at(ET, 2026, 12, 7, 21, 30))["session"] == "overnight"
+
+
+def test_us_23h_friday_close_and_weekend():
+    assert session_for("us", at(ET, 2026, 12, 11, 19, 0))["session"] == "post"
+    friday_close = session_for("us", at(ET, 2026, 12, 11, 21, 0))
+    assert friday_close["session"] == "closed"
+    assert friday_close["next_change_ts"] == at(ET, 2026, 12, 13, 21, 0)
+    assert session_for("us", at(ET, 2026, 12, 12, 12, 0))["session"] == "closed"
+    assert session_for("us", at(ET, 2026, 12, 13, 21, 0))["session"] == "overnight"

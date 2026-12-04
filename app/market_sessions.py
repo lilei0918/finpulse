@@ -23,8 +23,12 @@ from .config import (
     MARKET_SESSION_RULES,
     MARKET_SESSION_RULES_COVERAGE_START_MS,
     MARKET_SESSION_SPECS,
+    US_23H_START_MS,
 )
-from .models import SESSION_247, SESSION_CLOSED
+from .models import (
+    SESSION_247, SESSION_CLOSED, SESSION_OVERNIGHT, SESSION_POST,
+    SESSION_PRE, SESSION_REGULAR,
+)
 
 # 无法判定时的时段值（与前端 SessionCode 的 "unknown" 逐字一致）。
 SESSION_UNKNOWN = "unknown"
@@ -78,6 +82,77 @@ def _unknown_row(market: str, detail: str) -> dict[str, Any]:
     return row
 
 
+DETAIL_US_23H = "23/5 交易（2026-12-06 起）；规则推算，未含节假日日历"
+
+
+def _us_23h_session(now_ms: int) -> dict[str, Any]:
+    """2026-12-06 21:00 ET 起的美股 23/5 交易时段。"""
+    spec = MARKET_SESSION_SPECS["us"]
+    tz = ZoneInfo(spec["timezone"])
+    now = datetime.fromtimestamp(now_ms / 1000.0, tz=tz)
+    weekday = now.weekday()  # Mon=0 ... Sun=6
+    minutes = now.hour * 60 + now.minute
+    session = SESSION_CLOSED
+    if weekday == 6:  # Sunday: 21:00 起开盘
+        if minutes >= 21 * 60:
+            session = SESSION_OVERNIGHT
+    elif weekday == 4:  # Friday: 20:00 收盘
+        if minutes < 4 * 60:
+            session = SESSION_OVERNIGHT
+        elif minutes < 9 * 60 + 30:
+            session = SESSION_PRE
+        elif minutes < 16 * 60:
+            session = SESSION_REGULAR
+        elif minutes < 20 * 60:
+            session = SESSION_POST
+    elif weekday < 4:  # Mon-Thu
+        if minutes < 4 * 60:
+            session = SESSION_OVERNIGHT
+        elif minutes < 9 * 60 + 30:
+            session = SESSION_PRE
+        elif minutes < 16 * 60:
+            session = SESSION_REGULAR
+        elif minutes < 20 * 60:
+            session = SESSION_POST
+        elif minutes < 21 * 60:
+            session = SESSION_CLOSED
+        else:
+            session = SESSION_OVERNIGHT
+
+    # 下一个边界：遍历未来 9 天，找最近的规则起点/终点。
+    candidates: list[datetime] = []
+    today = now.date()
+    for offset in range(0, 10):
+        day = today + timedelta(days=offset)
+        wd = day.weekday()
+        if wd == 6:
+            candidates.append(_at(day, "21:00", tz))
+        elif wd < 4:
+            candidates.extend([
+                _at(day, "04:00", tz), _at(day, "09:30", tz),
+                _at(day, "16:00", tz), _at(day, "20:00", tz),
+                _at(day, "21:00", tz),
+            ])
+        elif wd == 4:
+            candidates.extend([
+                _at(day, "04:00", tz), _at(day, "09:30", tz),
+                _at(day, "16:00", tz), _at(day, "20:00", tz),
+            ])
+    next_ts = min(
+        (int(c.timestamp() * 1000) for c in candidates if c.timestamp() * 1000 > now_ms),
+        default=None,
+    )
+    row = _base_row("us", spec)
+    row.update(
+        session=session,
+        quality=QUALITY_DERIVED,
+        next_change_ts=next_ts,
+        coverage_start=US_23H_START_MS,
+        detail=DETAIL_US_23H,
+    )
+    return row
+
+
 def session_for(market: str, now_ms: int) -> dict[str, Any]:
     """返回一个市场的时段判定。
 
@@ -103,6 +178,9 @@ def session_for(market: str, now_ms: int) -> dict[str, Any]:
             detail=DETAIL_24X7,
         )
         return row
+
+    if market == "us" and now_ms >= US_23H_START_MS:
+        return _us_23h_session(now_ms)
 
     rules = MARKET_SESSION_RULES.get(market) or []
     if not rules:

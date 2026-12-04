@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
+import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
 import { RefreshCw } from "lucide-react";
 import { fetchKlines } from "./api";
 import { extendedLabel, extendedOf } from "./extended";
@@ -245,7 +245,9 @@ function sessionFormatter(tz: string): Intl.DateTimeFormat {
   let formatter = SESSION_FORMATTERS.get(tz);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat("en-GB", {
-      timeZone: tz, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      timeZone: tz, weekday: "short", year: "numeric", month: "2-digit",
+      day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hourCycle: "h23",
     });
     SESSION_FORMATTERS.set(tz, formatter);
   }
@@ -262,9 +264,125 @@ function marketInfo(item: MetaItem) {
   const get = (type: string) => parts.find((part) => part.type === type)?.value || "";
   const weekday = get("weekday");
   const minutes = Number(get("hour")) * 60 + Number(get("minute"));
-  const weekdayOpen = !["Sat", "Sun"].includes(weekday);
-  const open = weekdayOpen && cfg.ranges.some(([start, end]) => minutes >= start && minutes < end);
+  let open: boolean;
+  if (underlying === "US" && Date.now() >= US_23H_START_MS) {
+    // 2026-12-06 21:00 ET 起 23/5：周日 21:00–周五 20:00，仅 20:00–21:00 维护。
+    if (weekday === "Sun") open = minutes >= 21 * 60;
+    else if (weekday === "Sat") open = false;
+    else if (weekday === "Fri") open = minutes < 20 * 60;
+    else open = !(minutes >= 20 * 60 && minutes < 21 * 60);
+  } else {
+    const weekdayOpen = !["Sat", "Sun"].includes(weekday);
+    open = weekdayOpen && cfg.ranges.some(([start, end]) => minutes >= start && minutes < end);
+  }
   return { name, state: open ? "交易中" : "休市", open };
+}
+
+const US_23H_START_MS = 1_796_608_800_000;
+const SESSION_MARKER_TZ: Record<string, string> = {
+  CN: "Asia/Shanghai",
+  HK: "Asia/Hong_Kong",
+  US: "America/New_York",
+};
+
+function wallTimeToUtcMs(date: { year: number; month: number; day: number }, minutes: number, tz: string): number {
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  const target = Date.UTC(date.year, date.month - 1, date.day, hour, minute);
+  // 用 Intl 求反向时区偏移，处理美东夏令时；迭代两次收敛。
+  const formatter = sessionFormatter(tz);
+  let guess = target;
+  for (let i = 0; i < 3; i += 1) {
+    const parts = formatter.formatToParts(new Date(guess));
+    const get = (type: string) => Number(parts.find((part) => part.type === type)?.value || 0);
+    const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+    const delta = target - asUtc;
+    if (delta === 0) break;
+    guess += delta;
+  }
+  return guess;
+}
+
+function marketDateParts(ms: number, tz: string) {
+  const parts = sessionFormatter(tz).formatToParts(new Date(ms));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value || "";
+  return {
+    year: Number(get("year")), month: Number(get("month")), day: Number(get("day")),
+    weekday: get("weekday"),
+  };
+}
+
+/** 股票 K 线的开/收盘与美股盘前/盘中/盘后/夜盘时间标记。 */
+function buildSessionMarkers(item: MetaItem, interval: string, candles: { time: number; high: number; low: number }[]): SeriesMarker<Time>[] {
+  if (candles.length < 2) return [];
+  if (!(item.source === "cn_stock" || item.source === "global_stock")) return [];
+  const stepMs = INTERVAL_MS[interval] || 0;
+  // 4h 及以上一根 K 线跨多个时段，边界会挤在同一根，只给 1h 及以下画标记。
+  if (!stepMs || stepMs > 3_600_000) return [];
+  const market = item.source === "cn_stock" ? "CN" : item.market === "hk" ? "HK" : "US";
+  const tz = SESSION_MARKER_TZ[market];
+  if (!tz) return [];
+  const boundaries: { minutes: number; text: string; side: "above" | "below"; color: string }[] = [];
+  if (market === "CN") {
+    boundaries.push(
+      { minutes: 9 * 60 + 30, text: "开盘", side: "below", color: "#2f9e44" },
+      { minutes: 15 * 60, text: "收盘", side: "above", color: "#e8590c" },
+    );
+  } else if (market === "HK") {
+    boundaries.push(
+      { minutes: 9 * 60 + 30, text: "开盘", side: "below", color: "#2f9e44" },
+      { minutes: 16 * 60, text: "收盘", side: "above", color: "#e8590c" },
+    );
+  } else {
+    boundaries.push(
+      { minutes: 4 * 60, text: "盘前", side: "below", color: "#868e96" },
+      { minutes: 9 * 60 + 30, text: "盘中", side: "below", color: "#2f9e44" },
+      { minutes: 16 * 60, text: "收盘", side: "above", color: "#e8590c" },
+      { minutes: 20 * 60, text: "盘后", side: "above", color: "#868e96" },
+    );
+    if (Date.now() >= US_23H_START_MS) {
+      boundaries.push({ minutes: 21 * 60, text: "夜盘", side: "below", color: "#7048e8" });
+    }
+  }
+  const intervalSec = stepMs / 1000;
+  const markers: SeriesMarker<Time>[] = [];
+  const first = new Date(candles[0].time * 1000 - 86_400_000);
+  const last = new Date(candles[candles.length - 1].time * 1000 + 86_400_000);
+  const seen = new Set<string>();
+  for (let cursor = first.getTime(); cursor <= last.getTime(); cursor += 86_400_000) {
+    const date = marketDateParts(cursor, tz);
+    if (date.weekday === "Sat") continue;
+    if (market !== "US" && date.weekday === "Sun") continue;
+    for (const boundary of boundaries) {
+      if (market === "US" && date.weekday === "Sun" && boundary.minutes < 21 * 60) continue;
+      if (market === "US" && date.weekday === "Fri" && boundary.minutes >= 21 * 60) continue;
+      if (market === "US" && date.weekday === "Sun" && boundary.minutes === 21 * 60) {
+        // 周日 21:00 起才有夜盘
+      }
+      const target = wallTimeToUtcMs(date, boundary.minutes, tz) / 1000;
+      let low = 0;
+      let high = candles.length - 1;
+      let index = -1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (candles[mid].time >= target) { index = mid; high = mid - 1; } else low = mid + 1;
+      }
+      if (index < 0) index = candles.length - 1;
+      const candle = candles[index];
+      if (Math.abs(candle.time - target) > Math.max(intervalSec * 1.6, 180)) continue;
+      const key = `${candle.time}|${boundary.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      markers.push({
+        time: candle.time as Time,
+        position: boundary.side === "below" ? "belowBar" : "aboveBar",
+        color: boundary.color,
+        shape: "circle",
+        text: boundary.text,
+      });
+    }
+  }
+  return markers.sort((a, b) => Number(a.time) - Number(b.time));
 }
 
 function klineSourceLabel(source: string | null, cache: string | null, tickSource?: string): string {
@@ -939,6 +1057,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   }, [refreshExtremes, latest?.time, interval]);
 
   useEffect(() => {
+    const series = candleRef.current;
+    if (!series) return;
+    series.setMarkers(buildSessionMarkers(item, interval, candleListRef.current) as SeriesMarker<Time>[]);
+  }, [item, interval, latest?.time]);
+
+  useEffect(() => {
     tickDateFormat = chartPrefs.dateFormat;
     chartRef.current?.applyOptions({
       timeScale: { tickMarkFormatter: localTickMark },
@@ -1055,7 +1179,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         <div className="qh-main">
           <div className="qh-id">
             <strong className="chart-sym" title={`${item.label} ${displaySymbol(item)}`}>
-              {item.source === "cn_stock" || item.source === "global_stock" ? item.label : displaySymbol(item)}
+              {item.source === "cn_stock" || item.source === "global_stock"
+                ? item.label.replace(/·正股$/, "")
+                : displaySymbol(item)}
             </strong>
             <small>{interval}</small>
           </div>

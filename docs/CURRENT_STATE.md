@@ -25,6 +25,7 @@
 | 消息量与内存 | **bookTicker（买一卖一）默认不订阅**：前端全仓无 `bid`/`ask` 消费方，而 BTC/ETH 的 bookTicker 实测约 981 条/秒、占全部 WS 消息七成以上。`FINPULSE_BOOK_TICKER=1` 可恢复。五分钟涨跌幅历史改为 **1 秒采样**（同桶只留最新一笔），6 分钟窗口样本数不再随成交速率增长（按实测速率从数千到数万条降到约 360 条，量级为几 MB）。线上实测：WS 消息 990 → 484 条/秒、后端 CPU 15.2% → 8.1%，`change_5m` 覆盖 296/296 标的。 | `app/sources/binance_futures.py`、`app/store.py`、`docs/PERFORMANCE_BACKEND_2026-12-03.md` |
 | 全部页排序/删除 | 市场分组内先「正股」后「合约/永续」并按成交额排序；动态搜索的正股按 `item.market` 兜底归入中国内地/美国/香港，不再落入「欧洲及其他」；自选行删除按钮修复被网格挤出问题并常显；动态搜索标的删除时后端真删除，内置配置项才走内部过滤，界面不再出现「恢复隐藏」入口。 | `web/src/App.tsx`、`styles.css` |
 | K线标题/健康/收藏分组/播报 | 股票图标题显示中文名；健康徽标只对加密 K 线显示，避免股票/TradFi 休市缺口误报「缺 N 根」；收藏页只显示默认收藏，不再按自定义分组拆段；新增资讯语音播报设置（Edge TTS 默认，Kokoro 本地兜底，浏览器语音最后兜底）。 | `web/src/Chart.tsx`、`web/src/App.tsx`、`NewsVoice.tsx` |
+| 交易时段标记 | 美股 23/5 新规自动切换（2026-12-06 21:00 ET）；股票 K 线标 A股/港股开盘收盘、美股盘前/盘中/收盘/盘后/夜盘，合约不标。 | `app/config.py`、`market_sessions.py`、`web/src/Chart.tsx` |
 | 资讯看板 | 自选详情卡默认折叠；收藏/全部工具栏新增「隐藏资讯/显示资讯」按钮，专注模式下一键退出并恢复资讯看板。 | `web/src/App.tsx`、`SymbolDetails.tsx` |
 | 盘前/盘后 | 美股 pre/post 用新浪扩展行情自动写入 tick，图卡头部与自选右侧涨跌幅按交易时段切换为盘前/盘后；常规时段自动恢复 24h。 | `app/sources/stock_global.py`、`web/src/extended.ts`、`SymbolDetails`/`WatchRow` |
 | 个股看板/四图工具栏 | 个股速览卡接入腾讯 PE/PB/成交/换手/振幅/52 周等字段；四图顶部改为 9 个内联周期按钮（1m…1M）并移除冗余布局/周期下拉。 | `web/src/components/SymbolDetails.tsx`、`web/src/App.tsx` |

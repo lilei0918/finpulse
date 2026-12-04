@@ -8,7 +8,7 @@ import asyncio
 import logging
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from typing import Optional
 
@@ -112,12 +112,20 @@ def parse_quotes(text: str) -> dict[str, dict]:
     return out
 
 
-def _extended_fresh(text: str, now_et) -> bool:
-    """新浪扩展时间形如 `Dec 03 07:17PM EST`；只接受美东当天，防止把昨日盘后当今日盘前。"""
+def _extended_fresh(text: str, now_et, session: str = "") -> bool:
+    """新浪扩展时间形如 `Dec 03 07:17PM EST`；只接受当前时段附近的日期。
+
+    盘前/盘后要求美东当天；23/5 夜盘跨午夜，允许前一天 21:00 之后的报价。
+    """
     try:
         stamp = " ".join(str(text).split()[:-1])
         parsed = datetime.strptime(f"{now_et.year} {stamp}", "%Y %b %d %I:%M%p")
-        return parsed.date() == now_et.date()
+        today = now_et.date()
+        if parsed.date() == today:
+            return True
+        if session == "overnight" and parsed.date() == today - timedelta(days=1):
+            return True
+        return False
     except (TypeError, ValueError):
         return False
 
@@ -125,7 +133,7 @@ def _extended_fresh(text: str, now_et) -> bool:
 async def _cnbc_extended(client: httpx.AsyncClient, symbols: list[str],
                        session: str, now: float) -> dict[str, dict]:
     """新浪不可用时的盘前/盘后兜底（CNBC ExtendedMktQuote）。"""
-    want = {"pre": "PRE_MKT", "post": "POST_MKT"}.get(session)
+    want = {"pre": "PRE_MKT", "post": "POST_MKT", "overnight": "OVERNIGHT"}.get(session)
     if not want:
         return {}
     try:
@@ -187,7 +195,7 @@ async def fetch_extended_quotes(client: httpx.AsyncClient,
     except Exception as exc:  # noqa: BLE001 - 时区数据缺失不能拖垮整个行情循环
         log.warning("盘前/盘后时段判定失败: %s", exc)
         return {}
-    if session not in ("pre", "post"):
+    if session not in ("pre", "post", "overnight"):
         return {}
     cached_at, cached = _EXTENDED_CACHE
     if cached and now - cached_at < _EXTENDED_TTL:
@@ -209,7 +217,7 @@ async def fetch_extended_quotes(client: httpx.AsyncClient,
             fields = match.group(2).split(",")
             if len(fields) < 24:
                 continue
-            if not _extended_fresh(fields[24] if len(fields) > 24 else "", now_et):
+            if not _extended_fresh(fields[24] if len(fields) > 24 else "", now_et, session):
                 continue
             regular = _num(fields[1])
             extended = _num(fields[21])
@@ -304,6 +312,9 @@ async def fetch_klines(client: httpx.AsyncClient, item, interval: str, limit: in
     symbol = yahoo_symbol(item)
     try:
         params: dict[str, object] = {"interval": y_interval}
+        # 美股盘中 K 线包含盘前/盘后，才能画预/后标记并解释扩展时段价格。
+        if interval in ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h"):
+            params["includePrePost"] = "true"
         if range_ == "period":
             params["period1"] = 0
             params["period2"] = int(time.time())

@@ -867,7 +867,7 @@ export type WatchTick = {
   source?: string;
   stale_secs?: number;
   age_ms?: number | null;
-  extended_session?: "pre" | "post";
+  extended_session?: "pre" | "post" | "overnight";
   extended_price?: number;
   extended_change_pct?: number;
   extended_regular_price?: number;
@@ -890,7 +890,7 @@ export function useWatchTick(key: string): WatchTick | undefined {
       source: quality?.source ?? tick.source,
       stale_secs: showAge ? (quality?.stale_secs ?? tick.stale_secs) : undefined,
       age_ms: showAge ? (quality?.age_ms ?? tick.age_ms) : undefined,
-      extended_session: extended?.session === "pre" || extended?.session === "post" ? extended.session : undefined,
+      extended_session: extended?.session === "pre" || extended?.session === "post" || extended?.session === "overnight" ? extended.session : undefined,
       extended_price: typeof extended?.price === "number" ? extended.price : undefined,
       extended_change_pct: typeof extended?.change_pct === "number" ? extended.change_pct : undefined,
       extended_regular_price: typeof extended?.regular_price === "number" ? extended.regular_price : undefined,
