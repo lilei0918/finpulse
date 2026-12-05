@@ -126,6 +126,8 @@ def test_source_allowlist_rejects_other_media():
     ])
     items = parse_rss(text, "NVDA", "en", "en", ("nvidia", "nvda"))
     assert [item.source for item in items] == ["Reuters", "财联社"]
+    from app.news.history import canonical_source
+    assert canonical_source("雪球") is None
 
 
 def test_query_terms_support_a_share_display_name():

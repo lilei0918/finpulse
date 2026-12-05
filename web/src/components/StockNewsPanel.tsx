@@ -98,7 +98,7 @@ export function StockNewsPanel({ item, onLocate }: { item: MetaItem; onLocate?: 
 
   useEffect(() => {
     void load(0, false);
-  }, [days, lang, direct, hideSimilar, appliedQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [item.symbol, days, lang, direct, hideSimilar, appliedQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = async () => {
     setManualBusy(true);

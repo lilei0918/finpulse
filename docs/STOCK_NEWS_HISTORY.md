@@ -15,7 +15,7 @@
 
 **英文：** Reuters、Bloomberg、WSJ、Financial Times、CNBC、Yahoo Finance、MarketWatch、Barron's、Benzinga、Seeking Alpha、Investing.com、Nikkei Asia、The Information、DigiTimes、SemiAnalysis。
 
-**中文：** 财联社、华尔街见闻、财新网、第一财经、证券时报、东方财富、新浪财经、界面新闻、每日经济新闻、雪球、智通财经、格隆汇、富途资讯、集微网、科创板日报。
+**中文：** 财联社、华尔街见闻、财新网、第一财经、证券时报、东方财富、新浪财经、界面新闻、每日经济新闻、智通财经、格隆汇、富途资讯、集微网、科创板日报。
 
 Google News RSS Search，无 API Key：
 
@@ -84,7 +84,7 @@ Google News RSS Search，无 API Key：
 | AMD | 0 | 1 |
 | AAPL | 4 | 1 |
 
-NVDA 30 天白名单回补：1654 条（EN 958 / 中文 696），覆盖 2026-11-06 至 2026-12-05；API 首条发布时间 13:20:32 UTC，严格 DESC。110 个窗口记录，58 个 1 天窗口被原始 RSS 100 条上限封顶，说明 Google News 单日热股仍可能遗漏。A股贵州茅台、港股腾讯控股 7 天也分别回补到 10 条和 6 条白名单资讯，证明三市场均走通。
+NVDA 30 天白名单回补：1641 条（EN 958 / 中文 683），覆盖 2026-11-06 至 2026-12-05；API 首条发布时间 13:20:32 UTC，严格 DESC。110 个窗口记录，58 个 1 天窗口被原始 RSS 100 条上限封顶，说明 Google News 单日热股仍可能遗漏。A股贵州茅台、港股腾讯控股 7 天也分别回补到 10 条和 6 条白名单资讯，证明三市场均走通。
 
 ## 已知限制
 

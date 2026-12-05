@@ -133,6 +133,7 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(stockNews, /refreshHistoryNews/);
   assert.match(stockNews, /hideSimilar/);
   assert.match(stockNews, /onLocate/);
+  assert.match(stockNews, /\[item\.symbol, days, lang/);
   assert.match(read("web/src/api.ts"), /export async function refreshHistoryNews/);
   assert.match(read("web/src/styles.css"), /sn-row/);
   assert.match(read("web/src/Chart.tsx"), /locateToken/);
