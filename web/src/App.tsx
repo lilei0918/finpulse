@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -21,6 +21,7 @@ import { EmptyState } from "./components/EmptyState";
 import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
 import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
 const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
+const HeatmapPanel = lazy(() => import("./components/HeatmapPanel").then((m) => ({ default: m.HeatmapPanel })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
 import type { PaletteActionId } from "./components/CommandPalette";
@@ -1597,6 +1598,7 @@ export default function App() {
   );
   const [groupOpen, setGroupOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [tradfiCollapsed, setTradfiCollapsed] = useState<Set<string>>(() => {
     const raw = readJson<unknown>(STORAGE_KEYS.tradfiCollapsed, []);
     return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
@@ -2278,6 +2280,7 @@ export default function App() {
             <SearchBox onPick={() => setQuery("")} />
             <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
             <button className="icon-btn" aria-label="扫描器：正股溢价 / 异动排行" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
+            <button className="icon-btn" aria-label="板块热力图" data-tip="板块热力图" onClick={() => setHeatmapOpen(true)}><LayoutGrid size={14} /></button>
             <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
         </div>
@@ -2551,7 +2554,12 @@ export default function App() {
 
       {scannerOpen && (
         <Suspense fallback={null}>
-          <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} watchKeys={watchKeys} onPick={openCard} />
+          <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
+        </Suspense>
+      )}
+      {heatmapOpen && (
+        <Suspense fallback={null}>
+          <HeatmapPanel open onClose={() => setHeatmapOpen(false)} watchKeys={watchKeys} onPick={openCard} />
         </Suspense>
       )}
       {paletteOpen && (

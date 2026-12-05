@@ -1052,7 +1052,12 @@ html[data-motion=off] .kline-health-pop { animation: none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* ---- 扫描器：行业热力图 ---- */
+/* ---- 板块热力图（独立面板） ---- */
+.modal-panel.heatmap-panel {
+  width: min(1120px, 94vw); max-height: 84vh; display: flex; flex-direction: column; padding: 0;
+}
+.heatmap-panel .modal-head { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.heatmap-body { flex: 1; min-height: 0; overflow: auto; }
 .heatmap-wrap { padding: 10px 14px 14px; }
 .heatmap-meta { color: var(--dim); font-size: var(--text-xs); margin-bottom: 8px; }
 .heat-cache { margin-left: 8px; color: var(--amber); font-weight: 500; }
