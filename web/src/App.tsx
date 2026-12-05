@@ -349,6 +349,8 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   const price = tick?.price;
   const pct = tick?.change_pct;
   const extended = extendedOf(tick);
+  // 扩展时段只显示一个价格：主价格切到盘前/盘后价，涨跌同源；常规收盘放 title。
+  const shownPrice = extended ? extended.price : price;
   const shownPct = extended ? extended.change_pct : pct;
   const tier = tierFor(shownPct, item.market);
   const volume = tick?.extra?.turnover;
@@ -417,8 +419,8 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
       </div>
       <div className="name" title={item.label}>{item.label}</div>
       <div className="quote">
-        <span ref={priceRef} className="price">{fmtPrice(price)}</span>
-        <span className="pct" title={extended ? `常规收盘 ${fmtPct(pct)}` : undefined}>
+        <span ref={priceRef} className="price">{fmtPrice(shownPrice)}</span>
+        <span className="pct" title={extended ? `常规收盘 ${fmtPrice(price)} ${fmtPct(pct)}` : undefined}>
           {extended && <i className="ext-tag">{extendedLabel(extended.session)}</i>}
           {fmtPct(shownPct)}
         </span>
@@ -791,7 +793,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
           }} /> :
           <button className="quote-note" data-tip={brief || "编辑备注"} aria-label="编辑备注" onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}><Pencil size={10} className="quote-note-pencil" /><span>{note || item.label}</span></button>}
       </div>
-      <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}
+      <span ref={priceRef} className="wl-price">{fmtPrice(extended ? extended.price : tick?.price)}
         {(!connected || dataStatus === "source_offline" || dataStatus === "delayed") && <small className="quote-warning">
           {!connected || dataStatus === "source_offline" ? "离线" : `延迟 ${tick?.stale_secs ?? Math.round((tick?.age_ms ?? 0) / 1000)} 秒`}
         </small>}
@@ -799,7 +801,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       <span className={`wl-pct wl-pct-5m ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
       <span
         className={`wl-pct wl-pct-24h ${shownPct != null && shownPct >= 0 ? "up" : shownPct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
-        title={extended ? `常规收盘 ${fmtPct(pct)}；${extendedLabel(extended.session)} ${fmtPct(extended.change_pct)}` : undefined}
+        title={extended ? `常规收盘 ${fmtPrice(tick?.price)} ${fmtPct(pct)}；${extendedLabel(extended.session)} ${fmtPrice(extended.price)} ${fmtPct(extended.change_pct)}` : undefined}
       >
         {extended && <i className="ext-tag">{extendedLabel(extended.session)}</i>}
         {fmtPct(shownPct)}

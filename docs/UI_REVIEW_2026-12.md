@@ -154,13 +154,28 @@ CSS 产物 315.22 kB → **303.18 kB**（gzip 86.82 → 85.22 kB），样式表�
 systemd unit 描述、`flake.nix`、FastAPI title、Telegram 测试消息、User-Agent、Electron `productName` / `artifactName` /
 `shortcutName`。数据目录 `FinPulse` / `finpulse`、环境变量 `FINPULSE_*`、调试全局 `__FINPULSE_*` 保持原样，避免用户数据丢失。
 
+### 3.10 扩展时段：只留一个价格
+
+上一轮把「盘后价」当成独立区块并排渲染，结果同一处出现两个价格（常规收盘 + 盘后价），观感上等于没改。
+
+现在统一规则：**扩展时段主价格直接切到盘前/盘后价，涨跌同源，只在右侧加一个中性时段标记。**
+
+| 位置 | 之前 | 现在 |
+|---|---|---|
+| 图头 `.qh-price` | 常规价 + 常规涨跌 + `盘后 268.50 -0.78%` 独立块 | `268.50` `-0.78%` `盘后` 三元素，常规收盘放 `title` |
+| 卡片 | 常规价 + 扩展涨跌（价与涨跌不同源） | 扩展价 + 扩展涨跌，`title` 给出常规收盘 |
+| 自选行 | 常规价 + 扩展涨跌 + 行内 `盘后` | 扩展价 + 扩展涨跌 + `盘后` |
+| 时段标记 | 琥珀色带底 pill / 带边框区块 | `.quote-session` 中性小标记（`--panel-3` 底、`--text-2` 字），不参与涨跌色 |
+
+同时修掉一处**价与涨跌不同源**的隐患：卡片与自选行原本显示常规价却配扩展时段涨跌幅。
+
 ## 4. 验证结果
 
 | 项目 | 结果 |
 |---|---|
 | `npx tsc -b` | 0 error |
 | `npm run test:static` | **105 passed / 0 failed** |
-| `npm run build` | 成功（CSS 302.03 kB / JS 608.68 kB） |
+| `npm run build` | 成功（CSS 301.95 kB / JS 606.93 kB） |
 | `.venv/bin/python -m pytest -q` | **489 passed** |
 
 新增门禁后，任何重新引入渐变、玻璃拟态、8px 字号或 10px+ 圆角的改动都会在 CI 静态测试阶段失败。

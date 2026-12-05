@@ -490,6 +490,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   // TradFi 合约也有休市缺口，按币安连续 24/7 口径会误报「缺 N 根」。
   const showKlineHealth = item.source === "binance_futures" || item.source === "binance_spot";
   const extended = serverExtended || extendedOf(tick);
+  // 图头只呈现一个价格：扩展时段优先显示盘前/盘后价，涨跌与它同源。
+  const headPrice = extended ? extended.price : tick?.price;
+  const headPct = extended ? extended.change_pct : tick?.change_pct;
+  const headUp = headPct == null ? "" : headPct >= 0 ? "up" : "down";
   const quoteTime = quality?.ts_exchange ?? quality?.ts_recv ?? tick?.ts_exchange ?? tick?.ts_recv;
   const quoteStatus = !connected || quality?.data_status === "source_offline" ? "离线" : quality?.data_status === "delayed" ? `延迟 ${Math.round((quality.age_ms ?? 0) / 1000)} 秒` : quality?.data_status === "closed" ? "休市" : "";
 
@@ -1173,16 +1177,22 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             <small>{interval}</small>
           </div>
           <div className="qh-price">
-            <b className="quote-price">{fmtPrice(tick?.price)}</b>
-            <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
+            {/* 扩展时段只留一个价格：主价格切到盘后/盘前价，涨跌与它同源；
+                常规收盘与 24h 涨跌放 title，不再在右侧重复一遍价格。 */}
+            <b className="quote-price">{fmtPrice(headPrice)}</b>
+            <span
+              className={headUp}
+              title={extended ? `常规收盘 ${fmtPrice(tick?.price)} ${fmtPct(tick?.change_pct)}` : "涨跌幅"}
+            >
+              {fmtPct(headPct)}
+            </span>
             {extended && (
-              <span
-                className={`quote-ext ${extended.change_pct >= 0 ? "up" : "down"}`}
-                title={`${extendedLabel(extended.session)} ${fmtPrice(extended.price)}（相对常规收盘 ${fmtPrice(extended.regular_price ?? null)}）`}
+              <i
+                className="quote-session"
+                title={`${extendedLabel(extended.session)}价 ${fmtPrice(extended.price)}，相对常规收盘 ${fmtPrice(extended.regular_price ?? tick?.price ?? null)}`}
               >
-                <i>{extendedLabel(extended.session)}</i>
-                {fmtPrice(extended.price)} {fmtPct(extended.change_pct)}
-              </span>
+                {extendedLabel(extended.session)}
+              </i>
             )}
           </div>
         </div>

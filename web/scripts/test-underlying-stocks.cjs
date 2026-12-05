@@ -57,16 +57,21 @@ test("个股详情卡展示腾讯估值/成交/52周字段", () => {
   assert.match(quote, /"float_mcap"/);
 });
 
-test("盘前/盘后涨跌幅展示", () => {
+test("盘前/盘后只显示一个价格", () => {
   const chart = read("web/src/Chart.tsx");
   const app = read("web/src/App.tsx");
   const css = read("web/src/styles.css");
   const ext = read("web/src/extended.ts");
   for (const source of [chart, app]) assert.match(source, /extendedOf|extendedOfWatch/);
-  assert.match(chart, /className=\{`quote-ext/);
+  // 扩展时段主价格直接切到盘前/盘后价，只保留一个时段标记，不再并排渲染第二个价格。
+  assert.match(chart, /const headPrice = extended \? extended\.price/);
+  assert.match(chart, /className="quote-session"/);
+  assert.match(app, /const shownPrice = extended \? extended\.price/);
+  assert.match(app, /fmtPrice\(shownPrice\)/);
   assert.match(app, /className="ext-tag"/);
+  assert.doesNotMatch(chart, /quote-ext/, "不得再渲染第二份扩展时段价格");
   assert.match(css, /\.ext-tag \{/);
-  assert.match(css, /\.quote-ext \{/);
+  assert.match(css, /\.quote-session \{/);
   assert.match(ext, /session !== "pre"/);
 });
 
