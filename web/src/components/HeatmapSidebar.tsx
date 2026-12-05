@@ -42,6 +42,7 @@ export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onP
   const [heatMarket, setHeatMarket] = useState<HeatMarket>("all");
   const [heatProduct, setHeatProduct] = useState<HeatProduct>("all");
   const [heatWindow, setHeatWindow] = useState<HeatWindow>("24h");
+  const [heatSort, setHeatSort] = useState<"fixed" | "stock" | "perp" | "coverage">("fixed");
   const [selected, setSelected] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Record<string, Tick>>({});
   const [feed, setFeed] = useState({ connected: false, snapshotAt: 0 });
@@ -73,6 +74,31 @@ export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onP
     return buildHeatmap(inputs, snapshot, heatWindow, heatMarket, heatProduct, HEAT_SECTORS.map((sector) => sector.id), live);
   }, [meta, watchKeys, snapshot, feed, heatWindow, heatMarket, heatProduct]);
 
+  const sortedCells = useMemo(() => {
+    if (heatSort === "fixed") return cells;
+    const value = (cell: HeatCell) => {
+      if (heatSort === "stock") return cell.stock.median;
+      if (heatSort === "perp") return cell.perp.median;
+      return cell.stock.valid + cell.perp.valid;
+    };
+    return [...cells].sort((a, b) => {
+      const av = value(a);
+      const bv = value(b);
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      return bv - av;
+    });
+  }, [cells, heatSort]);
+  const visibleCells = useMemo(() => {
+    if (heatMarket === "all" && heatProduct === "all") return sortedCells;
+    return sortedCells.filter((cell) => {
+      if (heatProduct === "stock") return cell.stock.total > 0;
+      if (heatProduct === "perp") return cell.perp.total > 0;
+      if (heatProduct === "spot") return cell.spot.total > 0;
+      return cell.stock.total + cell.perp.total + cell.spot.total > 0;
+    });
+  }, [sortedCells, heatMarket, heatProduct]);
   const selectedCell = selected ? cells.find((cell) => cell.id === selected) : null;
   const live = feed.connected && feed.snapshotAt > 0;
   return (
@@ -81,13 +107,17 @@ export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onP
         <b>板块热力图</b>
         <span>{watchKeys.length} 个观察标的</span>
       </div>
-      <div className="scanner-tools">
-        <select className="select-mini" aria-label="市场" value={heatMarket} onChange={(e) => { setHeatMarket(e.target.value as HeatMarket); setSelected(null); }}>
-          <option value="all">全部市场</option><option value="us">美股</option><option value="cn">A股</option>
-          <option value="hk">港股</option><option value="crypto">加密</option><option value="other">其他</option>
-        </select>
+      <div className="scanner-tools heatmap-sidebar-tools">
+        <div className="seg heat-market-filter" role="group" aria-label="市场筛选">
+          {([["all", "全部"], ["crypto", "加密"], ["us", "美股"], ["cn", "A股"], ["hk", "港股"]] as [HeatMarket, string][]).map(([value, label]) => (
+            <button key={value} className={heatMarket === value ? "on" : ""} onClick={() => { setHeatMarket(value); setSelected(null); }}>{label}</button>
+          ))}
+        </div>
         <select className="select-mini" aria-label="产品类型" value={heatProduct} onChange={(e) => { setHeatProduct(e.target.value as HeatProduct); setSelected(null); }}>
           <option value="all">全部产品</option><option value="stock">正股</option><option value="perp">永续</option><option value="spot">现货</option>
+        </select>
+        <select className="select-mini" aria-label="板块排序" value={heatSort} onChange={(e) => setHeatSort(e.target.value as typeof heatSort)}>
+          <option value="fixed">固定顺序</option><option value="stock">正股涨幅</option><option value="perp">永续涨幅</option><option value="coverage">覆盖数</option>
         </select>
         <div className="seg">
           <button className={heatWindow === "5m" ? "on" : ""} onClick={() => setHeatWindow("5m")}>5m</button>
@@ -96,7 +126,7 @@ export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onP
       </div>
       {!live && <div className="heat-cache heat-sidebar-cache">{feed.connected ? "已重连，等待新快照；显示缓存" : "行情连接断开，显示缓存"}</div>}
       <div className="heatmap-list heatmap-sidebar-list">
-        {cells.map((cell) => {
+        {visibleCells.map((cell) => {
           const sector = sectorById(cell.id);
           const Icon = heatIcon(sector.icon);
           return (

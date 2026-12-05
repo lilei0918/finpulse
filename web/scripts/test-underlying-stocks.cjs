@@ -138,6 +138,9 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(read("web/src/styles.css"), /\.heat-row \{/);
   assert.match(read("web/src/styles.css"), /grid-template-columns: minmax\(0, 560px\) minmax\(320px, 1fr\)/);
   assert.match(read("web/src/styles.css"), /\.heatmap-detail-panel/);
+  assert.match(read("web/src/styles.css"), /--heat-width/);
+  assert.match(read("web/src/styles.css"), /\.instrument-details/);
+  assert.match(read("web/src/Chart.tsx"), /showAllToken/);
   assert.match(heat, /heat-row/);
   assert.match(heat, /heat-inline-components/);
   assert.match(app, /PinnedSparkline/);
@@ -160,6 +163,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(app, /HeatmapSidebar/);
   assert.match(app, /heatmap-workspace/);
   assert.match(app, />热力</);
+  assert.match(app, /resizeHeat/);
+  assert.match(app, /--heat-width/);
+  assert.match(app, /InstrumentDetails/);
+  assert.match(app, /showAllToken/);
   assert.match(heat, /heat-inline-components/);
   assert.match(app, /watchKeys=\{watchKeys\}/);
   assert.match(app, /newsOpen/);

@@ -366,7 +366,7 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
   return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, note, onEditNote, slot, mode }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, note, onEditNote, slot, mode, showAllToken = 0 }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
   height?: number; mcap?: number;
   onQuickAlert?: (price: number) => void;
@@ -374,6 +374,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   onEditNote?: (key: string, text: string) => void;
   slot: number;
   mode: "monitor" | "analysis";
+  showAllToken?: number;
 }) {
   useRenderCount("ChartPanel");
   const [menu, setMenu] = useState<"指标" | null>(null);
@@ -483,6 +484,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   }, [hasOiPane, item.symbol, interval]);
   const [logScale, setLogScale] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const showAllPending = useRef(false);
   // 自动跟随最新 K 线；用户向左滚动后暂停跟随，回到最右侧时恢复。
   const followLatestRef = useRef(true);
   const theme = useApp((s) => s.theme);
@@ -1065,6 +1067,18 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     });
   }, []);
 
+  useEffect(() => {
+    if (showAllToken) showAllPending.current = true;
+  }, [showAllToken]);
+  useEffect(() => {
+    if (!showAllPending.current || !candleListRef.current.length) return;
+    showAllPending.current = false;
+    if (showAll) applyRange("ALL");
+    else void toggleShowAll();
+    // showAllToken 变化时也要在数据已加载后执行一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAllToken, latest?.time, interval, item.key, showAll]);
+
   // 备注框宽度随文字伸缩；过长时逐步缩小字号，避免把图头撑开。
   const noteSize = Math.max(8, 12 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
 
@@ -1365,7 +1379,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       {chartPrefs.rangePresets && (
         <div className="chart-ranges" role="group" aria-label="区间预设">
           {RANGE_KEYS.map((key) => (
-            <button key={key} onClick={() => applyRange(key)}>{key === "ALL" ? "全部" : key}</button>
+            <button key={key} className={key === "ALL" && showAll ? "on" : ""} aria-pressed={key === "ALL" ? showAll : undefined} onClick={() => applyRange(key)}>{key === "ALL" ? "全部" : key}</button>
           ))}
         </div>
       )}

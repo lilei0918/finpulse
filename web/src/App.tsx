@@ -30,6 +30,7 @@ import { FLAG_COLORS, useFlags, type FlagId } from "./flags";
 import { FlagButton } from "./components/FlagButton";
 import { SymbolDetails } from "./components/SymbolDetails";
 import { PinnedSparkline } from "./components/PinnedSparkline";
+import { InstrumentDetails } from "./components/InstrumentDetails";
 import { setPinnedKeys } from "./sparklineStore";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { MoversStrip } from "./components/MoversStrip";
@@ -1530,6 +1531,8 @@ export default function App() {
   const [newsHeight, setNewsHeight] = useState(initialWorkspace.newsHeight);
   const [newsOpen, setNewsOpen] = useState(true);
   const [dockHeight, setDockHeight] = useState(initialWorkspace.dockHeight);
+  const [heatWidth, setHeatWidth] = useState(initialWorkspace.heatWidth);
+  const [heatShowAllToken, setHeatShowAllToken] = useState(0);
   const [query, setQuery] = useState("");
   /** 市场胶囊的过滤焦点；`solo` 为 true 时持久化（Alt+点击）。 */
   const [marketFocus, setMarketFocus] = useState<MarketFocus | null>(() => readMarketFocusPrefs().focus);
@@ -1628,10 +1631,10 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight, dockHeight, singleChart, focusMode });
+      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight, dockHeight, heatWidth, singleChart, focusMode });
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [mode, sidebarWidth, newsHeight, dockHeight, singleChart, focusMode]);
+  }, [mode, sidebarWidth, newsHeight, dockHeight, heatWidth, singleChart, focusMode]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       // ⌘K / Ctrl+K 必须在 INPUT 早退分支之前处理，否则在过滤框里按不出来。
@@ -1677,6 +1680,18 @@ export default function App() {
         setDockHeight(Math.max(DOCK_MIN, Math.min(DOCK_MAX, startDock - (e.clientY - startY))));
       }
     };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, { once: true });
+  };
+  const resizeHeat = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const start = heatWidth;
+    const move = (e: PointerEvent) => setHeatWidth(Math.max(200, Math.min(600, start + (e.clientX - startX))));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -2159,6 +2174,12 @@ export default function App() {
     pushRecentKey(key);
   }, [selectKey]);
 
+  const openHeatInstrument = useCallback((key: string) => {
+    openCard(key);
+    setSlotPeriods((prev) => prev.map((value, index) => index === activeChart ? "1d" : value));
+    setHeatShowAllToken((value) => value + 1);
+  }, [openCard, activeChart]);
+
   /**
    * 市场胶囊：普通点击 = 会话内过滤；Alt+点击 = 只保留该市场并持久化。
    *
@@ -2286,10 +2307,11 @@ export default function App() {
 
         <div className="terminal-layout">
           {mode === "heatmap" ? (
-            <div className="heatmap-workspace">
+            <div className="heatmap-workspace" style={{ "--heat-width": `${heatWidth}px` } as React.CSSProperties}>
               <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>
-                <HeatmapSidebar watchKeys={watchKeys} onPick={openCard} />
+                <HeatmapSidebar watchKeys={watchKeys} onPick={openHeatInstrument} />
               </Suspense>
+              <div className="heatmap-side-resizer" onPointerDown={resizeHeat} title="拖动调整板块栏宽度" />
               <div className="heatmap-workspace-chart">
                 {chartItems[activeChart] ? (
                   <ErrorBoundary scope={chartItems[activeChart]!.symbol} compact>
@@ -2305,9 +2327,11 @@ export default function App() {
                       onQuickAlert={(p) => quickAlert(chartItems[activeChart]!.key, p)}
                       slot={activeChart}
                       mode="monitor"
+                      showAllToken={heatShowAllToken}
                     />
                   </ErrorBoundary>
                 ) : <div className="chart-placeholder"><EmptyState icon={<ChartNoAxesCombined size={25} />} title="从左侧板块选择个股" /></div>}
+                {chartItems[activeChart] && <InstrumentDetails item={chartItems[activeChart]!} />}
               </div>
             </div>
           ) : (

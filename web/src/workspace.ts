@@ -8,6 +8,8 @@ export interface Workspace {
   sidebarWidth: number;
   newsHeight: number;
   dockHeight: number;
+  /** 热力图工作区左侧板块栏宽度（px）。 */
+  heatWidth: number;
   /** 单图布局（分析模式隐含为 true）。 */
   singleChart: boolean;
   /** 专注模式：隐藏资讯/时钟/现货条。 */
@@ -35,6 +37,7 @@ export function readWorkspace(): Workspace {
     sidebarWidth: 400,
     newsHeight: 260,
     dockHeight: 220,
+    heatWidth: 240,
     singleChart: false,
     focusMode: false,
   };
@@ -47,6 +50,7 @@ export function readWorkspace(): Workspace {
     sidebarWidth: Math.max(320, Math.min(600, Number(stored.sidebarWidth) || fallback.sidebarWidth)),
     newsHeight: Math.max(140, Math.min(620, Number(stored.newsHeight) || fallback.newsHeight)),
     dockHeight: Math.max(140, Math.min(520, Number(stored.dockHeight) || fallback.dockHeight)),
+    heatWidth: Math.max(200, Math.min(600, Number(stored.heatWidth) || fallback.heatWidth)),
     // 老版本工作区没有这两个字段：解析不到时保持 false，不改变用户既有布局。
     singleChart: parseBoolean(stored.singleChart),
     focusMode: parseBoolean(stored.focusMode),

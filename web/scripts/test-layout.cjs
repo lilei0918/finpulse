@@ -59,6 +59,7 @@ test("存储键保持不变，缺省值包含两个布局布尔字段", () => {
     sidebarWidth: 400,
     newsHeight: 260,
     dockHeight: 220,
+    heatWidth: 240,
     singleChart: false,
     focusMode: false,
   });
@@ -72,6 +73,7 @@ test("旧工作区（无新字段）与损坏 JSON 均按 false 兼容", () => {
   assert.equal(legacy.sidebarWidth, 420);
   assert.equal(legacy.newsHeight, 300);
   assert.equal(legacy.dockHeight, 240);
+  assert.equal(legacy.heatWidth, 240);
   assert.equal(legacy.singleChart, false);
   assert.equal(legacy.focusMode, false);
 
@@ -111,6 +113,7 @@ test("writeWorkspace 写入并回读 singleChart / focusMode", () => {
   const restored = loadWorkspaceModule({ [KEY]: JSON.stringify(json) }).api.readWorkspace();
   assert.equal(restored.singleChart, true);
   assert.equal(restored.focusMode, true);
+  assert.equal(restored.heatWidth, 240);
   assert.equal(restored.mode, "analysis");
 });
 
