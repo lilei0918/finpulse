@@ -1934,3 +1934,46 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .calendar-location { min-width: 0; color: var(--dim); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .calendar-limit { margin: 6px 0 2px; color: var(--dim); font-size: var(--text-2xs); line-height: 1.5; }
+
+/* ---- 个股研究页：K线下方的 1/2 信息 + 1/2 历史资讯 ---- */
+.research-bottom {
+  flex: 0 0 286px; min-height: 240px; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px;
+}
+.research-bottom .instrument-details { flex: 1; min-height: 0; }
+.stock-news {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden;
+}
+.sn-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 7px; border-bottom: 1px solid var(--line); }
+.sn-title { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.sn-title b { font-size: var(--text-sm); }
+.sn-title span { color: var(--dim); font: var(--text-2xs) var(--mono); }
+.sn-counts { flex: 1; min-width: 0; display: flex; gap: 7px; justify-content: flex-end; color: var(--muted); font: var(--text-2xs) var(--mono); white-space: nowrap; overflow: hidden; }
+.sn-counts span:last-child { color: var(--dim); }
+.sn-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.sn-tools .seg button { padding: 1px 4px; font-size: var(--text-2xs); }
+.sn-check { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-size: var(--text-2xs); white-space: nowrap; }
+.sn-check input { width: 11px; height: 11px; accent-color: var(--accent); }
+.sn-search { display: inline-flex; gap: 3px; min-width: 100px; flex: 1; }
+.sn-search input { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 3px; background: var(--bg); color: var(--text); font: var(--text-2xs) var(--mono); padding: 2px 4px; }
+.sn-error { flex: none; display: flex; gap: 5px; align-items: center; padding: 3px 7px; color: var(--status-error); font-size: var(--text-2xs); border-bottom: 1px solid var(--line); }
+.sn-error .mini { border-color: currentColor; color: currentColor; }
+.sn-empty { padding: 20px 8px; color: var(--muted); font-size: var(--text-xs); text-align: center; }
+.sn-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0 4px; }
+.sn-day-head { position: sticky; top: 0; z-index: 1; padding: 3px 7px; background: color-mix(in srgb, var(--panel) 94%, transparent); color: var(--dim); font-size: var(--text-2xs); border-bottom: 1px solid var(--line); }
+.sn-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) 22px minmax(44px, 82px) 14px 14px; gap: 4px; align-items: baseline; padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.sn-row:hover { background: var(--panel-2); }
+.sn-row time { color: var(--muted); font: var(--text-2xs) var(--mono); white-space: nowrap; }
+.sn-row time em { display: block; color: var(--dim); font-style: normal; font-size: 8px; }
+.sn-link { min-width: 0; color: var(--text-2); text-decoration: none; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-link:hover { color: var(--blue); }
+.sn-lang { font: 8px var(--mono); text-align: center; border-radius: 2px; padding: 0 2px; }
+.sn-lang.en { color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, transparent); }
+.sn-lang.zh { color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.sn-source { min-width: 0; color: var(--dim); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.sn-open { color: var(--dim); display: grid; place-items: center; }
+.sn-open:hover { color: var(--blue); }
+.sn-more { align-self: center; margin: 5px auto; }
+.sn-locate { border: 0; background: transparent; color: var(--dim); cursor: pointer; padding: 0; display: grid; place-items: center; }
+.sn-locate:hover { color: var(--blue); }

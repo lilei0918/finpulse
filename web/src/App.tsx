@@ -32,6 +32,7 @@ import { FlagButton } from "./components/FlagButton";
 import { SymbolDetails } from "./components/SymbolDetails";
 import { PinnedSparkline } from "./components/PinnedSparkline";
 import { InstrumentDetails } from "./components/InstrumentDetails";
+import { StockNewsPanel } from "./components/StockNewsPanel";
 import { setPinnedKeys } from "./sparklineStore";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { MoversStrip } from "./components/MoversStrip";
@@ -1538,6 +1539,7 @@ export default function App() {
   const [dockHeight, setDockHeight] = useState(initialWorkspace.dockHeight);
   const [heatWidth, setHeatWidth] = useState(initialWorkspace.heatWidth);
   const [heatShowAllToken, setHeatShowAllToken] = useState(0);
+  const [newsLocate, setNewsLocate] = useState<{ ts: number; token: number } | null>(null);
   const [query, setQuery] = useState("");
   /** 市场胶囊的过滤焦点；`solo` 为 true 时持久化（Alt+点击）。 */
   const [marketFocus, setMarketFocus] = useState<MarketFocus | null>(() => readMarketFocusPrefs().focus);
@@ -1788,6 +1790,7 @@ export default function App() {
   }, [alertEvent]);
 
   const chartItems = chartKeys.map((k) => (k && meta ? meta.items[k] : undefined));
+  useEffect(() => { setNewsLocate(null); }, [chartItems[activeChart]?.key]);
   const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => favKeys.includes(k))
     : tab === "all" ? visibleAllSystemKeys
     : tradfiKeys;
@@ -2335,10 +2338,20 @@ export default function App() {
                       slot={activeChart}
                       mode="monitor"
                       showAllToken={heatShowAllToken}
+                      locateAtMs={newsLocate?.ts}
+                      locateToken={newsLocate?.token ?? 0}
                     />
                   </ErrorBoundary>
                 ) : <div className="chart-placeholder"><EmptyState icon={<ChartNoAxesCombined size={25} />} title="从左侧板块选择个股" /></div>}
-                {chartItems[activeChart] && <InstrumentDetails item={chartItems[activeChart]!} />}
+                {chartItems[activeChart] && (
+                  <div className="research-bottom">
+                    <InstrumentDetails item={chartItems[activeChart]!} />
+                    <StockNewsPanel
+                      item={chartItems[activeChart]!}
+                      onLocate={(ts) => setNewsLocate({ ts, token: Date.now() })}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           ) : (

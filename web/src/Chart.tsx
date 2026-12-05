@@ -368,7 +368,7 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
   return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, note, onEditNote, slot, mode, showAllToken = 0 }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, note, onEditNote, slot, mode, showAllToken = 0, locateAtMs, locateToken = 0 }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
   height?: number; mcap?: number;
   onQuickAlert?: (price: number) => void;
@@ -377,6 +377,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   slot: number;
   mode: "monitor" | "analysis";
   showAllToken?: number;
+  locateAtMs?: number;
+  locateToken?: number;
 }) {
   useRenderCount("ChartPanel");
   const [menu, setMenu] = useState<"指标" | null>(null);
@@ -495,6 +497,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const [sessionLines, setSessionLines] = useState<{ x: number; kind: string }[]>([]);
   const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
   const extendedLineRef = useRef<IPriceLine | null>(null);
+  const locatePendingRef = useRef(0);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
   const connected = useApp(s => s.connected);
@@ -1132,6 +1135,27 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latest?.time, extended?.price, extended?.session, extended?.change_pct, item.key, theme, updown]);
 
+  useEffect(() => {
+    // token 变化只登记一次待定位；真正跳转等 K 线数据可用后执行一次。
+    if (locateToken) locatePendingRef.current = locateToken;
+  }, [locateToken]);
+  useEffect(() => {
+    if (!locatePendingRef.current || !locateAtMs || !candleListRef.current.length) return;
+    locatePendingRef.current = 0;
+    const target = Math.floor(locateAtMs / 1000);
+    const list = candleListRef.current;
+    let index = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].time <= target) index = i;
+      else break;
+    }
+    const from = Math.max(0, index - 24);
+    const to = Math.min(list.length - 1, index + 24);
+    chartRef.current?.timeScale().setVisibleLogicalRange({ from, to });
+    followLatestRef.current = false;
+  }, [latest?.time, locateAtMs, locateToken]);
+  useEffect(() => { locatePendingRef.current = 0; }, [item.key]);
+
   // 备注框宽度随文字伸缩；过长时逐步缩小字号，避免把图头撑开。
   const noteSize = Math.max(8, 12 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
 
@@ -1473,5 +1497,7 @@ export const ChartPanel = memo(ChartPanelImpl, (prev, next) =>
   && prev.note === next.note
   && prev.alerts === next.alerts
   && prev.slot === next.slot
-  && prev.mode === next.mode,
+  && prev.mode === next.mode
+  && prev.locateAtMs === next.locateAtMs
+  && prev.locateToken === next.locateToken,
 );

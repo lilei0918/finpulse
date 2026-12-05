@@ -53,6 +53,7 @@ from .kline_repair import KlineRepairQueue
 from .live_news import EqnNews, OneMsNews
 from .market_sessions import all_sessions
 from .news import NewsCollector, NewsStore
+from .news.history import HistoryNewsService, HistoryNewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .paper_trading import PaperTradingEngine
 from .paths import cache_dir, env, web_dist
@@ -539,6 +540,8 @@ async def lifespan(app: FastAPI):
     app.state.eqn_news = None
     app.state.news_store = None
     app.state.news_collector = None
+    app.state.news_history = None
+    app.state.news_history_store = None
     app.state.news_ready = False
     app.state.news_ready_epoch = 0.0
     app.state.news_reindex_pending = False
@@ -602,6 +605,10 @@ async def lifespan(app: FastAPI):
                 # 启动窗口内新增的自选可能在归档导入之后才写入别名表；
                 # 这里同步补跑，保证同一次启动内历史文章即可查询。
                 await _drain_pending_news_reindex(app.state, news_store)
+                history_store = await asyncio.to_thread(
+                    HistoryNewsStore, news_store.db_path)
+                app.state.news_history_store = history_store
+                app.state.news_history = HistoryNewsService(history_store, app.state.http)
                 app.state.news_ready_epoch = time.time()
                 app.state.news_ready = True
                 if app.state.news_reindex_pending:
@@ -644,6 +651,10 @@ async def lifespan(app: FastAPI):
             await app.state.telegram.stop()
         if getattr(app.state, "news_collector", None) is not None:
             await app.state.news_collector.stop()
+        if getattr(app.state, "news_history", None) is not None:
+            await app.state.news_history.stop()
+        if getattr(app.state, "news_history_store", None) is not None:
+            await asyncio.to_thread(app.state.news_history_store.close)
         if getattr(app.state, "news_store", None) is not None:
             # close() 自带锁；放到线程里，确保归档导入等 SQLite 工作线程
             # 退出后再关闭连接，也不阻塞事件循环。
@@ -2511,6 +2522,69 @@ async def api_real_close(symbol: str):
     except BinanceAPIError as e:
         log.warning("币安平仓失败: %s", e)
         return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
+def _history_symbol(symbol: str) -> str | None:
+    ticker = normalize_symbol(symbol)
+    if ticker:
+        return ticker
+    raw = re.sub(r"[^A-Z0-9.]", "", str(symbol or "").upper())
+    raw = raw.removesuffix(".PERP").removesuffix("USDT").removesuffix(".US")
+    return raw if 1 <= len(raw) <= 10 else None
+
+
+@app.get("/api/news/history")
+async def api_news_history(symbol: str, days: int = 30, limit: int = 100,
+                           offset: int = 0, lang: str = "all",
+                           q: str | None = None, direct: bool = False,
+                           hide_similar: bool = False):
+    """个股历史资讯：本地优先返回，后台按 Google News 动态窗口回补。"""
+    service = getattr(app.state, "news_history", None)
+    store = getattr(app.state, "news_history_store", None)
+    if service is None or store is None:
+        return JSONResponse({"error": "history news unavailable", "items": []}, status_code=503)
+    ticker = _history_symbol(symbol)
+    if not ticker:
+        return JSONResponse({"error": f"symbol not supported: {symbol}", "items": []}, status_code=400)
+    try:
+        result = await asyncio.to_thread(
+            store.query, ticker, days, limit, offset,
+            lang if lang in ("en", "zh") else "all", q or "", bool(direct), bool(hide_similar),
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("历史资讯查询失败 %s: %s", ticker, type(exc).__name__)
+        return JSONResponse({"error": "query failed", "items": []}, status_code=500)
+    started = service.ensure(ticker)
+    result["refreshing"] = bool(started and service.is_refreshing(ticker))
+    result["status"] = "refreshing" if result["refreshing"] else (
+        "error" if result.get("last_error") else "ready")
+    return JSONResponse(result)
+
+
+@app.post("/api/news/history/refresh")
+async def api_news_history_refresh(payload: dict):
+    service = getattr(app.state, "news_history", None)
+    if service is None:
+        return JSONResponse({"error": "history news unavailable"}, status_code=503)
+    ticker = _history_symbol(str(payload.get("symbol") or ""))
+    if not ticker:
+        return JSONResponse({"error": "symbol not supported"}, status_code=400)
+    service.ensure(ticker, force=True)
+    return JSONResponse({"ok": True, "symbol": ticker, "refreshing": service.is_refreshing(ticker)})
+
+
+@app.get("/api/news/history/status")
+async def api_news_history_status(symbol: str):
+    service = getattr(app.state, "news_history", None)
+    store = getattr(app.state, "news_history_store", None)
+    if service is None or store is None:
+        return JSONResponse({"error": "history news unavailable"}, status_code=503)
+    ticker = _history_symbol(symbol)
+    if not ticker:
+        return JSONResponse({"error": "symbol not supported"}, status_code=400)
+    meta = await asyncio.to_thread(store.meta, ticker)
+    meta["refreshing"] = service.is_refreshing(ticker)
+    return JSONResponse(meta)
 
 
 @app.get("/api/news")

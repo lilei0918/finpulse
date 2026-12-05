@@ -359,3 +359,57 @@ export async function fetchCalendarEvents(): Promise<{ available: boolean; event
     return { available: false, events: [], reason: "日历读取失败" };
   }
 }
+
+export interface HistoryNewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  source: string;
+  lang: string;
+  region: string;
+  published_at: number;
+  fetched_at: number;
+  relevance: string;
+}
+
+export interface HistoryNewsResult {
+  symbol: string;
+  days: number;
+  total: number;
+  en_count: number;
+  zh_count: number;
+  offset: number;
+  limit: number;
+  last_published_at: number | null;
+  last_sync_at: number;
+  coverage_start: number | null;
+  last_error?: string;
+  refreshing?: boolean;
+  status?: string;
+  items: HistoryNewsItem[];
+}
+
+export async function fetchHistoryNews(
+  symbol: string,
+  params: { days: number; limit: number; offset: number; lang: string; q: string; direct: boolean; hideSimilar: boolean },
+): Promise<HistoryNewsResult> {
+  const query = new URLSearchParams({
+    symbol, days: String(params.days), limit: String(params.limit),
+    offset: String(params.offset), lang: params.lang,
+    direct: String(params.direct), hide_similar: String(params.hideSimilar),
+  });
+  if (params.q.trim()) query.set("q", params.q.trim());
+  const r = await fetch(`/api/news/history?${query}`, { cache: "no-store" });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.error || `HTTP ${r.status}`);
+  return data;
+}
+
+export async function refreshHistoryNews(symbol: string): Promise<void> {
+  const r = await fetch("/api/news/history/refresh", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ symbol }),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}
