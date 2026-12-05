@@ -185,8 +185,11 @@ def parse_events(text: str, now: Optional[datetime] = None, days: int = 45) -> l
     events: list[dict[str, Any]] = []
     current: list[str] = []
     inside = False
+    saw_calendar_end = False
     for line in _unfold(text):
         if line == "BEGIN:VEVENT":
+            if inside:
+                raise ValueError("truncated_calendar")
             inside = True
             current = []
             continue
@@ -201,8 +204,16 @@ def parse_events(text: str, now: Optional[datetime] = None, days: int = 45) -> l
             inside = False
             current = []
             continue
+        if line == "END:VCALENDAR":
+            if inside:
+                raise ValueError("truncated_calendar")
+            saw_calendar_end = True
+            continue
         if inside:
             current.append(line)
+    # 文件在事件中途结束或缺少日历结束标记都属于读取不完整，不能当空日历缓存。
+    if inside or not saw_calendar_end:
+        raise ValueError("truncated_calendar")
     dedup: dict[str, dict[str, Any]] = {}
     for event in events:
         dedup[event["id"]] = event
@@ -232,3 +243,13 @@ async def fetch_events(client: httpx.AsyncClient, url: str, days: int = 45,
     events = await asyncio.to_thread(parse_events, text, now, days)
     _CACHE = (url, days, now_ts, events)
     return {"available": True, "cached": False, "events": events, "source": "google-ical"}
+
+
+def error_reason(exc: Exception) -> str:
+    """把内部解析错误映射成可公开展示的原因，不包含 URL/上游响应。"""
+    code = str(exc)
+    return {
+        "invalid_calendar": "日历格式无效",
+        "truncated_calendar": "日历文件不完整，请重试",
+        "calendar_too_large": "日历文件过大",
+    }.get(code, "日历源读取失败，请检查订阅地址或网络")

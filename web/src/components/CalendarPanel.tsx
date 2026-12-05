@@ -150,7 +150,12 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
           )}
 
           {!editing && !configured && <div className="calendar-empty">还没有配置 Google 日历订阅。</div>}
-          {error && <div className="calendar-error">{error}</div>}
+          {error && (
+            <div className="calendar-error" role="alert">
+              <span>{error}</span>
+              <button className="mini" onClick={() => void loadEvents()} disabled={loading}>立即重试</button>
+            </div>
+          )}
           {configured && !editing && loading && events.length === 0 && <div className="calendar-empty">正在读取日历…</div>}
           {configured && !editing && loaded && !loading && events.length === 0 && !error && (
             <div className="calendar-empty">未来 45 天暂无日程</div>

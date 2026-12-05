@@ -734,6 +734,10 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       tabIndex={0}
       aria-label={`${displaySymbol(item)} ${item.label}`}
       onKeyDown={(e) => {
+        // 行内备注按钮/输入框有自己的键盘语义：Enter/空格不能冒泡成整行开图，
+        // 否则备注编辑器打不开，编辑时输入空格也会被行级快捷操作吞掉。
+        const target = e.target as HTMLElement;
+        if (target !== e.currentTarget && target.closest("button, input, textarea, select, a, [contenteditable='true']")) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           selectMode ? onToggleSelect(k) : onOpen(k);

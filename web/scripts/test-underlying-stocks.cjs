@@ -109,6 +109,9 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(calendar, /fetchCalendarEvents/);
   assert.match(calendar, /秘密地址|iCal/);
   assert.match(calendar, /不回显/);
+  assert.match(calendar, /立即重试/);
+  assert.match(calendar, /start_date/);
+  assert.match(app, /target\.closest\("button, input, textarea, select, a, \[contenteditable='true'\]"\)/);
   assert.match(app, /Google 日历/);
   assert.match(app, /CalendarPanel/);
   assert.match(read("web/src/api.ts"), /export async function fetchCalendarConfig/);
