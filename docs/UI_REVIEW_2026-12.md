@@ -1,0 +1,135 @@
+# FINPULSE UI/UX 审查与整改（2026-12）
+
+分支：`design/terminal-ui-v2`
+范围：`web/src` 前端视觉与交互层；未改后端、数据源、WebSocket、指标计算与交易安全逻辑。
+
+## 1. 审查方法
+
+1. 通读 `App.tsx`、`Chart.tsx`、`Header.tsx`、`styles.css`、`theme/*.css` 与主要面板组件。
+2. 用 `web/scripts/test-*.cjs` 静态门禁与 `tsc -b` / `vite build` 验证结构约束。
+3. 用 `pytest -q` 确认后端 489 项测试未受影响。
+4. 尝试用 Electron / Chrome 截图做像素级对比，但当前执行环境的安全策略禁止启动浏览器并拦截 `/dev/shm`、Nix store 动态库读取；因此本轮以源码、构建产物和静态门禁为准，未伪造截图结论。复现命令见 §6。
+
+## 2. 主要问题（按严重度）
+
+### P0 · 设计系统一致性
+
+| 问题 | 证据 | 影响 |
+|---|---|---|
+| 圆角值碎片化 | `2/3/4/5/6/7/8/10/12px` 混用，`--radius` 5px 与 `--radius-md` 6px 并存 | 面板、按钮、标签圆角不统一 |
+| 首屏色板闪烁 | `styles.css :root` 用 Hyperliquid 色板，默认主题却是 tradingview | 脚本执行前出现青绿→蓝色跳变 |
+| 主题重复定义 | `styles.css` 内又写了一份 `[data-theme="light"]`，`--dim` 与 `themes.css` 冲突 | 维护分叉，light 对比度被旧值覆盖风险 |
+| 装饰性渐变/玻璃 | `.app` 线性渐变、`.chart-placeholder` 径向渐变、`.chart-slot.active .quote-head` 渐变、顶栏/命令面板 `backdrop-filter` | 违背“专业终端、低噪声”定位 |
+| 选中态蓝/青混用 | 图卡、周期、watch tab、选中行分别用 `--blue` / `--accent` | 同一语义两种颜色 |
+
+### P1 · 字体与可读性
+
+- 存在 `8px` / `8.5px` / `7px` 字号（`.sn-row time em`、`.sn-lang`、`.heat-basis`、`.quote-list` 窄屏、`.flag-btn`），低于 DESIGN.md 的 9px 下限。
+- 输入类控件多处 `outline: none` 后未补焦点环（`.search`、`.alert-form`、`.setting-row select`、`.calendar-input-row`），键盘可达性不足。
+- 数字列部分使用 `font-variant-numeric`，但未统一 `tnum` / `lnum` 特性。
+
+### P1 · 布局与密度
+
+- `.page` 使用 `8px 10px 10px` + `gap: 7px` 的非标间距。
+- 图卡/侧栏/弹窗圆角 8–10px，与 6px 面板规范不一致。
+- 行情列表 34px 行高与虚拟滚动估算值一致，保留；窄屏字号降到 8.5px 属于“用可读性换密度”，已纠正为 9px。
+
+### P2 · 组件与状态
+
+- 弹层阴影各自写死 `rgba(0,0,0,.28/.35/.45)`，缺少统一 elevation。
+- `.spot-pill` 有 1px 投影，属于无意义阴影。
+- `.id-head` sticky 头用半透明底，滚动时内容轻微透出。
+- `.chart-slot.active`、`.live-news-dot.on/off`、`.watch-tabs button.on` 存在重复定义。
+
+## 3. 已实施整改
+
+### 3.1 Design Token
+
+- `web/src/theme/tokens.css`
+  - 新增 `--space-0/0-5/1-5`，明确 2/6px 密集间距。
+  - 圆角固定为 `2/4/6/8` 四档。
+  - 新增 `--numeric-features`、`--shadow-popover`、`--shadow-modal`。
+- `web/src/styles.css`
+  - `:root` 兜底色板改为 tradingview，消除首屏闪烁。
+  - 删除重复的 `[data-theme="light"]` 块，light 主题唯一来源回到 `themes.css`。
+  - 全部 `border-radius` 迁移到 token；脚本核对后无残留 px 值。
+  - 全部 `font-size` 迁移到 type scale；无 9px 以下字号。
+
+### 3.2 去装饰化
+
+- 删除 `.app` 渐变、`.chart-placeholder` 径向渐变、`.chart-slot.active .quote-head` 渐变。
+- 删除顶栏、命令面板、判断摘要的 `backdrop-filter`。
+- 删除 `.spot-pill` 投影。
+- 弹窗/浮层/Toast/Tooltip 统一使用 `--shadow-modal` / `--shadow-popover`。
+
+### 3.3 选中态统一
+
+- 图卡选中、周期选中、watch tab、slot switch、报价行选中统一使用 `--accent`。
+- `--blue` 只保留给链接与信息型标签（来源、外链、日历事件）。
+- 同步更新 `test-rest-ui.cjs` 中过期的 blue 断言。
+
+### 3.4 字体与焦点
+
+- 8px / 8.5px / 7px 全部提升到 `--text-2xs`（9px）。
+- 输入类控件补 2px `--focus-ring`，偏移 1px：
+  - `.search`、`.alert-form input/select`、`.setting-row select`、`.calendar-input-row input`、`.chart-note-input`、`.interval-select`。
+- `.watch-filter:focus-within` 增加 1px focus ring 外圈。
+- 全局 `:focus-visible` 偏移统一为 1px，避免紧凑行内被裁切。
+
+### 3.5 组件细节
+
+- 品牌标识从实色 accent 底改为 1px accent 边框 + 9% accent 底。
+- 时钟从带边框盒子改为 ghost 按钮（hover 才出现边框与底色），降低顶栏噪声。
+- 控件圆角统一 4px（status hub、icon button、mini、btn、command、search、tabs、seg）。
+- `.id-head` sticky 头改为实色 `--panel`。
+- 删除重复的 `.chart-slot.active`、`.live-news-dot.*` 规则。
+
+### 3.6 规范与门禁
+
+- 新增根目录 `DESIGN.md`：颜色、层级、字体、数字、间距、圆角、组件、响应式、动效、可访问性、文件与门禁。
+- 新增 `web/scripts/test-design-system.cjs`（7 项）：
+  - 禁止渐变与 `backdrop-filter`。
+  - 禁止 9px 以下字号。
+  - 禁止 10px 以上大圆角。
+  - 圆角/数字特性 token 存在。
+  - 焦点环 2px + 1px 偏移。
+  - `:root` 兜底与 tradingview 一致。
+  - 选中态使用 accent。
+
+## 4. 验证结果
+
+| 项目 | 结果 |
+|---|---|
+| `npx tsc -b` | 0 error |
+| `npm run test:static` | **97 passed / 0 failed** |
+| `npm run build` | 成功（CSS 314.50 kB / JS 608.68 kB） |
+| `.venv/bin/python -m pytest -q` | **489 passed** |
+
+新增门禁后，任何重新引入渐变、玻璃拟态、8px 字号或 10px+ 圆角的改动都会在 CI 静态测试阶段失败。
+
+## 5. 未完成与遗留
+
+1. **真实截图对比未完成**：执行环境禁止浏览器启动，无法产出 before/after PNG。复现命令见 §6，需在可启动浏览器的本机会话执行。
+2. **`--accent-rgb` / `--blue-rgb` 等 28 处 `rgba(var(--*-rgb), …)` 未迁移到 `color-mix()`**：功能正常，属渐进式清理。
+3. **`--surface-*` / `--text-primary` 语义别名仍未大规模替换**：约 400+ 处，风险高，留作后续独立提交。
+4. **品牌命名不一致**：顶栏显示 `FINPULSE`，NixOS 桌面入口为 `FinPluse`。本轮未改顶栏文案，建议产品确认统一写法后再一次性替换。
+5. **图表内部配色**由 `lightweight-charts` 与指标 palette 控制，未在 CSS 层强制；已通过 `--chart-*` token 提供入口。
+6. **热力图/研究页/日历**只做了 token 与圆角对齐，未重排信息架构；如需要进一步压缩密度，建议单独评审。
+
+## 6. 截图复现
+
+```bash
+# 后端
+cd /home/lilei/Documents/finpulse
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765
+
+# 前端
+cd web && npm run dev
+
+# 截图（需要 google-chrome 在 PATH）
+cd /home/lilei/Documents/finpulse
+.venv/bin/python -m scripts.bench.a0_frontend --label ui-v2
+# 输出：build/a0/ui-v2-1920x1080.png、build/a0/ui-v2-2560x1600.png
+```
+
+对比基线可用 `git stash` 切回 `d687dd1` 后同命令生成 `ui-baseline-*`。

@@ -44,14 +44,24 @@
   --text-lg: calc(13px * var(--font-scale));
   --text-xl: calc(15px * var(--font-scale));
   --text-2xl: calc(17px * var(--font-scale));
+  --space-0: 0;
+  --space-0-5: 2px;
   --space-1: 4px;
+  --space-1-5: 6px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
+  /* 圆角层级：2 标签 / 4 控件 / 6 面板 / 8 浮层与弹窗。 */
   --radius-xs: 2px;
   --radius-sm: 4px;
   --radius-md: 6px;
+  --radius-lg: 8px;
+  /* 数字排版：统一表格数字与等宽字形，避免价格跳动推挤相邻列。 */
+  --numeric-features: "tnum" 1, "lnum" 1;
+  /* 浮层阴影：只给真正悬浮的层使用，静态面板一律用 1px 边框。 */
+  --shadow-popover: 0 10px 28px color-mix(in srgb, #000 32%, transparent);
+  --shadow-modal: 0 24px 64px color-mix(in srgb, #000 46%, transparent);
   --chart-grid: var(--line);
   --chart-crosshair: var(--muted);
   --chart-up: var(--positive);

@@ -56,7 +56,7 @@ test("报价列表旧 flex 列头规则已清理", () => {
   for (const legacy of ["c-sym", "c-name", "c-brief", "c-price", "c-pct", "c-act", "c-logo", "c-star"]) {
     assert.doesNotMatch(css, new RegExp(`\\.wl-cols \\.${legacy}\\b`), `残留旧列头规则 ${legacy}`);
   }
-  assert.match(css, /\.quote-list \.wl-row\.selected \{[^}]*inset 2px 0 var\(--blue\)/);
+  assert.match(css, /\.quote-list \.wl-row\.selected \{[^}]*inset 2px 0 var\(--accent\)/);
 });
 
 test("资讯来源名可截断且提供完整提示", () => {
