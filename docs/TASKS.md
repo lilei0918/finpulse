@@ -334,3 +334,11 @@
 - [x] 文章保存 `source_url`，媒体名称变为可点击链接，打开发布者网站；无 URL 时用白名单域名兜底。
 - [x] 标题/原文图标打开 Google News 聚合文章页；媒体名打开媒体首页。
 - [x] UI 回归断言 source_url、媒体链接和 item.symbol 自动拉取依赖；后端 488、前端静态 90。
+
+
+## 2026-12-05 资讯标题点击不跳转
+
+- [x] 根因：Electron main.cjs 的外部域名白名单未包含 `news.google.com` 和 29 家媒体域名，`setWindowOpenHandler` 直接 deny。
+- [x] 补充 Google News 与 29 家媒体首页域名；标题、原文图标和媒体名均可打开外部页面。
+- [x] Chromium 真实鼠标点击验证标题会新开 Google News 文章页；媒体名链接打开媒体官网。
+- [x] 静态门禁逐项检查 Electron 外链域名。

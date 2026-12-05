@@ -397,3 +397,10 @@ MSTR 现象确认：70.96 是 12-03 前收/旧日线最后值，12-04 常规收�
 **已实现。** 白名单调整为 15 家英文 + 14 家中文（移除雪球），合计 29 家；历史库无雪球文章。新闻行保存 `source_url`，媒体名可点击打开发布者官网，标题/原文图标打开 Google News 聚合页。切换股票时因 `item.symbol` 加入加载 effect 依赖，点击即时自动请求并进入回补。
 
 实测 AMD 点击触发 `/api/news/history` 请求并显示 274 条；NVDA 30 天约 1649 条（EN 965/中文 684）；媒体链接近 CNBC、Benzinga、Bloomberg 等。后端 488、前端静态 90、heatmap 10、sparkline 5、构建通过。
+
+
+## 2026-12-05 资讯标题跳转修复
+
+**已修复。** 原因是 Electron 的 `EXTERNAL_ALLOWED_DOMAINS` 缺少 `news.google.com` 和新增媒体域名，`setWindowOpenHandler` 把点击全部 `deny`。已加入 Google News 及 29 家媒体域名；Chromium 真实鼠标点击已验证标题新开 Google News 聚合文章页，媒体名链接打开发布者官网。Web 端原本可跳转，Electron 需重启主进程生效。
+
+前端静态 90、构建通过。Windows 实机仍未验证。

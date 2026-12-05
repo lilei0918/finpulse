@@ -139,6 +139,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(read("web/src/api.ts"), /export async function refreshHistoryNews/);
   assert.match(read("web/src/styles.css"), /sn-row/);
   assert.match(read("web/src/Chart.tsx"), /locateToken/);
+  const electron = read("web/electron/main.cjs");
+  for (const domain of ["news.google.com", "reuters.com", "bloomberg.com", "wsj.com", "ft.com", "cnbc.com", "finance.yahoo.com", "marketwatch.com", "barrons.com", "benzinga.com", "seekingalpha.com", "investing.com", "nikkei.com", "theinformation.com", "digitimes.com", "semianalysis.com", "cls.cn", "wallstreetcn.com", "caixin.com", "yicai.com", "stcn.com", "eastmoney.com", "sina.com.cn", "jiemian.com", "nbd.com.cn", "zhitongcaijing.com", "gelonghui.com", "futunn.com", "laoyaoba.com", "chinastarmarket.cn"]) {
+    assert.ok(electron.includes(`"${domain}"`), `Electron 外链白名单缺少 ${domain}`);
+  }
   assert.match(chart, /sectorFor\(primaryOf\(symbol\)/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);
