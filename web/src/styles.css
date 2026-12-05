@@ -669,15 +669,13 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .qh-sub .cs-item em { font-style: normal; color: var(--text-2); font-size: var(--text-2xs); font-weight: 600; }
 .qh-sub .cs-item em.up { color: var(--up-red); }
 .qh-sub .cs-item em.down { color: var(--down-green); }
-/* 盘前/盘后：价格只显示一次。主价格在扩展时段直接切到盘前/盘后价，
-   时段用中性小标记标注（不给它上色，避免和涨跌色打架），常规收盘放 title。 */
+/* 盘前/盘后：参照 TradingView——时段名只是灰色小字前缀，
+   价格与涨跌仍由涨跌色表示，不用琥珀色徽章去抢视线。 */
 .ext-tag { font-style: normal; font-size: var(--text-2xs); line-height: 1; margin-right: 3px; color: var(--dim); vertical-align: 1px; }
-.quote-session {
-  font-style: normal; font-size: var(--text-2xs); line-height: 1;
-  padding: 0 3px; border-radius: var(--radius-xs);
-  background: var(--panel-3); color: var(--text-2);
-  cursor: help;
-}
+.quote-ext { display: inline-flex; align-items: baseline; gap: 3px; font-family: var(--mono); font-size: var(--text-2xs); padding: 0; border: 0; }
+.quote-ext i { font-style: normal; font-family: var(--ui); color: var(--dim); }
+.quote-ext.up { color: var(--up-red); }
+.quote-ext.down { color: var(--down-green); }
 
 .quote-head small { color: var(--muted); }
 .quote-price { color: var(--text); font-size: var(--text-xl); }
@@ -759,7 +757,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 }
 .quote-list .quote-symbol { overflow: hidden; }
 .qh-price .quote-price { min-width: 8ch; text-align: right; white-space: nowrap; }
-.qh-price > span:not(.quote-session) { min-width: 6ch; text-align: right; white-space: nowrap; }
+.qh-price > span:not(.quote-ext) { min-width: 6ch; text-align: right; white-space: nowrap; }
 .qh-actions { flex: none; }
 .qh-sub { overflow: hidden; }
 @container watch-panel (max-width: 370px) {
@@ -777,7 +775,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 }
 @container quote-toolbar (max-width: 340px) {
   .qh-id .chart-sym { max-width: 92px; }
-  .quote-session { display: none; }
+  .quote-ext { display: none; }
   .qh-sub { gap: 0 5px; }
 }
 @media (max-width: 960px) {

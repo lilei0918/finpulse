@@ -57,22 +57,22 @@ test("个股详情卡展示腾讯估值/成交/52周字段", () => {
   assert.match(quote, /"float_mcap"/);
 });
 
-test("盘前/盘后只显示一个价格", () => {
+test("盘前/盘后涨跌幅展示", () => {
   const chart = read("web/src/Chart.tsx");
   const app = read("web/src/App.tsx");
   const css = read("web/src/styles.css");
   const ext = read("web/src/extended.ts");
   for (const source of [chart, app]) assert.match(source, /extendedOf|extendedOfWatch/);
-  // 扩展时段主价格直接切到盘前/盘后价，只保留一个时段标记，不再并排渲染第二个价格。
-  assert.match(chart, /const headPrice = extended \? extended\.price/);
-  assert.match(chart, /className="quote-session"/);
-  assert.match(app, /const shownPrice = extended \? extended\.price/);
-  assert.match(app, /fmtPrice\(shownPrice\)/);
+  assert.match(chart, /className=\{`quote-ext/);
   assert.match(app, /className="ext-tag"/);
-  assert.doesNotMatch(chart, /quote-ext/, "不得再渲染第二份扩展时段价格");
   assert.match(css, /\.ext-tag \{/);
-  assert.match(css, /\.quote-session \{/);
+  assert.match(css, /\.quote-ext \{/);
   assert.match(ext, /session !== "pre"/);
+  // 图头已经显示盘前/盘后价，画布上的价线只保留位置，不再重复写价格文字。
+  const line = chart.match(/createPriceLine\(\{[\s\S]{0,500}?\}\)/g)?.find((block) => /price: extended\.price/.test(block));
+  assert.ok(line, "扩展时段价线应存在");
+  assert.match(line, /axisLabelVisible: false/);
+  assert.doesNotMatch(line, /title: `\$\{extendedLabel/, "价线不得再写盘前/盘后价格标题");
 });
 
 test("全部页：动态正股市场兜底、正股优先排序、删除入口可见", () => {
