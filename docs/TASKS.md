@@ -371,3 +371,12 @@
 - [x] 历史资讯重设计：标题为主、摘要单行、时间/来源次要；最新条目细蓝线；轻分隔线、悬停反馈、区域滚动与窄宽自适应；保留筛选/搜索/媒体链接/K 线定位。
 - [x] 1920×1080、2560×1600、1366×768 实测无横向溢出、控制台 0 错误；默认高度 343px；拖动/重置/刷新持久化验证。
 - [x] 截图：docs/assets/research-before.png、research-after.png、research-after-2560.png。
+
+
+## 2026-12-05 BTC/HYPE 缺 K 线修复
+
+- [x] 根因：本地 SQLite K 线窗口存在内部缺口时，`/api/klines` 仍把本地窗口当作完整历史返回；健康徽标因此显示 partial/missing，图表出现空白段。
+- [x] `_local_bars` 返回前检查窗口内部连续性；有缺口时放弃本地命中，改走归档/WS 上游合并路径。
+- [x] 上游回退路径同样调用本地补齐调度，缺口入 repair 队列并回写 SQLite。
+- [x] BTCUSDT、HYPEUSDT 1m/3m/5m/15m/30m/1h/4h/1d 全部实测 `quality=ok`、`missing_count=0`。
+- [x] 新增内部缺口检测回归；后端测试增至 489。

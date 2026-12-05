@@ -75,3 +75,14 @@ def test_full_window_is_returned_unchanged(monkeypatch):
     out = local_bars(rows, limit=5000)
     assert len(out) == 5000
     assert out[-1][0] == max(rows)
+
+
+def test_internal_gap_detection_blocks_stale_local_window():
+    rows = make_rows(100)
+    keys = sorted(rows)
+    # 挖掉 20 根，模拟本地库未同步的内部缺口。
+    for ts in keys[40:60]:
+        rows.pop(ts)
+    ordered = [rows[ts] for ts in sorted(rows)]
+    assert main_module._has_internal_gap(ordered, "1h") is True
+    assert main_module._has_internal_gap([rows[ts] for ts in sorted(rows) if ts < keys[40]], "1h") is False

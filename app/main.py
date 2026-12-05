@@ -835,6 +835,18 @@ def _aggregate_yearly(bars: list) -> list:
     return out
 
 
+def _has_internal_gap(rows: list, interval: str) -> bool:
+    """本地窗口内是否有真实的内部缺口；尾部未收盘的一根不算缺口。"""
+    if len(rows) < 2:
+        return False
+    step = INTERVAL_MS.get(interval, 60_000)
+    timestamps = sorted(int(row[0]) for row in rows)
+    for prev, current in zip(timestamps, timestamps[1:]):
+        if current - prev > step * 1.5:
+            return True
+    return False
+
+
 async def _local_bars(symbol: str, interval: str, limit: int,
                       market: str = "futures") -> list:
     """从本地库读取最近的 K 线；覆盖不足或数据过旧时返回空列表。
@@ -1031,7 +1043,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     # 尾部由后台增量同步补齐，本地数据过期时自然回落到上游路径。
     if contract_eligible:
         local_rows = await _local_bars(symbol, interval, limit, market="futures")
-        if local_rows:
+        if local_rows and not _has_internal_gap(local_rows, interval):
             # 本地历史立即返回，同时启动专属币安 K 线 WS；后续增量走 WS 广播，
             # 不再等待 20 秒 REST 尾部同步。
             try:
@@ -1056,6 +1068,8 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         # 不启用 OKX swap 自动替代，避免跨交易所口径混用。
         rows, live = await app.state.contract_klines.bars(symbol, interval, limit)
         if rows:
+            # 本地/归档窗口有内部缺口时也入队修复，下一次本地读取即可无洞。
+            await _schedule_local_sync(symbol, interval, rows, market="futures")
             return _kline_response(rows, "binance-contract-stream", "stream" if live else "archive")
         if hit and now - hit[0] < KLINE_STALE_TTL:
             return _kline_response(hit[1], hit[2], "stale")
