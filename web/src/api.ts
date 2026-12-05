@@ -366,6 +366,7 @@ export interface HistoryNewsItem {
   summary: string;
   url: string;
   source: string;
+  source_url?: string;
   lang: string;
   region: string;
   published_at: number;

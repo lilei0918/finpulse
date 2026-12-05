@@ -52,6 +52,43 @@ ZH_SOURCES: tuple[str, ...] = (
 )
 ALLOWED_SOURCES: tuple[str, ...] = EN_SOURCES + ZH_SOURCES
 
+SOURCE_HOMES: dict[str, str] = {
+    "Reuters": "https://www.reuters.com/",
+    "Bloomberg": "https://www.bloomberg.com/",
+    "WSJ": "https://www.wsj.com/",
+    "Financial Times": "https://www.ft.com/",
+    "CNBC": "https://www.cnbc.com/",
+    "Yahoo Finance": "https://finance.yahoo.com/",
+    "MarketWatch": "https://www.marketwatch.com/",
+    "Barron's": "https://www.barrons.com/",
+    "Benzinga": "https://www.benzinga.com/",
+    "Seeking Alpha": "https://seekingalpha.com/",
+    "Investing.com": "https://www.investing.com/",
+    "Nikkei Asia": "https://asia.nikkei.com/",
+    "The Information": "https://www.theinformation.com/",
+    "DigiTimes": "https://www.digitimes.com/",
+    "SemiAnalysis": "https://www.semianalysis.com/",
+    "财联社": "https://www.cls.cn/",
+    "华尔街见闻": "https://wallstreetcn.com/",
+    "财新网": "https://www.caixin.com/",
+    "第一财经": "https://www.yicai.com/",
+    "证券时报": "https://www.stcn.com/",
+    "东方财富": "https://www.eastmoney.com/",
+    "新浪财经": "https://finance.sina.com.cn/",
+    "界面新闻": "https://www.jiemian.com/",
+    "每日经济新闻": "https://www.nbd.com.cn/",
+    "智通财经": "https://www.zhitongcaijing.com/",
+    "格隆汇": "https://www.gelonghui.com/",
+    "富途资讯": "https://news.futunn.com/",
+    "集微网": "https://www.laoyaoba.com/",
+    "科创板日报": "https://www.chinastarmarket.cn/",
+}
+
+
+def source_home(source: str) -> str:
+    return SOURCE_HOMES.get(source, "")
+
+
 def _source_key(value: str) -> str:
     value = (value or "").strip().lower()
     return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", value)
@@ -123,6 +160,7 @@ class HistoryItem:
     relevance: str
     dedupe_key: str
     event_key: str
+    source_url: str = ""
 
 
 def _norm_title(value: str) -> str:
@@ -178,7 +216,9 @@ def parse_rss_with_count(text: str, symbol: str, lang: str, region: str,
             continue
         raw_count += 1
         summary = _strip(node.findtext("description") or "")
+        source_node = node.find("source")
         source_raw = _strip(node.findtext("source") or "")
+        source_url = (source_node.attrib.get("url") if source_node is not None else "") or ""
         source = canonical_source(source_raw)
         if not source:
             continue
@@ -207,6 +247,7 @@ def parse_rss_with_count(text: str, symbol: str, lang: str, region: str,
             relevance="direct",
             dedupe_key=dedupe_key,
             event_key=_event_key(title),
+            source_url=source_url[:500],
         ))
     return items, raw_count
 
@@ -274,7 +315,8 @@ class HistoryNewsStore:
                     fetched_at   INTEGER NOT NULL,
                     relevance    TEXT NOT NULL DEFAULT 'direct',
                     dedupe_key   TEXT NOT NULL DEFAULT '',
-                    event_key    TEXT NOT NULL DEFAULT ''
+                    event_key    TEXT NOT NULL DEFAULT '',
+                    source_url   TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_stock_news_published
                     ON stock_news(published_at DESC, id DESC);
@@ -306,6 +348,10 @@ class HistoryNewsStore:
                 );
                 """
             )
+            cols = [row[1] for row in self.conn.execute("PRAGMA table_info(stock_news)")]
+            if "source_url" not in cols:
+                self.conn.execute(
+                    "ALTER TABLE stock_news ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
             self.conn.commit()
 
     def upsert(self, items: Iterable[HistoryItem]) -> int:
@@ -336,11 +382,12 @@ class HistoryNewsStore:
                     cur = self.conn.execute(
                         """INSERT OR IGNORE INTO stock_news
                            (id, title, summary, url, source, lang, region,
-                            published_at, fetched_at, relevance, dedupe_key, event_key)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            published_at, fetched_at, relevance, dedupe_key, event_key, source_url)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (item.id, item.title, item.summary, item.url, item.source,
                          item.lang, item.region, item.published_at, now,
-                         item.relevance, item.dedupe_key, item.event_key),
+                         item.relevance, item.dedupe_key, item.event_key,
+                         item.source_url or source_home(item.source)),
                     )
                     inserted += max(0, cur.rowcount)
                     self.conn.execute(
@@ -456,6 +503,8 @@ class HistoryNewsStore:
                 params,
             ).fetchone()[0]
         items = [dict(row) for row in rows]
+        for item in items:
+            item["source_url"] = item.get("source_url") or source_home(item.get("source") or "")
         if hide_similar:
             seen: set[str] = set()
             deduped = []

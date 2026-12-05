@@ -1971,7 +1971,8 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .sn-lang { font: 8px var(--mono); text-align: center; border-radius: 2px; padding: 0 2px; }
 .sn-lang.en { color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, transparent); }
 .sn-lang.zh { color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
-.sn-source { min-width: 0; color: var(--dim); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.sn-source { min-width: 0; color: var(--dim); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; text-decoration: none; }
+.sn-source:hover { color: var(--blue); text-decoration: underline; }
 .sn-open { color: var(--dim); display: grid; place-items: center; }
 .sn-open:hover { color: var(--blue); }
 .sn-more { align-self: center; margin: 5px auto; }

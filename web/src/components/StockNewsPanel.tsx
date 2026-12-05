@@ -180,7 +180,11 @@ export function StockNewsPanel({ item, onLocate }: { item: MetaItem; onLocate?: 
                   {row.title}
                 </a>
                 <span className={`sn-lang ${row.lang}`}>{languageLabel(row.lang)}</span>
-                <span className="sn-source" title={row.source}>{row.source || "Google News"}</span>
+                {row.source_url ? (
+                  <a className="sn-source" href={row.source_url} target="_blank" rel="noopener noreferrer" title={`打开 ${row.source} 网站`}>{row.source || "Google News"}</a>
+                ) : (
+                  <span className="sn-source" title={row.source}>{row.source || "Google News"}</span>
+                )}
                 {onLocate && <button className="sn-locate" title="在 K 线中定位发布时间" aria-label="在 K 线中定位发布时间" onClick={() => onLocate(row.published_at * 1000)}><ChartNoAxesCombined size={11} /></button>}
                 <a className="sn-open" href={row.url} target="_blank" rel="noopener noreferrer" aria-label="打开原文"><ExternalLink size={11} /></a>
               </article>
