@@ -2,11 +2,11 @@ import { useCallback, useSyncExternalStore } from "react";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "../klineHealth";
 
 /**
- * K 线数据健康徽标（轻量）。
+ * K 线缺口提示（只在真的缺数据时出现）。
  *
- * 只展示后端 `/api/kline-health` 已经算好的事实，不在前端重新推断完整性：
- * 数据来源、WebSocket 状态、REST 状态、最后更新时间、缺失根数、完整率、待修复任务。
- * 数据不完整时明确标出，避免"看起来正常"的缺口被当成真实行情。
+ * 数据完整时刻意不渲染任何元素：图头第二行已经有来源、时间、涨跌等常用信息，
+ * 「数据完整」属于噪音。缺根数 > 0 或完整率不足时才以琥珀色标出，
+ * 悬停展开来源、限频、完整率等细节。健康总览仍由健康仪表盘负责。
  */
 export function KlineHealthBadge({ symbol, interval, market = "futures" }: {
   symbol: string; interval: string; market?: "futures" | "spot";
@@ -21,28 +21,11 @@ export function KlineHealthBadge({ symbol, interval, market = "futures" }: {
   );
   const entry = useSyncExternalStore(subscribe, getSnapshot);
   const payload = entry.payload;
-  const item = pickIntegrity(payload, symbol, interval);
-  if (!payload) {
-    return (
-      <span className="kline-health" data-kline-health="unknown">
-        数据健康 <em>—</em>
-      </span>
-    );
-  }
-  if (!item) {
-    return (
-      <span className="kline-health" data-kline-health="unknown">
-        数据健康 <em>无数据</em>
-        <span className="kline-health-pop">
-          <b>K 线数据健康</b>
-          <span><i>状态</i><span>尚未建立本地 K 线</span></span>
-        </span>
-      </span>
-    );
-  }
+  const item = payload ? pickIntegrity(payload, symbol, interval) : null;
+  // 无数据 / 完整 / 尚未建立本地库都不提示。
+  if (!payload || !item || item.complete) return null;
   const missing = item.missing_count;
   const complete = item.completeness;
-  const state = item.complete ? "ok" : "partial";
   const rows: Array<[string, string]> = [
     ["数据来源", item?.source === "binance" ? "Binance" : (item?.source || payload.source || "—")],
     ["行情 WS", item?.quotes_ws_connected === false ? "未连接" : "已连接"],
@@ -56,8 +39,8 @@ export function KlineHealthBadge({ symbol, interval, market = "futures" }: {
   if (item?.ws_reconnects) rows.push(["WS 重连", `${item.ws_reconnects} 次`]);
   if (item?.reconnect_backfills) rows.push(["回补次数", `${item.reconnect_backfills} 次`]);
   return (
-    <span className="kline-health" data-kline-health={state}>
-      <em>{missing > 0 ? `缺 ${missing} 根` : "数据完整"}</em>
+    <span className="kline-health" data-kline-health="partial" title="K 线存在缺口，修复队列会自动补齐">
+      <em>{missing > 0 ? `缺 ${missing} 根` : `完整率 ${(complete * 100).toFixed(0)}%`}</em>
       <span className="kline-health-pop">
         <b>K 线数据健康</b>
         {rows.map(([k, v]) => (

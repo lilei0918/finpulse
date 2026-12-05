@@ -3,10 +3,10 @@ import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, t
 import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { fetchExtended, fetchKlines } from "./api";
 import { chartDetailUrl } from "./chartLinks";
-import { buildSessionBoundaries, US_23H_START_MS } from "./sessionBoundaries";
+import { buildSessionBoundaries } from "./sessionBoundaries";
 import { extendedLabel, extendedOf, type ExtendedQuote } from "./extended";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
-import { classificationFor, marketLabel, primaryOf, subOf } from "./classification";
+import { primaryOf, subOf } from "./classification";
 import { classificationSymbol } from "./marketBuckets";
 import { sectorFor } from "./heatSectors";
 import { heatIcon } from "./heatIcons";
@@ -232,57 +232,6 @@ interface StatusIndicators {
   key: string;
   rvol: RVOL;
   atr: ATR;
-}
-
-const MARKET_SESSIONS: Record<string, { tz: string; ranges: [number, number][] }> = {
-  US: { tz: "America/New_York", ranges: [[9 * 60 + 30, 16 * 60]] },
-  HK: { tz: "Asia/Hong_Kong", ranges: [[9 * 60 + 30, 12 * 60], [13 * 60, 16 * 60]] },
-  CN: { tz: "Asia/Shanghai", ranges: [[9 * 60 + 30, 11 * 60 + 30], [13 * 60, 15 * 60]] },
-  KR: { tz: "Asia/Seoul", ranges: [[9 * 60, 15 * 60 + 30]] },
-  TW: { tz: "Asia/Taipei", ranges: [[9 * 60, 13 * 60 + 30]] },
-  JP: { tz: "Asia/Tokyo", ranges: [[9 * 60, 11 * 60 + 30], [12 * 60 + 30, 15 * 60 + 30]] },
-};
-
-/**
- * 每个行情 tick 都会调用 marketInfo()，Intl.DateTimeFormat 构造很贵；
- * 按 timeZone 复用 formatter 实例（格式固定，时区是唯一变量）。
- */
-const SESSION_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
-function sessionFormatter(tz: string): Intl.DateTimeFormat {
-  let formatter = SESSION_FORMATTERS.get(tz);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-GB", {
-      timeZone: tz, weekday: "short", year: "numeric", month: "2-digit",
-      day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-      hourCycle: "h23",
-    });
-    SESSION_FORMATTERS.set(tz, formatter);
-  }
-  return formatter;
-}
-
-function marketInfo(item: MetaItem) {
-  const underlying = classificationFor(item.symbol)?.underlying_market
-    || (item.market === "crypto" ? "CRYPTO" : item.market.toUpperCase());
-  const name = underlying === "CRYPTO" ? "加密" : marketLabel(underlying);
-  const cfg = MARKET_SESSIONS[underlying];
-  if (!cfg) return { name, state: underlying === "CRYPTO" ? "24/7" : "—", open: underlying === "CRYPTO" };
-  const parts = sessionFormatter(cfg.tz).formatToParts(new Date());
-  const get = (type: string) => parts.find((part) => part.type === type)?.value || "";
-  const weekday = get("weekday");
-  const minutes = Number(get("hour")) * 60 + Number(get("minute"));
-  let open: boolean;
-  if (underlying === "US" && Date.now() >= US_23H_START_MS) {
-    // 2026-12-06 21:00 ET 起 23/5：周日 21:00–周五 20:00，仅 20:00–21:00 维护。
-    if (weekday === "Sun") open = minutes >= 21 * 60;
-    else if (weekday === "Sat") open = false;
-    else if (weekday === "Fri") open = minutes < 20 * 60;
-    else open = !(minutes >= 20 * 60 && minutes < 21 * 60);
-  } else {
-    const weekdayOpen = !["Sat", "Sun"].includes(weekday);
-    open = weekdayOpen && cfg.ranges.some(([start, end]) => minutes >= start && minutes < end);
-  }
-  return { name, state: open ? "交易中" : "休市", open };
 }
 
 function nearestCandleTime(candles: { time: number }[], target: number, from: number, to: number): number {
@@ -531,7 +480,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const liveKline = useLiveKline(item.symbol, interval);
   const autoBackfill = (item.source.startsWith("binance") || item.source.startsWith("okx"))
     && BACKFILL_INTERVALS.has(interval);
-  const market = marketInfo(item);
   const sector = useMemo(() => {
     const symbol = classificationSymbol(item.symbol || item.key);
     return sectorFor(primaryOf(symbol), subOf(symbol));
@@ -1232,7 +1180,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                 className={`quote-ext ${extended.change_pct >= 0 ? "up" : "down"}`}
                 title={`${extendedLabel(extended.session)} ${fmtPrice(extended.price)}（相对常规收盘 ${fmtPrice(extended.regular_price ?? null)}）`}
               >
-                {extendedLabel(extended.session)} {fmtPrice(extended.price)} {fmtPct(extended.change_pct)}
+                <i>{extendedLabel(extended.session)}</i>
+                {fmtPrice(extended.price)} {fmtPct(extended.change_pct)}
               </span>
             )}
           </div>
@@ -1257,7 +1206,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           {chartPrefs.countdown && <CloseCountdown lastTime={latest?.time ?? null} interval={interval} />}
           {loading && <RefreshCw size={10} className="spin" aria-label="加载中" />}
           <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
-          <span className={`market-state ${market.open ? "open" : "closed"}`} title="按常规交易时段计算；不含节假日">{market.name} {market.state}</span>
           <span className="chart-sector" style={{ color: sector.color }} title={`所属板块：${sector.name}`}>
             <SectorIcon size={10} /><span>{sector.name}</span>
           </span>

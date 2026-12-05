@@ -1790,7 +1790,7 @@ export default function App() {
     playAlertSound();
     try {
       if ("Notification" in window && Notification.permission === "granted") {
-        new Notification(`FinPulse 提醒 · ${alert.symbol}`, {
+        new Notification(`FINPULSE 提醒 · ${alert.symbol}`, {
           body: alert.kind === "price"
             ? `${alert.dir === "above" ? "≥" : "≤"} ${fmtPrice(alert.threshold)}，现价 ${fmtPrice(value)}`
             : `${alert.windowMin} 分钟${alert.dir === "above" ? "涨幅 ≥" : "跌幅 ≤"} ${alert.threshold}%，当前 ${fmtPct(value)}`,
@@ -2415,8 +2415,8 @@ export default function App() {
                       className="research-bottom"
                       style={{
                         height: `${researchLayout.height}px`,
-                        gridTemplateColumns: `minmax(240px, ${researchLayout.infoRatio}fr) 4px minmax(320px, ${1 - researchLayout.infoRatio}fr)`,
-                      }}
+                        "--info-ratio": researchLayout.infoRatio,
+                      } as React.CSSProperties}
                     >
                       <InstrumentDetails item={chartItems[activeChart]!} />
                       <div className="research-info-resizer" onPointerDown={resizeResearchInfo} title="拖动调整个股信息/资讯宽度" />

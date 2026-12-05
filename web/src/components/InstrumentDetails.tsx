@@ -98,8 +98,11 @@ export function InstrumentDetails({ item }: { item: MetaItem }) {
           <span className="id-sector">{sector.name}</span>
         </div>
         <div className="id-quote">
-          <b className="id-price-value">{fmtPrice(tick?.price)}</b>
-          <span className={changeClass}>{fmtPct(tick?.change_pct)}</span>
+          <div className="id-quote-main">
+            <b className="id-price-value">{fmtPrice(tick?.price)}</b>
+            <span className={changeClass}>{fmtPct(tick?.change_pct)}</span>
+          </div>
+          <small className="id-quote-meta">{quoteSource} · {quoteTime}</small>
         </div>
       </header>
       <div className="id-top">
@@ -113,7 +116,6 @@ export function InstrumentDetails({ item }: { item: MetaItem }) {
           </div>
         )}
         <p className="id-line" title={concepts.join(" · ")}><i>概念</i><span>{concepts.length ? concepts.join(" · ") : "暂无概念标签"}</span></p>
-        <p className="id-price"><i>价格</i><b>{fmtPrice(tick?.price)}</b><span className={changeClass}>{fmtPct(tick?.change_pct)}</span><em>{quoteSource} · {quoteTime}</em></p>
       </div>
       <div className="id-groups">
         {quoteRows.length > 0 && (

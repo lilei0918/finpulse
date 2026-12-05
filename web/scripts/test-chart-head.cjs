@@ -47,9 +47,11 @@ test("报价头与工具条已收紧，为 K 线让出空间", () => {
 });
 
 test("图卡操作只留指标 / 详情外链 / 判读，买卖按钮已移除", () => {
-  for (const token of ["chart-menu-buttons", "judge-btn", "quote-premium", "market-state", "quote-source"]) {
+  for (const token of ["chart-menu-buttons", "judge-btn", "quote-premium", "chart-sector", "quote-source"]) {
     assert.match(chartSource, new RegExp(token), `不应丢失 ${token}`);
   }
+  // 图头不再重复市场时段（「加密 24/7」「美国市场 休市」…）：顶栏市场状态条才是唯一出口。
+  assert.doesNotMatch(chartSource, /market-state/, "图头不得再渲染市场时段胶囊");
   for (const token of ["chart-trade-btns", 'aria-label="买入"', 'aria-label="卖出"', "openTradingDock"]) {
     assert.doesNotMatch(chartSource, new RegExp(token), `买卖入口应从图卡移除：${token}`);
   }
@@ -188,14 +190,13 @@ test("改颜色/可见性只更新 series options，不触发全量 warmup", () 
   assert.equal((layerSource.match(/\.warmup\(/g) || []).length, 1, "warmup 只应有一处入口");
 });
 
-test("palette 缓存 / Intl formatter 复用 / OI 副图跟随周期", () => {
+test("palette 缓存 / 不在渲染路径构造 Intl / OI 副图跟随周期", () => {
   assert.match(chartSource, /let paletteCache: \{ key: string; value: Palette \} \| null = null;/, "palette 需要模块级缓存");
   assert.match(chartSource, /paletteCache = \{ key, value \};/);
   assert.match(chartSource, /root\.dataset\.updown/, "palette 缓存键必须包含涨跌配置");
-  assert.match(chartSource, /const SESSION_FORMATTERS = new Map<string, Intl\.DateTimeFormat>\(\);/, "formatter 需要复用");
-  assert.match(chartSource, /sessionFormatter\(cfg\.tz\)\.formatToParts\(new Date\(\)\)/);
-  assert.equal((chartSource.match(/new Intl\.DateTimeFormat\(/g) || []).length, 1,
-    "Intl.DateTimeFormat 只应在 formatter 缓存里构造一次");
+  // 图头的市场时段胶囊已删除，不应再为它保留昂贵的 formatter 缓存。
+  assert.doesNotMatch(chartSource, /SESSION_FORMATTERS|marketInfo\(/,
+    "市场时段判定已移除，不得留下 formatter 缓存或 marketInfo");
 
   const oi = chartSource.match(/fetch\(`\/api\/derivatives\/oi[\s\S]*?\}, \[hasOiPane, item\.symbol, interval\]\);/);
   assert.ok(oi, "OI 副图 effect 需要 interval 依赖，切周期后要重拉");

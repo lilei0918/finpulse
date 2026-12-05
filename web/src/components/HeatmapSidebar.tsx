@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { useApp } from "../store";
 import { fmtPct } from "../store";
 import { bucketOf, classificationSymbol } from "../marketBuckets";
@@ -9,11 +9,23 @@ import { HEAT_SECTORS, sectorById, sectorFor } from "../heatSectors";
 import { heatIcon } from "../heatIcons";
 import type { Tick } from "../types";
 
-function rowBasis(cell: HeatCell, product: HeatProduct): HeatBasis {
-  if (product === "stock") return cell.stock;
-  if (product === "perp") return cell.perp;
-  if (product === "spot") return cell.spot;
-  return cell.stock.total > 0 ? cell.stock : cell.perp;
+const BASIS_NAME = { stock: "正股", perp: "永续", spot: "现货" } as const;
+/** 窄栏里只用单字前缀，完整名称放 title，保证一行能放下两三个口径。 */
+const BASIS_SHORT = { stock: "正", perp: "永", spot: "现" } as const;
+
+/**
+ * 一行要展示的口径。
+ *
+ * 口径=全部时同时给出正股与永续，和弹出面板的「分产品口径」对齐；
+ * 只选单一产品时只给那一项，省下的宽度留给板块名。
+ */
+function rowBases(cell: HeatCell, product: HeatProduct): Array<["stock" | "perp" | "spot", HeatBasis]> {
+  if (product === "stock") return [["stock", cell.stock]];
+  if (product === "perp") return [["perp", cell.perp]];
+  if (product === "spot") return [["spot", cell.spot]];
+  const list: Array<["stock" | "perp" | "spot", HeatBasis]> = [["stock", cell.stock], ["perp", cell.perp]];
+  if (cell.spot.total > 0) list.push(["spot", cell.spot]);
+  return list;
 }
 
 export function HeatmapSidebar({ watchKeys, onPick, onResetLayout }: {
@@ -111,30 +123,54 @@ export function HeatmapSidebar({ watchKeys, onPick, onResetLayout }: {
         </div>
       </div>
       {!live && <div className="heat-cache heat-sidebar-cache">{feed.connected ? "已重连，等待新快照；显示缓存" : "行情连接断开，显示缓存"}</div>}
+      <div className="heat-side-note">
+        {heatWindow === "5m" ? "5m 同窗涨跌，仅 live 样本计入" : "正股=当日/上一收盘，永续=滚动 24h"}
+      </div>
       <div className="heatmap-list heatmap-sidebar-list">
         {visibleCells.map((cell) => {
           const sector = sectorById(cell.id);
           const Icon = heatIcon(sector.icon);
+          const open = selected === cell.id;
+          const bases = rowBases(cell, heatProduct);
           return (
             <div className="heat-row-wrap" key={cell.id}>
-              <button className={`heat-row ${selected === cell.id ? "on" : ""}`} onClick={() => setSelected(selected === cell.id ? null : cell.id)}>
+              <button
+                className={`heat-row ${open ? "on" : ""}`}
+                aria-expanded={open}
+                title={`${sector.name} · ${heatWindow} 分产品口径`}
+                onClick={() => setSelected(open ? null : cell.id)}
+              >
                 <span className="heat-row-icon" style={{ color: sector.color }}><Icon size={13} /></span>
                 <span className="heat-row-name">{sector.name}</span>
-                <span className="heat-row-change" title={`${rowBasis(cell, heatProduct).median == null ? "—" : fmtPct(rowBasis(cell, heatProduct).median)} · ${rowBasis(cell, heatProduct).valid}/${rowBasis(cell, heatProduct).total}`}>
-                  <b className={rowBasis(cell, heatProduct).median == null ? "flat" : rowBasis(cell, heatProduct).median! >= 0 ? "up" : "down"}>
-                    {rowBasis(cell, heatProduct).median == null ? "—" : fmtPct(rowBasis(cell, heatProduct).median)}
-                  </b>
+                <span className="heat-row-bases">
+                  {bases.map(([kind, basis]) => (
+                    <span
+                      className="heat-mini"
+                      key={kind}
+                      title={`${BASIS_NAME[kind]} ${basis.median == null ? "无有效报价" : fmtPct(basis.median)} · 覆盖 ${basis.valid}/${basis.total}`}
+                    >
+                      <i>{BASIS_SHORT[kind]}</i>
+                      <b className={basis.median == null ? "flat" : basis.median >= 0 ? "up" : "down"}>
+                        {basis.median == null ? "—" : fmtPct(basis.median)}
+                      </b>
+                    </span>
+                  ))}
                 </span>
-                <span className="heat-row-chevron">{selected === cell.id ? "⌄" : "›"}</span>
+                <span className="heat-row-chevron" aria-hidden="true">
+                  {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </span>
               </button>
-              {selected === cell.id && (
+              {open && (
                 <div className="heat-inline-components">
                   {cell.rows.length === 0 && <div className="scanner-empty">暂无标的</div>}
                   {cell.rows.map((row) => (
                     <button className="heat-inline-row" key={row.key} onClick={() => onPick(row.key)}>
                       <span>{row.symbol}<em>{row.label}</em></span>
                       <b className={row.change == null ? "dim" : row.change >= 0 ? "up" : "down"}>{row.change == null ? "—" : fmtPct(row.change)}</b>
-                      <small>{row.valid ? (row.product === "stock" ? "正股" : row.product === "perp" ? "永续" : "现货") : "—"}</small>
+                      <small>
+                        {row.valid ? (row.cached ? "缓存" : BASIS_NAME[row.product]) : "—"}
+                        {row.valid && row.closed ? "·收盘" : ""}
+                      </small>
                     </button>
                   ))}
                 </div>

@@ -516,22 +516,21 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-extreme { position: absolute; right: 70px; transform: translateY(-50%); z-index: 6; pointer-events: none; padding: 0 4px; border-radius: var(--radius-xs); border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--muted); font: var(--text-2xs) var(--mono); line-height: 1.4; }
 .chart-extreme.high { color: var(--text-2); }
 
-/* 股票扩展时段：淡色时段底纹、虚线边界与交易时段标签。 */
+/* 股票扩展时段：只用「淡底纹 + 虚线分隔 + 灰色小字」表达，
+   对齐 TradingView 的做法——扩展时段是背景差异，不是彩色徽章。
+   常规时段边界用实线，扩展时段边界用虚线。 */
 .session-lines { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
-.session-line { position: absolute; top: 14px; bottom: 24px; width: 0; border-left: 1px dashed color-mix(in srgb, var(--line-2) 58%, transparent); opacity: .48; }
-.session-line.open, .session-line.close { border-left-style: solid; opacity: .72; }
-.session-line.pre, .session-line.post, .session-line.night { border-left-color: color-mix(in srgb, var(--line-2) 72%, transparent); opacity: .55; }
 .session-band { position: absolute; top: 0; bottom: 0; pointer-events: none; }
-.session-band.pre { background: color-mix(in srgb, var(--blue) 9%, transparent); }
-.session-band.post { background: color-mix(in srgb, var(--amber) 9%, transparent); }
+.session-band.pre { background: color-mix(in srgb, var(--text) 3.5%, transparent); }
+.session-band.post { background: color-mix(in srgb, var(--text) 5.5%, transparent); }
+.session-line { position: absolute; top: 12px; bottom: 24px; width: 0; border-left: 1px dashed color-mix(in srgb, var(--line-3) 65%, transparent); opacity: .7; }
+.session-line.open, .session-line.close { border-left-style: solid; border-left-color: var(--line-3); opacity: .9; }
 .session-tag {
-  position: absolute; top: 3px; transform: translateX(3px);
-  padding: 1px 4px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: color-mix(in srgb, var(--panel) 92%, transparent);
-  color: var(--muted); font: var(--text-2xs)/1.35 var(--ui); font-style: normal;
-  white-space: nowrap; opacity: .9;
+  position: absolute; bottom: 26px; transform: translateX(4px);
+  padding: 0; border: 0; background: none;
+  color: var(--dim); font: var(--text-2xs)/1.2 var(--ui); font-style: normal;
+  white-space: nowrap; text-shadow: 0 1px 2px var(--bg), 0 0 4px var(--bg);
 }
-.session-tag.pre { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 36%, var(--line)); }
-.session-tag.post { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 36%, var(--line)); }
 
 /* 区间预设：图表底部独立一窄行，避免盖住成交量与时间轴。 */
 .chart-ranges { flex: none; height: 22px; display: flex; align-items: center; gap: 1px; padding: 0 7px; border-top: 1px solid var(--line); background: var(--panel-2); }
@@ -670,23 +669,21 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .qh-sub .cs-item em { font-style: normal; color: var(--text-2); font-size: var(--text-2xs); font-weight: 600; }
 .qh-sub .cs-item em.up { color: var(--up-red); }
 .qh-sub .cs-item em.down { color: var(--down-green); }
-/* 盘前/盘后：扩展时段涨跌幅标签（自选行、卡片、图卡头部共用）。 */
-.ext-tag { font-style: normal; font-size: var(--text-2xs); line-height: 1; padding: 1px 2px; margin-right: 3px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--amber) 14%, transparent); color: var(--amber); vertical-align: 1px; }
-.quote-ext { font-family: var(--ui); font-size: var(--text-2xs); padding: 0 3px; border: 1px solid currentColor; border-radius: var(--radius-xs); opacity: .9; }
+/* 盘前/盘后：参照 TradingView——时段名只是灰色小字前缀，
+   价格与涨跌仍由涨跌色表示，不用琥珀色徽章去抢视线。 */
+.ext-tag { font-style: normal; font-size: var(--text-2xs); line-height: 1; margin-right: 3px; color: var(--dim); vertical-align: 1px; }
+.quote-ext { display: inline-flex; align-items: baseline; gap: 3px; font-family: var(--mono); font-size: var(--text-2xs); padding: 0; border: 0; }
+.quote-ext i { font-style: normal; font-family: var(--ui); color: var(--dim); }
 .quote-ext.up { color: var(--up-red); }
 .quote-ext.down { color: var(--down-green); }
 
 .quote-head small { color: var(--muted); }
 .quote-price { color: var(--text); font-size: var(--text-xl); }
-.quote-source, .market-state, .quote-premium { font-family: var(--ui); font-size: inherit; line-height: 1.2; padding: 0; border: 0; border-radius: 0; background: none; white-space: nowrap; }
+.quote-source, .quote-premium { font-family: var(--ui); font-size: inherit; line-height: 1.2; padding: 0; border: 0; border-radius: 0; background: none; white-space: nowrap; }
 .quote-source { color: var(--blue); opacity: .9; }
 .chart-sector { display: inline-flex; align-items: center; gap: 2px; min-width: 0; font: var(--text-2xs) var(--ui); white-space: nowrap; }
 .chart-sector svg { flex: none; }
 .chart-sector span { overflow: hidden; text-overflow: ellipsis; }
-.market-state { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
-.market-state::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.market-state.open { color: var(--accent); }
-.market-state.closed { color: var(--dim); }
 .quote-premium { color: var(--muted); cursor: help; }
 .quote-premium.up { color: var(--up-red); }
 .quote-premium.down { color: var(--down-green); }
@@ -915,18 +912,15 @@ html[data-motion="off"] .wl-row { transition: none !important; }
 html[data-motion=off] [data-tip]:hover::after,
 html[data-motion=off] [data-tip]:focus-visible::after { animation: none; }
 
-/* ---- K 线数据健康徽标：轻量展示来源/连接/缺失/完整率/待修复 ---- */
+/* ---- K 线缺口提示：只在缺根时渲染，悬停看来源/限频/完整率/待修复 ---- */
 .kline-health {
   position: relative;
   display: inline-flex; align-items: center; gap: 4px;
   padding: 0; border: 0; background: transparent;
-  color: var(--dim); font: inherit; white-space: nowrap;
-  cursor: default;
+  color: var(--amber); font: inherit; white-space: nowrap;
+  cursor: help;
 }
 .kline-health em { font-style: normal; }
-.kline-health[data-kline-health="ok"] { color: var(--dim); }
-.kline-health[data-kline-health="partial"] { color: var(--amber); }
-.kline-health[data-kline-health="unknown"] { opacity: .6; }
 .kline-health-pop {
   display: none;
   position: absolute; z-index: 60; left: 50%; top: calc(100% + 6px);
@@ -1037,10 +1031,14 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .heat-row.on { border-color: var(--accent); background: var(--accent-soft); }
 .heat-row-icon { display: grid; place-items: center; flex: none; }
 .heat-row-name { font-size: var(--text-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.heat-row-change { min-width: 52px; text-align: right; font: 600 var(--text-xs) var(--mono); }
-.heat-row-change b.up { color: var(--up-red); }
-.heat-row-change b.down { color: var(--down-green); }
-.heat-row-change b.flat { color: var(--dim); }
+/* 侧栏一行内并列正股/永续口径：单字灰前缀 + 等宽数字，窄栏也不换行。 */
+.heat-row-bases { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-width: 0; }
+.heat-mini { display: inline-flex; align-items: baseline; gap: 2px; min-width: 0; font: var(--text-2xs) var(--mono); }
+.heat-mini i { font-style: normal; color: var(--dim); }
+.heat-mini b { font-weight: 600; }
+.heat-mini b.up { color: var(--up-red); }
+.heat-mini b.down { color: var(--down-green); }
+.heat-mini b.flat { color: var(--dim); }
 .heat-row-chevron { color: var(--dim); text-align: right; }
 .heatmap-detail-panel {
   min-height: 0; display: flex; flex-direction: column; overflow: hidden;
@@ -1666,6 +1664,7 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .heat-market-filter { flex: 1 0 100%; }
 
 .heat-sidebar-cache { display: block; flex: none; }
+.heat-side-note { flex: none; margin: 0 8px 4px; color: var(--dim); font-size: var(--text-2xs); line-height: 1.4; }
 .heatmap-sidebar-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 6px; }
 .heat-row-wrap { display: flex; flex-direction: column; gap: 2px; }
 .heat-inline-components { display: flex; flex-direction: column; padding: 2px 4px 5px 24px; }
@@ -1700,27 +1699,24 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .id-identity b { font-size: var(--text-md); font-weight: 600; white-space: nowrap; }
 .id-code { color: var(--dim); font: var(--text-2xs) var(--mono); }
 .id-sector { color: var(--accent); font-size: var(--text-2xs); white-space: nowrap; }
-.id-quote { margin-left: auto; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+/* 头部右侧两行：价格/涨跌在上，来源与行情时间在下，
+   下方正文不再重复价格（原先同一屏里价格出现两次）。 */
+.id-quote { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; white-space: nowrap; }
+.id-quote-main { display: flex; align-items: baseline; gap: 6px; }
 .id-price-value { font: 600 var(--text-lg) var(--mono); color: var(--text); }
 .id-quote span { font: 600 var(--text-xs) var(--mono); }
 .id-quote span.up { color: var(--up-red); }
 .id-quote span.down { color: var(--down-green); }
+.id-quote-meta { color: var(--dim); font: var(--text-2xs) var(--mono); }
 .id-top { flex: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .id-line { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 5px; margin: 0; min-width: 0; font-size: var(--text-2xs); color: var(--text-2); }
-.id-line i, .id-price > i { color: var(--muted); font-style: normal; white-space: nowrap; }
+.id-line i { color: var(--muted); font-style: normal; white-space: nowrap; }
 .id-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .id-52w { display: flex; align-items: center; gap: 5px; margin: 1px 0; font-size: var(--text-2xs); }
 .id-52w > span { color: var(--muted); white-space: nowrap; }
 .id-52w-track { position: relative; flex: 1; min-width: 30px; height: 3px; border-radius: var(--radius-xs); background: var(--line); }
 .id-52w-track i { position: absolute; top: -2px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--accent); }
 .id-52w small { color: var(--dim); font: var(--text-2xs) var(--mono); white-space: nowrap; }
-.id-price { display: flex; align-items: baseline; gap: 5px; margin: 1px 0 0; font-size: var(--text-2xs); min-width: 0; }
-.id-price > i { flex: none; }
-.id-price b { color: var(--text); font: 600 var(--text-sm) var(--mono); }
-.id-price span { font: 600 var(--text-2xs) var(--mono); }
-.id-price span.up { color: var(--up-red); }
-.id-price span.down { color: var(--down-green); }
-.id-price em { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font: var(--text-2xs) var(--mono); font-style: normal; }
 .id-groups { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .id-group { min-width: 0; padding-top: 3px; border-top: 1px solid var(--line); }
 .id-group h4 { margin: 0 0 2px; color: var(--dim); font-size: var(--text-2xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
@@ -1772,13 +1768,22 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   background: transparent; margin: 1px 0;
 }
 .research-height-resizer:hover { background: var(--accent); opacity: .55; }
+/* 研究页下半区：个股信息 | 资讯，比例用 --info-ratio 驱动。
+   用 flex-grow 而不是 grid 的 fr，才能在窄屏整段改成上下排列。 */
 .research-bottom {
   flex: 0 0 auto; min-height: 240px; max-height: calc(100% - 240px); min-width: 0;
-  display: grid; gap: 0; overflow: hidden;
+  display: flex; gap: 0; overflow: hidden;
 }
-.research-bottom .instrument-details { flex: 1; min-height: 0; min-width: 0; }
+.research-bottom .instrument-details { flex: var(--info-ratio, .375) 1 0; min-height: 0; min-width: 240px; }
+.research-bottom .stock-news { flex: calc(1 - var(--info-ratio, .375)) 1 0; min-height: 0; min-width: 320px; }
 .research-info-resizer {
-  width: 4px; min-width: 4px; cursor: col-resize; border-radius: var(--radius-xs); background: transparent;
+  flex: 0 0 4px; width: 4px; min-width: 4px; cursor: col-resize; border-radius: var(--radius-xs); background: transparent;
+}
+@media (max-width: 900px) {
+  .research-bottom { flex-direction: column; gap: 4px; }
+  .research-info-resizer { display: none; }
+  .research-bottom .instrument-details,
+  .research-bottom .stock-news { flex: 1 1 0; min-width: 0; }
 }
 .research-info-resizer:hover { background: var(--accent); opacity: .55; }
 .stock-news {
