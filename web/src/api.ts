@@ -263,3 +263,23 @@ export function saveUiGroups(config: unknown) {
     body: JSON.stringify({ config }),
   });
 }
+
+export interface ExtendedQuoteResult {
+  available: boolean;
+  session?: "pre" | "post";
+  price?: number;
+  change_pct?: number;
+  regular_price?: number;
+  ts?: number;
+  reason?: string;
+}
+
+export async function fetchExtended(symbol: string): Promise<ExtendedQuoteResult> {
+  try {
+    const r = await fetch(`/api/extended?symbol=${encodeURIComponent(symbol)}`, { cache: "no-store" });
+    if (!r.ok) return { available: false };
+    return await r.json();
+  } catch {
+    return { available: false };
+  }
+}

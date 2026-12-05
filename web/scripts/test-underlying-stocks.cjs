@@ -95,6 +95,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   const voice = read("web/src/components/NewsVoice.tsx");
   assert.match(chart, /item\.source === "cn_stock" \|\| item\.source === "global_stock"[\s\S]{0,80}?item\.label/);
   assert.match(chart, /chart-sector/);
+  assert.match(chart, /fetchExtended/);
+  assert.match(chart, /session-tag/);
+  assert.match(chart, /createPriceLine/);
+  assert.match(read("web/src/api.ts"), /export async function fetchExtended/);
   assert.match(chart, /sectorFor\(primaryOf\(symbol\)/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);

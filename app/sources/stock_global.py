@@ -454,3 +454,103 @@ class GlobalStockSource(DataSource):
                 self._push()
                 log.warning("[global_stock] 行情失败: %s", exc)
             await asyncio.sleep(3)
+
+
+_YAHOO_EXT_CACHE: dict[str, tuple[float, Optional[dict]]] = {}
+_YAHOO_EXT_TTL = 15.0
+
+
+async def fetch_yahoo_extended(client: httpx.AsyncClient, item) -> Optional[dict]:
+    """用 Yahoo 1m 盘前/盘后 K 线补出扩展时段最新价。
+
+    腾讯/新浪在部分标的（如 MSTR）扩展行情缺失时，Yahoo 的
+    includePrePost 分钟线仍能给出盘后成交；这里只读取真实最后一根
+    K 线，并与同一交易日的常规收盘价计算涨跌幅。
+    """
+    symbol = yahoo_symbol(item)
+    cached_at, cached = _YAHOO_EXT_CACHE.get(symbol, (0.0, None))
+    now = time.time()
+    if cached_at and now - cached_at < _YAHOO_EXT_TTL:
+        return cached
+    try:
+        response = await client.get(
+            f"{YAHOO_CHART}/{symbol}",
+            params={"interval": "1m", "range": "1d", "includePrePost": "true"},
+            headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
+            timeout=12,
+        )
+        response.raise_for_status()
+        chart = ((response.json().get("chart") or {}).get("result") or [None])[0] or {}
+        meta = chart.get("meta") or {}
+        periods = meta.get("currentTradingPeriod") or {}
+        regular = periods.get("regular") or {}
+        regular_start = _num(regular.get("start"))
+        regular_end = _num(regular.get("end"))
+        timestamps = chart.get("timestamp") or []
+        quote = (((chart.get("indicators") or {}).get("quote") or [{}])[0])
+        closes = quote.get("close") or []
+        pairs = [(int(ts), _num(closes[i]) if i < len(closes) else None)
+                 for i, ts in enumerate(timestamps)]
+        pairs = [(ts, price) for ts, price in pairs if price is not None and ts > 0]
+        if not pairs or regular_start is None or regular_end is None:
+            _YAHOO_EXT_CACHE[symbol] = (now, None)
+            return None
+        last_ts, last_price = pairs[-1]
+        if last_ts >= regular_end:
+            session = "post"
+            regular_price = _num(meta.get("regularMarketPrice")) or _num(meta.get("previousClose"))
+        elif last_ts < regular_start:
+            session = "pre"
+            regular_price = _num(meta.get("previousClose"))
+        else:
+            _YAHOO_EXT_CACHE[symbol] = (now, None)
+            return None
+        if regular_price is None or regular_price <= 0 or last_price is None or last_price <= 0:
+            _YAHOO_EXT_CACHE[symbol] = (now, None)
+            return None
+        out = {
+            "session": session,
+            "price": last_price,
+            "change_pct": (last_price / regular_price - 1) * 100,
+            "regular_price": regular_price,
+            "ts": last_ts * 1000,
+        }
+        _YAHOO_EXT_CACHE[symbol] = (now, out)
+        return out
+    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+        log.debug("Yahoo 扩展行情失败 %s: %s", symbol, exc)
+        _YAHOO_EXT_CACHE[symbol] = (now, None)
+        return None
+
+
+def current_daily_row(bars: list, tick: Optional[dict], interval: str) -> list:
+    """日线补上「今天尚未被 Yahoo 聚合」的真实当日常规时段 OHLC。
+
+    Yahoo 日线在盘后通常仍只返回到前一交易日，图表会停在昨收，
+    与实时报价（如 MSTR 64.40 vs 70.96）不一致。这里只使用当前快照里
+    真实的今开/最高/最低/收盘/成交量，不合成任何字段；无字段则不补。
+    """
+    if interval != "1d" or not bars or not tick:
+        return bars
+    try:
+        now_et = datetime.now(ZoneInfo("America/New_York"))
+    except Exception:  # noqa: BLE001
+        return bars
+    if now_et.weekday() >= 5 or (now_et.hour, now_et.minute) < (9, 30):
+        return bars
+    try:
+        last_date = datetime.fromtimestamp(int(bars[-1][0]) / 1000, ZoneInfo("America/New_York")).date()
+    except (TypeError, ValueError, OSError):
+        return bars
+    if last_date >= now_et.date():
+        return bars
+    extra = tick.get("extra") or {}
+    close = _num(tick.get("price"))
+    open_ = _num(extra.get("open"))
+    high = _num(extra.get("high"))
+    low = _num(extra.get("low"))
+    if close is None or close <= 0 or open_ is None or high is None or low is None:
+        return bars
+    volume = _num(extra.get("volume"))
+    start = datetime(now_et.year, now_et.month, now_et.day, 9, 30, tzinfo=ZoneInfo("America/New_York"))
+    return bars + [_stock_row(int(start.timestamp() * 1000), open_, high, low, close, volume)]

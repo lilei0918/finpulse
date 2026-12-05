@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
+import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type IPriceLine, type ISeriesApi, type Time } from "lightweight-charts";
 import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
-import { fetchKlines } from "./api";
+import { fetchExtended, fetchKlines } from "./api";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries, US_23H_START_MS } from "./sessionBoundaries";
-import { extendedLabel, extendedOf } from "./extended";
+import { extendedLabel, extendedOf, type ExtendedQuote } from "./extended";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
 import { classificationFor, marketLabel, primaryOf, subOf } from "./classification";
 import { classificationSymbol } from "./marketBuckets";
@@ -24,6 +24,8 @@ import { IndicatorPicker } from "./components/IndicatorPicker";
 import { KlineHealthBadge } from "./components/KlineHealthBadge";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
 import { useChartPrefs } from "./chartPrefs";
+
+const SESSION_TAG: Record<string, string> = { pre: "盘前", open: "盘中", close: "收盘", post: "盘后", night: "夜盘" };
 
 export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"] as const;
 /** 每张图内的快捷周期条（与顶部工具栏的 16 个周期独立）。 */
@@ -491,12 +493,36 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const chartPrefs = useChartPrefs();
   const [extremes, setExtremes] = useState<{ high: number; low: number; highY: number | null; lowY: number | null } | null>(null);
   const [sessionLines, setSessionLines] = useState<{ x: number; kind: string }[]>([]);
+  const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
+  const extendedLineRef = useRef<IPriceLine | null>(null);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
   const connected = useApp(s => s.connected);
   const tick = useApp((s) => s.ticks[item.key]);
   const paperPositions = useApp((s) => s.paperPositions);
   const paperAccount = useApp((s) => s.paperAccount);
+
+  useEffect(() => {
+    setServerExtended(null);
+    if (item.source !== "global_stock" || item.market !== "us") return;
+    let alive = true;
+    const load = () => {
+      fetchExtended(item.symbol).then((data) => {
+        if (!alive) return;
+        if (data.available && data.session && typeof data.price === "number" && typeof data.change_pct === "number") {
+          setServerExtended({
+            session: data.session, price: data.price, change_pct: data.change_pct,
+            regular_price: data.regular_price, ts: data.ts,
+          });
+        } else {
+          setServerExtended(null);
+        }
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [item.symbol, item.source, item.market]);
 
   const quality = useTickQuality(item.key);
   const liveKline = useLiveKline(item.symbol, interval);
@@ -512,7 +538,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   // 健康徽标只对币安加密 K 线有意义：股票/港股是 Yahoo 交易日数据，
   // TradFi 合约也有休市缺口，按币安连续 24/7 口径会误报「缺 N 根」。
   const showKlineHealth = item.source === "binance_futures" || item.source === "binance_spot";
-  const extended = extendedOf(tick);
+  const extended = serverExtended || extendedOf(tick);
   const quoteTime = quality?.ts_exchange ?? quality?.ts_recv ?? tick?.ts_exchange ?? tick?.ts_recv;
   const quoteStatus = !connected || quality?.data_status === "source_offline" ? "离线" : quality?.data_status === "delayed" ? `延迟 ${Math.round((quality.age_ms ?? 0) / 1000)} 秒` : quality?.data_status === "closed" ? "休市" : "";
 
@@ -1079,6 +1105,33 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAllToken, latest?.time, interval, item.key, showAll]);
 
+  useEffect(() => {
+    const series = candleRef.current;
+    if (!series) return;
+    if (extendedLineRef.current) {
+      series.removePriceLine(extendedLineRef.current);
+      extendedLineRef.current = null;
+    }
+    if (!extended) return;
+    const p = palette(useApp.getState().theme);
+    extendedLineRef.current = series.createPriceLine({
+      price: extended.price,
+      color: extended.change_pct >= 0 ? p.up : p.down,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: `${extendedLabel(extended.session)} ${fmtPrice(extended.price)}`,
+    });
+    return () => {
+      if (extendedLineRef.current && series) {
+        series.removePriceLine(extendedLineRef.current);
+        extendedLineRef.current = null;
+      }
+    };
+    // latest?.time 确保图表实例完成首轮 setData 后再画扩展时段价线。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latest?.time, extended?.price, extended?.session, extended?.change_pct, item.key, theme, updown]);
+
   // 备注框宽度随文字伸缩；过长时逐步缩小字号，避免把图头撑开。
   const noteSize = Math.max(8, 12 - Math.max(0, (note?.length ?? 0) - 10) * 0.15);
 
@@ -1155,7 +1208,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                 className={`quote-ext ${extended.change_pct >= 0 ? "up" : "down"}`}
                 title={`${extendedLabel(extended.session)} ${fmtPrice(extended.price)}（相对常规收盘 ${fmtPrice(extended.regular_price ?? null)}）`}
               >
-                {extendedLabel(extended.session)} {fmtPct(extended.change_pct)}
+                {extendedLabel(extended.session)} {fmtPrice(extended.price)} {fmtPct(extended.change_pct)}
               </span>
             )}
           </div>
@@ -1334,9 +1387,18 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         <div className="chart-host" ref={host} style={height ? { height } : undefined} />
         {sessionLines.length > 0 && (
           <div className="session-lines" aria-hidden="true">
-            {sessionLines.map((line, index) => (
-              <span key={`${line.x}-${line.kind}-${index}`} className={`session-line ${line.kind}`} style={{ left: line.x }} />
-            ))}
+            {sessionLines.map((line, index) => {
+              const next = sessionLines[index + 1];
+              const bandKind = line.kind === "pre" && next?.kind === "open" ? "pre"
+                : line.kind === "close" && next?.kind === "post" ? "post" : null;
+              return (
+                <span key={`${line.x}-${line.kind}-${index}`}>
+                  {bandKind && next && <i className={`session-band ${bandKind}`} style={{ left: line.x, width: Math.max(0, next.x - line.x) }} />}
+                  <b className={`session-line ${line.kind}`} style={{ left: line.x }} />
+                  <em className={`session-tag ${line.kind}`} style={{ left: line.x }}>{SESSION_TAG[line.kind] || ""}</em>
+                </span>
+              );
+            })}
           </div>
         )}
         {chartPrefs.legend && legendItems.length > 0 && (

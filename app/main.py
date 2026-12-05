@@ -63,7 +63,9 @@ from .sources.okx_market import OkxMarketSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.stock_global import (
     GlobalStockSource,
+    current_daily_row,
     fetch_klines_with_source as fetch_global_klines_with_source,
+    fetch_yahoo_extended,
 )
 from .sources.binance_spot import BinanceSpotSource
 from .store import SnapshotStore
@@ -932,6 +934,19 @@ async def _schedule_local_sync(symbol: str, interval: str, rows: list,
     pending[key] = task
 
 
+@app.get("/api/extended")
+async def api_extended(symbol: str):
+    """美股盘前/盘后扩展行情（Yahoo 1m 兜底），只读真实成交。"""
+    store: SnapshotStore = app.state.store
+    item = next((it for it in store.config.items.values() if it.symbol == symbol), None)
+    if item is None or item.source != "global_stock" or item.market != "us":
+        return JSONResponse({"available": False, "reason": "not_us_stock"})
+    quote = await fetch_yahoo_extended(app.state.http, item)
+    if not quote:
+        return JSONResponse({"available": False, "reason": "no_extended"})
+    return JSONResponse({"available": True, **quote})
+
+
 @app.get("/api/klines")
 async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot: bool = False):
     """Binance USDⓈ-M K 线，带缓存、限频友好提示和备用源。
@@ -971,6 +986,11 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         bars, src = await fetch_global_klines_with_source(
             app.state.http, item, interval, limit)
         if bars:
+            # Yahoo 日线在盘后常缺当天 bar；用真实快照字段补当日常规时段。
+            if item.market == "us":
+                snapshot = store.snapshot()
+                tick = (snapshot.get("ticks") or {}).get(item.key)
+                bars = current_daily_row(bars, tick, interval)
             cache.put(key, (now, bars, src))
             return _kline_response(bars, src, "tencent" if src == "global-tencent" else "yahoo")
         return JSONResponse({"error": "美股/港股 K 线暂不可用"}, status_code=503)
