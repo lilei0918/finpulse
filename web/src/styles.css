@@ -945,7 +945,7 @@ html[data-motion="off"] .wl-row { transition: none !important; }
   height: 100%; min-height: 120px; padding: 20px; text-align: center;
   background: var(--panel); color: var(--text);
 }
-.error-boundary b { font-size: var(--text-lg); color: var(--amber); }
+.error-boundary b { font-size: var(--text-lg); color: var(--status-error); }
 .error-boundary .error-detail { font: var(--text-xs) var(--mono); color: var(--muted); max-width: 60ch; overflow-wrap: anywhere; }
 .error-boundary .error-hint { font-size: var(--text-sm); color: var(--dim); max-width: 48ch; line-height: 1.6; }
 .error-boundary .error-actions { display: flex; gap: 8px; margin-top: 4px; }

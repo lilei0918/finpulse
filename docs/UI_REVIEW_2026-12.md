@@ -110,7 +110,7 @@
 ## 5. 未完成与遗留
 
 1. **真实截图对比未完成**：执行环境禁止浏览器启动，无法产出 before/after PNG。复现命令见 §6，需在可启动浏览器的本机会话执行。
-2. **`--accent-rgb` / `--blue-rgb` 等 28 处 `rgba(var(--*-rgb), …)` 未迁移到 `color-mix()`**：功能正常，属渐进式清理。
+2. **`--accent-rgb` / `--blue-rgb` 等 31 处 `rgba(var(--*-rgb), …)` 未迁移到 `color-mix()`**：功能正常，属渐进式清理。
 3. **`--surface-*` / `--text-primary` 语义别名仍未大规模替换**：约 400+ 处，风险高，留作后续独立提交。
 4. **品牌命名不一致**：顶栏显示 `FINPULSE`，NixOS 桌面入口为 `FinPluse`。本轮未改顶栏文案，建议产品确认统一写法后再一次性替换。
 5. **图表内部配色**由 `lightweight-charts` 与指标 palette 控制，未在 CSS 层强制；已通过 `--chart-*` token 提供入口。
