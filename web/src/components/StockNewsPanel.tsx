@@ -31,6 +31,14 @@ function languageLabel(lang: string): string {
   return lang === "zh" ? "中文" : "EN";
 }
 
+function summaryText(row: HistoryNewsItem): string {
+  const raw = String(row.summary || "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+  const titlePrefix = row.title.replace(/\s+/g, " ").trim().slice(0, 18).toLowerCase();
+  if (titlePrefix && raw.toLowerCase().startsWith(titlePrefix)) return "";
+  return raw.slice(0, 260);
+}
+
 /** 个股研究页右下方：Google News 历史资讯。 */
 export function StockNewsPanel({ item, onLocate }: { item: MetaItem; onLocate?: (publishedAt: number) => void }) {
   const [days, setDays] = useState(30);
@@ -173,20 +181,23 @@ export function StockNewsPanel({ item, onLocate }: { item: MetaItem; onLocate?: 
           <div className="sn-day" key={group.day}>
             <div className="sn-day-head">{dayLabel(group.day)}</div>
             {group.rows.map((row) => (
-              <article className="sn-row" key={row.id}>
+              <article className={`sn-row ${row.id === items[0]?.id ? "latest" : ""}`} key={row.id}>
                 <time title={new Date(row.published_at * 1000).toLocaleString("zh-CN", { hour12: false })}>
                   {clock(row.published_at).split(" ")[1]}<em>{relative(row.published_at)}</em>
                 </time>
-                <a
-                  className="sn-link"
-                  href={row.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={row.title}
-                  onClick={(event) => { event.preventDefault(); openExternal(row.url); }}
-                >
-                  {row.title}
-                </a>
+                <div className="sn-main">
+                  <a
+                    className="sn-link"
+                    href={row.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={row.title}
+                    onClick={(event) => { event.preventDefault(); openExternal(row.url); }}
+                  >
+                    {row.title}
+                  </a>
+                  {summaryText(row) && <p className="sn-summary">{summaryText(row)}</p>}
+                </div>
                 <span className={`sn-lang ${row.lang}`}>{languageLabel(row.lang)}</span>
                 {row.source_url ? (
                   <a

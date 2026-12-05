@@ -20,6 +20,15 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
 import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
 import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
+const RESEARCH_LAYOUT_KEY = "finpulse_research_layout_v1";
+const DEFAULT_RESEARCH_LAYOUT = { infoRatio: 3 / 8, height: 343 };
+function readResearchLayout(): { infoRatio: number; height: number } {
+  const raw = readJson<Record<string, unknown>>(RESEARCH_LAYOUT_KEY, {});
+  const infoRatio = Math.max(0.24, Math.min(0.64, Number(raw.infoRatio) || DEFAULT_RESEARCH_LAYOUT.infoRatio));
+  const height = Math.max(240, Math.min(620, Number(raw.height) || DEFAULT_RESEARCH_LAYOUT.height));
+  return { infoRatio, height };
+}
+
 const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
 const HeatmapSidebar = lazy(() => import("./components/HeatmapSidebar").then((m) => ({ default: m.HeatmapSidebar })));
 const CalendarPanel = lazy(() => import("./components/CalendarPanel").then((m) => ({ default: m.CalendarPanel })));
@@ -1539,6 +1548,7 @@ export default function App() {
   const [dockHeight, setDockHeight] = useState(initialWorkspace.dockHeight);
   const [heatWidth, setHeatWidth] = useState(initialWorkspace.heatWidth);
   const [heatShowAllToken, setHeatShowAllToken] = useState(0);
+  const [researchLayout, setResearchLayout] = useState(readResearchLayout);
   const [newsLocate, setNewsLocate] = useState<{ ts: number; token: number } | null>(null);
   const [query, setQuery] = useState("");
   /** 市场胶囊的过滤焦点；`solo` 为 true 时持久化（Alt+点击）。 */
@@ -2183,6 +2193,61 @@ export default function App() {
     pushRecentKey(key);
   }, [selectKey]);
 
+  const persistResearchLayout = (next: { infoRatio: number; height: number }) => {
+    setResearchLayout(next);
+    writeJson(RESEARCH_LAYOUT_KEY, next);
+  };
+  const resizeResearchHeight = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = researchLayout.height;
+    const parent = event.currentTarget.parentElement as HTMLElement | null;
+    const maxHeight = Math.max(260, (parent?.clientHeight || 800) - 260);
+    const move = (e: PointerEvent) => {
+      const next = Math.max(240, Math.min(maxHeight, startHeight - (e.clientY - startY)));
+      setResearchLayout((prev) => ({ ...prev, height: next }));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setResearchLayout((prev) => {
+        writeJson(RESEARCH_LAYOUT_KEY, prev);
+        return prev;
+      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, { once: true });
+  };
+  const resizeResearchInfo = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const parent = event.currentTarget.parentElement as HTMLElement | null;
+    if (!parent) return;
+    const rect = parent.getBoundingClientRect();
+    const minInfo = 240;
+    const minNews = 320;
+    const move = (e: PointerEvent) => {
+      const infoPx = Math.max(minInfo, Math.min(rect.width - minNews - 4, e.clientX - rect.left));
+      setResearchLayout((prev) => ({
+        ...prev,
+        infoRatio: Math.max(0.12, Math.min(0.86, infoPx / Math.max(1, rect.width))),
+      }));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setResearchLayout((prev) => {
+        writeJson(RESEARCH_LAYOUT_KEY, prev);
+        return prev;
+      });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, { once: true });
+  };
+  const resetResearchLayout = useCallback(() => {
+    persistResearchLayout(DEFAULT_RESEARCH_LAYOUT);
+    setHeatWidth(initialWorkspace.heatWidth);
+  }, [initialWorkspace.heatWidth]);
+
   const openHeatInstrument = useCallback((key: string) => {
     openCard(key);
     setSlotPeriods((prev) => prev.map((value, index) => index === activeChart ? "1d" : value));
@@ -2319,9 +2384,9 @@ export default function App() {
           {mode === "heatmap" ? (
             <div className="heatmap-workspace" style={{ "--heat-width": `${heatWidth}px` } as React.CSSProperties}>
               <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>
-                <HeatmapSidebar watchKeys={watchKeys} onPick={openHeatInstrument} />
+                <HeatmapSidebar watchKeys={watchKeys} onPick={openHeatInstrument} onResetLayout={resetResearchLayout} />
               </Suspense>
-              <div className="heatmap-side-resizer" onPointerDown={resizeHeat} title="拖动调整板块栏宽度" />
+              <div className="heatmap-side-resizer" onPointerDown={resizeHeat} title="拖动调整板块栏 / K 线宽度" />
               <div className="heatmap-workspace-chart">
                 {chartItems[activeChart] ? (
                   <ErrorBoundary scope={chartItems[activeChart]!.symbol} compact>
@@ -2344,13 +2409,23 @@ export default function App() {
                   </ErrorBoundary>
                 ) : <div className="chart-placeholder"><EmptyState icon={<ChartNoAxesCombined size={25} />} title="从左侧板块选择个股" /></div>}
                 {chartItems[activeChart] && (
-                  <div className="research-bottom">
-                    <InstrumentDetails item={chartItems[activeChart]!} />
-                    <StockNewsPanel
-                      item={chartItems[activeChart]!}
-                      onLocate={(ts) => setNewsLocate({ ts, token: Date.now() })}
-                    />
-                  </div>
+                  <>
+                    <div className="research-height-resizer" onPointerDown={resizeResearchHeight} title="拖动调整 K 线与研究面板高度" />
+                    <div
+                      className="research-bottom"
+                      style={{
+                        height: `${researchLayout.height}px`,
+                        gridTemplateColumns: `minmax(240px, ${researchLayout.infoRatio}fr) 4px minmax(320px, ${1 - researchLayout.infoRatio}fr)`,
+                      }}
+                    >
+                      <InstrumentDetails item={chartItems[activeChart]!} />
+                      <div className="research-info-resizer" onPointerDown={resizeResearchInfo} title="拖动调整个股信息/资讯宽度" />
+                      <StockNewsPanel
+                        item={chartItems[activeChart]!}
+                        onLocate={(ts) => setNewsLocate({ ts, token: Date.now() })}
+                      />
+                    </div>
+                  </>
                 )}
               </div>
             </div>

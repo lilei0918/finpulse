@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import { useApp } from "../store";
 import { fmtPct } from "../store";
 import { bucketOf, classificationSymbol } from "../marketBuckets";
@@ -15,7 +16,9 @@ function rowBasis(cell: HeatCell, product: HeatProduct): HeatBasis {
   return cell.stock.total > 0 ? cell.stock : cell.perp;
 }
 
-export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onPick: (key: string) => void }) {
+export function HeatmapSidebar({ watchKeys, onPick, onResetLayout }: {
+  watchKeys: string[]; onPick: (key: string) => void; onResetLayout?: () => void;
+}) {
   const meta = useApp((s) => s.meta);
   const [heatMarket, setHeatMarket] = useState<HeatMarket>("us");
   const [heatProduct, setHeatProduct] = useState<HeatProduct>("all");
@@ -84,6 +87,11 @@ export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onP
       <div className="heatmap-sidebar-head">
         <b>板块热力图</b>
         <span>{watchKeys.length} 个观察标的</span>
+        {onResetLayout && (
+          <button className="icon-btn" aria-label="恢复默认研究布局" title="恢复默认研究布局" onClick={onResetLayout}>
+            <RotateCcw size={12} />
+          </button>
+        )}
       </div>
       <div className="scanner-tools heatmap-sidebar-tools">
         <div className="seg heat-market-filter" role="group" aria-label="市场筛选">
