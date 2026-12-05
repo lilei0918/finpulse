@@ -44,6 +44,7 @@ def test_parse_events_utc_all_day_and_cancelled():
     assert "第一行\n第二行" in events[0]["description"]
     assert events[0]["start"] == int(datetime(2026, 12, 7, 1, tzinfo=timezone.utc).timestamp() * 1000)
     assert events[1]["all_day"] is True
+    assert events[1]["start_date"] == "2026-12-08"
     assert events[1]["start"] == int(datetime(2026, 12, 8, tzinfo=timezone.utc).timestamp() * 1000)
 
 
@@ -74,18 +75,67 @@ class _Response:
     def raise_for_status(self):
         return None
 
+    async def aiter_bytes(self):
+        yield self.content
+
+
+class _Stream:
+    def __init__(self, response):
+        self.response = response
+
+    async def __aenter__(self):
+        return self.response
+
+    async def __aexit__(self, *args):
+        return None
+
 
 class _Client:
-    async def get(self, *args, **kwargs):
-        return _Response(ICS.encode())
+    def __init__(self, payload: bytes = ICS.encode()):
+        self.payload = payload
+        self.requests = 0
+
+    def stream(self, *args, **kwargs):
+        self.requests += 1
+        return _Stream(_Response(self.payload))
+
+
+FIXED_NOW = datetime(2026, 12, 5, tzinfo=timezone.utc)
 
 
 @pytest.mark.asyncio
-async def test_fetch_events_cache(monkeypatch):
-    calendar_feed._CACHE = ("", 0.0, [])
+async def test_fetch_events_cache_is_window_specific_and_fixed_clock():
+    calendar_feed._CACHE = ("", 0, 0.0, [])
     url = "https://calendar.google.com/x.ics"
-    first = await calendar_feed.fetch_events(_Client(), url, days=30)
+    client = _Client()
+    first = await calendar_feed.fetch_events(client, url, days=30, now=FIXED_NOW)
     assert first["available"] is True and first["cached"] is False
-    second = await calendar_feed.fetch_events(_Client(), url, days=30)
-    assert second["cached"] is True
-    assert [event["id"] for event in second["events"]] == ["one@example", "all-day@example"]
+    second = await calendar_feed.fetch_events(client, url, days=30, now=FIXED_NOW)
+    assert second["cached"] is True and client.requests == 1
+    # 1 天与 45 天窗口不能复用同一缓存数组。
+    await calendar_feed.fetch_events(client, url, days=1, now=FIXED_NOW)
+    await calendar_feed.fetch_events(client, url, days=45, now=FIXED_NOW)
+    assert client.requests == 3
+
+
+def test_load_config_never_echoes_secret_url(tmp_path, monkeypatch):
+    monkeypatch.setattr(calendar_feed, "calendar_path", lambda: tmp_path / "calendar.json")
+    secret = "https://calendar.google.com/calendar/ical/private-secret/basic.ics"
+    calendar_feed.save_config({"ical_url": secret})
+    public = calendar_feed.load_config()
+    assert public == {"configured": True}
+    assert "ical_url" not in public
+    assert calendar_feed.load_url() == secret
+
+
+def test_parse_invalid_calendar_raises():
+    with pytest.raises(ValueError, match="invalid_calendar"):
+        calendar_feed.parse_events("<html>not a calendar</html>", now=FIXED_NOW)
+
+
+@pytest.mark.asyncio
+async def test_fetch_events_rejects_oversized_stream(monkeypatch):
+    calendar_feed._CACHE = ("", 0, 0.0, [])
+    monkeypatch.setattr(calendar_feed, "MAX_ICS_BYTES", 16)
+    with pytest.raises(ValueError, match="calendar_too_large"):
+        await calendar_feed.fetch_events(_Client(ICS.encode() * 10), "https://calendar.google.com/x.ics", now=FIXED_NOW)

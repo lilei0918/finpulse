@@ -1877,13 +1877,16 @@ async def api_calendar_config_put(payload: dict):
 
 @app.get("/api/calendar/events")
 async def api_calendar_events(days: int = 45):
-    config = await asyncio.to_thread(calendar_feed.load_config)
-    if not config.get("configured"):
+    url = await asyncio.to_thread(calendar_feed.load_url)
+    if not url:
         return JSONResponse({"available": False, "reason": "not_configured", "events": []})
     try:
-        result = await calendar_feed.fetch_events(app.state.http, config["ical_url"], days)
-    except (httpx.HTTPError, OSError, ValueError) as exc:
-        return JSONResponse({"available": False, "reason": str(exc), "events": []}, status_code=502)
+        result = await calendar_feed.fetch_events(app.state.http, url, days)
+    except ValueError as exc:
+        reason = "日历格式无效" if str(exc) == "invalid_calendar" else "日历文件过大"
+        return JSONResponse({"available": False, "reason": reason, "events": []}, status_code=502)
+    except (httpx.HTTPError, OSError):
+        return JSONResponse({"available": False, "reason": "日历源读取失败，请检查订阅地址或网络", "events": []}, status_code=502)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

@@ -775,16 +775,16 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
             if (e.key === "Escape") setEditing(false);
             if (e.key === "Enter") e.currentTarget.blur();
           }} /> :
-          <button className="quote-note" data-tip={brief || "编辑备注"} onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}>{note || item.label}</button>}
+          <button className="quote-note" data-tip={brief || "编辑备注"} aria-label="编辑备注" onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}><Pencil size={10} className="quote-note-pencil" /><span>{note || item.label}</span></button>}
       </div>
       <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}
         {(!connected || dataStatus === "source_offline" || dataStatus === "delayed") && <small className="quote-warning">
           {!connected || dataStatus === "source_offline" ? "离线" : `延迟 ${tick?.stale_secs ?? Math.round((tick?.age_ms ?? 0) / 1000)} 秒`}
         </small>}
       </span>
-      <span className={`wl-pct ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
+      <span className={`wl-pct wl-pct-5m ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
       <span
-        className={`wl-pct ${shownPct != null && shownPct >= 0 ? "up" : shownPct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
+        className={`wl-pct wl-pct-24h ${shownPct != null && shownPct >= 0 ? "up" : shownPct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
         title={extended ? `常规收盘 ${fmtPct(pct)}；${extendedLabel(extended.session)} ${fmtPct(extended.change_pct)}` : undefined}
       >
         {extended && <i className="ext-tag">{extendedLabel(extended.session)}</i>}

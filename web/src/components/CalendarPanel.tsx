@@ -12,12 +12,15 @@ function timeLabel(event: CalendarEvent): string {
 }
 
 function dateKey(event: CalendarEvent): string {
+  if (event.all_day && event.start_date) {
+    const date = new Date(`${event.start_date}T12:00:00`);
+    return date.toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" });
+  }
   return new Date(event.start).toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" });
 }
 
 export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [configured, setConfigured] = useState(false);
-  const [url, setUrl] = useState("");
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -49,8 +52,8 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
     fetchCalendarConfig().then((config) => {
       if (!alive) return;
       setConfigured(Boolean(config.configured));
-      setUrl(config.ical_url || "");
-      setDraft(config.ical_url || "");
+      // 秘密 iCal 地址不回显；设置时只允许粘贴新地址替换。
+      setDraft("");
       setEditing(!config.configured);
       if (config.configured) void loadEvents();
     });
@@ -60,6 +63,10 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
   if (!open) return null;
 
   const save = async () => {
+    if (!draft.trim()) {
+      setError("请粘贴新的 Google 日历 iCal 地址");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -69,10 +76,26 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
         return;
       }
       setConfigured(Boolean(config.configured));
-      setUrl(config.ical_url || "");
-      setDraft(config.ical_url || "");
+      setDraft("");
       setEditing(!config.configured);
       await loadEvents();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const clear = async () => {
+    if (!window.confirm("解除 Google 日历订阅？现有地址会从本机删除。")) return;
+    setSaving(true);
+    setError("");
+    try {
+      const config = await saveCalendarConfig("");
+      if (!config.ok) { setError(config.error || "解除失败"); return; }
+      setConfigured(false);
+      setEditing(true);
+      setDraft("");
+      setEvents([]);
+      setLoaded(true);
     } finally {
       setSaving(false);
     }
@@ -102,6 +125,7 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
             <button className="mini" onClick={() => setEditing((value) => !value)}>{editing ? "取消" : "设置"}</button>
           </div>
 
+          <div className="calendar-limit">只读订阅；重复日程仅显示首次时间，全天事件按日历日期显示。</div>
           {editing && (
             <div className="calendar-config">
               <div className="calendar-help">
@@ -111,14 +135,16 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
               </div>
               <div className="calendar-input-row">
                 <input
-                  aria-label="Google 日历 iCal 地址"
+                  aria-label="新的 Google 日历 iCal 地址"
                   type="url"
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+                  placeholder="粘贴新的 iCal 地址（安全起见不回显）"
                   spellCheck={false}
+                  autoComplete="off"
                 />
                 <button className="mini primary" onClick={() => void save()} disabled={saving || !draft.trim()}>{saving ? "保存中…" : "保存并同步"}</button>
+                {configured && <button className="mini" onClick={() => void clear()} disabled={saving}>解除订阅</button>}
               </div>
             </div>
           )}

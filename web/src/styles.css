@@ -835,7 +835,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .watch-side { container: watch-panel / inline-size; }
 .quote-list { font-variant-numeric: tabular-nums; }
 .quote-list .wl-row, .quote-list .wl-cols {
-  grid-template-columns: 14px 14px 16px minmax(42px, 1fr) minmax(76px, 10ch) minmax(54px, 6.5ch) minmax(54px, 6.5ch) 12px 12px;
+  grid-template-columns: 14px 14px 16px minmax(36px, 1fr) minmax(82px, 10ch) minmax(52px, 6.5ch) minmax(84px, auto) 12px 12px;
   gap: 3px;
 }
 .quote-list :is(.wl-price, .wl-pct) {
@@ -845,6 +845,14 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   font-size: 10px;
 }
 .quote-list .wl-price { white-space: nowrap; }
+.quote-list .wl-pct-24h { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 2px; }
+.quote-list .wl-pct-24h .ext-tag { flex: none; }
+.quote-list .quote-note { display: inline-flex; align-items: center; gap: 3px; }
+.quote-list .quote-note-pencil { display: none; flex: none; }
+@container watch-panel (max-width: 370px) {
+  .quote-list .quote-note-pencil { display: inline-block; }
+  .quote-list .quote-note { min-height: 14px; }
+}
 .quote-list .wl-pct { white-space: nowrap; }
 .quote-list .quote-symbol { overflow: hidden; }
 .quote-list .quote-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -854,11 +862,17 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .qh-actions { flex: none; }
 .qh-sub { overflow: hidden; }
 @container watch-panel (max-width: 370px) {
-  .quote-list .wl-row, .quote-list .wl-cols {
-    grid-template-columns: 14px 14px 14px minmax(20px, 1fr) minmax(72px, 9ch) minmax(48px, 6ch) minmax(48px, 6ch) 12px 12px;
+  .quote-list:not(.selecting) .wl-row,
+  .quote-list:not(.selecting) .wl-cols {
+    grid-template-columns: 14px 14px minmax(30px, 1fr) 78px 84px 12px 12px;
   }
-  .quote-list .wl-logo { width: 14px; height: 14px; }
-  .quote-list .quote-note { display: none; }
+  .quote-list:not(.selecting) .wl-logo,
+  .quote-list:not(.selecting) .wl-pct-5m,
+  .quote-list:not(.selecting) .wl-cols button:nth-child(3) { display: none; }
+  .quote-list:not(.selecting) .quote-caption { grid-column: span 3; }
+  .quote-list .quote-note { display: inline-flex; align-items: center; gap: 2px; }
+  .quote-list .quote-note span { display: none; }
+  .quote-list .wl-price, .quote-list .wl-pct { font-size: 8.5px; }
 }
 @container quote-toolbar (max-width: 340px) {
   .qh-id .chart-sym { max-width: 92px; }
@@ -1916,6 +1930,5 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .calendar-time { color: var(--muted); font: var(--text-2xs) var(--mono); white-space: nowrap; }
 .calendar-title { min-width: 0; color: var(--text); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-location { min-width: 0; color: var(--dim); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container watch-panel (max-width: 370px) {
-  .quote-list .wl-price, .quote-list .wl-pct { font-size: 8.5px; }
-}
+
+.calendar-limit { margin: 6px 0 2px; color: var(--dim); font-size: var(--text-2xs); line-height: 1.5; }

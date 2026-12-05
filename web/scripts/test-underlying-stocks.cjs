@@ -100,11 +100,15 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(chart, /createPriceLine/);
   assert.match(read("web/src/api.ts"), /export async function fetchExtended/);
   assert.match(read("web/src/styles.css"), /container: watch-panel \/ inline-size/);
-  assert.match(read("web/src/styles.css"), /minmax\(76px, 10ch\)/);
+  assert.match(read("web/src/styles.css"), /minmax\(82px, 10ch\)/);
+  assert.match(read("web/src/styles.css"), /minmax\(84px, auto\)/);
+  assert.match(read("web/src/styles.css"), /\.wl-pct-24h/);
+  assert.match(read("web/src/styles.css"), /quote-note-pencil/);
   assert.match(read("web/src/styles.css"), /font-variant-numeric: tabular-nums/);
   const calendar = read("web/src/components/CalendarPanel.tsx");
   assert.match(calendar, /fetchCalendarEvents/);
-  assert.match(calendar, /secret address|秘密地址|iCal/);
+  assert.match(calendar, /秘密地址|iCal/);
+  assert.match(calendar, /不回显/);
   assert.match(app, /Google 日历/);
   assert.match(app, /CalendarPanel/);
   assert.match(read("web/src/api.ts"), /export async function fetchCalendarConfig/);

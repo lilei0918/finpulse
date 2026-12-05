@@ -313,6 +313,8 @@ export interface CalendarEvent {
   title: string;
   start: number;
   end: number;
+  start_date?: string | null;
+  end_date?: string | null;
   all_day: boolean;
   location?: string;
   description?: string;
@@ -321,7 +323,6 @@ export interface CalendarEvent {
 
 export interface CalendarConfig {
   configured: boolean;
-  ical_url?: string;
 }
 
 export async function fetchCalendarConfig(): Promise<CalendarConfig> {

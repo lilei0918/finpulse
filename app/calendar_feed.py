@@ -6,6 +6,7 @@ FinPulse 只请求该只读 ICS，并在本地缓存。URL 保存在共享数据
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -25,7 +26,7 @@ CALENDAR_FILE = "calendar.json"
 MAX_ICS_BYTES = 4 * 1024 * 1024
 MAX_EVENTS = 500
 CACHE_TTL = 300.0
-_CACHE: tuple[str, float, list[dict[str, Any]]] = ("", 0.0, [])
+_CACHE: tuple[str, int, float, list[dict[str, Any]]] = ("", 0, 0.0, [])
 _ALLOWED_HOSTS = {"calendar.google.com", "www.google.com"}
 
 
@@ -47,15 +48,24 @@ def normalize_url(value: Any) -> str:
     return url
 
 
-def load_config() -> dict[str, Any]:
+def _load_url() -> str:
     try:
         raw = json.loads(calendar_path().read_text(encoding="utf-8"))
-        url = normalize_url(raw.get("ical_url"))
-        return {"configured": bool(url), "ical_url": url}
+        return normalize_url(raw.get("ical_url"))
     except FileNotFoundError:
-        return {"configured": False, "ical_url": ""}
+        return ""
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
-        return {"configured": False, "ical_url": ""}
+        return ""
+
+
+def load_config() -> dict[str, Any]:
+    """公开配置状态；绝不回显 iCal 秘密地址。"""
+    return {"configured": bool(_load_url())}
+
+
+def load_url() -> str:
+    """仅服务端内部使用，不进入 API 响应。"""
+    return _load_url()
 
 
 def save_config(payload: Any) -> dict[str, Any]:
@@ -77,7 +87,7 @@ def save_config(payload: Any) -> dict[str, Any]:
             os.unlink(tmp_name)
         except FileNotFoundError:
             pass
-    return {"configured": bool(url), "ical_url": url}
+    return {"configured": bool(url)}
 
 
 def _unfold(text: str) -> list[str]:
@@ -151,11 +161,15 @@ def _event_from(lines: list[str], now: datetime) -> Optional[dict[str, Any]]:
     if end is None:
         end = start + (timedelta(days=1) if all_day else timedelta(hours=1))
     title = _unescape(fields.get("SUMMARY", ({}, ""))[1]) or "未命名日程"
+    start_date = start.strftime("%Y-%m-%d") if all_day else None
+    end_date = end.strftime("%Y-%m-%d") if all_day else None
     return {
         "id": _unescape(fields.get("UID", ({}, ""))[1]) or f"{start.isoformat()}:{title}",
         "title": title[:300],
         "start": int(start.timestamp() * 1000),
         "end": int(end.timestamp() * 1000),
+        "start_date": start_date,
+        "end_date": end_date,
         "all_day": all_day,
         "location": _unescape(fields.get("LOCATION", ({}, ""))[1])[:300],
         "description": _unescape(fields.get("DESCRIPTION", ({}, ""))[1])[:1000],
@@ -164,6 +178,8 @@ def _event_from(lines: list[str], now: datetime) -> Optional[dict[str, Any]]:
 
 
 def parse_events(text: str, now: Optional[datetime] = None, days: int = 45) -> list[dict[str, Any]]:
+    if "BEGIN:VCALENDAR" not in text:
+        raise ValueError("invalid_calendar")
     now = now or datetime.now(timezone.utc)
     horizon = now + timedelta(days=max(1, min(365, days)))
     events: list[dict[str, Any]] = []
@@ -193,17 +209,26 @@ def parse_events(text: str, now: Optional[datetime] = None, days: int = 45) -> l
     return sorted(dedup.values(), key=lambda item: item["start"])[:MAX_EVENTS]
 
 
-async def fetch_events(client: httpx.AsyncClient, url: str, days: int = 45) -> dict[str, Any]:
+async def fetch_events(client: httpx.AsyncClient, url: str, days: int = 45,
+                       now: Optional[datetime] = None) -> dict[str, Any]:
     global _CACHE
-    now = time.time()
-    if _CACHE[0] == url and now - _CACHE[1] < CACHE_TTL:
-        events = _CACHE[2]
-        return {"available": True, "cached": True, "events": events, "source": "google-ical"}
-    response = await client.get(url, headers={"User-Agent": "FinPulse/1.0 (+personal)"}, timeout=15)
-    response.raise_for_status()
-    body = response.content
-    if len(body) > MAX_ICS_BYTES:
-        raise ValueError("日历文件过大")
-    events = parse_events(body.decode("utf-8", errors="replace"), days=days)
-    _CACHE = (url, now, events)
+    now_ts = time.time()
+    days = max(1, min(365, days))
+    if _CACHE[0] == url and _CACHE[1] == days and now_ts - _CACHE[2] < CACHE_TTL:
+        return {"available": True, "cached": True, "events": _CACHE[3], "source": "google-ical"}
+    chunks: list[bytes] = []
+    total = 0
+    async with client.stream("GET", url, headers={"User-Agent": "FinPulse/1.0 (+personal)"}, timeout=15) as response:
+        response.raise_for_status()
+        async for chunk in response.aiter_bytes():
+            total += len(chunk)
+            if total > MAX_ICS_BYTES:
+                raise ValueError("calendar_too_large")
+            chunks.append(chunk)
+    text = b"".join(chunks).decode("utf-8", errors="replace")
+    if "BEGIN:VCALENDAR" not in text:
+        raise ValueError("invalid_calendar")
+    # ICS 解析是 CPU 工作，不能阻塞行情 WebSocket 所在事件循环。
+    events = await asyncio.to_thread(parse_events, text, now, days)
+    _CACHE = (url, days, now_ts, events)
     return {"available": True, "cached": False, "events": events, "source": "google-ical"}
