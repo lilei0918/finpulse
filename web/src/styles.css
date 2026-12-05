@@ -1061,25 +1061,25 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .heatmap-wrap { padding: 10px 14px 14px; }
 
 .heatmap-layout {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 38%);
-  gap: 10px; height: 100%; padding: 10px 14px 14px; min-height: 0;
+  display: grid; grid-template-columns: minmax(0, 560px) minmax(320px, 1fr);
+  gap: 8px; height: 100%; padding: 8px 12px 12px; min-height: 0;
 }
 .heatmap-left { min-height: 0; display: flex; flex-direction: column; }
 .heatmap-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 3px; }
 .heat-row {
-  display: grid; grid-template-columns: 20px minmax(72px, .65fr) minmax(0, 1.35fr) 12px;
-  align-items: center; gap: 7px; min-height: 42px; padding: 5px 8px;
-  border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2);
+  display: grid; grid-template-columns: 18px 64px minmax(0, 1fr) 10px;
+  align-items: center; gap: 3px; min-height: 32px; padding: 3px 6px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2);
   color: var(--text); text-align: left; cursor: pointer;
 }
 .heat-row:hover { border-color: var(--accent); }
 .heat-row.on { border-color: var(--accent); background: var(--accent-soft); }
 .heat-row-icon { display: grid; place-items: center; flex: none; }
 .heat-row-name { font-size: var(--text-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.heat-row-bases { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.heat-row-bases .heat-basis { width: auto; min-width: 0; flex: 1 1 110px; }
+.heat-row-bases { display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow: hidden; }
+.heat-row-bases .heat-basis { width: auto; min-width: 0; flex: 0 0 auto; gap: 2px; }
 .heat-row-bases .heat-basis i { width: auto; }
-.heat-row-bases .heat-basis small { margin-left: auto; }
+.heat-row-bases .heat-basis small { margin-left: 0; }
 .heat-row-chevron { color: var(--dim); text-align: right; }
 .heatmap-detail-panel {
   min-height: 0; display: flex; flex-direction: column; overflow: hidden;
@@ -1777,3 +1777,42 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .live-news-filter button:hover { background: var(--panel-2); color: var(--text); }
 .live-news-filter button.on { background: var(--accent-soft); color: var(--accent-2); }
 .ind-chip-toggle, .ind-chip-remove { display: inline-grid; place-items: center; }
+
+
+/* ---- 热力图工作区 tab：左侧板块 + 右侧当前 K 线 ---- */
+.heatmap-workspace {
+  flex: 1; min-width: 0; min-height: 0; display: grid;
+  grid-template-columns: minmax(390px, 46%) minmax(0, 1fr); gap: 6px;
+}
+.heatmap-sidebar {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden;
+}
+.heatmap-sidebar-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.heatmap-sidebar-head b { font-size: var(--text-sm); }
+.heatmap-sidebar-head span { color: var(--dim); font: var(--text-2xs) var(--mono); }
+.heatmap-sidebar .scanner-tools { flex: none; padding: 5px 8px; gap: 6px; }
+.heatmap-side-cache { margin: 4px 10px; }
+.heat-sidebar-cache { display: block; flex: none; }
+.heatmap-sidebar-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 6px; }
+.heat-row-wrap { display: flex; flex-direction: column; gap: 2px; }
+.heat-inline-components { display: flex; flex-direction: column; padding: 2px 4px 5px 24px; }
+.heat-inline-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 72px 34px; gap: 4px; align-items: center;
+  min-height: 24px; padding: 2px 4px; border: 0; border-bottom: 1px solid var(--line);
+  background: transparent; color: var(--text); text-align: left; cursor: pointer; font-size: var(--text-2xs);
+}
+.heat-inline-row:hover { background: var(--panel-2); }
+.heat-inline-row span { display: flex; align-items: baseline; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.heat-inline-row em { font-style: normal; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+.heat-inline-row b { text-align: right; font: var(--text-2xs) var(--mono); }
+.heat-inline-row b.up { color: var(--up-red); }
+.heat-inline-row b.down { color: var(--down-green); }
+.heat-inline-row b.dim { color: var(--dim); }
+.heat-inline-row small { color: var(--dim); text-align: right; }
+.heatmap-workspace-chart { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.heatmap-workspace-chart .chart-panel { flex: 1; min-height: 0; }
+.heatmap-sidebar-loading { display: grid; place-items: center; height: 100%; color: var(--dim); }
+@media (max-width: 1100px) {
+  .heatmap-workspace { grid-template-columns: minmax(320px, 48%) minmax(0, 1fr); }
+}

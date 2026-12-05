@@ -21,7 +21,7 @@ import { EmptyState } from "./components/EmptyState";
 import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
 import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
 const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
-const HeatmapPanel = lazy(() => import("./components/HeatmapPanel").then((m) => ({ default: m.HeatmapPanel })));
+const HeatmapSidebar = lazy(() => import("./components/HeatmapSidebar").then((m) => ({ default: m.HeatmapSidebar })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
 import type { PaletteActionId } from "./components/CommandPalette";
@@ -1598,7 +1598,6 @@ export default function App() {
   );
   const [groupOpen, setGroupOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [tradfiCollapsed, setTradfiCollapsed] = useState<Set<string>>(() => {
     const raw = readJson<unknown>(STORAGE_KEYS.tradfiCollapsed, []);
     return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
@@ -2256,6 +2255,7 @@ export default function App() {
             <div role="group" aria-label="工作模式" className="workspace-mode seg" data-tip="监控：自由选择四图/单图；分析：单图 + 判读辅助">
               <button aria-pressed={mode === "monitor"} className={mode === "monitor" ? "on" : ""} onClick={() => changeMode("monitor")}><PanelsTopLeft size={14} />监控</button>
               <button aria-pressed={mode === "analysis"} className={mode === "analysis" ? "on" : ""} onClick={() => changeMode("analysis")}><ChartNoAxesCombined size={14} />分析</button>
+              <button aria-pressed={mode === "heatmap"} className={mode === "heatmap" ? "on" : ""} onClick={() => changeMode("heatmap")}><LayoutGrid size={14} />热力</button>
             </div>
             <div
               className="toolbar-periods"
@@ -2280,13 +2280,38 @@ export default function App() {
             <SearchBox onPick={() => setQuery("")} />
             <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
             <button className="icon-btn" aria-label="扫描器：正股溢价 / 异动排行" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
-            <button className="icon-btn" aria-label="板块热力图" data-tip="板块热力图" onClick={() => setHeatmapOpen(true)}><LayoutGrid size={14} /></button>
             <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
         </div>
 
         <div className="terminal-layout">
-          <div className={`chart-grid ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""}`}>
+          {mode === "heatmap" ? (
+            <div className="heatmap-workspace">
+              <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>
+                <HeatmapSidebar watchKeys={watchKeys} onPick={openCard} />
+              </Suspense>
+              <div className="heatmap-workspace-chart">
+                {chartItems[activeChart] ? (
+                  <ErrorBoundary scope={chartItems[activeChart]!.symbol} compact>
+                    <ChartPanel
+                      onZoom={() => setActiveChart(activeChart)}
+                      item={chartItems[activeChart]!}
+                      alerts={alerts}
+                      interval={slotPeriods[activeChart]}
+                      onIntervalChange={(value) => changeChartInterval(activeChart, value)}
+                      mcap={marketCapFor(chartItems[activeChart]!.key)}
+                      note={notes[chartItems[activeChart]!.key]}
+                      onEditNote={editNote}
+                      onQuickAlert={(p) => quickAlert(chartItems[activeChart]!.key, p)}
+                      slot={activeChart}
+                      mode="monitor"
+                    />
+                  </ErrorBoundary>
+                ) : <div className="chart-placeholder"><EmptyState icon={<ChartNoAxesCombined size={25} />} title="从左侧板块选择个股" /></div>}
+              </div>
+            </div>
+          ) : (
+            <div className={`chart-grid ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""}`}>
             {chartKeys.map((key, idx) => {
               const item = chartItems[idx];
               return (
@@ -2339,6 +2364,7 @@ export default function App() {
               );
             })}
           </div>
+          )}
           <div className="side-resizer" onPointerDown={resize("sidebar")} title="拖动调整侧栏宽度" />
 
           <aside className="watch-side" style={{ "--watch-width": `${sidebarWidth}px`, "--news-height": `${newsHeight}px`, "--dock-height": `${dockHeight}px` } as React.CSSProperties}>
@@ -2555,11 +2581,6 @@ export default function App() {
       {scannerOpen && (
         <Suspense fallback={null}>
           <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
-        </Suspense>
-      )}
-      {heatmapOpen && (
-        <Suspense fallback={null}>
-          <HeatmapPanel open onClose={() => setHeatmapOpen(false)} watchKeys={watchKeys} onPick={openCard} />
         </Suspense>
       )}
       {paletteOpen && (

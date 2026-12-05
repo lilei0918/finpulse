@@ -118,7 +118,7 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(read("app/sources/stock_global.py"), /CNBC_QUOTE/);
   // 资讯看板可恢复，详情卡默认折叠，避免挤压右侧栏。
   const scanner = read("web/src/components/ScannerModal.tsx");
-  const heat = read("web/src/components/HeatmapPanel.tsx");
+  const heat = read("web/src/components/HeatmapSidebar.tsx");
   assert.match(heat, /watchKeys/);
   assert.match(heat, /bucketOf\(item\)/);
   assert.match(heat, /classificationSymbol/);
@@ -136,10 +136,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(scanner, /price_mode/);
   assert.match(read("web/src/heatSectors.ts"), /HEAT_SECTORS/);
   assert.match(read("web/src/styles.css"), /\.heat-row \{/);
-  assert.match(read("web/src/styles.css"), /grid-template-columns: minmax\(0, 1fr\) minmax\(320px, 38%\)/);
+  assert.match(read("web/src/styles.css"), /grid-template-columns: minmax\(0, 560px\) minmax\(320px, 1fr\)/);
   assert.match(read("web/src/styles.css"), /\.heatmap-detail-panel/);
   assert.match(heat, /heat-row/);
-  assert.match(heat, /heatmap-detail-panel/);
+  assert.match(heat, /heat-inline-components/);
   assert.match(app, /PinnedSparkline/);
   assert.match(app, /setPinnedKeys/);
   assert.match(app, /quote-spark-line/);
@@ -156,8 +156,11 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(read("web/src/sparkline.ts"), /break\?: boolean/);
   assert.match(scanner, /attempts < 6/);
   assert.match(scanner, /setTimeout\(load, 2_000\)/);
-  assert.match(app, /HeatmapPanel/);
-  assert.match(app, /aria-label="板块热力图"/);
+  assert.match(app, /mode === "heatmap"/);
+  assert.match(app, /HeatmapSidebar/);
+  assert.match(app, /heatmap-workspace/);
+  assert.match(app, />热力</);
+  assert.match(heat, /heat-inline-components/);
   assert.match(app, /watchKeys=\{watchKeys\}/);
   assert.match(app, /newsOpen/);
   assert.match(app, /隐藏资讯/);
