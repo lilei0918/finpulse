@@ -1,4 +1,4 @@
-const { app, BrowserWindow, screen, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, shell } = require("electron");
 const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -325,6 +325,15 @@ function chooseDisplay(saved) {
   return { display: external, savedPosition: false };
 }
 
+ipcMain.handle("finpulse:open-external", async (_event, rawUrl) => {
+  if (!isAllowedExternalUrl(String(rawUrl || ""))) {
+    console.warn("[finpulse] 已拦截非白名单外链");
+    return false;
+  }
+  await shell.openExternal(String(rawUrl));
+  return true;
+});
+
 function createWindow() {
   const renderUrl = new URL(APP_URL);
   renderUrl.searchParams.set("v", Date.now().toString());
@@ -349,6 +358,7 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, "preload.cjs"),
     },
   });
   if (saved.maximized) win.maximize();

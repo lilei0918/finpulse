@@ -351,3 +351,11 @@
 - [x] 其余信息移到下部：上市/员工/地区、相关标的、今开/昨收/高低/市值/PE/PB/成交/换手/振幅等。
 - [x] 资讯标题由单行省略改为自动换行，5/8 宽度下可完整显示。
 - [x] 运行时 1920×1080 复查布局、标题换行与页面无横向滚动。
+
+
+## 2026-12-05 资讯标题点击显式外链桥
+
+- [x] 根因补充：仅靠 `target="_blank"` 在部分 Electron/弹窗环境依赖窗口处理器；新增 preload + IPC `finpulse:open-external`，渲染层显式调用 `shell.openExternal`。
+- [x] `external.ts` 优先走 Electron 桥，浏览器回退 `window.open`；标题、媒体名、原文图标统一使用。
+- [x] Electron 主进程保留域名校验，preload 只暴露打开外链能力。
+- [x] Chromium 真实鼠标点击标题已验证新开 Google News 文章页；静态门禁检查 preload/IPC/external helper。

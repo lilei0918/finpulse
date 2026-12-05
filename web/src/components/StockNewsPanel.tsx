@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChartNoAxesCombined, ExternalLink, RefreshCw } from "lucide-react";
 import { fetchHistoryNews, refreshHistoryNews, type HistoryNewsItem, type HistoryNewsResult } from "../api";
 import type { MetaItem } from "../types";
+import { openExternal } from "../external";
 
 const RANGES = [[1, "24h"], [3, "3天"], [7, "7天"], [14, "14天"], [30, "30天"]] as const;
 
@@ -176,17 +177,38 @@ export function StockNewsPanel({ item, onLocate }: { item: MetaItem; onLocate?: 
                 <time title={new Date(row.published_at * 1000).toLocaleString("zh-CN", { hour12: false })}>
                   {clock(row.published_at).split(" ")[1]}<em>{relative(row.published_at)}</em>
                 </time>
-                <a className="sn-link" href={row.url} target="_blank" rel="noopener noreferrer" title={row.title}>
+                <a
+                  className="sn-link"
+                  href={row.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={row.title}
+                  onClick={(event) => { event.preventDefault(); openExternal(row.url); }}
+                >
                   {row.title}
                 </a>
                 <span className={`sn-lang ${row.lang}`}>{languageLabel(row.lang)}</span>
                 {row.source_url ? (
-                  <a className="sn-source" href={row.source_url} target="_blank" rel="noopener noreferrer" title={`打开 ${row.source} 网站`}>{row.source || "Google News"}</a>
+                  <a
+                    className="sn-source"
+                    href={row.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`打开 ${row.source} 网站`}
+                    onClick={(event) => { event.preventDefault(); openExternal(row.source_url || ""); }}
+                  >{row.source || "Google News"}</a>
                 ) : (
                   <span className="sn-source" title={row.source}>{row.source || "Google News"}</span>
                 )}
                 {onLocate && <button className="sn-locate" title="在 K 线中定位发布时间" aria-label="在 K 线中定位发布时间" onClick={() => onLocate(row.published_at * 1000)}><ChartNoAxesCombined size={11} /></button>}
-                <a className="sn-open" href={row.url} target="_blank" rel="noopener noreferrer" aria-label="打开原文"><ExternalLink size={11} /></a>
+                <a
+                  className="sn-open"
+                  href={row.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="打开原文"
+                  onClick={(event) => { event.preventDefault(); openExternal(row.url); }}
+                ><ExternalLink size={11} /></a>
               </article>
             ))}
           </div>
