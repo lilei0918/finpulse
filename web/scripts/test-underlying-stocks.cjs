@@ -68,11 +68,16 @@ test("盘前/盘后涨跌幅展示", () => {
   assert.match(css, /\.ext-tag \{/);
   assert.match(css, /\.quote-ext \{/);
   assert.match(ext, /session !== "pre"/);
-  // 图头已经显示盘前/盘后价，画布上的价线只保留位置，不再重复写价格文字。
+  // 收盘价与盘前/盘后价要同时在图上出现，但必须能区分：
+  // 收盘价 = 涨跌色实线 + 涨跌色轴标签；扩展时段 = 中性灰虚线 + 灰底轴标签 + 只写时段名。
   const line = chart.match(/createPriceLine\(\{[\s\S]{0,500}?\}\)/g)?.find((block) => /price: extended\.price/.test(block));
   assert.ok(line, "扩展时段价线应存在");
-  assert.match(line, /axisLabelVisible: false/);
-  assert.doesNotMatch(line, /title: `\$\{extendedLabel/, "价线不得再写盘前/盘后价格标题");
+  assert.match(line, /axisLabelVisible: true/, "扩展时段价线必须有轴标签");
+  assert.match(line, /axisLabelColor: p\.surface/, "扩展时段轴标签用中性底色，区别于收盘价");
+  assert.match(line, /axisLabelTextColor: p\.textStrong/);
+  assert.match(line, /title: extendedLabel\(extended\.session\)/, "画布标题只写时段名");
+  assert.doesNotMatch(line, /title: `[^`]*\$\{fmtPrice/, "标题不得重复价格数字，价格交给轴标签");
+  assert.match(chart, /priceLineVisible: true[\s\S]{0,80}lastValueVisible: true/, "收盘价必须保留价格线与最后值标签");
 });
 
 test("全部页：动态正股市场兜底、正股优先排序、删除入口可见", () => {

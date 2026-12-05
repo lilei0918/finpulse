@@ -172,6 +172,10 @@ type Palette = {
   dim: string;
   info: string;
   error: string;
+  /** 三级表面：用于价格轴上的中性标签底。 */
+  surface: string;
+  /** 正文色：用于中性标签文字。 */
+  textStrong: string;
 };
 
 /**
@@ -198,6 +202,8 @@ function palette(theme: string): Palette {
     dim: read("--dim", "#657072"),
     info: read("--blue", "#5ab8ff"),
     error: read("--error", "#f6465d"),
+    surface: read("--panel-3", "#2a2e39"),
+    textStrong: read("--text", "#e8ecf3"),
   };
   paletteCache = { key, value };
   return value;
@@ -531,6 +537,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       upColor: p.up, downColor: p.down,
       borderUpColor: p.up, borderDownColor: p.down,
       wickUpColor: p.up, wickDownColor: p.down,
+      // 收盘价 = 最后一根已收盘 K 线：保留实线价格线与涨跌色轴标签。
+      // 盘前/盘后价另有中性灰虚线 + 灰底标签，两者同时显示且一眼可分。
+      priceLineVisible: true,
+      lastValueVisible: true,
     });
     const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" } });
     chart.priceScale("vol").applyOptions({
@@ -1064,16 +1074,21 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       extendedLineRef.current = null;
     }
     if (!extended) return;
+    // 与收盘价几乎重合时两条轴标签会叠死，此时画线没有信息量。
+    const close = latest?.close;
+    if (close != null && close > 0 && Math.abs(extended.price - close) / close < 0.0001) return;
     const p = palette(useApp.getState().theme);
     extendedLineRef.current = series.createPriceLine({
       price: extended.price,
-      color: extended.change_pct >= 0 ? p.up : p.down,
+      // 中性灰虚线 = 扩展时段参考价；收盘价是涨跌色实线 + 涨跌色标签。
+      // 画布标题只写「盘前/盘后」，价格由轴标签给出，不重复同一个数字。
+      color: p.dim,
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
-      // 图上只画位置，不再写价格文字：盘前/盘后价由图头唯一承担，
-      // 否则同一价格会在画布标题、价格轴标签、图头各出现一次。
-      axisLabelVisible: false,
-      title: "",
+      axisLabelVisible: true,
+      title: extendedLabel(extended.session),
+      axisLabelColor: p.surface,
+      axisLabelTextColor: p.textStrong,
     });
     return () => {
       if (extendedLineRef.current && series) {
@@ -1083,7 +1098,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     };
     // latest?.time 确保图表实例完成首轮 setData 后再画扩展时段价线。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [latest?.time, extended?.price, extended?.session, extended?.change_pct, item.key, theme, updown]);
+  }, [latest?.time, latest?.close, extended?.price, extended?.session, extended?.change_pct, item.key, theme, updown]);
 
   useEffect(() => {
     // token 变化只登记一次待定位；真正跳转等 K 线数据可用后执行一次。

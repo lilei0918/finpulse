@@ -154,20 +154,19 @@ CSS 产物 315.22 kB → **303.18 kB**（gzip 86.82 → 85.22 kB），样式表�
 systemd unit 描述、`flake.nix`、FastAPI title、Telegram 测试消息、User-Agent、Electron `productName` / `artifactName` /
 `shortcutName`。数据目录 `FinPulse` / `finpulse`、环境变量 `FINPULSE_*`、调试全局 `__FINPULSE_*` 保持原样，避免用户数据丢失。
 
-### 3.10 扩展时段：价格只在图头出现一次
+### 3.10 扩展时段：图上同时显示收盘价与盘前/盘后价
 
-问题定位纠正：重复的**不是图头**，而是画布上那条扩展时段价线——`createPriceLine` 同时开了
-`axisLabelVisible: true` 和 `title: 盘前/盘后 <价格>`，于是同一价格在**画布标题、价格轴标签、图头**
-各出现一次。图头本身保持原有写法。
+前两轮在这件事上反复过一次，最终口径：**两个价格都要在图上出现，靠样式区分**。
 
-| 位置 | 处理 |
-|---|---|
-| 图头 `.qh-price` | 保持原样：主价格常规价 + 常规涨跌，右侧 `.quote-ext` 给「盘后 + 扩展价 + 扩展涨跌」 |
-| 图上价线 | 只画位置：`lineStyle: Dashed`、`axisLabelVisible: false`、`title: ""`，不再写任何价格文字 |
-| 自选行 / 卡片 | 保持原样（`.ext-tag` 灰色小字前缀） |
+| 元素 | 收盘价 | 盘前/盘后价 |
+|---|---|---|
+| 线 | 实线（`priceLineVisible`） | 中性灰虚线（`--dim`） |
+| 轴标签 | 涨跌色实心块 | `--panel-3` 灰底 + `--text` 文字 |
+| 画布标题 | 无 | 只写「盘前 / 盘后」，不写数字 |
+| 重合 | `|扩展价 − 收盘价| / 收盘价 < 0.01%` 时不画扩展线，避免两条轴标签叠死 | |
 
-门禁新增：`test-underlying-stocks.cjs` 断言扩展时段价线必须 `axisLabelVisible: false` 且标题不得包含价格，
-防止「图上再写一遍价格」回归。
+之前的两次错误：① 把盘后价当独立区块并排贴在图头，看上去像没改；② 为了"只显示一次"把图上标签整个关掉，
+但用户要的是"两者同时出现且能区分"。现在图头保持原样，图上用线型 + 标签底色区分。
 
 ## 4. 验证结果
 
@@ -184,7 +183,7 @@ systemd unit 描述、`flake.nix`、FastAPI title、Telegram 测试消息、User
 
 1. **真实截图对比未完成**：执行环境禁止浏览器启动，无法产出 before/after PNG。复现命令见 §6，需在可启动浏览器的本机会话执行。
 2. **`--surface-*` / `--text-primary` 语义别名仍未大规模替换**：约 400+ 处，风险高，留作后续独立提交。
-3. **品牌命名不一致**：顶栏显示 `FINPULSE`，NixOS 桌面入口为 `FinPluse`。本轮未改顶栏文案，建议产品确认统一写法后再一次性替换。
+3. ~~品牌命名不一致~~ 已统一为 `FINPULSE`（见 §3.9），仅数据目录 `FinPulse` / `finpulse` 保留原名。
 4. **图表内部配色**由 `lightweight-charts` 与指标 palette 控制，未在 CSS 层强制；已通过 `--chart-*` token 提供入口。
 5. **日历面板**只做了 token 与圆角对齐，未重排信息架构；如需要进一步压缩密度，建议单独评审。
 
