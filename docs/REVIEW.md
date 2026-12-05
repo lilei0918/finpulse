@@ -404,3 +404,8 @@ MSTR 现象确认：70.96 是 12-03 前收/旧日线最后值，12-04 常规收�
 **已修复。** 原因是 Electron 的 `EXTERNAL_ALLOWED_DOMAINS` 缺少 `news.google.com` 和新增媒体域名，`setWindowOpenHandler` 把点击全部 `deny`。已加入 Google News 及 29 家媒体域名；Chromium 真实鼠标点击已验证标题新开 Google News 聚合文章页，媒体名链接打开发布者官网。Web 端原本可跳转，Electron 需重启主进程生效。
 
 前端静态 90、构建通过。Windows 实机仍未验证。
+
+
+## 2026-12-05 个股研究页布局复查
+
+信息面板改为 3/8、资讯面板 5/8；简况/行业/52周/概念/价格置顶，其余字段下移。资讯标题改为自动换行，长标题在 5/8 宽度下可完整阅读。1920×1080 实测无横向滚动；前端静态 90、heatmap 10、sparkline 5、构建通过。

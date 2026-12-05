@@ -1887,22 +1887,24 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .id-head .dim { font: var(--text-2xs) var(--mono); }
 .id-sector { color: var(--accent); font-size: var(--text-2xs); }
 .id-head .id-source { margin-left: auto; color: var(--dim); font-size: var(--text-2xs); white-space: nowrap; }
-.id-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; padding-top: 5px; }
-.id-summary { min-width: 0; font-size: var(--text-2xs); color: var(--text-2); }
-.id-summary p { margin: 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.id-summary p b { color: var(--muted); font-weight: 500; margin-right: 5px; }
+.id-body { display: flex; flex-direction: column; gap: 5px; padding-top: 5px; }
+.id-top, .id-bottom { min-width: 0; font-size: var(--text-2xs); color: var(--text-2); }
+.id-top p, .id-bottom p { margin: 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-top p b, .id-bottom p b { color: var(--muted); font-weight: 500; margin-right: 5px; }
+.id-price { font-family: var(--mono); color: var(--text); }
+.id-price b { color: var(--muted); font-family: var(--ui); }
+.id-price .dim { font: var(--text-2xs) var(--mono); }
 .id-52w { display: flex; align-items: center; gap: 4px; margin: 3px 0; }
 .id-52w > span { color: var(--muted); }
 .id-52w-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
 .id-52w-track i { position: absolute; top: -2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--accent); }
 .id-52w small { color: var(--dim); font: var(--text-2xs) var(--mono); }
-.id-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; align-content: start; font-size: var(--text-2xs); }
+.id-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; align-content: start; font-size: var(--text-2xs); padding-top: 2px; border-top: 1px solid var(--line); }
 .id-grid span { display: flex; justify-content: space-between; gap: 4px; min-width: 0; }
 .id-grid i { color: var(--muted); font-style: normal; white-space: nowrap; }
 .id-grid b { color: var(--text); font-weight: 500; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) {
   .heatmap-workspace { grid-template-columns: var(--heat-width, 220px) 4px minmax(0, 1fr); }
-  .id-body { grid-template-columns: minmax(0, 1fr); }
   .id-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .heatmap-sidebar-loading { display: grid; place-items: center; height: 100%; color: var(--dim); }
@@ -1938,7 +1940,8 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 /* ---- 个股研究页：K线下方的 1/2 信息 + 1/2 历史资讯 ---- */
 .research-bottom {
   flex: 0 0 286px; min-height: 240px; min-width: 0;
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px;
+  /* 个股信息缩为原来的 3/4（1/2 × 3/4 = 3/8），资讯面板得到 5/8。 */
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5fr); gap: 4px;
 }
 .research-bottom .instrument-details { flex: 1; min-height: 0; }
 .stock-news {
@@ -1962,16 +1965,16 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .sn-empty { padding: 20px 8px; color: var(--muted); font-size: var(--text-xs); text-align: center; }
 .sn-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0 4px; }
 .sn-day-head { position: sticky; top: 0; z-index: 1; padding: 3px 7px; background: color-mix(in srgb, var(--panel) 94%, transparent); color: var(--dim); font-size: var(--text-2xs); border-bottom: 1px solid var(--line); }
-.sn-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) 22px minmax(44px, 82px) 14px 14px; gap: 4px; align-items: baseline; padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.sn-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) 22px minmax(44px, 82px) 14px 14px; gap: 4px; align-items: start; padding: 4px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 .sn-row:hover { background: var(--panel-2); }
 .sn-row time { color: var(--muted); font: var(--text-2xs) var(--mono); white-space: nowrap; }
 .sn-row time em { display: block; color: var(--dim); font-style: normal; font-size: 8px; }
-.sn-link { min-width: 0; color: var(--text-2); text-decoration: none; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sn-link { min-width: 0; color: var(--text-2); text-decoration: none; font-size: var(--text-xs); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
 .sn-link:hover { color: var(--blue); }
 .sn-lang { font: 8px var(--mono); text-align: center; border-radius: 2px; padding: 0 2px; }
 .sn-lang.en { color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, transparent); }
 .sn-lang.zh { color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
-.sn-source { min-width: 0; color: var(--dim); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; text-decoration: none; }
+.sn-source { min-width: 0; color: var(--dim); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; text-decoration: none; padding-top: 1px; }
 .sn-source:hover { color: var(--blue); text-decoration: underline; }
 .sn-open { color: var(--dim); display: grid; place-items: center; }
 .sn-open:hover { color: var(--blue); }

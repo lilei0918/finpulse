@@ -125,6 +125,10 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(stockNews, /sn-list/);
   assert.match(read("web/src/api.ts"), /export async function fetchHistoryNews/);
   assert.match(read("web/src/styles.css"), /\.research-bottom/);
+  assert.match(read("web/src/styles.css"), /grid-template-columns: minmax\(0, 3fr\) minmax\(0, 5fr\)/);
+  assert.match(read("web/src/styles.css"), /\.id-top/);
+  assert.match(read("web/src/styles.css"), /\.id-bottom/);
+  assert.match(read("web/src/styles.css"), /white-space: normal/);
   assert.match(app, /StockNewsPanel/);
   assert.match(app, /research-bottom/);
   assert.match(app, /StockNewsPanel/);

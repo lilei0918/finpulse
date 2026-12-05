@@ -89,14 +89,9 @@ export function InstrumentDetails({ item }: { item: MetaItem }) {
         <span className="id-source">{isStock ? marketLabel(item.market.toUpperCase()) : "永续/合约"} · {quoteSource}{profile ? ` · ${profile.source}` : ""}</span>
       </div>
       <div className="id-body">
-        <div className="id-summary">
+        <div className="id-top">
           <p title={profile?.source ? `${profile.source} 公司资料` : undefined}><b>简况</b>{profile?.brief || infoFor(item.symbol)?.brief || item.label || "暂无简介"}</p>
           <p><b>行业</b>{profile?.industry || `${classification?.primary_category || sector.name} / ${classification?.sub_category || "—"}`}</p>
-          <p><b>概念</b>{concepts.length ? concepts.join(" · ") : "暂无概念标签"}</p>
-          {(profile?.listing_date || profile?.employees) && (
-            <p><b>上市</b>{profile.listing_date || "—"}{profile.employees ? ` · 员工 ${profile.employees}` : ""}{profile.region ? ` · ${profile.region}` : ""}</p>
-          )}
-          {related.length > 0 && <p><b>相关</b>{related.join(" · ")}</p>}
           {position52 != null && (
             <div className="id-52w">
               <span>52周位置</span>
@@ -104,11 +99,18 @@ export function InstrumentDetails({ item }: { item: MetaItem }) {
               <small>{fmtPrice(low52)} — {fmtPrice(high52)}</small>
             </div>
           )}
-          <p className="dim">价格 {fmtPrice(tick?.price)} · 数据源 {tick?.source || "—"} · 报价时间 {tick?.ts_exchange ? new Date(tick.ts_exchange).toLocaleString("zh-CN", { hour12: false }) : "—"}</p>
+          <p><b>概念</b>{concepts.length ? concepts.join(" · ") : "暂无概念标签"}</p>
+          <p className="id-price"><b>价格</b>{fmtPrice(tick?.price)}<span className="dim"> · {tick?.source || "—"} · {tick?.ts_exchange ? new Date(tick.ts_exchange).toLocaleString("zh-CN", { hour12: false }) : "时间未知"}</span></p>
         </div>
-        <div className="id-grid">
-          {rows.map(([label, value]) => <span key={label}><i>{label}</i><b>{value}</b></span>)}
-          {rows.length === 0 && <span className="dim">暂无额外行情字段</span>}
+        <div className="id-bottom">
+          {(profile?.listing_date || profile?.employees) && (
+            <p><b>上市</b>{profile.listing_date || "—"}{profile.employees ? ` · 员工 ${profile.employees}` : ""}{profile.region ? ` · ${profile.region}` : ""}</p>
+          )}
+          {related.length > 0 && <p><b>相关</b>{related.join(" · ")}</p>}
+          <div className="id-grid">
+            {rows.map(([label, value]) => <span key={label}><i>{label}</i><b>{value}</b></span>)}
+            {rows.length === 0 && <span className="dim">暂无额外行情字段</span>}
+          </div>
         </div>
       </div>
     </section>
