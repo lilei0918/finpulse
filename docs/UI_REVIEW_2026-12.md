@@ -117,13 +117,33 @@
 
 CSS 产物 315.22 kB → **303.18 kB**（gzip 86.82 → 85.22 kB），样式表类名 641 → 570，行数 2033 → 1852。
 
+### 3.8 度量门禁：把「不能随手改」的数字钉住
+
+新增 `web/scripts/test-layout-metrics.cjs`（6 项），在没有浏览器截图的环境里替代像素对比，防止视觉悄悄漂移：
+
+| 断言 | 现状 |
+|---|---|
+| 圆角只允许 `--radius-xs/sm/md/lg` 与 `50%` / `999px` / `0` | 163 处圆角声明全部合规；`--radius` 兼容别名已删除，23 处改为 `--radius-md` |
+| 字号只来自 type scale | 241 处 `font-size` 全部是 `var(--text-*)` 或 `inherit` |
+| 断点集合固定 | 10 个视口断点 + 容器查询，新增需改文档 |
+| 行高与留白锁定 | 行情行 34px / 表头 25px / 卡片 `min-height:82px` + `padding:7px 8px` / 图头 `4px 8px 2px` / 顶栏 38px（窄屏 60px） |
+| 弹层与卡片圆角层级 | 弹层 `--radius-lg`，卡片 `--radius-md` |
+| 阴影只给浮层 | 允许浮层 token、inset 描边、状态点光晕，禁止面板级投影 |
+
+同时统一了两处交互态：
+
+- 禁用态：`mini` / `btn` / `icon-btn` / `command-launch` / `action-btn` / `tp-mini` 统一 `opacity: .45`，此前 `.btn:disabled` 与 `.action-btn:disabled` 看起来仍可点击。
+- 焦点环：`.wl-spark:focus-visible` 从 1px `--accent` 改为 2px `--focus-ring`，与全站一致。
+
+`DESIGN.md` §6.2 的断点表按实际实现重写（原来写的是 1600/1200，实际是 1399/1100 等），§9 补了门禁分工表。
+
 ## 4. 验证结果
 
 | 项目 | 结果 |
 |---|---|
 | `npx tsc -b` | 0 error |
-| `npm run test:static` | **99 passed / 0 failed** |
-| `npm run build` | 成功（CSS 303.18 kB / JS 608.68 kB） |
+| `npm run test:static` | **105 passed / 0 failed** |
+| `npm run build` | 成功（CSS 302.62 kB / JS 608.68 kB） |
 | `.venv/bin/python -m pytest -q` | **489 passed** |
 
 新增门禁后，任何重新引入渐变、玻璃拟态、8px 字号或 10px+ 圆角的改动都会在 CI 静态测试阶段失败。

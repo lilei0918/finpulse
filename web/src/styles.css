@@ -31,7 +31,6 @@
   --violet: #9b86ff;
   --amber: #f5a623;
   --tangerine: #ff7a45;
-  --radius: var(--radius-md);
   --accent-on: #ffffff;
   --font-scale: 1;
   --mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
@@ -220,7 +219,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 
 .watch-side { flex: 0 0 clamp(380px, 29vw, 440px); width: clamp(380px, 29vw, 440px); min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
 
-.live-news { flex: 0 0 clamp(225px, 17.8vw, 280px); min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.live-news { flex: 0 0 clamp(225px, 17.8vw, 280px); min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); overflow: hidden; }
 .watch-side .live-news { flex: 0 0 48%; width: auto; margin: 0 6px 6px; min-height: 220px; max-height: 460px; }
 .live-news-head { flex: none; height: 29px; display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 0 7px; border-bottom: 1px solid var(--line); }
 .live-news-title { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: var(--text); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
@@ -444,7 +443,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .card[data-group="其他市场"] { border-left-color: var(--muted); }
 .left { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding-right: 1px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; align-content: start; }
-.card { position: relative; min-height: 82px; padding: 7px 8px; border: 1px solid var(--line); border-left: 2px solid var(--line-2); border-radius: var(--radius); background: var(--panel); display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background .12s, border-color .12s; }
+.card { position: relative; min-height: 82px; padding: 7px 8px; border: 1px solid var(--line); border-left: 2px solid var(--line-2); border-radius: var(--radius-md); background: var(--panel); display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background .12s, border-color .12s; }
 .card:hover { background: var(--panel-2); border-color: var(--line-2); }
 .card-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .sym { font-family: var(--mono); font-size: var(--text-md); font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -875,7 +874,7 @@ html[data-motion="off"] .wl-row { transition: none !important; }
 .error-boundary .error-hint { font-size: var(--text-sm); color: var(--dim); max-width: 48ch; line-height: 1.6; }
 .error-boundary .error-actions { display: flex; gap: 8px; margin-top: 4px; }
 .error-boundary .error-actions button {
-  padding: 5px 12px; border: 1px solid var(--line-2); border-radius: var(--radius);
+  padding: 5px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-md);
   background: var(--panel-2); color: var(--text); cursor: pointer;
 }
 .error-boundary .error-actions button:hover { border-color: var(--accent); color: var(--accent); }
@@ -890,7 +889,7 @@ html[data-motion="off"] .wl-row { transition: none !important; }
 .empty-state .empty-title { font-size: var(--text-md); color: var(--muted); font-weight: 500; }
 .empty-state .empty-hint { font-size: var(--text-sm); line-height: 1.6; max-width: 34ch; }
 .empty-state .empty-action {
-  margin-top: 4px; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: var(--radius);
+  margin-top: 4px; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-md);
   background: var(--panel-2); color: var(--text-2); cursor: pointer; font-size: var(--text-sm);
 }
 .empty-state .empty-action:hover { border-color: var(--accent); color: var(--accent); }
@@ -902,7 +901,7 @@ html[data-motion="off"] .wl-row { transition: none !important; }
   content: attr(data-tip);
   position: absolute; z-index: 60; left: 50%; top: calc(100% + 6px);
   transform: translateX(-50%);
-  padding: 4px 8px; border-radius: var(--radius);
+  padding: 4px 8px; border-radius: var(--radius-md);
   background: var(--panel-3); color: var(--text);
   border: 1px solid var(--line-2);
   font: var(--text-sm) var(--ui);
@@ -932,7 +931,7 @@ html[data-motion=off] [data-tip]:focus-visible::after { animation: none; }
   display: none;
   position: absolute; z-index: 60; left: 50%; top: calc(100% + 6px);
   transform: translateX(-50%);
-  min-width: 232px; padding: 7px 9px; border-radius: var(--radius);
+  min-width: 232px; padding: 7px 9px; border-radius: var(--radius-md);
   background: var(--panel-3); color: var(--text);
   border: 1px solid var(--line-2);
   font: var(--text-xs) var(--ui); line-height: 1.5;
@@ -1109,7 +1108,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .health-error { color: var(--status-error); }
 .health-summary {
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-  padding: 10px 12px; background: var(--panel-2); border-radius: var(--radius);
+  padding: 10px 12px; background: var(--panel-2); border-radius: var(--radius-md);
   font-size: var(--text-sm); color: var(--text-2);
 }
 .health-status {
@@ -1122,7 +1121,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .health-status .hs-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .hs-stale { margin-left: 6px; font-size: var(--text-xs); font-weight: 400; }
 .health-card {
-  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-md);
   overflow: hidden;
 }
 .health-card h4 {
@@ -1133,7 +1132,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 }
 .health-sources { padding: 6px; display: flex; flex-direction: column; gap: 4px; }
 .health-source {
-  padding: 8px 10px; border-radius: var(--radius);
+  padding: 8px 10px; border-radius: var(--radius-md);
   background: var(--panel); border: 1px solid transparent;
 }
 .health-source.down { border-color: color-mix(in srgb, var(--status-error) 25%, transparent); background: color-mix(in srgb, var(--status-error) 6%, transparent); }
@@ -1192,7 +1191,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .tp-status.cancelled { background: var(--panel-2); color: var(--dim); }
 .tp-status.rejected { background: color-mix(in srgb, var(--status-error) 15%, transparent); color: var(--status-error); }
 .tp-mini {
-  min-height: 24px; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius);
+  min-height: 24px; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-md);
   background: var(--panel-2); color: var(--text-2); font-size: var(--text-xs); cursor: pointer;
 }
 .tp-mini:hover { border-color: var(--line-2); color: var(--text); }
@@ -1233,7 +1232,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 }
 .td-summary div {
   display: flex; flex-direction: column; gap: 2px;
-  padding: 5px 7px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--line);
+  padding: 5px 7px; border-radius: var(--radius-md); background: var(--panel-2); border: 1px solid var(--line);
   color: var(--dim); font-size: var(--text-2xs);
 }
 .td-summary b { font-size: var(--text-lg); font-family: var(--mono); color: var(--text); }
@@ -1253,18 +1252,18 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .td-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .td-row.td-pct { grid-template-columns: repeat(4, 1fr); }
 .td-pct button {
-  padding: 5px 2px; border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 5px 2px; border: 1px solid var(--line); border-radius: var(--radius-md);
   background: var(--panel-2); color: var(--text-2); font-size: var(--text-xs); cursor: pointer;
 }
 .td-pct button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .td-pct button:disabled { opacity: .4; cursor: not-allowed; }
 .td-form label, .td-limit { display: flex; flex-direction: column; gap: 3px; color: var(--text-2); font-size: var(--text-xs); }
 .td-form input {
-  padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-md);
   background: var(--panel-2); color: var(--text); font-size: var(--text-sm);
 }
 .td-form input:focus { border-color: var(--accent); outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.td-toggle { display: flex; gap: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.td-toggle { display: flex; gap: 0; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
 .td-toggle button {
   flex: 1; padding: 6px 0; border: none; background: var(--panel-2); color: var(--text-2);
   font-size: var(--text-sm); cursor: pointer;
@@ -1273,13 +1272,13 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .td-toggle button.long.active { background: color-mix(in srgb, var(--up) 15%, transparent); color: var(--up); }
 .td-toggle button.short.active { background: color-mix(in srgb, var(--down) 15%, transparent); color: var(--down); }
 .td-submit {
-  padding: 8px; border: none; border-radius: var(--radius);
+  padding: 8px; border: none; border-radius: var(--radius-md);
   background: var(--accent); color: var(--accent-on); font-size: var(--text-md); font-weight: 600; cursor: pointer;
 }
 .td-submit:disabled { opacity: .5; cursor: not-allowed; }
 .td-submit.buy, .td-submit.long { background: var(--up); color: var(--on-price); }
 .td-submit.sell, .td-submit.short { background: var(--down); color: var(--on-price); }
-.td-error { padding: 6px 8px; border-radius: var(--radius); background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--tangerine); font-size: var(--text-sm); }
+.td-error { padding: 6px 8px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--tangerine); font-size: var(--text-sm); }
 .td-hint { margin: 0; color: var(--dim); font-size: var(--text-xs); }
 .td-list { overflow: auto; }
 .td-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
@@ -1306,7 +1305,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .td-mode.testnet { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .td-mode.real-readonly { background: color-mix(in srgb, var(--amber) 15%, transparent); color: var(--tangerine); }
 .td-mode.real { background: color-mix(in srgb, var(--status-error) 15%, transparent); color: var(--status-error); }
-.td-mode-toggle { display: flex; gap: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.td-mode-toggle { display: flex; gap: 0; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
 .td-mode-toggle button {
   padding: 3px 8px; border: none; background: var(--panel); color: var(--dim);
   font-size: var(--text-xs); cursor: pointer;
@@ -1442,7 +1441,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .ribbon-pill {
   display: inline-flex; align-items: center; gap: 5px;
   height: 24px; padding: 0 7px; flex: none;
-  border: 1px solid var(--line); border-radius: var(--radius);
+  border: 1px solid var(--line); border-radius: var(--radius-md);
   background: var(--panel-2); color: var(--text-2);
   font-size: var(--text-2xs); line-height: 1; white-space: nowrap;
   transition: border-color 120ms ease, background 120ms ease;
@@ -1467,7 +1466,7 @@ html[data-motion="off"] .ribbon-pill { transition: none; }
 
 /* 市场过滤 chip：Esc 只清查询词，这里是可清除市场过滤的唯一出口 */
 .market-focus-chip {
-  padding: 2px 7px; border: 1px dashed var(--accent-line); border-radius: var(--radius);
+  padding: 2px 7px; border: 1px dashed var(--accent-line); border-radius: var(--radius-md);
   background: var(--accent-soft); color: var(--accent-2); font-size: var(--text-2xs);
 }
 
@@ -1494,7 +1493,7 @@ html[data-motion="off"] .ribbon-pill { transition: none; }
 .cmdk-row {
   display: grid; grid-template-columns: minmax(88px, auto) 1fr auto auto;
   align-items: center; gap: 10px; padding: 6px 8px;
-  border-radius: var(--radius); cursor: pointer;
+  border-radius: var(--radius-md); cursor: pointer;
 }
 .cmdk-row:hover { background: var(--panel-2); }
 .cmdk-row.selected { background: var(--accent-soft); }
@@ -1510,14 +1509,14 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 /* ── UX P0 · 异动条 ───────────────────────────────────────────────── */
 .movers-strip {
   display: flex; align-items: center; gap: 6px; min-height: 34px; flex: none;
-  padding: 4px 7px; border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 4px 7px; border: 1px solid var(--line); border-radius: var(--radius-md);
   background: var(--panel-2);
 }
 .movers-strip.collapsed { min-height: 26px; }
 .ms-head { display: flex; align-items: center; gap: 5px; flex: none; }
 .ms-collapse, .ms-dismiss {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border: 0; border-radius: var(--radius);
+  width: 18px; height: 18px; border: 0; border-radius: var(--radius-md);
   background: transparent; color: var(--muted);
 }
 .ms-collapse:hover, .ms-dismiss:hover { background: var(--panel-3); color: var(--text); }
@@ -1525,7 +1524,7 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .ms-all { border: 0; background: transparent; color: var(--accent); font-size: var(--text-2xs); }
 .ms-summary, .ms-empty { color: var(--muted); font-size: var(--text-2xs); }
 .ms-list { display: flex; align-items: center; gap: 5px; min-width: 0; overflow-x: auto; flex: 1; }
-.ms-chip { display: inline-flex; align-items: center; flex: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ms-chip { display: inline-flex; align-items: center; flex: none; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
 .ms-chip.surge { border-color: var(--accent-line); }
 .ms-chip.pinned { border-color: var(--accent); }
 .ms-chip-main { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: 0; background: transparent; font-size: var(--text-2xs); }
