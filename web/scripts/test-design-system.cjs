@@ -13,6 +13,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
 const styles = fs.readFileSync(path.join(root, "web/src/styles.css"), "utf8");
 const tokens = fs.readFileSync(path.join(root, "web/src/theme/tokens.css"), "utf8");
+const themes = fs.readFileSync(path.join(root, "web/src/theme/themes.css"), "utf8");
 
 test("禁止装饰性渐变与玻璃拟态", () => {
   assert.doesNotMatch(styles, /backdrop-filter/i, "styles.css 不得使用 backdrop-filter");
@@ -50,4 +51,14 @@ test("首屏兜底主题与默认 tradingview 一致", () => {
 test("选中态统一使用 accent，不混用 blue", () => {
   assert.match(styles, /\.quote-list \.wl-row\.selected \{[^}]*var\(--accent\)/);
   assert.doesNotMatch(styles, /\.quote-list \.wl-row\.selected \{[^}]*var\(--blue\)/);
+});
+
+test("半透明色统一用 color-mix，不再维护 *-rgb 三元组", () => {
+  assert.doesNotMatch(styles, /rgba\(\s*var\(--[\w-]+-rgb\)/, "styles.css 不得再用 rgba(var(--*-rgb)) 形式");
+  assert.doesNotMatch(themes, /--[\w-]+-rgb:/, "themes.css 不再定义 *-rgb 三元组");
+});
+
+test("离线卡片不整体灰滤镜", () => {
+  assert.doesNotMatch(styles, /filter:\s*grayscale\(/, "离线/休市状态不得用 grayscale 糊掉整卡");
+  assert.match(styles, /\.card\.offline \{[^}]*opacity: \.82;/);
 });

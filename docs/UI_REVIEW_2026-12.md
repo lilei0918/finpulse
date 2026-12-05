@@ -87,7 +87,7 @@
 ### 3.6 规范与门禁
 
 - 新增根目录 `DESIGN.md`：颜色、层级、字体、数字、间距、圆角、组件、响应式、动效、可访问性、文件与门禁。
-- 新增 `web/scripts/test-design-system.cjs`（7 项）：
+- 新增 `web/scripts/test-design-system.cjs`（9 项）：
   - 禁止渐变与 `backdrop-filter`。
   - 禁止 9px 以下字号。
   - 禁止 10px 以上大圆角。
@@ -95,14 +95,16 @@
   - 焦点环 2px + 1px 偏移。
   - `:root` 兜底与 tradingview 一致。
   - 选中态使用 accent。
+  - 半透明只用 `color-mix()`，禁止 `rgba(var(--*-rgb))` 与 `*-rgb:` 定义。
+  - 离线/休市状态禁止 `filter: grayscale()`。
 
 ## 4. 验证结果
 
 | 项目 | 结果 |
 |---|---|
 | `npx tsc -b` | 0 error |
-| `npm run test:static` | **97 passed / 0 failed** |
-| `npm run build` | 成功（CSS 314.50 kB / JS 608.68 kB） |
+| `npm run test:static` | **99 passed / 0 failed** |
+| `npm run build` | 成功（CSS 315.22 kB / JS 608.68 kB） |
 | `.venv/bin/python -m pytest -q` | **489 passed** |
 
 新增门禁后，任何重新引入渐变、玻璃拟态、8px 字号或 10px+ 圆角的改动都会在 CI 静态测试阶段失败。
@@ -110,11 +112,10 @@
 ## 5. 未完成与遗留
 
 1. **真实截图对比未完成**：执行环境禁止浏览器启动，无法产出 before/after PNG。复现命令见 §6，需在可启动浏览器的本机会话执行。
-2. **`--accent-rgb` / `--blue-rgb` 等 31 处 `rgba(var(--*-rgb), …)` 未迁移到 `color-mix()`**：功能正常，属渐进式清理。
-3. **`--surface-*` / `--text-primary` 语义别名仍未大规模替换**：约 400+ 处，风险高，留作后续独立提交。
-4. **品牌命名不一致**：顶栏显示 `FINPULSE`，NixOS 桌面入口为 `FinPluse`。本轮未改顶栏文案，建议产品确认统一写法后再一次性替换。
-5. **图表内部配色**由 `lightweight-charts` 与指标 palette 控制，未在 CSS 层强制；已通过 `--chart-*` token 提供入口。
-6. **热力图/研究页/日历**只做了 token 与圆角对齐，未重排信息架构；如需要进一步压缩密度，建议单独评审。
+2. **`--surface-*` / `--text-primary` 语义别名仍未大规模替换**：约 400+ 处，风险高，留作后续独立提交。
+3. **品牌命名不一致**：顶栏显示 `FINPULSE`，NixOS 桌面入口为 `FinPluse`。本轮未改顶栏文案，建议产品确认统一写法后再一次性替换。
+4. **图表内部配色**由 `lightweight-charts` 与指标 palette 控制，未在 CSS 层强制；已通过 `--chart-*` token 提供入口。
+5. **热力图/研究页/日历**只做了 token 与圆角对齐，未重排信息架构；如需要进一步压缩密度，建议单独评审。
 
 ## 6. 截图复现
 

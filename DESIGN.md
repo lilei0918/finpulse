@@ -86,6 +86,12 @@
 - 用 `--up-red` / `--down-green` 表示在线/离线。
 - 用高饱和色块铺大面积背景。
 
+半透明一律写成 `color-mix(in srgb, var(--token) N%, transparent)`：
+
+- 不再维护 `--accent-rgb` 之类的三元组，避免同一颜色出现两份可漂移的定义。
+- 透明度只用 6% / 8% / 10% / 12% / 14% / 25% / 28% / 35% / 42% / 45% 这几档，不随手写小数。
+- 门禁：`web/scripts/test-design-system.cjs` 禁止 `rgba(var(--*-rgb))` 与 `*-rgb:` 定义。
+
 ### 2.4 对比度
 
 - `--dim` / `--muted` / `--text-2` / `--status-ok` / `--status-error` 在各自 `--panel` 上必须 ≥ 4.5:1。
@@ -220,6 +226,7 @@ font-feature-settings: "tnum" 1, "lnum" 1;
 - 左侧 2px 分组色条，宽度固定，不随 hover 变化。
 - 价格 `--text-2xl` 600；涨跌 `--text-xs` mono。
 - 紧凑卡片隐藏副标题/标签/拖拽柄，只留代码、名称、价格、涨跌。
+- 离线：`opacity: .82` + 读数转 `--dim`；休市：`opacity: .78`。二者都不加 `filter: grayscale()`，否则分组色条与状态点会一起失效。
 
 ### 5.6 K 线图卡
 
