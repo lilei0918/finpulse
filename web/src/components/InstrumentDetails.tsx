@@ -1,4 +1,6 @@
+import { useEffect, useMemo, useState } from "react";
 import { classificationFor } from "../classification";
+import { fetchStockProfile, type StockProfile } from "../api";
 import { classificationSymbol } from "../marketBuckets";
 import { infoFor } from "../info";
 import { sectorFor } from "../heatSectors";
@@ -28,6 +30,21 @@ export function InstrumentDetails({ item }: { item: MetaItem }) {
   const SectorIcon = heatIcon(sector.icon);
   const isStock = item.source === "global_stock" || item.source === "cn_stock" || item.source === "futu";
   const currency = item.source === "cn_stock" ? "CNY" : String(extra.currency || "USD");
+  const quoteSource = item.source === "global_stock" || item.source === "cn_stock" ? "腾讯报价" : tick?.source || "—";
+  const [profile, setProfile] = useState<StockProfile | null>(null);
+  useEffect(() => {
+    setProfile(null);
+    if (item.market !== "cn" && item.market !== "hk") return;
+    let alive = true;
+    fetchStockProfile(item.symbol, item.market).then((data) => {
+      if (alive && data.available) setProfile(data);
+    });
+    return () => { alive = false; };
+  }, [item.symbol, item.market]);
+  const concepts = useMemo(() => {
+    const list = [...(profile?.concepts || []), ...(classification?.theme_tags || [])];
+    return [...new Set(list.filter(Boolean))];
+  }, [profile, classification]);
   const price = Number(tick?.price ?? 0);
   const high52 = Number(extra.high_52w);
   const low52 = Number(extra.low_52w);
@@ -60,7 +77,6 @@ export function InstrumentDetails({ item }: { item: MetaItem }) {
     if (extra.mark_price != null) rows.push(["标记价", fmtPrice(extra.mark_price)]);
     if (extra.index_price != null) rows.push(["指数价", fmtPrice(extra.index_price)]);
   }
-  const concepts = classification?.theme_tags || [];
   const related = classification?.related_symbols || [];
   return (
     <section className="instrument-details" aria-label="标的详细信息">
@@ -70,13 +86,16 @@ export function InstrumentDetails({ item }: { item: MetaItem }) {
         <span className="dim">{item.symbol}</span>
         <span className="id-sector">{sector.name}</span>
         <span className={tick?.change_pct == null ? "" : tick?.change_pct >= 0 ? "up" : "down"}>{fmtPct(tick?.change_pct)}</span>
-        <span className="id-source">{isStock ? marketLabel(item.market.toUpperCase()) : "永续/合约"} · {tick?.source || "—"}</span>
+        <span className="id-source">{isStock ? marketLabel(item.market.toUpperCase()) : "永续/合约"} · {quoteSource}{profile ? ` · ${profile.source}` : ""}</span>
       </div>
       <div className="id-body">
         <div className="id-summary">
-          <p><b>简况</b>{infoFor(item.symbol)?.brief || item.label || "暂无简介"}</p>
-          <p><b>行业</b>{classification?.primary_category || sector.name} / {classification?.sub_category || "—"}</p>
+          <p title={profile?.source ? `${profile.source} 公司资料` : undefined}><b>简况</b>{profile?.brief || infoFor(item.symbol)?.brief || item.label || "暂无简介"}</p>
+          <p><b>行业</b>{profile?.industry || `${classification?.primary_category || sector.name} / ${classification?.sub_category || "—"}`}</p>
           <p><b>概念</b>{concepts.length ? concepts.join(" · ") : "暂无概念标签"}</p>
+          {(profile?.listing_date || profile?.employees) && (
+            <p><b>上市</b>{profile.listing_date || "—"}{profile.employees ? ` · 员工 ${profile.employees}` : ""}{profile.region ? ` · ${profile.region}` : ""}</p>
+          )}
           {related.length > 0 && <p><b>相关</b>{related.join(" · ")}</p>}
           {position52 != null && (
             <div className="id-52w">

@@ -283,3 +283,27 @@ export async function fetchExtended(symbol: string): Promise<ExtendedQuoteResult
     return { available: false };
   }
 }
+
+export interface StockProfile {
+  available: boolean;
+  source?: string;
+  name?: string;
+  brief?: string;
+  industry?: string;
+  concepts?: string[];
+  listing_date?: string;
+  employees?: number | string;
+  website?: string;
+  region?: string;
+  reason?: string;
+}
+
+export async function fetchStockProfile(symbol: string, market: string): Promise<StockProfile> {
+  try {
+    const r = await fetch(`/api/stock-profile?symbol=${encodeURIComponent(symbol)}&market=${encodeURIComponent(market)}`, { cache: "no-store" });
+    if (!r.ok) return { available: false };
+    return await r.json();
+  } catch {
+    return { available: false };
+  }
+}

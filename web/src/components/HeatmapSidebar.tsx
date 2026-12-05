@@ -8,38 +8,16 @@ import { HEAT_SECTORS, sectorById, sectorFor } from "../heatSectors";
 import { heatIcon } from "../heatIcons";
 import type { Tick } from "../types";
 
-function basisLabel(product: "stock" | "perp" | "spot", basis: HeatBasis): string {
-  if (product === "stock") return basis.closed > 0 ? `正股收盘${basis.closed}` : "正股";
-  return product === "perp" ? "永续" : "现货";
-}
-
-function BasisText({ basis, label }: { basis: HeatBasis; label: string }) {
-  return (
-    <span className="heat-basis">
-      <i>{label}</i>
-      <b className={basis.median == null ? "flat" : basis.median >= 0 ? "up" : "down"}>
-        {basis.median == null ? "—" : fmtPct(basis.median)}
-      </b>
-      <small>{basis.total > 0 ? `${basis.valid}/${basis.total}` : "0/0"}</small>
-    </span>
-  );
-}
-
-function RowBases({ cell, product }: { cell: HeatCell; product: HeatProduct }) {
-  if (product === "stock") return <BasisText basis={cell.stock} label={basisLabel("stock", cell.stock)} />;
-  if (product === "perp") return <BasisText basis={cell.perp} label="永续" />;
-  if (product === "spot") return <BasisText basis={cell.spot} label="现货" />;
-  return (
-    <>
-      <BasisText basis={cell.stock} label={basisLabel("stock", cell.stock)} />
-      <BasisText basis={cell.perp} label="永续" />
-    </>
-  );
+function rowBasis(cell: HeatCell, product: HeatProduct): HeatBasis {
+  if (product === "stock") return cell.stock;
+  if (product === "perp") return cell.perp;
+  if (product === "spot") return cell.spot;
+  return cell.stock.total > 0 ? cell.stock : cell.perp;
 }
 
 export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onPick: (key: string) => void }) {
   const meta = useApp((s) => s.meta);
-  const [heatMarket, setHeatMarket] = useState<HeatMarket>("all");
+  const [heatMarket, setHeatMarket] = useState<HeatMarket>("us");
   const [heatProduct, setHeatProduct] = useState<HeatProduct>("all");
   const [heatWindow, setHeatWindow] = useState<HeatWindow>("24h");
   const [heatSort, setHeatSort] = useState<"fixed" | "stock" | "perp" | "coverage">("fixed");
@@ -134,7 +112,11 @@ export function HeatmapSidebar({ watchKeys, onPick }: { watchKeys: string[]; onP
               <button className={`heat-row ${selected === cell.id ? "on" : ""}`} onClick={() => setSelected(selected === cell.id ? null : cell.id)}>
                 <span className="heat-row-icon" style={{ color: sector.color }}><Icon size={13} /></span>
                 <span className="heat-row-name">{sector.name}</span>
-                <span className="heat-row-bases"><RowBases cell={cell} product={heatProduct} /></span>
+                <span className="heat-row-change" title={`${rowBasis(cell, heatProduct).median == null ? "—" : fmtPct(rowBasis(cell, heatProduct).median)} · ${rowBasis(cell, heatProduct).valid}/${rowBasis(cell, heatProduct).total}`}>
+                  <b className={rowBasis(cell, heatProduct).median == null ? "flat" : rowBasis(cell, heatProduct).median! >= 0 ? "up" : "down"}>
+                    {rowBasis(cell, heatProduct).median == null ? "—" : fmtPct(rowBasis(cell, heatProduct).median)}
+                  </b>
+                </span>
                 <span className="heat-row-chevron">{selected === cell.id ? "⌄" : "›"}</span>
               </button>
               {selected === cell.id && (

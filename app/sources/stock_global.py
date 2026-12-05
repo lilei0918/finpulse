@@ -91,7 +91,8 @@ def parse_quotes(text: str) -> dict[str, dict]:
         amount = _num(fields[37]) or 0.0
         out[f"{market}:{code}"] = {
             "name": fields[1],
-            "currency": fields[35] or ("HKD" if market == "hk" else "USD"),
+            # 腾讯港股字段 35 实际是价格，不是币种；统一按市场标注币种。
+            "currency": "HKD" if market == "hk" else "USD",
             "price": price,
             "prev_close": _num(fields[4]),
             "open": _num(fields[5]),
@@ -554,3 +555,87 @@ def current_daily_row(bars: list, tick: Optional[dict], interval: str) -> list:
     volume = _num(extra.get("volume"))
     start = datetime(now_et.year, now_et.month, now_et.day, 9, 30, tzinfo=ZoneInfo("America/New_York"))
     return bars + [_stock_row(int(start.timestamp() * 1000), open_, high, low, close, volume)]
+
+
+_PROFILE_CACHE: dict[str, tuple[float, Optional[dict]]] = {}
+_PROFILE_TTL = 3_600.0
+_EM_SURVEY = "https://emweb.securities.eastmoney.com/PC_HSF10/CompanySurvey/PageAjax"
+_EM_CONCEPT = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
+_EM_HK_PROFILE = "https://emweb.securities.eastmoney.com/PC_HKF10/CompanyProfile/PageAjax"
+
+
+def _clean_text(value) -> str:
+    return " ".join(str(value or "").split())
+
+
+async def fetch_stock_profile(client: httpx.AsyncClient, item) -> Optional[dict]:
+    """A股/港股公司资料：东方财富 F10（腾讯报价只覆盖行情字段）。
+
+    返回公司简介、行业、概念板块、上市日期、员工数等；只缓存真实返回，
+    失败时返回 None，前端回退本地分类与静态简介。
+    """
+    market = str(getattr(item, "market", "") or "")
+    symbol = str(getattr(item, "symbol", "") or "")
+    if market not in ("cn", "hk") or not symbol:
+        return None
+    cache_key = f"{market}:{symbol}"
+    cached_at, cached = _PROFILE_CACHE.get(cache_key, (0.0, None))
+    now = time.time()
+    if cached_at and now - cached_at < _PROFILE_TTL:
+        return cached
+    headers = {"Referer": "https://emweb.securities.eastmoney.com/", "User-Agent": "Mozilla/5.0"}
+    try:
+        if market == "cn":
+            prefix = "SH" if symbol.startswith(("6", "5", "9")) else "SZ"
+            code = f"{prefix}{symbol}"
+            survey_r, concept_r = await asyncio.gather(
+                client.get(_EM_SURVEY, params={"code": code}, headers=headers, timeout=12),
+                client.get(_EM_CONCEPT, params={"code": code}, headers=headers, timeout=12),
+            )
+            survey_r.raise_for_status()
+            concept_r.raise_for_status()
+            survey = (survey_r.json().get("jbzl") or [{}])[0] or {}
+            listing = (survey_r.json().get("fxxg") or [{}])[0] or {}
+            boards = concept_r.json().get("ssbk") or []
+            concepts = []
+            for board in boards:
+                name = _clean_text(board.get("BOARD_NAME"))
+                if name and name not in concepts:
+                    concepts.append(name)
+            data = {
+                "available": True,
+                "source": "东方财富",
+                "name": _clean_text(survey.get("ORG_NAME") or survey.get("SECURITY_NAME_ABBR")),
+                "brief": _clean_text(survey.get("ORG_PROFILE")),
+                "industry": _clean_text(survey.get("EM2016") or survey.get("INDUSTRYCSRC1")),
+                "concepts": concepts[:10],
+                "listing_date": _clean_text(listing.get("LISTING_DATE"))[:10],
+                "employees": survey.get("EMP_NUM"),
+                "website": _clean_text(survey.get("ORG_WEB")),
+                "region": _clean_text(survey.get("PROVINCE")),
+            }
+        else:
+            code = re.sub(r"\D", "", symbol).zfill(5)
+            response = await client.get(_EM_HK_PROFILE, params={"code": code}, headers=headers, timeout=12)
+            response.raise_for_status()
+            payload = response.json()
+            gszl = payload.get("gszl") or {}
+            zqzl = payload.get("zqzl") or {}
+            data = {
+                "available": True,
+                "source": "东方财富",
+                "name": _clean_text(gszl.get("gsmc") or zqzl.get("zqjc")),
+                "brief": _clean_text(gszl.get("gsjs")),
+                "industry": _clean_text(gszl.get("sshy")),
+                "concepts": [],
+                "listing_date": _clean_text(zqzl.get("ssrq"))[:10],
+                "employees": gszl.get("ygrs"),
+                "website": _clean_text(gszl.get("gswz")),
+                "region": _clean_text(gszl.get("zcd")),
+            }
+        _PROFILE_CACHE[cache_key] = (now, data)
+        return data
+    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+        log.debug("东方财富公司资料失败 %s: %s", symbol, exc)
+        _PROFILE_CACHE[cache_key] = (now, None)
+        return None

@@ -133,6 +133,12 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(heat, /heatIcon/);
   assert.match(heat, /sectorById/);
   assert.match(heat, /heat-row-icon/);
+  assert.match(heat, /heat-market-filter/);
+  assert.match(heat, /useState<HeatMarket>\("us"\)/);
+  assert.match(heat, /heat-row-change/);
+  assert.match(heat, /rowBasis/);
+  assert.match(read("web/src/components/InstrumentDetails.tsx"), /fetchStockProfile/);
+  assert.match(read("web/src/api.ts"), /export async function fetchStockProfile/);
   assert.match(scanner, /PremiumCompareCard/);
   assert.match(scanner, /premium-toggle/);
   assert.match(scanner, /stock_quote_time/);

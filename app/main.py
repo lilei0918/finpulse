@@ -65,6 +65,7 @@ from .sources.stock_global import (
     GlobalStockSource,
     current_daily_row,
     fetch_klines_with_source as fetch_global_klines_with_source,
+    fetch_stock_profile,
     fetch_yahoo_extended,
 )
 from .sources.binance_spot import BinanceSpotSource
@@ -932,6 +933,20 @@ async def _schedule_local_sync(symbol: str, interval: str, rows: list,
 
     task = asyncio.create_task(sync(), name=f"kline-sync-{symbol}-{interval}")
     pending[key] = task
+
+
+@app.get("/api/stock-profile")
+async def api_stock_profile(symbol: str, market: str):
+    """A股/港股公司资料（东方财富 F10），供详情窗使用。"""
+    store: SnapshotStore = app.state.store
+    item = next((it for it in store.config.items.values()
+                 if it.symbol == symbol and it.market == market), None)
+    if item is None or item.source not in ("cn_stock", "global_stock") or market not in ("cn", "hk"):
+        return JSONResponse({"available": False, "reason": "not_supported"})
+    profile = await fetch_stock_profile(app.state.http, item)
+    if not profile:
+        return JSONResponse({"available": False, "reason": "no_profile"})
+    return JSONResponse(profile)
 
 
 @app.get("/api/extended")

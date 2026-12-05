@@ -120,3 +120,41 @@ async def test_fetch_yahoo_extended_pre_market_and_regular_skip():
     regular = _payload([1000, 1500, 1990], [64.0, 64.2, 64.4],
                        regular_start=1000, regular_end=2000, regular_price=64.4)
     assert await stock_global.fetch_yahoo_extended(_Client(regular), _item()) is None
+
+
+class _ProfileClient:
+    def __init__(self):
+        self.urls = []
+
+    async def get(self, url, params=None, headers=None, timeout=None):
+        self.urls.append((url, params))
+        if "PC_HKF10" in url:
+            return _Response({"zqzl": {"zqjc": "腾讯控股", "ssrq": "2004/6/16 0:00:00"},
+                              "gszl": {"gsmc": "腾讯控股有限公司", "gsjs": "互联网科技公司",
+                                       "sshy": "软件服务", "ygrs": "87,412", "gswz": "www.tencent.com",
+                                       "zcd": "开曼群岛"}})
+        if "CoreConception" in url:
+            return _Response({"ssbk": [{"BOARD_NAME": "食品饮料"}, {"BOARD_NAME": "白酒Ⅱ"},
+                                       {"BOARD_NAME": "食品饮料"}]})
+        return _Response({"jbzl": [{"ORG_NAME": "贵州茅台酒股份有限公司", "EM2016": "食品饮料-饮料-白酒",
+                                    "ORG_PROFILE": "白酒龙头", "EMP_NUM": 34992, "ORG_WEB": "www.moutaichina.com",
+                                    "PROVINCE": "贵州"}],
+                          "fxxg": [{"LISTING_DATE": "2001-08-27 00:00:00"}]})
+
+
+@pytest.mark.asyncio
+async def test_fetch_stock_profile_cn_and_hk():
+    stock_global._PROFILE_CACHE.clear()
+    client = _ProfileClient()
+    cn = await stock_global.fetch_stock_profile(client, _item("600519", "cn"))
+    assert cn and cn["industry"] == "食品饮料-饮料-白酒"
+    assert cn["brief"] == "白酒龙头"
+    assert cn["concepts"] == ["食品饮料", "白酒Ⅱ"]
+    assert cn["listing_date"] == "2001-08-27"
+    assert any("SH600519" in str(params) for _, params in client.urls)
+
+    stock_global._PROFILE_CACHE.clear()
+    hk = await stock_global.fetch_stock_profile(client, _item("00700", "hk"))
+    assert hk and hk["name"] == "腾讯控股有限公司"
+    assert hk["industry"] == "软件服务"
+    assert hk["brief"] == "互联网科技公司"
