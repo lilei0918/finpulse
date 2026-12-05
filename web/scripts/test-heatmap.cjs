@@ -128,8 +128,11 @@ test("连接断开时缓存值不进入实时覆盖", () => {
 
 test("主流板块映射、固定唯一顺序与图标配置", () => {
   const { HEAT_SECTORS, sectorFor } = require("../.tmp-heatmap-tests/heatSectors.js");
+  assert.equal(HEAT_SECTORS.length, 34);
   assert.equal(new Set(HEAT_SECTORS.map((s) => s.id)).size, HEAT_SECTORS.length);
   assert.equal(new Set(HEAT_SECTORS.map((s) => s.name)).size, HEAT_SECTORS.length);
+  assert.deepEqual(HEAT_SECTORS.slice(0, 5).map((s) => s.id), ["crypto", "web3", "crypto-ai", "stablecoin", "crypto-finance"]);
+  assert.deepEqual(HEAT_SECTORS.slice(-3).map((s) => s.id), ["commodity", "forex", "other"]);
   for (const sector of HEAT_SECTORS) {
     assert.match(sector.color, /var\(--|color-mix\(/);
     assert.doesNotMatch(sector.color, /#[0-9a-f]{3,8}/i);
