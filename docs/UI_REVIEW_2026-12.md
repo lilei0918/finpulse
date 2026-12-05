@@ -98,13 +98,32 @@
   - 半透明只用 `color-mix()`，禁止 `rgba(var(--*-rgb))` 与 `*-rgb:` 定义。
   - 离线/休市状态禁止 `filter: grayscale()`。
 
+### 3.7 死样式清理与选择器错配
+
+用脚本把 `styles.css` 的类名与 `web/src/**/*.{ts,tsx}`、`index.html`、`scripts/*.cjs` 的独立类名 token 比对，删除 144 条永不命中的选择器（涉及 71 个类名）：
+
+| 已下线模块 | 被删除的旧类 | 现在的实现 |
+|---|---|---|
+| 雷达条 | `.radar` `.radar-cell` `.radar-label` `.radar-main` `.radar-value` `.bar` | `.movers-strip` |
+| 旧资讯面板 | `.news` `.news-head` `.news-list` `.news-item` `.news-title` `.news-summary` `.news-foot` `.tier-*` | `.live-news-*` `.ln-*` |
+| 旧模拟交易弹层 | `.tp-head` `.tp-form` `.tp-table` `.tp-toggle` `.tp-submit` 等 22 条 | `td-*`（交易停靠面板），仅保留 `.tp-status` `.tp-mini` |
+| 旧图表工具条 | `.chart-toolbar` `.chart-info` `.chart-source` `.chart-error` `.chart-modal` `.ci-label` `.ci-hint` `.interval-select` | `.chart-periods` `.chart-indicators` `.chart-failure` |
+| 旧热力图网格 | `.heatmap-grid` `.heat-cell` `.heat-head` `.heat-name` `.heat-detail` `.heatmap-wrap` | `.heatmap-layout` `.heat-row` `.heat-detail-head` |
+| 其他 | `.tabs` `.cats` `.watch-cats` `.watch-body` `.watch-title` `.wl-rows` `.wl-brief` `.slot-head` `.charts` `.slot-empty` `.toolbar-title` `.dock-bar` `.dock-empty` `.dock-actions` `.intervals` `.trading-panel` `.wl-star-placeholder` | — |
+
+同时修掉一处**选择器错配**：`IndicatorJudge` 输出的类是 `judge-frame ${frame.bias}`，即 `judge-frame long` / `short` / `mixed`，但 CSS 写的是 `.judge-frame.bias-long` 等，多空偏向的左侧色条从未生效。已改为 `.judge-frame.long/.short/.mixed`。
+
+三条断言旧选择器的门禁同步更新：`test-chart-head.cjs` 的雷达条断言改为「旧雷达样式不得回归」，`test-rest-ui.cjs` 的焦点环断言改为跨行选择器整段匹配并覆盖 `.search` / `.alert-form` / `.td-form`，弹层基础样式断言改为 `.modal-panel, .health-modal`。
+
+CSS 产物 315.22 kB → **303.18 kB**（gzip 86.82 → 85.22 kB），样式表类名 641 → 570，行数 2033 → 1852。
+
 ## 4. 验证结果
 
 | 项目 | 结果 |
 |---|---|
 | `npx tsc -b` | 0 error |
 | `npm run test:static` | **99 passed / 0 failed** |
-| `npm run build` | 成功（CSS 315.22 kB / JS 608.68 kB） |
+| `npm run build` | 成功（CSS 303.18 kB / JS 608.68 kB） |
 | `.venv/bin/python -m pytest -q` | **489 passed** |
 
 新增门禁后，任何重新引入渐变、玻璃拟态、8px 字号或 10px+ 圆角的改动都会在 CI 静态测试阶段失败。

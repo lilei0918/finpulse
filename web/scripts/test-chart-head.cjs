@@ -39,9 +39,9 @@ test("状态行承载上下文，次要指标按布局分档展示", () => {
   assert.doesNotMatch(cssSource, /\.chart-status \{/, "旧的三行状态栏样式应已删除");
 });
 
-test("报价头与雷达条已收紧，为 K 线让出空间", () => {
+test("报价头与工具条已收紧，为 K 线让出空间", () => {
   assert.match(cssSource, /\.quote-head \{[^}]*padding: 4px 8px 2px;/);
-  assert.match(cssSource, /\.radar-cell \{[^}]*padding: 5px 9px;/);
+  assert.doesNotMatch(cssSource, /\.radar-cell \{/, "旧雷达条样式已由 .movers-strip 取代");
   assert.match(cssSource, /\.chart-controls \{ padding: 2px;/);
   assert.match(cssSource, /grid-template-rows: minmax\(0, 1fr\) minmax\(0, 1fr\); gap: 6px;/);
 });

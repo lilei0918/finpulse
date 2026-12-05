@@ -349,3 +349,12 @@ cd web && npm run build
 ```
 
 新增设计规则时，同步增加或更新对应静态门禁，避免规范只停留在文档。
+
+### 9.1 死样式清理
+
+`styles.css` 是唯一实现层，因此组件重构后必须删掉旧类，而不是留着「以后可能用得上」：
+
+- 判定标准：类名在 `web/src/**/*.{ts,tsx}` 与 `web/index.html` 中不存在独立 token（注意 `live-news-item` 不算 `news-item` 的使用）。
+- 动态拼接的类名（如 `judge-frame ${bias}` → `.judge-frame.long`）要在 CSS 侧对齐真实输出，不能写 `.judge-frame.bias-long` 这种永不命中的选择器。
+- 删除后如果门禁断言了旧选择器，同步改成断言现状或断言「旧样式不得回归」。
+

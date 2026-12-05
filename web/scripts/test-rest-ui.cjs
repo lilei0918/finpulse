@@ -30,18 +30,21 @@ test("装饰性市场标签不随红涨绿涨翻转", () => {
   assert.doesNotMatch(rule, /--down|--up/);
 });
 
-test("交易表单聚焦时保留可见焦点环", () => {
-  for (const selector of [".tp-form input:focus", ".td-form input:focus"]) {
-    const rule = css.match(new RegExp(`${selector.replace(/[.*+?^$|()[\]\\]/g, "\\$&")}[^\\n]*`))[0];
-    assert.match(rule, /outline: 2px solid var\(--focus-ring\)/);
-    assert.doesNotMatch(rule, /outline: none/);
+test("输入控件聚焦时保留可见焦点环", () => {
+  // 选择器成组时可能跨行，按「选择器 … { … }」整段匹配。
+  for (const selector of [".search:focus", ".alert-form input:focus", ".td-form input:focus"]) {
+    const esc = selector.replace(/[.*+?^$|()[\]\\]/g, "\\$&");
+    const rule = css.match(new RegExp(`${esc}[^{]*\\{[^}]*\\}`));
+    assert.ok(rule, `${selector} 缺少焦点样式`);
+    assert.match(rule[0], /outline: 2px solid var\(--focus-ring\)/, `${selector} 必须补回焦点环`);
+    assert.doesNotMatch(rule[0], /outline: none/, `${selector} 不得再取消轮廓`);
   }
 });
 
 test("三类弹层复用统一基础样式", () => {
-  assert.match(css, /\.modal-panel, \.health-modal, \.trading-panel \{/);
+  assert.match(css, /\.modal-panel, \.health-modal \{/);
   assert.doesNotMatch(css, /\n\.health-modal \{[^}]*box-shadow:/);
-  assert.doesNotMatch(css, /\n\.trading-panel \{[^}]*box-shadow:/);
+  assert.doesNotMatch(css, /\.trading-panel \{/, "已下线的旧交易弹层样式不得回归");
 });
 
 test("健康面板离线态使用错误色而非警告色", () => {
