@@ -1057,8 +1057,45 @@ html[data-motion=off] .kline-health-pop { animation: none; }
   width: min(1120px, 94vw); max-height: 84vh; display: flex; flex-direction: column; padding: 0;
 }
 .heatmap-panel .modal-head { padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.heatmap-body { flex: 1; min-height: 0; overflow: auto; }
+.heatmap-body { flex: 1; min-height: 0; overflow: hidden; }
 .heatmap-wrap { padding: 10px 14px 14px; }
+
+.heatmap-layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 38%);
+  gap: 10px; height: 100%; padding: 10px 14px 14px; min-height: 0;
+}
+.heatmap-left { min-height: 0; display: flex; flex-direction: column; }
+.heatmap-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 3px; }
+.heat-row {
+  display: grid; grid-template-columns: 20px minmax(72px, .65fr) minmax(0, 1.35fr) 12px;
+  align-items: center; gap: 7px; min-height: 42px; padding: 5px 8px;
+  border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2);
+  color: var(--text); text-align: left; cursor: pointer;
+}
+.heat-row:hover { border-color: var(--accent); }
+.heat-row.on { border-color: var(--accent); background: var(--accent-soft); }
+.heat-row-icon { display: grid; place-items: center; flex: none; }
+.heat-row-name { font-size: var(--text-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.heat-row-bases { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.heat-row-bases .heat-basis { width: auto; min-width: 0; flex: 1 1 110px; }
+.heat-row-bases .heat-basis i { width: auto; }
+.heat-row-bases .heat-basis small { margin-left: auto; }
+.heat-row-chevron { color: var(--dim); text-align: right; }
+.heatmap-detail-panel {
+  min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  border-left: 1px solid var(--line); padding-left: 10px;
+}
+.heatmap-detail-panel .heat-detail-head { flex: none; border-bottom: 1px solid var(--line); padding: 3px 0 7px; }
+.heatmap-detail-panel .heat-detail-head .heat-basis { flex: 0 1 auto; }
+.heat-component-list { flex: 1; min-height: 0; overflow: auto; }
+.heat-detail-empty {
+  flex: 1; display: grid; place-items: center; padding: 24px 12px;
+  color: var(--dim); font-size: var(--text-xs); text-align: center;
+}
+@media (max-width: 900px) {
+  .heatmap-layout { grid-template-columns: minmax(0, 1fr); }
+  .heatmap-detail-panel { border-left: 0; border-top: 1px solid var(--line); padding: 8px 0 0; max-height: 42%; }
+}
 .heatmap-meta { color: var(--dim); font-size: var(--text-xs); margin-bottom: 8px; }
 .heat-cache { margin-left: 8px; color: var(--amber); font-weight: 500; }
 .heatmap-grid {

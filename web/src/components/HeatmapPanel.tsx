@@ -122,53 +122,63 @@ export function HeatmapPanel({ open, onClose, watchKeys, onPick }: Props) {
           <span className="scanner-count">{summary.valid}/{summary.total} 有效报价</span>
         </div>
         <div className="heatmap-body">
-          <div className="heatmap-wrap">
-            <div className="heatmap-meta">
-              当前观察池 {watchKeys.length} 个标的 · 板块固定顺序 ·{" "}
-              {heatWindow === "5m" ? "5m 同窗涨跌；仅 live 样本计入" : "正股=当日/上一收盘，永续=滚动 24h；分开着色与覆盖"}
-              {!live && <b className="heat-cache">{feed.connected ? "已重连，等待新快照；当前显示缓存" : "行情连接断开，显示缓存；实时覆盖暂不计"}</b>}
-            </div>
-            <div className="heatmap-grid">
-              {cells.map((cell) => {
-                const sector = sectorById(cell.id);
-                const Icon = heatIcon(sector.icon);
-                return (
-                  <button
-                    key={cell.id}
-                    className={`heat-cell ${selectedIndustry === cell.id ? "on" : ""}`}
-                    onClick={() => setSelectedIndustry(selectedIndustry === cell.id ? null : cell.id)}
-                    title={`${sector.name} · ${heatWindow} 分产品口径`}
-                  >
-                    <span className="heat-head">
-                      <span className="heat-icon" style={{ color: sector.color }}><Icon size={12} /></span>
-                      <span className="heat-name">{sector.name}</span>
-                    </span>
-                    <CellBases cell={cell} product={heatProduct} />
-                  </button>
-                );
-              })}
-            </div>
-            {selectedCell && (
-              <div className="heat-detail">
-                <div className="heat-detail-head">
-                  <b>{sectorById(selectedCell.id).name}</b>
-                  <CellBases cell={selectedCell} product={heatProduct} />
-                  <button className="icon-btn" aria-label="关闭成分" title="关闭成分" onClick={() => setSelectedIndustry(null)}><X size={13} /></button>
-                </div>
-                {selectedCell.rows.length === 0 && <div className="scanner-empty">当前筛选下暂无标的</div>}
-                {selectedCell.rows.map((row) => (
-                  <button className="heat-component" key={row.key} onClick={() => { onPick(row.key); onClose(); }}>
-                    <span className="scanner-sym">{row.symbol}<em>{row.label}</em></span>
-                    <span className={`num mono ${row.change == null ? "dim" : row.change >= 0 ? "up" : "down"}`}>
-                      {row.change == null ? "无有效报价" : `${row.cached ? "缓存 " : ""}${fmtPct(row.change)}`}
-                    </span>
-                    <span className="dim">
-                      {row.cached ? "缓存" : row.valid ? `${row.product === "stock" ? "正股" : row.product === "perp" ? "永续" : "现货"}${row.closed ? "·收盘" : ""}` : "—"}
-                    </span>
-                  </button>
-                ))}
+          <div className="heatmap-layout">
+            <div className="heatmap-left">
+              <div className="heatmap-meta">
+                当前观察池 {watchKeys.length} 个标的 · 板块固定顺序 ·{" "}
+                {heatWindow === "5m" ? "5m 同窗涨跌；仅 live 样本计入" : "正股=当日/上一收盘，永续=滚动 24h；分开着色与覆盖"}
+                {!live && <b className="heat-cache">{feed.connected ? "已重连，等待新快照；当前显示缓存" : "行情连接断开，显示缓存；实时覆盖暂不计"}</b>}
               </div>
-            )}
+              <div className="heatmap-list">
+                {cells.map((cell) => {
+                  const sector = sectorById(cell.id);
+                  const Icon = heatIcon(sector.icon);
+                  return (
+                    <button
+                      key={cell.id}
+                      className={`heat-row ${selectedIndustry === cell.id ? "on" : ""}`}
+                      onClick={() => setSelectedIndustry(selectedIndustry === cell.id ? null : cell.id)}
+                      title={`${sector.name} · ${heatWindow} 分产品口径`}
+                    >
+                      <span className="heat-row-icon" style={{ color: sector.color }}><Icon size={13} /></span>
+                      <span className="heat-row-name">{sector.name}</span>
+                      <span className="heat-row-bases"><CellBases cell={cell} product={heatProduct} /></span>
+                      <span className="heat-row-chevron">›</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <aside className="heatmap-detail-panel">
+              {selectedCell ? (
+                <>
+                  <div className="heat-detail-head">
+                    <span className="heat-row-icon" style={{ color: sectorById(selectedCell.id).color }}>
+                      {(() => { const Icon = heatIcon(sectorById(selectedCell.id).icon); return <Icon size={14} />; })()}
+                    </span>
+                    <b>{sectorById(selectedCell.id).name}</b>
+                    <CellBases cell={selectedCell} product={heatProduct} />
+                    <button className="icon-btn" aria-label="关闭成分" title="关闭成分" onClick={() => setSelectedIndustry(null)}><X size={13} /></button>
+                  </div>
+                  {selectedCell.rows.length === 0 && <div className="scanner-empty">当前筛选下暂无标的</div>}
+                  <div className="heat-component-list">
+                    {selectedCell.rows.map((row) => (
+                      <button className="heat-component" key={row.key} onClick={() => { onPick(row.key); onClose(); }}>
+                        <span className="scanner-sym">{row.symbol}<em>{row.label}</em></span>
+                        <span className={`num mono ${row.change == null ? "dim" : row.change >= 0 ? "up" : "down"}`}>
+                          {row.change == null ? "无有效报价" : `${row.cached ? "缓存 " : ""}${fmtPct(row.change)}`}
+                        </span>
+                        <span className="dim">
+                          {row.cached ? "缓存" : row.valid ? `${row.product === "stock" ? "正股" : row.product === "perp" ? "永续" : "现货"}${row.closed ? "·收盘" : ""}` : "—"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="heat-detail-empty">点击左侧板块，查看右侧成分</div>
+              )}
+            </aside>
           </div>
         </div>
       </div>
