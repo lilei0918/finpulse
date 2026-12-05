@@ -9,7 +9,13 @@
 
 股票/合约切换时资讯面板同步切换；旧请求通过 request id + active symbol 双重校验丢弃，不会串到新股票。
 
-## 数据源
+## 数据源与媒体白名单
+
+只允许以下核心媒体入库；Google RSS 的 `source:` 查询并不严格，因此服务端按 `<source>` 再做 canonical 过滤，非白名单直接丢弃。
+
+**英文：** Reuters、Bloomberg、WSJ、Financial Times、CNBC、Yahoo Finance、MarketWatch、Barron's、Benzinga、Seeking Alpha、Investing.com、Nikkei Asia、The Information、DigiTimes、SemiAnalysis。
+
+**中文：** 财联社、华尔街见闻、财新网、第一财经、证券时报、东方财富、新浪财经、界面新闻、每日经济新闻、雪球、智通财经、格隆汇、富途资讯、集微网、科创板日报。
 
 Google News RSS Search，无 API Key：
 
@@ -23,7 +29,7 @@ Google News RSS Search，无 API Key：
 ### `app/news/history.py`
 
 - `parse_rss`：解析 `item/title/link/guid/pubDate/description/source`。
-- `query_terms`：从现有 `symbol_aliases()`（自选/合约映射）取代码、英文名、中文别名；英文版使用英文词+代码，中文版使用中文词+代码。
+- `query_terms`：US 从现有 `symbol_aliases()` 取代码、英文名、中文别名；A/HK 使用面板传来的中文名称+数字代码，并记录 `market`。
 - `HistoryNewsStore`：与现有资讯库共用 SQLite 文件，独立连接与表：
   - `stock_news`：文章主表，`published_at` 毫秒/秒统一为 Unix 秒；`ORDER BY published_at DESC, id DESC`。
   - `stock_news_symbols`：文章与多个股票的多对多关联。
@@ -67,22 +73,23 @@ Google News RSS Search，无 API Key：
 
 ## 实测记录（2026-12-05）
 
-| 股票 | 近 1 天英文版 | 近 1 天中文版 |
+| 股票 | 近 1 天英文版（白名单） | 近 1 天中文版（白名单） |
 |---|---:|---:|
-| NVDA | 84 | 36 |
-| TSLA | 35 | 64 |
-| AVGO | 6 | 2 |
-| MU | 36 | 7 |
-| TSM | 22 | 12 |
-| MSFT | 41 | 8 |
-| AMD | 10 | 5 |
-| AAPL | 66 | 19 |
+| NVDA | 14 | 7 |
+| TSLA | 6 | 1 |
+| AVGO | 1 | 0 |
+| MU | 7 | 0 |
+| TSM | 1 | 2 |
+| MSFT | 2 | 1 |
+| AMD | 0 | 1 |
+| AAPL | 4 | 1 |
 
-NVDA 30 天首轮回补：4511 条（EN 2215 / 中文 2296），覆盖 2026-11-06 至 2026-12-05；API 首条发布时间 13:20:32 UTC，严格 DESC。分片窗口表记录了 30 天内多个 7 天→1 天拆分及 1 天封顶项。
+NVDA 30 天白名单回补：1654 条（EN 958 / 中文 696），覆盖 2026-11-06 至 2026-12-05；API 首条发布时间 13:20:32 UTC，严格 DESC。110 个窗口记录，58 个 1 天窗口被原始 RSS 100 条上限封顶，说明 Google News 单日热股仍可能遗漏。A股贵州茅台、港股腾讯控股 7 天也分别回补到 10 条和 6 条白名单资讯，证明三市场均走通。
 
 ## 已知限制
 
 - 仅保存 Google News 跳转链接；未稳定解析发布者原始 URL。
+- 严格白名单显著减少结果量；Google News 每窗口最多约 100 条，1 天热股仍会封顶。
 - 不翻译英文标题（按本次需求「不需要翻译英文资讯」）；只展示原文标题；`lang` 为实际语言。
 - Google News RSS 单次最多约 100 条；1 天窗口仍可能封顶，不能保证完全覆盖。
 - 首次回补热门股票请求较多，界面立即展示本地数据并后台继续；没有固定 100 条总量上限。

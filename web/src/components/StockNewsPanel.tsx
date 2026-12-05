@@ -56,6 +56,7 @@ export function StockNewsPanel({ item, onLocate }: { item: MetaItem; onLocate?: 
     try {
       const data = await fetchHistoryNews(symbol, {
         days, limit: 100, offset, lang, q: appliedQuery, direct, hideSimilar,
+        name: item.label, market: item.market,
       });
       if (requestId !== requestRef.current || activeSymbol.current !== symbol) return;
       setResult(data);
@@ -103,7 +104,7 @@ export function StockNewsPanel({ item, onLocate }: { item: MetaItem; onLocate?: 
     setManualBusy(true);
     setError("");
     try {
-      await refreshHistoryNews(item.symbol);
+      await refreshHistoryNews(item.symbol, item.label, item.market);
       setRefreshing(true);
       await load(0, false);
     } catch (exc) {

@@ -37,6 +37,70 @@ REGIONS = {
     "zh": {"hl": "zh-CN", "gl": "CN", "ceid": "CN:zh-Hans"},
 }
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 FinPulse/2.0"
+
+# 只允许以下核心媒体进入历史库。Google News RSS 的 source 字段并不保证
+# source: 查询严格生效，因此服务端再做一次 canonical 过滤。
+EN_SOURCES: tuple[str, ...] = (
+    "Reuters", "Bloomberg", "WSJ", "Financial Times", "CNBC", "Yahoo Finance",
+    "MarketWatch", "Barron's", "Benzinga", "Seeking Alpha", "Investing.com",
+    "Nikkei Asia", "The Information", "DigiTimes", "SemiAnalysis",
+)
+ZH_SOURCES: tuple[str, ...] = (
+    "财联社", "华尔街见闻", "财新网", "第一财经", "证券时报", "东方财富",
+    "新浪财经", "界面新闻", "每日经济新闻", "雪球", "智通财经", "格隆汇",
+    "富途资讯", "集微网", "科创板日报",
+)
+ALLOWED_SOURCES: tuple[str, ...] = EN_SOURCES + ZH_SOURCES
+
+def _source_key(value: str) -> str:
+    value = (value or "").strip().lower()
+    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", value)
+
+_EN_SOURCE_KEYS = {
+    "reuters": "Reuters",
+    "bloomberg": "Bloomberg", "bloombergcom": "Bloomberg", "bloombergnews": "Bloomberg",
+    "wsj": "WSJ", "wallstreetjournal": "WSJ", "thewallstreetjournal": "WSJ",
+    "financialtimes": "Financial Times", "ft": "Financial Times",
+    "cnbc": "CNBC", "cnbccom": "CNBC",
+    "yahoofinance": "Yahoo Finance", "yahoofinancecanada": "Yahoo Finance",
+    "marketwatch": "MarketWatch", "marketwatchcom": "MarketWatch",
+    "barrons": "Barron's",
+    "benzinga": "Benzinga",
+    "seekingalpha": "Seeking Alpha", "seekingalphacom": "Seeking Alpha",
+    "investingcom": "Investing.com", "investing": "Investing.com",
+    "nikkeiasia": "Nikkei Asia", "nikkei": "Nikkei Asia",
+    "theinformation": "The Information",
+    "digitimes": "DigiTimes", "digitimesasia": "DigiTimes",
+    "semianalysis": "SemiAnalysis",
+}
+_ZH_SOURCE_KEYS = {
+    "财联社": "财联社", "华尔街见闻": "华尔街见闻", "财新网": "财新网", "财新": "财新网",
+    "第一财经": "第一财经", "证券时报": "证券时报", "东方财富": "东方财富",
+    "东方财富网": "东方财富", "新浪财经": "新浪财经", "界面新闻": "界面新闻",
+    "界面": "界面新闻", "每日经济新闻": "每日经济新闻", "每经": "每日经济新闻",
+    "雪球": "雪球", "智通财经": "智通财经", "格隆汇": "格隆汇",
+    "富途资讯": "富途资讯", "富途": "富途资讯", "集微网": "集微网",
+    "科创板日报": "科创板日报",
+}
+
+def canonical_source(value: str) -> str | None:
+    key = _source_key(value)
+    if not key:
+        return None
+    if key in _EN_SOURCE_KEYS:
+        return _EN_SOURCE_KEYS[key]
+    if key in _ZH_SOURCE_KEYS:
+        return _ZH_SOURCE_KEYS[key]
+    # 媒体名常带后缀（CNBC.com、Bloomberg News 等）；只接受明确前缀。
+    for prefix, canonical in _EN_SOURCE_KEYS.items():
+        if len(prefix) >= 4 and key.startswith(prefix):
+            return canonical
+    for alias, canonical in _ZH_SOURCE_KEYS.items():
+        if alias in key:
+            return canonical
+    return None
+
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 FinPulse/2.0"
 MAX_ITEMS_PER_QUERY = 100
 SPLIT_THRESHOLD = 90
 WINDOW_DAYS = 7
@@ -95,13 +159,14 @@ def _sha(seed: str) -> str:
     return hashlib.sha1(seed.encode("utf-8")).hexdigest()[:24]
 
 
-def parse_rss(text: str, symbol: str, lang: str, region: str,
-              aliases: tuple[str, ...] = ()) -> list[HistoryItem]:
+def parse_rss_with_count(text: str, symbol: str, lang: str, region: str,
+                         aliases: tuple[str, ...] = ()) -> tuple[list[HistoryItem], int]:
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
         raise ValueError("rss_parse_error") from exc
     items: list[HistoryItem] = []
+    raw_count = 0
     for node in root.findall(".//item"):
         title = _strip(node.findtext("title") or "")
         link = (node.findtext("link") or "").strip()
@@ -111,10 +176,14 @@ def parse_rss(text: str, symbol: str, lang: str, region: str,
         published = _parse_pub(node.findtext("pubDate") or "")
         if not published:
             continue
+        raw_count += 1
         summary = _strip(node.findtext("description") or "")
-        source = _strip(node.findtext("source") or "")
-        if source and title.endswith(f" - {source}"):
-            title = title[: -len(f" - {source}")].rstrip()
+        source_raw = _strip(node.findtext("source") or "")
+        source = canonical_source(source_raw)
+        if not source:
+            continue
+        if source_raw and title.endswith(f" - {source_raw}"):
+            title = title[: -len(f" - {source_raw}")].rstrip()
         # 地区版本与实际文章语言分开记录：中文版也可能收录英文原文。
         actual_lang = "zh" if re.search(r"[\u4e00-\u9fff]", f"{title} {summary}") else "en"
         haystack = f"{title} {summary}".lower()
@@ -139,29 +208,46 @@ def parse_rss(text: str, symbol: str, lang: str, region: str,
             dedupe_key=dedupe_key,
             event_key=_event_key(title),
         ))
-    return items
+    return items, raw_count
 
 
-def query_terms(ticker: str, lang: str, aliases: tuple[str, ...]) -> list[str]:
-    """构造 Google News 关键词；英文/中文分别取对应别名，外加 ticker。"""
-    if lang == "en":
-        terms = [ticker]
-        terms.extend(alias for alias in aliases if alias.isascii() and len(alias) >= 3)
-    else:
-        terms = [alias for alias in aliases if not alias.isascii() and len(alias) >= 2]
-        terms.append(ticker)
+def parse_rss(text: str, symbol: str, lang: str, region: str,
+              aliases: tuple[str, ...] = ()) -> list[HistoryItem]:
+    return parse_rss_with_count(text, symbol, lang, region, aliases)[0]
+
+
+def query_terms(ticker: str, lang: str, aliases: tuple[str, ...],
+                display_name: str = "", market: str = "") -> list[str]:
+    """构造 Google News 关键词；US 用代码/英文名，A/HK 用中文名+代码。"""
     out: list[str] = []
     seen: set[str] = set()
-    for term in terms:
+
+    def add(term: str) -> None:
         term = term.strip()
         key = term.lower()
-        if not term or key in seen:
-            continue
-        seen.add(key)
-        out.append(term)
-        if len(out) >= 4:
-            break
-    return out
+        if term and key not in seen:
+            seen.add(key)
+            out.append(term)
+
+    if market in ("cn", "hk"):
+        if display_name:
+            add(display_name)
+        add(ticker)
+        if lang == "en":
+            for alias in aliases:
+                if alias.isascii() and len(alias) >= 3:
+                    add(alias)
+    elif lang == "en":
+        add(ticker)
+        for alias in aliases:
+            if alias.isascii() and len(alias) >= 3:
+                add(alias)
+    else:
+        for alias in aliases:
+            if not alias.isascii() and len(alias) >= 2:
+                add(alias)
+        add(ticker)
+    return out[:4]
 
 
 class HistoryNewsStore:
@@ -401,6 +487,16 @@ class HistoryNewsStore:
             self.conn.close()
 
 
+def history_symbol(value: str) -> str | None:
+    """US 合约/US 股票走现有别名；A/HK 数字代码保留原代码。"""
+    ticker = normalize_symbol(value)
+    if ticker:
+        return ticker
+    raw = re.sub(r"[^A-Z0-9.]", "", str(value or "").upper())
+    raw = raw.removesuffix(".PERP").removesuffix("USDT").removesuffix(".US")
+    return raw if 1 <= len(raw) <= 12 else None
+
+
 class HistoryNewsService:
     def __init__(self, store: HistoryNewsStore, client: httpx.AsyncClient) -> None:
         self.store = store
@@ -415,8 +511,9 @@ class HistoryNewsService:
         task = self._tasks.get(symbol)
         return bool(task and not task.done())
 
-    def ensure(self, symbol: str, force: bool = False) -> str | None:
-        ticker = normalize_symbol(symbol)
+    def ensure(self, symbol: str, force: bool = False,
+               display_name: str = "", market: str = "") -> str | None:
+        ticker = history_symbol(symbol)
         if not ticker or self._closed:
             return None
         if not force:
@@ -426,21 +523,23 @@ class HistoryNewsService:
         task = self._tasks.get(ticker)
         if task and not task.done():
             return ticker
-        self._tasks[ticker] = asyncio.create_task(self._run(ticker, force))
+        self._tasks[ticker] = asyncio.create_task(
+            self._run(ticker, force, display_name, market))
         return ticker
 
-    async def _run(self, ticker: str, force: bool) -> None:
+    async def _run(self, ticker: str, force: bool, display_name: str, market: str) -> None:
         lock = self._locks.setdefault(ticker, asyncio.Lock())
         async with lock:
             self._errors.pop(ticker, None)
             try:
-                await self._sync(ticker, force)
+                await self._sync(ticker, force, display_name, market)
             except Exception as exc:  # noqa: BLE001 - 后台任务不能拖垮主服务
                 self._errors[ticker] = f"{type(exc).__name__}"
                 log.warning("历史资讯同步失败 %s: %s", ticker, type(exc).__name__)
 
     async def _fetch(self, ticker: str, lang: str, query: str,
-                     after: str, before: str) -> list[HistoryItem]:
+                     after: str, before: str,
+                     display_name: str = "", market: str = "") -> tuple[list[HistoryItem], int]:
         params = {
             "q": f"{query} after:{after} before:{before}",
             **REGIONS[lang],
@@ -457,48 +556,55 @@ class HistoryNewsService:
                     raise RuntimeError(f"google_news_{response.status_code}")
                 response.raise_for_status()
                 aliases = symbol_aliases().get(ticker, ())
+                if market in ("cn", "hk") and display_name:
+                    aliases = (display_name, ticker)
                 # XML 解析是 CPU 工作，放到线程池，避免阻塞行情/WS 事件循环。
                 return await asyncio.to_thread(
-                    parse_rss, response.text, ticker, lang, lang, aliases)
+                    parse_rss_with_count, response.text, ticker, lang, lang, aliases)
             except (httpx.HTTPError, OSError, ValueError, RuntimeError) as exc:
                 last_exc = exc
                 await asyncio.sleep(min(4, 2 ** attempt))
         raise last_exc or RuntimeError("google_news_failed")
 
-    async def _sync_window(self, ticker: str, lang: str, start, end, force: bool) -> list[HistoryItem]:
+    async def _sync_window(self, ticker: str, lang: str, start, end, force: bool,
+                           display_name: str = "", market: str = "") -> list[HistoryItem]:
         if start >= end:
             return []
         key_start, key_end = start.date().isoformat(), end.date().isoformat()
         if not force and self.store.window_done(ticker, lang, key_start, key_end, SYNC_TTL):
             return []
         aliases = symbol_aliases().get(ticker, ())
-        terms = query_terms(ticker, lang, aliases)
+        if market in ("cn", "hk") and display_name:
+            aliases = (display_name, ticker)
+        terms = query_terms(ticker, lang, aliases, display_name, market)
         if not terms:
             return []
         query = " OR ".join(f'"{term}"' for term in terms)
         try:
-            items = await self._fetch(ticker, lang, query, key_start, key_end)
+            items, raw_count = await self._fetch(
+                ticker, lang, query, key_start, key_end, display_name, market)
         except Exception as exc:  # noqa: BLE001
             self.store.record_window(ticker, lang, key_start, key_end, 0, False,
                                      type(exc).__name__)
             raise
-        self.store.record_window(ticker, lang, key_start, key_end, len(items),
-                                 len(items) >= SPLIT_THRESHOLD and (end - start).days <= 1)
+        self.store.record_window(ticker, lang, key_start, key_end, raw_count,
+                                 raw_count >= SPLIT_THRESHOLD and (end - start).days <= 1)
         # 每个窗口落库一次：首次回补尚未全部结束时，前端也能本地优先看到数据。
         if items:
             await asyncio.to_thread(self.store.upsert, items)
         collected = list(items)
-        if len(items) >= SPLIT_THRESHOLD and (end - start).days > 1:
+        if raw_count >= SPLIT_THRESHOLD and (end - start).days > 1:
             mid = start + (end - start) / 2
             mid = mid.replace(hour=0, minute=0, second=0, microsecond=0)
             if mid <= start:
                 mid = start + timedelta(days=1)
             # 新的一半先查；再补旧的一半。
-            collected.extend(await self._sync_window(ticker, lang, mid, end, force))
-            collected.extend(await self._sync_window(ticker, lang, start, mid, force))
+            collected.extend(await self._sync_window(ticker, lang, mid, end, force, display_name, market))
+            collected.extend(await self._sync_window(ticker, lang, start, mid, force, display_name, market))
         return collected
 
-    async def _sync(self, ticker: str, force: bool) -> None:
+    async def _sync(self, ticker: str, force: bool,
+                     display_name: str = "", market: str = "") -> None:
         now = datetime.now(timezone.utc)
         end = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         meta = self.store.meta(ticker)
@@ -512,7 +618,8 @@ class HistoryNewsService:
             begin = max(start, cursor - timedelta(days=WINDOW_DAYS))
             for lang in ("en", "zh"):
                 try:
-                    all_items.extend(await self._sync_window(ticker, lang, begin, cursor, force))
+                    all_items.extend(await self._sync_window(
+                        ticker, lang, begin, cursor, force, display_name, market))
                 except Exception as exc:  # noqa: BLE001 - 单个时间窗失败不丢弃其它窗口
                     errors.append(type(exc).__name__)
                     log.warning("历史资讯窗口失败 %s %s %s: %s", ticker, lang, begin.date(), exc)

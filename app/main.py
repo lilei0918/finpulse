@@ -2525,19 +2525,17 @@ async def api_real_close(symbol: str):
 
 
 def _history_symbol(symbol: str) -> str | None:
-    ticker = normalize_symbol(symbol)
-    if ticker:
-        return ticker
-    raw = re.sub(r"[^A-Z0-9.]", "", str(symbol or "").upper())
-    raw = raw.removesuffix(".PERP").removesuffix("USDT").removesuffix(".US")
-    return raw if 1 <= len(raw) <= 10 else None
+    # 复用历史资讯服务的统一代码归一（A/HK 数字代码不在美股别名表中）。
+    from .news.history import history_symbol
+    return history_symbol(symbol)
 
 
 @app.get("/api/news/history")
 async def api_news_history(symbol: str, days: int = 30, limit: int = 100,
                            offset: int = 0, lang: str = "all",
                            q: str | None = None, direct: bool = False,
-                           hide_similar: bool = False):
+                           hide_similar: bool = False, name: str | None = None,
+                           market: str | None = None):
     """个股历史资讯：本地优先返回，后台按 Google News 动态窗口回补。"""
     service = getattr(app.state, "news_history", None)
     store = getattr(app.state, "news_history_store", None)
@@ -2554,7 +2552,8 @@ async def api_news_history(symbol: str, days: int = 30, limit: int = 100,
     except Exception as exc:  # noqa: BLE001
         log.warning("历史资讯查询失败 %s: %s", ticker, type(exc).__name__)
         return JSONResponse({"error": "query failed", "items": []}, status_code=500)
-    started = service.ensure(ticker)
+    started = service.ensure(ticker, display_name=(name or "").strip()[:80],
+                             market=(market or "").strip()[:10])
     result["refreshing"] = bool(started and service.is_refreshing(ticker))
     result["status"] = "refreshing" if result["refreshing"] else (
         "error" if result.get("last_error") else "ready")
@@ -2569,7 +2568,8 @@ async def api_news_history_refresh(payload: dict):
     ticker = _history_symbol(str(payload.get("symbol") or ""))
     if not ticker:
         return JSONResponse({"error": "symbol not supported"}, status_code=400)
-    service.ensure(ticker, force=True)
+    service.ensure(ticker, force=True, display_name=str(payload.get("name") or "")[:80],
+                   market=str(payload.get("market") or "")[:10])
     return JSONResponse({"ok": True, "symbol": ticker, "refreshing": service.is_refreshing(ticker)})
 
 

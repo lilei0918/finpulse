@@ -392,7 +392,7 @@ export interface HistoryNewsResult {
 
 export async function fetchHistoryNews(
   symbol: string,
-  params: { days: number; limit: number; offset: number; lang: string; q: string; direct: boolean; hideSimilar: boolean },
+  params: { days: number; limit: number; offset: number; lang: string; q: string; direct: boolean; hideSimilar: boolean; name?: string; market?: string },
 ): Promise<HistoryNewsResult> {
   const query = new URLSearchParams({
     symbol, days: String(params.days), limit: String(params.limit),
@@ -400,16 +400,18 @@ export async function fetchHistoryNews(
     direct: String(params.direct), hide_similar: String(params.hideSimilar),
   });
   if (params.q.trim()) query.set("q", params.q.trim());
+  if (params.name) query.set("name", params.name);
+  if (params.market) query.set("market", params.market);
   const r = await fetch(`/api/news/history?${query}`, { cache: "no-store" });
   const data = await r.json();
   if (!r.ok) throw new Error(data?.error || `HTTP ${r.status}`);
   return data;
 }
 
-export async function refreshHistoryNews(symbol: string): Promise<void> {
+export async function refreshHistoryNews(symbol: string, name = "", market = ""): Promise<void> {
   const r = await fetch("/api/news/history/refresh", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ symbol }),
+    body: JSON.stringify({ symbol, name, market }),
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }

@@ -9,7 +9,7 @@ from email.utils import format_datetime
 import pytest
 
 from app.news.history import (
-    HistoryItem, HistoryNewsStore, parse_rss, query_terms,
+    HistoryItem, HistoryNewsStore, history_symbol, parse_rss, query_terms,
 )
 
 
@@ -32,8 +32,8 @@ def _date(year=2026, month=12, day=1, hour=10):
 
 def test_parse_rss_keeps_pubdate_strict_order_data():
     text = _rss([
-        ("NVIDIA old", "A", _date(day=1), "https://a/1"),
-        ("NVIDIA new", "B", _date(day=3), "https://a/2"),
+        ("NVIDIA old", "Reuters", _date(day=1), "https://a/1"),
+        ("NVIDIA new", "Bloomberg", _date(day=3), "https://a/2"),
     ])
     items = parse_rss(text, "NVDA", "en", "en", ("nvidia", "nvda"))
     assert [item.title for item in items] == ["NVIDIA old", "NVIDIA new"]
@@ -43,8 +43,8 @@ def test_parse_rss_keeps_pubdate_strict_order_data():
 
 def test_parse_rss_filters_unrelated_and_uses_aliases():
     text = _rss([
-        ("Tesla rally", "A", _date(day=2), "https://a/1"),
-        ("NVIDIA jumps", "B", _date(day=2), "https://a/2"),
+        ("Tesla rally", "Reuters", _date(day=2), "https://a/1"),
+        ("NVIDIA jumps", "CNBC", _date(day=2), "https://a/2"),
     ])
     items = parse_rss(text, "NVDA", "en", "en", ("nvidia", "nvda"))
     assert [item.title for item in items] == ["NVIDIA jumps"]
@@ -92,15 +92,16 @@ async def test_window_shards_when_over_threshold(tmp_path, monkeypatch):
     service = HistoryNewsService(store, None)  # type: ignore[arg-type]
     calls: list[tuple[str, str]] = []
 
-    async def fake_fetch(ticker, lang, query, after, before):
+    async def fake_fetch(ticker, lang, query, after, before, display_name="", market=""):
         calls.append((after, before))
         base = int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp())
         # 高于 90 条，触发二分。
-        return [
+        rows = [
             HistoryItem(f"{after}-{i}", ticker, f"NVIDIA {i}", "", f"https://x/{after}/{i}",
                         "S", lang, lang, base + i, "direct", f"d{after}{i}", f"e{i}")
             for i in range(95)
         ]
+        return rows, 95
 
     monkeypatch.setattr(service, "_fetch", fake_fetch)
     start = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -115,3 +116,27 @@ async def test_window_shards_when_over_threshold(tmp_path, monkeypatch):
         assert windows >= 2
     finally:
         store.close()
+
+
+def test_source_allowlist_rejects_other_media():
+    text = _rss([
+        ("NVIDIA Reuters", "Reuters", _date(day=1), "https://r/1"),
+        ("NVIDIA unknown", "Some Blog", _date(day=1), "https://x/1"),
+        ("NVIDIA Chinese", "财联社", _date(day=1), "https://c/1"),
+    ])
+    items = parse_rss(text, "NVDA", "en", "en", ("nvidia", "nvda"))
+    assert [item.source for item in items] == ["Reuters", "财联社"]
+
+
+def test_query_terms_support_a_share_display_name():
+    cn = query_terms("600519", "zh", (), "贵州茅台", "cn")
+    hk = query_terms("00700", "zh", (), "腾讯控股", "hk")
+    assert cn[0] == "贵州茅台" and "600519" in cn
+    assert hk[0] == "腾讯控股" and "00700" in hk
+
+
+def test_history_symbol_handles_a_share_and_hk():
+    assert history_symbol("600519") == "600519"
+    assert history_symbol("00700") == "00700"
+    assert history_symbol("NVDAUSDT.PERP") == "NVDA"
+    assert history_symbol("NVDA.US") == "NVDA"
