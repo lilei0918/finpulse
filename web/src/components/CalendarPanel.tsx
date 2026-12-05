@@ -27,6 +27,7 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [errorKind, setErrorKind] = useState<"load" | "save" | "clear" | "input" | null>(null);
   const [loaded, setLoaded] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(panelRef, open);
@@ -39,9 +40,13 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
     setLoaded(true);
     if (!result.available) {
       setEvents([]);
-      if (result.reason && result.reason !== "not_configured") setError(result.reason);
+      if (result.reason && result.reason !== "not_configured") {
+        setError(result.reason);
+        setErrorKind("load");
+      }
       return;
     }
+    setErrorKind(null);
     setEvents(result.events || []);
   };
 
@@ -49,6 +54,8 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
     if (!open) return;
     let alive = true;
     setLoaded(false);
+    setError("");
+    setErrorKind(null);
     fetchCalendarConfig().then((config) => {
       if (!alive) return;
       setConfigured(Boolean(config.configured));
@@ -65,6 +72,7 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
   const save = async () => {
     if (!draft.trim()) {
       setError("请粘贴新的 Google 日历 iCal 地址");
+      setErrorKind("input");
       return;
     }
     setSaving(true);
@@ -73,8 +81,11 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
       const config = await saveCalendarConfig(draft.trim());
       if (!config.ok) {
         setError(config.error || "保存失败");
+        setErrorKind("save");
         return;
       }
+      setError("");
+      setErrorKind(null);
       setConfigured(Boolean(config.configured));
       setDraft("");
       setEditing(!config.configured);
@@ -90,7 +101,13 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
     setError("");
     try {
       const config = await saveCalendarConfig("");
-      if (!config.ok) { setError(config.error || "解除失败"); return; }
+      if (!config.ok) {
+        setError(config.error || "解除失败");
+        setErrorKind("clear");
+        return;
+      }
+      setError("");
+      setErrorKind(null);
       setConfigured(false);
       setEditing(true);
       setDraft("");
@@ -153,7 +170,9 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
           {error && (
             <div className="calendar-error" role="alert">
               <span>{error}</span>
-              <button className="mini" onClick={() => void loadEvents()} disabled={loading}>立即重试</button>
+              {errorKind === "load" && <button className="mini" onClick={() => void loadEvents()} disabled={loading}>立即重试</button>}
+              {errorKind === "save" && <button className="mini" onClick={() => void save()} disabled={saving}>重试保存</button>}
+              {errorKind === "clear" && <button className="mini" onClick={() => void clear()} disabled={saving}>重新解除</button>}
             </div>
           )}
           {configured && !editing && loading && events.length === 0 && <div className="calendar-empty">正在读取日历…</div>}

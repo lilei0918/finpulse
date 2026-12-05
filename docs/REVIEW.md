@@ -363,3 +363,10 @@ MSTR 现象确认：70.96 是 12-03 前收/旧日线最后值，12-04 常规收�
 **已修复。** WatchRow 对交互子元素放行键盘事件：备注按钮 Enter 打开编辑器，输入「复盘 备注 空 格」保存，图表保持 BTCUSDT 不变；行本身键盘操作不变。日历解析校验 `END:VCALENDAR` 与 `END:VEVENT` 边界，截断返回 `truncated_calendar`，不写缓存；完整空日历仍有效；UI 显示脱敏错误和「立即重试」。新增 `error_reason` 统一文案。
 
 后端 480、前端静态 90、heatmap 10、sparkline 5、构建通过。Windows 实机未验证。
+
+
+## 2026-12-05 4d44656 日历重试分支验证
+
+**已修复。** 错误按来源区分：读取失败重试 GET events，保存失败重试 PUT config 且保留草稿，解除失败重试 PUT 空地址。浏览器 Fetch 拦截首次保存返回 500，显示「重试保存」；点击后请求序列为 GET config → PUT（500）→ PUT（200）→ GET events，最终 `configured=true`。原「立即重试」在保存失败时误发 GET 且清空错误的问题消除。
+
+后端 480、前端静态 90、heatmap 10、sparkline 5、构建通过。Windows 实机未验证。

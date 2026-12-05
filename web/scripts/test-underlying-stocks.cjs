@@ -110,6 +110,9 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(calendar, /秘密地址|iCal/);
   assert.match(calendar, /不回显/);
   assert.match(calendar, /立即重试/);
+  assert.match(calendar, /errorKind === "save"/);
+  assert.match(calendar, /重试保存/);
+  assert.match(calendar, /errorKind === "clear"/);
   assert.match(calendar, /start_date/);
   assert.match(app, /target\.closest\("button, input, textarea, select, a, \[contenteditable='true'\]"\)/);
   assert.match(app, /Google 日历/);
