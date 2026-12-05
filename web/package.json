@@ -3,8 +3,8 @@
   "private": true,
   "version": "2.0.0",
   "type": "module",
-  "description": "FinPulse cross-market market-data and trading terminal",
-  "author": "FinPulse",
+  "description": "FINPULSE cross-market market-data and trading terminal",
+  "author": "FINPULSE",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -38,7 +38,7 @@
   },
   "build": {
     "appId": "com.finpulse.desktop",
-    "productName": "FinPulse",
+    "productName": "FINPULSE",
     "asar": true,
     "directories": {
       "output": "../release"
@@ -64,7 +64,7 @@
           ]
         }
       ],
-      "artifactName": "FinPulse-Setup-${version}.${ext}"
+      "artifactName": "FINPULSE-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -72,7 +72,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "FinPulse",
+      "shortcutName": "FINPULSE",
       "deleteAppDataOnUninstall": false
     }
   },

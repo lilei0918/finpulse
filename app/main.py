@@ -762,7 +762,7 @@ def _origin_guard_verdict(method: str, host: str, origin: str, strict: bool) -> 
     return None
 
 
-app = FastAPI(title="FinPulse", lifespan=lifespan)
+app = FastAPI(title="FINPULSE", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -2163,12 +2163,12 @@ async def api_telegram_test():
             "provider": "1ms",
             "id": f"test-{int(time.time())}",
             "ts": int(time.time() * 1000),
-            "title": "FinPulse Telegram 推送测试",
+            "title": "FINPULSE Telegram 推送测试",
             "summary": "如果你看到这条消息，说明 1ms + EquationNews 的实时资讯转发已接通。",
             "sentiment": "neutral",
             "importance": 2,
             "symbols": ["BTCUSDT"],
-            "source": {"name": "FinPulse"},
+            "source": {"name": "FINPULSE"},
             "url": "http://127.0.0.1:8765/",
         },
     })

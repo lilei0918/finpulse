@@ -1,4 +1,4 @@
-/* FinPulse theme packs. Existing component CSS uses the compatibility vars below. */
+/* FINPULSE theme packs. Existing component CSS uses the compatibility vars below. */
 html[data-theme="dark"],
 html[data-theme="tradingview"] {
   color-scheme: dark;

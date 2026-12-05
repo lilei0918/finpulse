@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 FinPulse/2.0"
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 FINPULSE/2.0"
 )
 TIMEOUT = 12.0
 

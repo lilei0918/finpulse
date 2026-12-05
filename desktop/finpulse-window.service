@@ -1,5 +1,5 @@
 [Unit]
-Description=FinPulse 跨市场终端窗口
+Description=FINPULSE 跨市场终端窗口
 After=finpulse-backend.service niri.service graphical-session.target
 Wants=finpulse-backend.service
 PartOf=graphical-session.target

@@ -1,7 +1,7 @@
 """Google 日历（iCal 订阅）只读接入。
 
 不保存 Google 账号凭据：用户在 Google Calendar 里复制「秘密 iCal 地址」，
-FinPulse 只请求该只读 ICS，并在本地缓存。URL 保存在共享数据目录，
+FINPULSE 只请求该只读 ICS，并在本地缓存。URL 保存在共享数据目录，
 不写日志；未配置时接口返回 available=false。
 """
 from __future__ import annotations
@@ -229,7 +229,7 @@ async def fetch_events(client: httpx.AsyncClient, url: str, days: int = 45,
         return {"available": True, "cached": True, "events": _CACHE[3], "source": "google-ical"}
     chunks: list[bytes] = []
     total = 0
-    async with client.stream("GET", url, headers={"User-Agent": "FinPulse/1.0 (+personal)"}, timeout=15) as response:
+    async with client.stream("GET", url, headers={"User-Agent": "FINPULSE/1.0 (+personal)"}, timeout=15) as response:
         response.raise_for_status()
         async for chunk in response.aiter_bytes():
             total += len(chunk)

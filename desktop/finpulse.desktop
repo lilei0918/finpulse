@@ -1,9 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=FinPulse 跨市场终端
-Name[en]=FinPulse Cross-Market Terminal
-Comment=跨市场行情与交易终端（加密 + 美股 + A股 + 港股）
+Name=FINPULSE
+Name[en]=FINPULSE
 Exec=/home/lilei/Documents/finpulse/scripts/run.sh
 Path=/home/lilei/Documents/finpulse
 Icon=/home/lilei/Documents/finpulse/web/build/icon.png
@@ -11,4 +10,4 @@ Terminal=false
 StartupNotify=true
 Categories=Finance;Office;
 Keywords=market;finance;crypto;stocks;
-StartupWMClass=FinPulse
+StartupWMClass=FINPULSE

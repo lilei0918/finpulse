@@ -27,7 +27,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // 保留到控制台，方便用户在 Electron devtools 里复制
-    console.error(`[FinPulse] ${this.props.scope || "页面"}渲染失败`, error, info.componentStack);
+    console.error(`[FINPULSE] ${this.props.scope || "页面"}渲染失败`, error, info.componentStack);
   }
 
   private retry = (): void => {

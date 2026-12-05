@@ -36,7 +36,7 @@ REGIONS = {
     "en": {"hl": "en-US", "gl": "US", "ceid": "US:en"},
     "zh": {"hl": "zh-CN", "gl": "CN", "ceid": "CN:zh-Hans"},
 }
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 FinPulse/2.0"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 FINPULSE/2.0"
 
 # 只允许以下核心媒体进入历史库。Google News RSS 的 source 字段并不保证
 # source: 查询严格生效，因此服务端再做一次 canonical 过滤。
@@ -137,7 +137,7 @@ def canonical_source(value: str) -> str | None:
             return canonical
     return None
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 FinPulse/2.0"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 FINPULSE/2.0"
 MAX_ITEMS_PER_QUERY = 100
 SPLIT_THRESHOLD = 90
 WINDOW_DAYS = 7

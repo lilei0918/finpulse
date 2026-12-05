@@ -255,7 +255,7 @@ export function IndicatorPicker({ config, onChange, onClose }: Props) {
                         : updatePane(editing.id, { flatMode: e.target.value })
                     }
                   >
-                    <option value="finpulse">FinPulse（50）</option>
+                    <option value="finpulse">FINPULSE（50）</option>
                     <option value="talib">TA-Lib（0）</option>
                   </select>
                 </label>

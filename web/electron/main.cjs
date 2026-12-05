@@ -86,7 +86,7 @@ function isAllowedExternalUrl(rawUrl) {
 }
 
 // 可移动数据根：U 盘/数据盘根目录放 portable.json + watchlist.json 时启用。
-// Windows 自动扫描 D:–Z: 下的 FinPulse，Linux 使用固定挂载点。
+// Windows 自动扫描 D:–Z: 下的 FINPULSE 数据目录，Linux 使用固定挂载点。
 function findPortableRoot() {
   const candidates = [];
   const override = env("PORTABLE_DIR");
@@ -101,7 +101,7 @@ function findPortableRoot() {
     && fs.existsSync(path.join(candidate, "watchlist.json"))) || null;
 }
 
-// 与 app/paths.py 的 data_dir() 使用同一套解析规则：默认 FinPulse，
+// 与 app/paths.py 的 data_dir() 使用同一套解析规则：默认 FinPulse（目录名不随品牌改名），
 // 旧 Tboard 目录已有用户数据时继续沿用，避免丢失自选/提醒/密钥。
 function resolveUserDataDir() {
   const override = env("DATA_DIR");
@@ -133,7 +133,7 @@ function resolveUserDataDir() {
 // 打包版显式固定 userData，保证与后端 app/paths.py 解析出的目录一致。
 // 开发版不改动 Electron 默认 userData。
 if (app.isPackaged) {
-  app.setName("FinPulse");
+  app.setName("FINPULSE");
   app.setPath("userData", resolveUserDataDir());
 }
 
@@ -352,7 +352,7 @@ function createWindow() {
     y,
     minWidth: 1200,
     minHeight: 760,
-    title: "FinPulse",
+    title: "FINPULSE",
     backgroundColor: "#eef2f7",
     autoHideMenuBar: true,
     webPreferences: {

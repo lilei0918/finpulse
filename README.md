@@ -1,4 +1,4 @@
-# FinPulse · 跨市场交易终端
+# FINPULSE · 跨市场交易终端
 
 在 NixOS（Wayland，flakes）上运行的桌面行情终端。**交易边界：正式网只读查询；测试网 / 模拟交易可下单**。正式网仅提供账户 / 持仓 / 订单查询，`/api/real/order`、`/api/real/cancel`、`/api/real/close/{symbol}` 三条交易端点存在但会被正式网守卫拦截（403）；不提供划转 / 调杠杆 / 转账。
 
@@ -190,7 +190,7 @@ curl -X DELETE "http://127.0.0.1:8765/api/watchlist?key=ACNUSDT.WATCH"
 - **价格提醒**：价格 ≥ / ≤ 指定值。
 - **区间涨跌幅**：2 / 5 / 15 / 30 / 60 分钟涨幅 ≥ 或跌幅 ≤ 指定百分比。
 - **重复触发**：可选冷却 1 分钟 / 5 分钟 / 15 分钟 / 30 分钟 / 1 小时；不选则触发一次后暂停。
-- 触发后：后端写入触发历史；FinPulse 窗口打开时页面弹窗 + 声音 + 浏览器桌面通知。
+- 触发后：后端写入触发历史；FINPULSE 窗口打开时页面弹窗 + 声音 + 浏览器桌面通知。
 - **K 线图上会画出价格提醒水平线**：启用中为黄色虚线，已触发为灰色点线。
 - 顶栏铃铛徽标显示提醒总数；管理页可查看最近触发历史。
 
@@ -258,7 +258,7 @@ curl -X DELETE http://127.0.0.1:8765/api/alerts/<id>
 curl -X POST http://127.0.0.1:8765/api/telegram/test
 ```
 
-如果收到「FinPulse Telegram 推送测试」，说明链路正常。
+如果收到「FINPULSE Telegram 推送测试」，说明链路正常。
 
 ### 个股资讯（当前 v2 已隐藏）
 
@@ -375,7 +375,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 产物：
 
 ```text
-release\FinPulse-Setup-2.0.0.exe
+release\FINPULSE-Setup-2.0.0.exe
 ```
 
 也可以通过 GitHub Actions 构建：`.github/workflows/build-windows.yml` 会在 `windows-latest` 上生成安装包并上传 artifact。
@@ -447,7 +447,7 @@ systemctl --user enable --now finpulse-backup.timer
 
 ### Legacy 兼容项（不要改名）
 
-项目已从 tboard 改名为 FinPulse，但下列既有数据名保持不变，避免用户配置丢失：
+项目已从 tboard 改名为 FINPULSE，但下列既有数据名保持不变，避免用户配置丢失：
 
 - `localStorage` key：`tboard_ui_v1`、`tboard_groups_v1`、`tboard_notes_v1`、`tboard_*` 系列。
 - 配置文件名：`watchlist.json`、`alerts.json`、`1ms_key`、`telegram_bot_token`、`telegram_chat_id`、`tboard_news.db`。

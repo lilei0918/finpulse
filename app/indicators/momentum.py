@@ -14,7 +14,7 @@ def rsi_from_averages(avg_gain: float, avg_loss: float, flat_mode: str = "finpul
     边界定义（文档化，避免与不同平台口径冲突）：
     - avg_loss == 0 且 avg_gain > 0 → 100
     - avg_gain == 0 且 avg_loss > 0 → 0
-    - 两者都为 0（完全横盘）→ 50（FinPulse 默认）或 0（TA-Lib 兼容模式）
+    - 两者都为 0（完全横盘）→ 50（FINPULSE 默认）或 0（TA-Lib 兼容模式）
     """
     if avg_loss == 0.0 and avg_gain == 0.0:
         return 0.0 if flat_mode == "talib" else 50.0

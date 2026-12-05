@@ -1,10 +1,10 @@
 [Unit]
-# FinPulse 每日备份定时器（示例，仓库不自动安装）。
+# FINPULSE 每日备份定时器（示例，仓库不自动安装）。
 # 安装：cp desktop/finpulse-backup.{service,timer} ~/.config/systemd/user/
 #       systemctl --user daemon-reload
 #       systemctl --user enable --now finpulse-backup.timer
 # 详见 docs/OPS.md。
-Description=每日触发 FinPulse 备份
+Description=每日触发 FINPULSE 备份
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

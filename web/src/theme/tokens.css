@@ -1,4 +1,4 @@
-/* FinPulse semantic tokens. Existing --bg/--panel names stay as compatibility aliases. */
+/* FINPULSE semantic tokens. Existing --bg/--panel names stay as compatibility aliases. */
 :root {
   --surface-canvas: var(--bg);
   --surface-panel: var(--panel);

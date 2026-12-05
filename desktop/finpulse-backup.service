@@ -1,8 +1,8 @@
 [Unit]
-# FinPulse 每日备份（示例，仓库不自动安装）。
+# FINPULSE 每日备份（示例，仓库不自动安装）。
 # 安装前先确认 sqlite3 在服务 PATH 中，否则设置 Environment=SQLITE3=/path/to/sqlite3。
 # 文档：docs/OPS.md
-Description=FinPulse 每日备份（K 线库 + 用户配置）
+Description=FINPULSE 每日备份（K 线库 + 用户配置）
 Documentation=file:///home/lilei/Documents/finpulse/docs/OPS.md
 After=finpulse-backend.service
 
