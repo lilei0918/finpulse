@@ -307,3 +307,54 @@ export async function fetchStockProfile(symbol: string, market: string): Promise
     return { available: false };
   }
 }
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  start: number;
+  end: number;
+  all_day: boolean;
+  location?: string;
+  description?: string;
+  recurring?: boolean;
+}
+
+export interface CalendarConfig {
+  configured: boolean;
+  ical_url?: string;
+}
+
+export async function fetchCalendarConfig(): Promise<CalendarConfig> {
+  try {
+    const r = await fetch("/api/calendar/config", { cache: "no-store" });
+    if (!r.ok) return { configured: false };
+    return await r.json();
+  } catch {
+    return { configured: false };
+  }
+}
+
+export async function saveCalendarConfig(icalUrl: string): Promise<CalendarConfig & { ok?: boolean; error?: string }> {
+  try {
+    const r = await fetch("/api/calendar/config", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ical_url: icalUrl }),
+    });
+    const data = await r.json();
+    if (!r.ok) return { configured: false, ok: false, error: data?.error || "保存失败" };
+    return { ...data, ok: true };
+  } catch {
+    return { configured: false, ok: false, error: "网络错误" };
+  }
+}
+
+export async function fetchCalendarEvents(): Promise<{ available: boolean; events?: CalendarEvent[]; reason?: string; cached?: boolean }> {
+  try {
+    const r = await fetch("/api/calendar/events?days=45", { cache: "no-store" });
+    const data = await r.json();
+    if (!r.ok) return { available: false, events: [], reason: data?.reason || `HTTP ${r.status}` };
+    return data;
+  } catch {
+    return { available: false, events: [], reason: "日历读取失败" };
+  }
+}

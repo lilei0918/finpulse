@@ -1,0 +1,209 @@
+"""Google 日历（iCal 订阅）只读接入。
+
+不保存 Google 账号凭据：用户在 Google Calendar 里复制「秘密 iCal 地址」，
+FinPulse 只请求该只读 ICS，并在本地缓存。URL 保存在共享数据目录，
+不写日志；未配置时接口返回 available=false。
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from .paths import data_dir
+
+CALENDAR_FILE = "calendar.json"
+MAX_ICS_BYTES = 4 * 1024 * 1024
+MAX_EVENTS = 500
+CACHE_TTL = 300.0
+_CACHE: tuple[str, float, list[dict[str, Any]]] = ("", 0.0, [])
+_ALLOWED_HOSTS = {"calendar.google.com", "www.google.com"}
+
+
+def calendar_path() -> Path:
+    return data_dir() / CALENDAR_FILE
+
+
+def normalize_url(value: Any) -> str:
+    url = str(value or "").strip()
+    if url.startswith("webcal://"):
+        url = "https://" + url[len("webcal://"):]
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in _ALLOWED_HOSTS:
+        raise ValueError("只支持 Google Calendar 的 https iCal 地址")
+    if len(url) > 2000:
+        raise ValueError("iCal 地址过长")
+    return url
+
+
+def load_config() -> dict[str, Any]:
+    try:
+        raw = json.loads(calendar_path().read_text(encoding="utf-8"))
+        url = normalize_url(raw.get("ical_url"))
+        return {"configured": bool(url), "ical_url": url}
+    except FileNotFoundError:
+        return {"configured": False, "ical_url": ""}
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return {"configured": False, "ical_url": ""}
+
+
+def save_config(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ValueError("配置必须是对象")
+    url = normalize_url(payload.get("ical_url"))
+    path = calendar_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".calendar-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"ical_url": url}, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    finally:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
+    return {"configured": bool(url), "ical_url": url}
+
+
+def _unfold(text: str) -> list[str]:
+    lines: list[str] = []
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw.startswith((" ", "\t")) and lines:
+            lines[-1] += raw[1:]
+        else:
+            lines.append(raw)
+    return lines
+
+
+def _prop(line: str) -> tuple[str, dict[str, str], str] | None:
+    if ":" not in line:
+        return None
+    head, value = line.split(":", 1)
+    parts = head.split(";")
+    params: dict[str, str] = {}
+    for part in parts[1:]:
+        if "=" in part:
+            key, val = part.split("=", 1)
+            params[key.upper()] = val.strip('"')
+    return parts[0].upper(), params, value
+
+
+def _unescape(value: str) -> str:
+    return (value.replace("\\n", "\n").replace("\\N", "\n")
+            .replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").strip())
+
+
+def _parse_dt(value: str, params: dict[str, str]) -> tuple[Optional[datetime], bool]:
+    value = value.strip()
+    if not value:
+        return None, False
+    if params.get("VALUE", "").upper() == "DATE" or re.fullmatch(r"\d{8}", value):
+        try:
+            return datetime.strptime(value[:8], "%Y%m%d").replace(tzinfo=timezone.utc), True
+        except ValueError:
+            return None, True
+    try:
+        if value.endswith("Z"):
+            return datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc), False
+        dt = datetime.strptime(value, "%Y%m%dT%H%M%S")
+        tzid = params.get("TZID")
+        if tzid:
+            try:
+                return dt.replace(tzinfo=ZoneInfo(tzid)), False
+            except Exception:  # noqa: BLE001
+                pass
+        return dt.replace(tzinfo=timezone.utc), False
+    except ValueError:
+        return None, False
+
+
+def _event_from(lines: list[str], now: datetime) -> Optional[dict[str, Any]]:
+    fields: dict[str, tuple[dict[str, str], str]] = {}
+    for line in lines:
+        parsed = _prop(line)
+        if parsed:
+            fields[parsed[0]] = (parsed[1], parsed[2])
+    if not fields.get("DTSTART"):
+        return None
+    if (fields.get("STATUS", ({}, ""))[1] or "").upper() == "CANCELLED":
+        return None
+    start, all_day = _parse_dt(fields["DTSTART"][1], fields["DTSTART"][0])
+    if start is None:
+        return None
+    end = None
+    if fields.get("DTEND"):
+        end, _ = _parse_dt(fields["DTEND"][1], fields["DTEND"][0])
+    if end is None:
+        end = start + (timedelta(days=1) if all_day else timedelta(hours=1))
+    title = _unescape(fields.get("SUMMARY", ({}, ""))[1]) or "未命名日程"
+    return {
+        "id": _unescape(fields.get("UID", ({}, ""))[1]) or f"{start.isoformat()}:{title}",
+        "title": title[:300],
+        "start": int(start.timestamp() * 1000),
+        "end": int(end.timestamp() * 1000),
+        "all_day": all_day,
+        "location": _unescape(fields.get("LOCATION", ({}, ""))[1])[:300],
+        "description": _unescape(fields.get("DESCRIPTION", ({}, ""))[1])[:1000],
+        "recurring": "RRULE" in fields,
+    }
+
+
+def parse_events(text: str, now: Optional[datetime] = None, days: int = 45) -> list[dict[str, Any]]:
+    now = now or datetime.now(timezone.utc)
+    horizon = now + timedelta(days=max(1, min(365, days)))
+    events: list[dict[str, Any]] = []
+    current: list[str] = []
+    inside = False
+    for line in _unfold(text):
+        if line == "BEGIN:VEVENT":
+            inside = True
+            current = []
+            continue
+        if line == "END:VEVENT":
+            if inside:
+                event = _event_from(current, now)
+                if event:
+                    end = datetime.fromtimestamp(event["end"] / 1000, timezone.utc)
+                    start = datetime.fromtimestamp(event["start"] / 1000, timezone.utc)
+                    if end >= now - timedelta(days=1) and start <= horizon:
+                        events.append(event)
+            inside = False
+            current = []
+            continue
+        if inside:
+            current.append(line)
+    dedup: dict[str, dict[str, Any]] = {}
+    for event in events:
+        dedup[event["id"]] = event
+    return sorted(dedup.values(), key=lambda item: item["start"])[:MAX_EVENTS]
+
+
+async def fetch_events(client: httpx.AsyncClient, url: str, days: int = 45) -> dict[str, Any]:
+    global _CACHE
+    now = time.time()
+    if _CACHE[0] == url and now - _CACHE[1] < CACHE_TTL:
+        events = _CACHE[2]
+        return {"available": True, "cached": True, "events": events, "source": "google-ical"}
+    response = await client.get(url, headers={"User-Agent": "FinPulse/1.0 (+personal)"}, timeout=15)
+    response.raise_for_status()
+    body = response.content
+    if len(body) > MAX_ICS_BYTES:
+        raise ValueError("日历文件过大")
+    events = parse_events(body.decode("utf-8", errors="replace"), days=days)
+    _CACHE = (url, now, events)
+    return {"available": True, "cached": False, "events": events, "source": "google-ical"}

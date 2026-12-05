@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import alerts as alert_store
+from . import calendar_feed
 from . import user_settings
 from . import watchlist
 from .alerts import AlertEngine
@@ -1855,6 +1856,35 @@ async def api_watchlist():
     keys = list(group.keys) if group else []
     return JSONResponse({"entries": watchlist.load(), "keys": keys},
                         headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/calendar/config")
+async def api_calendar_config():
+    """Google 日历 iCal 配置（共享数据目录，只保存只读订阅地址）。"""
+    return JSONResponse(calendar_feed.load_config(), headers={"Cache-Control": "no-store"})
+
+
+@app.put("/api/calendar/config")
+async def api_calendar_config_put(payload: dict):
+    try:
+        config = await asyncio.to_thread(calendar_feed.save_config, payload)
+    except (TypeError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError as exc:
+        return JSONResponse({"error": f"写入日历配置失败：{exc}"}, status_code=500)
+    return JSONResponse({"ok": True, **config})
+
+
+@app.get("/api/calendar/events")
+async def api_calendar_events(days: int = 45):
+    config = await asyncio.to_thread(calendar_feed.load_config)
+    if not config.get("configured"):
+        return JSONResponse({"available": False, "reason": "not_configured", "events": []})
+    try:
+        result = await calendar_feed.fetch_events(app.state.http, config["ical_url"], days)
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        return JSONResponse({"available": False, "reason": str(exc), "events": []}, status_code=502)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/ui/groups")

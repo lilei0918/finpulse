@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { CalendarDays, Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -22,6 +22,7 @@ import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
 import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
 const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
 const HeatmapSidebar = lazy(() => import("./components/HeatmapSidebar").then((m) => ({ default: m.HeatmapSidebar })));
+const CalendarPanel = lazy(() => import("./components/CalendarPanel").then((m) => ({ default: m.CalendarPanel })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
 import type { PaletteActionId } from "./components/CommandPalette";
@@ -1601,6 +1602,7 @@ export default function App() {
   );
   const [groupOpen, setGroupOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [tradfiCollapsed, setTradfiCollapsed] = useState<Set<string>>(() => {
     const raw = readJson<unknown>(STORAGE_KEYS.tradfiCollapsed, []);
     return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
@@ -2301,6 +2303,7 @@ export default function App() {
             <SearchBox onPick={() => setQuery("")} />
             <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
             <button className="icon-btn" aria-label="扫描器：正股溢价 / 异动排行" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
+            <button className="icon-btn" aria-label="Google 日历" data-tip="Google 日历：只读日程" onClick={() => setCalendarOpen(true)}><CalendarDays size={14} /></button>
             <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>
         </div>
@@ -2605,6 +2608,11 @@ export default function App() {
       {scannerOpen && (
         <Suspense fallback={null}>
           <ScannerModal open onClose={() => setScannerOpen(false)} tradfiKeys={tradfiKeys} onPick={openCard} />
+        </Suspense>
+      )}
+      {calendarOpen && (
+        <Suspense fallback={null}>
+          <CalendarPanel open onClose={() => setCalendarOpen(false)} />
         </Suspense>
       )}
       {paletteOpen && (

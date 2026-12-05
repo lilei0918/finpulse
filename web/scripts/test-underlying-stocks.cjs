@@ -99,6 +99,15 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(chart, /session-tag/);
   assert.match(chart, /createPriceLine/);
   assert.match(read("web/src/api.ts"), /export async function fetchExtended/);
+  assert.match(read("web/src/styles.css"), /container: watch-panel \/ inline-size/);
+  assert.match(read("web/src/styles.css"), /minmax\(76px, 10ch\)/);
+  assert.match(read("web/src/styles.css"), /font-variant-numeric: tabular-nums/);
+  const calendar = read("web/src/components/CalendarPanel.tsx");
+  assert.match(calendar, /fetchCalendarEvents/);
+  assert.match(calendar, /secret address|秘密地址|iCal/);
+  assert.match(app, /Google 日历/);
+  assert.match(app, /CalendarPanel/);
+  assert.match(read("web/src/api.ts"), /export async function fetchCalendarConfig/);
   assert.match(chart, /sectorFor\(primaryOf\(symbol\)/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);
