@@ -19,7 +19,12 @@ function dateKey(event: CalendarEvent): string {
   return new Date(event.start).toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" });
 }
 
-export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CalendarPanel({ open, onClose, standalone = false }: {
+  open: boolean;
+  onClose: () => void;
+  /** 独立窗口模式：不画遮罩、不显示关闭按钮，面板撑满窗口。 */
+  standalone?: boolean;
+}) {
   const [configured, setConfigured] = useState(false);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
@@ -126,13 +131,16 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
     groups.set(key, list);
   }
 
-  return (
-    <div className="modal" onClick={onClose}>
-      <div className="modal-panel calendar-panel" ref={panelRef} onClick={(event) => event.stopPropagation()}>
-        <div className="modal-head">
-          <h3><CalendarDays size={15} />Google 日历</h3>
-          <button className="icon-btn" aria-label="关闭日历" title="关闭" onClick={onClose}><X size={14} /></button>
-        </div>
+  const panel = (
+    <div
+      className={`modal-panel calendar-panel${standalone ? " standalone" : ""}`}
+      ref={panelRef}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div className="modal-head">
+        <h3><CalendarDays size={15} />Google 日历</h3>
+        {!standalone && <button className="icon-btn" aria-label="关闭日历" title="关闭" onClick={onClose}><X size={14} /></button>}
+      </div>
         <div className="calendar-body">
           <div className="calendar-tools">
             <span className="calendar-source">只读订阅 · Google Calendar iCal</span>
@@ -197,6 +205,7 @@ export function CalendarPanel({ open, onClose }: { open: boolean; onClose: () =>
           )}
         </div>
       </div>
-    </div>
   );
+  if (standalone) return panel;
+  return <div className="modal" onClick={onClose}>{panel}</div>;
 }

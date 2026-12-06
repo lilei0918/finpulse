@@ -1,0 +1,16 @@
+[Unit]
+Description=FINPULSE 日历窗口（桌面右侧 1/4）
+# 主窗先起，日历再起，保证 3/4 在左、1/4 在右。
+After=finpulse-backend.service finpulse-window.service niri.service graphical-session.target
+Wants=finpulse-backend.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/home/lilei/Documents/finpulse/scripts/open-calendar.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+
+[Install]
+WantedBy=graphical-session.target

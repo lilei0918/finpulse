@@ -16,6 +16,9 @@ if ! curl -fsS "${URL}healthz" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Electron 若被 ELECTRON_RUN_AS_NODE 置成 Node 模式，会把下面的开关当成 node 参数报错。
+unset ELECTRON_RUN_AS_NODE
+
 ELECTRON="$ROOT/web/node_modules/electron/dist/electron"
 if [[ ! -x "$ELECTRON" ]]; then
   echo "✗ Electron 未安装：cd $ROOT/web && pnpm install" >&2
@@ -36,6 +39,8 @@ fi
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
   ARGS+=(--ozone-platform=wayland)
 fi
+# 注意：Electron 在 Wayland 下不接受 --class，app-id 恒为 "Electron"（实测）。
+# niri 的窗口规则只能靠标题匹配，主窗标题见 web/index.html。
 # 默认核显。实测 Niri/Wayland 下强制 NVIDIA render node 会出现窗口只剩外框、
 # 内容空白的合成问题；需要尝试独显低 CPU 模式时显式开启：
 #   FINPULSE_GPU=nvidia scripts/open-window.sh

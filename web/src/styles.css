@@ -1739,6 +1739,8 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 
 /* ---- Google 日历（只读 iCal 订阅） ---- */
 .calendar-panel { width: min(620px, 94vw); max-height: 82vh; }
+/* 独立日历窗口（index.html#calendar）：撑满窗口，去掉弹层的边框与圆角。 */
+.calendar-panel.standalone { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
 .calendar-body { min-height: 0; overflow: auto; padding: 10px 12px 14px; }
 .calendar-tools { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .calendar-source { flex: 1; min-width: 0; color: var(--muted); font-size: var(--text-xs); }
