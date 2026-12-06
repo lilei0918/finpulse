@@ -355,10 +355,15 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   // 批次接口未返回时退回 tick 自带的扩展行情，避免首屏空一帧。
   const extQuote = isUsStock ? (extra?.kind === "stock" ? extra.extended : null) ?? extendedOf(tick) : null;
   const contractPct = isContract && extra?.kind === "contract" ? extra.premium : null;
-  const extraTitle = [
-    extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
-    contractPct != null ? "相对正股涨跌幅" : "",
-  ].filter(Boolean).join("；");
+  // 休市兜底的「最近一次扩展时段」行情：须带日期并弱化，不能看起来像实时。
+  const extStale = !!(extQuote && extra?.stale);
+  const extDate = extStale ? (extra?.quoteDate || "") : "";
+  const extraTitle = extStale && extQuote
+    ? `最近一次扩展时段行情（${extDate ? `${extDate} ` : ""}${extendedLabel(extQuote.session)}），非实时`
+    : [
+      extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
+      contractPct != null ? "相对正股涨跌幅" : "",
+    ].filter(Boolean).join("；");
   const tier = tierFor(pct, item.market);
   const volume = tick?.extra?.turnover;
   const funding = tick?.extra?.funding_rate;
@@ -429,9 +434,10 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
       {(extQuote || contractPct != null) && (
         <div className="card-ext" title={extraTitle}>
           {extQuote && (
-            <span className="ext-line">
+            <span className={extStale ? "ext-line ext-stale" : "ext-line"}>
               <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
               <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
+              {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
             </span>
           )}
           {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
@@ -462,7 +468,9 @@ const Card = memo(CardImpl, (a, b) =>
     && (a.extra?.premium ?? null) === (b.extra?.premium ?? null)
     && (a.extra?.extended?.session ?? "") === (b.extra?.extended?.session ?? "")
     && (a.extra?.extended?.change_pct ?? null) === (b.extra?.extended?.change_pct ?? null)
-    && (a.extra?.extended?.price ?? null) === (b.extra?.extended?.price ?? null),
+    && (a.extra?.extended?.price ?? null) === (b.extra?.extended?.price ?? null)
+    && (a.extra?.stale ?? false) === (b.extra?.stale ?? false)
+    && (a.extra?.quoteDate ?? "") === (b.extra?.quoteDate ?? ""),
 );
 
 function CardGrid({ keys, maxSize, usExtra, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
@@ -735,10 +743,15 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
   const isContract = item.source === "binance_tradifi";
   const extQuote = isUsStock ? (extra?.kind === "stock" ? extra.extended : null) ?? extendedOfWatch(tick) : null;
   const contractPct = isContract && extra?.kind === "contract" ? extra.premium : null;
-  const extTitle = [
-    extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
-    contractPct != null ? "相对正股涨跌幅" : "",
-  ].filter(Boolean).join("；");
+  // 与卡片一致：休市兜底的历史行情带日期并弱化，不能看起来像实时。
+  const extStale = !!(extQuote && extra?.stale);
+  const extDate = extStale ? (extra?.quoteDate || "") : "";
+  const extTitle = extStale && extQuote
+    ? `最近一次扩展时段行情（${extDate ? `${extDate} ` : ""}${extendedLabel(extQuote.session)}），非实时`
+    : [
+      extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
+      contractPct != null ? "相对正股涨跌幅" : "",
+    ].filter(Boolean).join("；");
   const tier = tierFor(pct, item.market);
   const info = infoFor(item.symbol);
   const brief = note || info?.brief;
@@ -834,11 +847,12 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       >
         <span>{fmtPct(pct)}</span>
         {(extQuote || contractPct != null) && (
-          <span className="wl-ext" title={extTitle}>
+          <span className={extStale ? "wl-ext ext-stale" : "wl-ext"} title={extTitle}>
             {extQuote && (
               <>
                 <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
                 <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
+                {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
               </>
             )}
             {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
@@ -874,7 +888,9 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
   && (a.extra?.premium ?? null) === (b.extra?.premium ?? null)
   && (a.extra?.extended?.session ?? "") === (b.extra?.extended?.session ?? "")
   && (a.extra?.extended?.change_pct ?? null) === (b.extra?.extended?.change_pct ?? null)
-  && (a.extra?.extended?.price ?? null) === (b.extra?.extended?.price ?? null));
+  && (a.extra?.extended?.price ?? null) === (b.extra?.extended?.price ?? null)
+  && (a.extra?.stale ?? false) === (b.extra?.stale ?? false)
+  && (a.extra?.quoteDate ?? "") === (b.extra?.quoteDate ?? ""));
 
 // 文档式列表视图：分组内以「合约 | 标的 | 价格 | 涨跌」的紧凑行展示，
 // 而不是卡片块（对应 ai-watchlist.md 的表格形态）。
@@ -1965,6 +1981,8 @@ export default function App() {
         keys: specs,
         premiumData,
         extendedData,
+        // 后端把「最近一次扩展时段」放在同一响应里；休市时用它兜底。
+        lastData: extendedData,
         now: Date.now(),
       }));
       if (alive) timer = window.setTimeout(load, 15000);

@@ -481,6 +481,9 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 /* 收藏卡片：24h 之外的补充口径（合约溢价 / 正股扩展时段），不顶替主涨跌幅。 */
 .card-ext { display: flex; gap: 6px; overflow: hidden; margin-top: 1px; color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.1; white-space: nowrap; }
 .card-ext span { overflow: hidden; text-overflow: ellipsis; }
+/* 休市兜底的「最近一次扩展时段」：历史数据，弱化显示，避免被误读成实时。 */
+.card-ext .ext-stale { color: var(--dim); opacity: .72; }
+.ext-date { color: var(--dim); }
 /* 合约相对正股涨跌幅：固定强调色，与正股红绿涨跌区分。 */
 .ext-rel { color: var(--amber); }
 .empty { grid-column: 1/-1; padding: 40px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius-lg); }
@@ -749,6 +752,8 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .quote-list .wl-pct-24h .ext-tag { flex: none; }
 /* 24h 下方的小字行：溢价 / 盘前盘后；两行总高控制在 34px 行高内。 */
 .quote-list .wl-ext { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-2xs); font-weight: 400; line-height: 1; }
+/* 休市兜底：最近一次扩展时段（带日期），弱化显示。 */
+.quote-list .wl-ext.ext-stale { color: var(--dim); opacity: .72; }
 .quote-list .quote-note { display: inline-flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quote-list .quote-note-pencil { display: none; flex: none; }
 @container watch-panel (max-width: 370px) {
