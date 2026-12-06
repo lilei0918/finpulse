@@ -1327,7 +1327,7 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
           <span className="dim">分组显示在「全部 → 我的分组」</span>
         </div>
         <div className="group-manager-note setting-note">
-          「收藏」只显示未分组的手动收藏标的；新建分组后，到「全部 → 我的分组」或任意视图点「批量」勾选标的并移动过去。删除分组时组内标的回到「收藏」。
+          收藏页平铺显示全部收藏，不按分组拆段；分组只在「全部」页的「我的分组」视图生效。删除分组时组内标的仍留在收藏。
         </div>
         <div className="group-manager-list">
           {adding !== null && (
@@ -2642,11 +2642,11 @@ export default function App() {
             )}
             {tab === "all" && (
               <div className="watch-tools">
-                <button className={allView === "industry" ? "on" : ""} onClick={() => setAllView("industry")} data-tip="按 11 个一级产业和二级赛道分组">产业</button>
-                <button className={allView === "sector" ? "on" : ""} onClick={() => setAllView("sector")} data-tip="按主流板块分组，正股与合约分开">主流</button>
-                <button className={allView === "concept" ? "on" : ""} onClick={() => setAllView("concept")} data-tip="按跨板块概念标签分组">概念</button>
-                <button className={allView === "market" ? "on" : ""} onClick={() => setAllView("market")} data-tip="按底层资产市场分组">市场</button>
-                <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} data-tip="查看手动创建的分组">我的分组</button>
+                <button className={allView === "industry" ? "on" : ""} onClick={() => setAllView("industry")} data-tip="按 11 个一级产业 + 二级赛道分组（只看「全部」页，不影响收藏）">产业</button>
+                <button className={allView === "sector" ? "on" : ""} onClick={() => setAllView("sector")} data-tip="按板块分组，同一板块内正股与合约分开（只看「全部」页）">主流</button>
+                <button className={allView === "concept" ? "on" : ""} onClick={() => setAllView("concept")} data-tip="按跨板块概念标签分组，一只标的可属多个概念（只看「全部」页）">概念</button>
+                <button className={allView === "market" ? "on" : ""} onClick={() => setAllView("market")} data-tip="按底层资产市场分组：美股 / 港股 / A股 / 加密（只看「全部」页）">市场</button>
+                <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} data-tip="手动创建的分组；与收藏相互独立，收藏页不拆组（只看「全部」页）">我的分组</button>
                 <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}>折叠</button>
                 <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
                 <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
@@ -2660,6 +2660,7 @@ export default function App() {
                   }}
                 ><Newspaper size={13} />{focusMode ? "显示资讯" : newsOpen ? "隐藏资讯" : "显示资讯"}</button>
                 {marketFocus && <MarketFocusChip focus={marketFocus} onClear={clearMarketFocus} />}
+                <span className="dim">分组只影响本页展示</span>
                 <span className="dim">{visibleAllSystemKeys.length} 个标的</span>
               </div>
             )}
@@ -2674,11 +2675,15 @@ export default function App() {
             {(tab === "watch" || tab === "all") && bulkMode && (
               <div className="bulk-bar">
                 <b>{selectedCards.size} 已选</b>
-                <select value={bulkGroup} onChange={(e) => setBulkGroup(e.target.value)}>
-                  <option value={DEFAULT_GROUP}>收藏（不分组）</option>
-                  {groups.groups.filter((g) => g.id !== DEFAULT_GROUP).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                </select>
-                <button className="mini" disabled={!selectedCards.size} onClick={() => { void moveSelected(); }}>移动到分组</button>
+                {tab === "all" && (
+                  <>
+                    <select value={bulkGroup} onChange={(e) => setBulkGroup(e.target.value)}>
+                      <option value={DEFAULT_GROUP}>收藏（不分组）</option>
+                      {groups.groups.filter((g) => g.id !== DEFAULT_GROUP).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                    </select>
+                    <button className="mini" disabled={!selectedCards.size} onClick={() => { void moveSelected(); }}>移动到分组</button>
+                  </>
+                )}
                 {tab === "watch" && (
                   <>
                     <button className="mini" disabled={!selectedCards.size} onClick={() => pinSelected(true)}>置顶</button>
