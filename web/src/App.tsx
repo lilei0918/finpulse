@@ -825,16 +825,31 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       <AssetLogo item={item} />
       <div className="quote-symbol">
         <span className="wl-sym" title={item.label}>{displaySymbol(item)}</span>
-        {pinned ? (
-          <span className="quote-spark-line"><PinnedSparkline symbolKey={k} /></span>
-        ) : editing ? <input className="wl-brief-input" autoFocus value={draft} aria-label="编辑备注"
-          onClick={e => e.stopPropagation()} onChange={e => setDraft(e.target.value)}
-          onBlur={() => { onEditNote(k, draft); setEditing(false); }}
-          onKeyDown={e => {
-            if (e.key === "Escape") setEditing(false);
-            if (e.key === "Enter") e.currentTarget.blur();
-          }} /> :
-          <button className="quote-note" data-tip={brief || "编辑备注"} aria-label="编辑备注" onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}><Pencil size={10} className="quote-note-pencil" /><span>{note || item.label}</span></button>}
+        {/* 第二行：备注/迷你走势 + 扩展时段。扩展时段只占唯一弹性列，绝不影响右侧固定列。 */}
+        <span className="quote-sub">
+          {pinned ? (
+            <span className="quote-spark-line"><PinnedSparkline symbolKey={k} /></span>
+          ) : editing ? <input className="wl-brief-input" autoFocus value={draft} aria-label="编辑备注"
+            onClick={e => e.stopPropagation()} onChange={e => setDraft(e.target.value)}
+            onBlur={() => { onEditNote(k, draft); setEditing(false); }}
+            onKeyDown={e => {
+              if (e.key === "Escape") setEditing(false);
+              if (e.key === "Enter") e.currentTarget.blur();
+            }} /> :
+            <button className="quote-note" data-tip={brief || "编辑备注"} aria-label="编辑备注" onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}><Pencil size={10} className="quote-note-pencil" /><span>{note || item.label}</span></button>}
+          {(extQuote || contractPct != null) && (
+            <span className={extStale ? "quote-ext ext-stale" : "quote-ext"} title={extTitle}>
+              {extQuote && (
+                <>
+                  <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
+                  <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
+                  {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
+                </>
+              )}
+              {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
+            </span>
+          )}
+        </span>
       </div>
       <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}
         {(!connected || dataStatus === "source_offline" || dataStatus === "delayed") && <small className="quote-warning">
@@ -846,18 +861,6 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         className={`wl-pct wl-pct-24h ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
       >
         <span>{fmtPct(pct)}</span>
-        {(extQuote || contractPct != null) && (
-          <span className={extStale ? "wl-ext ext-stale" : "wl-ext"} title={extTitle}>
-            {extQuote && (
-              <>
-                <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
-                <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
-                {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
-              </>
-            )}
-            {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
-          </span>
-        )}
       </div>
       {removable && (inWatch || showRemove) && !selectMode && (
         <button

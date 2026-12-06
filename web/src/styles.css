@@ -402,6 +402,8 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .card.compact .sub,
 .card.compact .tag,
 .card.compact .drag { display: none; }
+/* 紧凑卡片高度不足，扩展时段行强行塞入会顶出卡片，直接隐藏。 */
+.card.compact .card-ext { display: none; }
 .card.compact .name {
   display: block;
   margin-top: 1px;
@@ -479,8 +481,11 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .sub { display: flex; gap: 5px; overflow: hidden; color: var(--muted); font-size: var(--text-2xs); font-family: var(--mono); white-space: nowrap; }
 .sub span { overflow: hidden; text-overflow: ellipsis; }
 /* 收藏卡片：24h 之外的补充口径（合约溢价 / 正股扩展时段），不顶替主涨跌幅。 */
-.card-ext { display: flex; gap: 6px; overflow: hidden; margin-top: 1px; color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.1; white-space: nowrap; }
+.card-ext { display: flex; gap: 6px; min-width: 0; overflow: hidden; margin-top: 1px; color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.1; white-space: nowrap; }
 .card-ext span { overflow: hidden; text-overflow: ellipsis; }
+/* 扩展时段行可截断，合约溢价固定不收缩，避免互相挤压后溢出卡片。 */
+.card-ext .ext-line { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.card-ext .ext-rel { flex: none; }
 /* 休市兜底的「最近一次扩展时段」：历史数据，弱化显示，避免被误读成实时。 */
 .card-ext .ext-stale { color: var(--dim); opacity: .72; }
 .ext-date { color: var(--dim); }
@@ -732,8 +737,12 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .selecting .quote-caption { grid-column: span 5; }
 .quote-list .wl-cols button, .quote-note { border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--text-xs); text-align: right; cursor: pointer; }
 .quote-list .wl-cols button.sorted { color: var(--accent); }
-.quote-symbol { display: grid; min-width: 0; gap: 1px; }
+/* 符号列是唯一弹性列：两行布局（符号 / 备注+扩展时段），长文本在这里吸收，不外溢到固定列。 */
+.quote-symbol { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .quote-symbol .wl-sym, .quote-note { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 第二行：备注可截断并让出空间，扩展时段用 flex: none 保持完整、紧随其后。 */
+.quote-sub { display: flex; align-items: baseline; gap: 4px; min-width: 0; overflow: hidden; }
+.quote-sub > .quote-note, .quote-sub > .quote-spark-line, .quote-sub > .wl-brief-input { flex: 1 1 auto; min-width: 0; }
 .quote-note { font-size: var(--text-2xs); text-align: left; }
 .quote-symbol input { min-width: 0; width: 100%; }
 .quote-list :is(.wl-price, .wl-pct) {
@@ -748,12 +757,15 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 /* 专业工作台：容器查询驱动列宽收缩。 */
 .watch-side { container: watch-panel / inline-size; }
 .quote-list { font-variant-numeric: tabular-nums; }
-.quote-list .wl-pct-24h { display: inline-flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 1px; line-height: 1.1; }
-.quote-list .wl-pct-24h .ext-tag { flex: none; }
-/* 24h 下方的小字行：溢价 / 盘前盘后；两行总高控制在 34px 行高内。 */
-.quote-list .wl-ext { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-2xs); font-weight: 400; line-height: 1; }
+/* 24h 单元格只放一个数值：固定轨道 minmax(84px, auto) 的最大内容宽度不会被长文本撑开，
+   行与表头不会再漂移。 */
+.quote-list .wl-pct-24h { display: block; text-align: right; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.1; }
+/* 扩展时段挪到符号列第二行：备注之后的小字，不参与固定列宽度计算。
+   display: block 覆盖全局 .quote-ext 的 inline-flex，避免文字节点被 gap 额外拉开。 */
+.quote-list .quote-ext { display: block; flex: none; font-size: var(--text-2xs); font-weight: 400; color: var(--muted); white-space: nowrap; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.quote-list .quote-ext .ext-tag { color: var(--dim); }
 /* 休市兜底：最近一次扩展时段（带日期），弱化显示。 */
-.quote-list .wl-ext.ext-stale { color: var(--dim); opacity: .72; }
+.quote-list .quote-ext.ext-stale { color: var(--dim); opacity: .72; }
 .quote-list .quote-note { display: inline-flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quote-list .quote-note-pencil { display: none; flex: none; }
 @container watch-panel (max-width: 370px) {
