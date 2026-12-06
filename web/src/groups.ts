@@ -12,6 +12,8 @@ export interface GroupConfig {
   collapsed: string[];
   pinned: string[];
   groupView: boolean;
+  /** 星标收藏集合，与自选 / 分组解耦。`undefined` 表示尚未初始化（需一次性迁移）。 */
+  favorites?: string[];
 }
 
 const KEY = STORAGE_KEYS.groups;
@@ -230,6 +232,10 @@ export function normalizeGroups(raw: unknown): GroupConfig {
       collapsed: Array.isArray(value.collapsed) ? value.collapsed.filter((x: any) => typeof x === "string") : [],
       pinned: Array.isArray(value.pinned) ? value.pinned.filter((x: any) => typeof x === "string") : [],
       groupView: value.groupView !== false,
+      // 保留 undefined 语义：旧配置没有该字段时表示「未初始化」，与空数组（用户清空收藏）不同。
+      favorites: Array.isArray(value.favorites)
+        ? Array.from(new Set(value.favorites.filter((x: any): x is string => typeof x === "string")))
+        : undefined,
     };
   } catch {
     return defaults();

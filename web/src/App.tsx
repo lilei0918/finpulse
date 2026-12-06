@@ -1309,9 +1309,9 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   const [adding, setAdding] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   if (!open) return null;
-  const countFor = (id: string) => keys.filter((key) => id === DEFAULT_GROUP
-    ? !config.assignments[key] || config.assignments[key] === id
-    : config.assignments[key] === id).length;
+  const countFor = (id: string) => id === DEFAULT_GROUP
+    ? (config.favorites ?? []).filter((key) => keys.includes(key)).length
+    : keys.filter((key) => config.assignments[key] === id).length;
   const commitAdd = () => {
     const name = (adding ?? "").trim().slice(0, 20);
     if (name) setConfig({ ...config, groups: [...config.groups, { id: newGroupId(), name }] });
@@ -1325,7 +1325,7 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
   };
   const remove = (id: string, name: string) => {
     if (id === DEFAULT_GROUP) return;
-    if (!window.confirm(`删除分组「${name}」？组内标的会回到收藏。`)) return;
+    if (!window.confirm(`删除分组「${name}」？组内标的仍保留在「全部」，不会被删除。`)) return;
     const assignments = { ...config.assignments };
     for (const [key, gid] of Object.entries(assignments)) if (gid === id) delete assignments[key];
     setConfig({
@@ -1344,7 +1344,7 @@ function GroupManager({ open, onClose, config, keys, setConfig }: {
           <span className="dim">分组显示在「全部 → 我的分组」</span>
         </div>
         <div className="group-manager-note setting-note">
-          收藏页平铺显示全部收藏，不按分组拆段；分组只在「全部」页的「我的分组」视图生效。删除分组时组内标的仍留在收藏。
+          收藏 = 星标集合，与自选、分组互不影响：在「全部」里点星标加入收藏，取消星标只移出收藏，不会移出自选。分组只在「全部」页的「我的分组」视图归档，删除分组不会删除任何标的。
         </div>
         <div className="group-manager-list">
           {adding !== null && (
@@ -1650,13 +1650,48 @@ export default function App() {
     return "industry";
   });
   useEffect(() => { writeText(STORAGE_KEYS.allView, allView); }, [allView]);
-  // 「收藏」= 自选全部（不含 futu）；「全部」= 全市场 + 我的分组 + 自动板块。
-  // 自定义分组只影响「全部 → 我的分组」的归档展示，不能让标的从收藏页消失。
-  const favKeys = useMemo(
-    () => watchKeys.filter((k) => meta?.items[k]?.source !== "futu"),
-    [watchKeys, meta],
-  );
+  // 「收藏」= 星标集合（groups.favorites），与自选 / 分组解耦：
+  // 取消星标只从收藏移除，不再连带移出自选或清空分组归属。
+  // 排序沿用自选顺序（watchKeys 里靠前的优先），收藏里有但自选里暂缺的追加到末尾。
+  const favKeys = useMemo(() => {
+    const favorites = groups.favorites;
+    if (!favorites || !meta) return [];
+    const favLocal = new Set(favorites);
+    const ordered = watchKeys.filter((k) => favLocal.has(k) && meta.items[k]);
+    const seen = new Set(ordered);
+    for (const k of favorites) {
+      if (seen.has(k)) continue;
+      if (!meta.items[k]) continue;
+      seen.add(k);
+      ordered.push(k);
+    }
+    return ordered;
+  }, [groups.favorites, watchKeys, meta]);
   const favSet = useMemo(() => new Set(favKeys), [favKeys]);
+
+  // 一次性迁移：旧配置没有 favorites 字段时，用「当时未分组（或归默认组）且非 futu」的
+  // 自选标的初始化收藏。写回后 favorites 变为数组，不再触发；ref 防止本轮重复执行。
+  const favMigratedRef = useRef(false);
+  useEffect(() => {
+    if (favMigratedRef.current || !meta || !groupsSynced) return;
+    if (groups.favorites !== undefined) {
+      favMigratedRef.current = true;
+      return;
+    }
+    const seen = new Set<string>();
+    const migrated: string[] = [];
+    for (const key of watchKeys) {
+      const item = meta.items[key];
+      if (!item || item.source === "futu") continue;
+      const gid = groups.assignments[key];
+      if (gid && gid !== DEFAULT_GROUP) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      migrated.push(key);
+    }
+    favMigratedRef.current = true;
+    setGroups((prev) => (prev.favorites === undefined ? { ...prev, favorites: migrated } : prev));
+  }, [meta, groupsSynced, groups, watchKeys]);
   const [coinInfo, setCoinInfo] = useState<Record<string, { name?: string; mcap?: number; rank?: number; vol24?: number }>>({});
   const [notes, setNotes] = useState<Record<string, string>>(
     () => readJson<Record<string, string>>(STORAGE_KEYS.notes, {}),
@@ -1848,8 +1883,9 @@ export default function App() {
 
   const chartItems = chartKeys.map((k) => (k && meta ? meta.items[k] : undefined));
   useEffect(() => { setNewsLocate(null); }, [chartItems[activeChart]?.key]);
-  // 收藏页的源与 favKeys 同集合（仅排除 futu），直接沿用自选排序，不再二次求交。
-  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => meta?.items[k]?.source !== "futu")
+  // 收藏页只展示星标集合（favKeys）：手动排序时沿用自选顺序，默认按自选先后排列。
+  const sourceKeys = tab === "watch"
+    ? (manual ? sortedWatchKeys(useApp.getState()).filter((k) => favSet.has(k)) : favKeys)
     : tab === "all" ? visibleAllSystemKeys
     : tradfiKeys;
   const filtered = useMemo(() => {
@@ -1870,16 +1906,6 @@ export default function App() {
       keys = keys.filter((k) => {
         const it = meta?.items[k];
         return it && (it.symbol.toLowerCase().includes(q) || it.label.toLowerCase().includes(q));
-      });
-    }
-    if (tab === "watch" && !manual) {
-      const rank = new Map(WATCH_GROUP_ORDER.map((g, i) => [g, i]));
-      keys = [...keys].sort((a, b) => {
-        const ia = meta?.items[a], ib = meta?.items[b];
-        if (!ia || !ib) return 0;
-        const ga = rank.get(groupFor(ia)) ?? 99, gb = rank.get(groupFor(ib)) ?? 99;
-        if (ga !== gb) return ga - gb;
-        return Number(turnover[b] ?? -1) - Number(turnover[a] ?? -1);
       });
     }
     return keys;
@@ -2135,48 +2161,33 @@ export default function App() {
     });
   }, []);
 
-  // 星标 = 是否在「收藏」（= 自选）中。加入收藏即加入自选并清掉旧分组归属；
-  // 取消收藏即移出自选、删除分组归属与置顶残留，不再“挪回默认分组后继续留在收藏”。
+  // 星标 = 是否在「收藏」（groups.favorites）中，与自选 / 分组解耦：
+  // 加入时若标的还不在自选，先补进自选（动态标的必须有订阅才存在），再写入收藏；
+  // 取消时只从收藏移除，不动自选、不动分组归属。
   const toggleFav = useCallback(async (key: string) => {
-    const state = useApp.getState();
-    if (!state.watchKeys.includes(key)) {
-      // 从「全部」加入收藏：先加入自选并清掉旧分组归属，再落库。
-      setGroups((prev) => {
-        const assignments = { ...prev.assignments };
-        delete assignments[key];
-        return { ...prev, assignments };
-      });
-      useApp.setState((prev) => ({
-        watchKeys: prev.watchKeys.includes(key) ? prev.watchKeys : [...prev.watchKeys, key],
-        order: prev.order.includes(key) ? prev.order : [...prev.order, key],
-      }));
-      try {
-        await addWatchRef(key);
+    const favorites = groups.favorites ?? [];
+    if (!favorites.includes(key)) {
+      const state = useApp.getState();
+      if (!state.watchKeys.includes(key)) {
+        try {
+          await addWatchRef(key);
+        } catch {
+          return;
+        }
         await state.reloadWatchlist();
-      } catch {
-        useApp.setState((prev) => ({
-          watchKeys: prev.watchKeys.filter((k) => k !== key),
-          order: prev.order.filter((k) => k !== key),
-        }));
       }
+      setGroups((prev) => {
+        const cur = prev.favorites ?? [];
+        if (cur.includes(key)) return prev;
+        return { ...prev, favorites: [...cur, key] };
+      });
       return;
     }
-    // 取消收藏：先本地移出自选/分组/置顶，再请求后端，避免界面等一个往返。
-    useApp.setState((prev) => ({
-      watchKeys: prev.watchKeys.filter((k) => k !== key),
-      order: prev.order.filter((k) => k !== key),
-      selectedKey: prev.selectedKey === key ? null : prev.selectedKey,
+    setGroups((prev) => ({
+      ...prev,
+      favorites: (prev.favorites ?? []).filter((k) => k !== key),
     }));
-    setGroups((prev) => {
-      const assignments = { ...prev.assignments };
-      delete assignments[key];
-      return { ...prev, assignments, pinned: prev.pinned.filter((k) => k !== key) };
-    });
-    try {
-      await removeWatchlist(key);
-    } catch { /* 后端失败时由 reloadWatchlist 回填真实状态 */ }
-    await useApp.getState().reloadWatchlist();
-  }, []);
+  }, [groups.favorites]);
 
   const toggleSelect = useCallback((key: string) => {
     setSelectedCards((prev) => {
@@ -2278,7 +2289,10 @@ export default function App() {
         const assignments = { ...prev.assignments };
         delete assignments[key];
         if (watchKey !== key) delete assignments[watchKey];
-        return { ...prev, assignments, pinned: prev.pinned.filter((k) => k !== key && k !== watchKey) };
+        const favorites = prev.favorites
+          ? prev.favorites.filter((k) => k !== key && k !== watchKey)
+          : prev.favorites;
+        return { ...prev, assignments, pinned: prev.pinned.filter((k) => k !== key && k !== watchKey), favorites };
       });
       // 动态股票/合约在后端已被真正删除；只有内置配置项仍需过滤。
       if (!useApp.getState().meta?.items[key]) return;
@@ -2737,7 +2751,7 @@ export default function App() {
                 ) : tab === "watch" ? (
                   <EmptyState
                     title="还没有收藏"
-                    hint="用右上角搜索添加标的，或在「全部」里点星标收藏"
+                    hint="在「全部」里点星标即可加入收藏；收藏与自选、分组互不影响"
                     action={{ label: "去「全部」看看", onClick: () => setTab("all") }}
                   />
                 ) : (

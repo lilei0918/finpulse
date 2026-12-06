@@ -56,12 +56,31 @@ def _validate(config: Any) -> dict[str, Any]:
         if not isinstance(value, list):
             raise ValueError(f"{name} 必须是数组")
         return [str(item)[:160] for item in value if isinstance(item, str)]
+    # favorites 与「自选 / 分组」解耦，单独保存用户真正想盯的星标集合。
+    # 缺省（旧文件没有该字段）保持 None，用于前端区分「未初始化」与「空收藏」。
+    raw_favorites = config.get("favorites")
+    favorites: list[str] | None
+    if raw_favorites is None:
+        favorites = None
+    else:
+        if not isinstance(raw_favorites, list):
+            raise ValueError("favorites 必须是数组")
+        favorites = []
+        seen_fav: set[str] = set()
+        for item in raw_favorites:
+            if not isinstance(item, str):
+                continue
+            key = item[:160]
+            if key and key not in seen_fav:
+                seen_fav.add(key)
+                favorites.append(key)
     return {
         "groups": clean_groups,
         "assignments": clean_assignments,
         "collapsed": strings("collapsed"),
         "pinned": strings("pinned"),
         "groupView": bool(config.get("groupView", True)),
+        "favorites": favorites,
     }
 
 
