@@ -1145,11 +1145,16 @@ async def api_extended_batch(payload: dict):
                 "price": quote.get("price"),
                 "regular_price": quote.get("regular_price"),
             }
-        # 休市（regular/closed）或本时段完全没数据时，退回最近一次扩展时段行情。
+        # 仅休市（或时段判定失败）时退回最近一次扩展时段行情。
+        # 盘中（regular）不返回历史值：那时 24h 涨跌幅已反映当日走势，
+        # 再显示「盘后 xx%」只会误导用户。
         last: dict[str, dict] = {}
-        if us_session in ("regular", "closed") or not items:
+        if us_session in ("closed", "unknown"):
             try:
-                last = await _last_extended_quotes(key_ticker, stock_keys)
+                last = await _last_extended_quotes(
+                    {key: ticker for key, ticker in key_ticker.items() if key in stock_keys},
+                    stock_keys,
+                )
             except Exception as exc:  # noqa: BLE001 - 兜底失败就返回空
                 log.warning("最近扩展时段组装失败: %r", exc)
                 last = {}

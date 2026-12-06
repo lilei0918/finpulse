@@ -156,7 +156,7 @@ async def test_extended_batch_returns_last_when_closed(cache, monkeypatch):
 @pytest.mark.asyncio
 async def test_extended_batch_yahoo_fallback_persists(cache, monkeypatch):
     items = {"NVDA.US": _item("NVDA.US", "NVDA", "global_stock", "us")}
-    calls = _prepare_endpoint(monkeypatch, items, session="regular", quotes={},
+    calls = _prepare_endpoint(monkeypatch, items, session="closed", quotes={},
                              yahoo=NVIDIA_QUOTE)
 
     data = json.loads((await main_module.api_extended_batch({"keys": ["NVDA.US"]})).body)
@@ -165,6 +165,39 @@ async def test_extended_batch_yahoo_fallback_persists(cache, monkeypatch):
     assert data["last"]["NVDA.US"]["quote_date"] == "12-04"
     # 兜底结果必须落盘，下次休市无需再打 Yahoo。
     assert extended_last.load()["items"]["NVDA"]["price"] == pytest.approx(133.63)
+
+
+@pytest.mark.asyncio
+async def test_extended_batch_no_last_during_regular_session(cache, monkeypatch):
+    items = {"NVDA.US": _item("NVDA.US", "NVDA", "global_stock", "us")}
+    calls = _prepare_endpoint(monkeypatch, items, session="regular", quotes={},
+                             yahoo=NVIDIA_QUOTE)
+    # 即使有历史缓存，盘中也不能返回 last：否则会显示昨天的「盘后」标签。
+    extended_last.put_many({"NVDA": NVIDIA_QUOTE})
+
+    data = json.loads((await main_module.api_extended_batch({"keys": ["NVDA.US"]})).body)
+
+    assert data["session"] == "regular"
+    assert data["last"] == {}
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_extended_batch_last_only_contains_stock_keys(cache, monkeypatch):
+    items = {
+        "NVDA.US": _item("NVDA.US", "NVDA", "global_stock", "us"),
+        "NVDAUSDT.PERP": _item("NVDAUSDT.PERP", "NVDAUSDT", "binance_tradifi", "us_perp"),
+    }
+    calls = _prepare_endpoint(monkeypatch, items, session="closed", quotes={},
+                             yahoo=NVIDIA_QUOTE)
+    extended_last.put_many({"NVDA": NVIDIA_QUOTE})
+
+    data = json.loads((await main_module.api_extended_batch(
+        {"keys": ["NVDA.US", "NVDAUSDT.PERP"]})).body)
+
+    # 合约前端不读 last，不能白占载荷。
+    assert set(data["last"]) == {"NVDA.US"}
+    assert calls == []
 
 
 @pytest.mark.asyncio
