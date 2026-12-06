@@ -172,8 +172,9 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(chart, /sectorFor\(primaryOf\(symbol\)/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);
-  // 收藏 = 自选全部（仅排除 futu），不再按自定义分组拆段。
-  assert.match(app, /sortedWatchKeys\(useApp\.getState\(\)\)\.filter\(\(k\) => meta\?\.items\[k\]\?\.source !== "futu"\)/);
+  // 收藏 = 星标集合（groups.favorites），与自选 / 分组解耦，不再拆段。
+  assert.match(app, /const favKeys = useMemo\([\s\S]*?groups\.favorites[\s\S]*?\);/);
+  assert.match(app, /const sourceKeys = tab === "watch"[\s\S]{0,160}?fav(?:Keys|Set)/);
   assert.doesNotMatch(app, /watch:\$\{gid\}/);
   assert.match(app, /NewsVoice enabled=/);
   assert.match(app, /资讯语音播报/);
