@@ -18,13 +18,9 @@ import { DOCK_MAX, DOCK_MIN, readWorkspace, writeWorkspace, type WorkspaceMode }
 import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
-import { extendedLabel, extendedOf } from "./extended";
+import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
 import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
-/** 收藏页附加行情：合约溢价 / 正股扩展时段，只做 24h 涨跌幅之外的补充展示。 */
-type UsExtraQuote = { session: "pre" | "post" | "overnight"; change_pct: number };
-/** 溢价的参照物：合约自身相对正股 / 正股对应的永续合约相对该正股。 */
-type PremiumKind = "perp" | "stock";
-interface UsExtra { premium: number | null; premiumOf: PremiumKind; extended: UsExtraQuote | null; }
+import { mergeUsExtra, type ExtendedResponse, type PremiumResponse, type UsExtra, type UsExtraKeySpec } from "./usExtra";
 const RESEARCH_LAYOUT_KEY = "finpulse_research_layout_v1";
 const DEFAULT_RESEARCH_LAYOUT = { infoRatio: 3 / 8, height: 343 };
 function readResearchLayout(): { infoRatio: number; height: number } {
@@ -336,10 +332,10 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   );
 }
 
-function CardImpl({ item, size, pinned = false, selected = false, selectMode = false, premiumPct = null, premiumOf = "perp", extended = null, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true, motion = true }: {
+function CardImpl({ item, size, pinned = false, selected = false, selectMode = false, extra = null, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true, motion = true }: {
   item: MetaItem; size: number;
   pinned?: boolean; selected?: boolean; selectMode?: boolean;
-  premiumPct?: number | null; premiumOf?: PremiumKind; extended?: UsExtraQuote | null;
+  extra?: UsExtra | null;
   onToggleSelect?: (key: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void;
@@ -355,14 +351,15 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   const group = groupFor(item);
   const price = tick?.price;
   const pct = tick?.change_pct;
+  // 只有美股正股展示扩展时段；合约只展示相对正股涨跌幅，其它标的不渲染这一行。
+  const isUsStock = item.source === "global_stock" && item.market === "us";
+  const isContract = item.source === "binance_tradifi";
   // 批次接口未返回时退回 tick 自带的扩展行情，避免首屏空一帧。
-  const extQuote = extended ?? extendedOf(tick);
-  const premiumLabel = premiumOf === "stock" ? "合约溢价" : "溢价";
+  const extQuote = isUsStock ? (extra?.kind === "stock" ? extra.extended : null) ?? extendedOf(tick) : null;
+  const contractPct = isContract && extra?.kind === "contract" ? extra.premium : null;
   const extraTitle = [
-    premiumPct != null
-      ? premiumOf === "stock" ? "合约溢价 = 对应永续合约相对该正股的溢价" : "溢价 = 合约价格相对正股"
-      : "",
     extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
+    contractPct != null ? "相对正股涨跌幅" : "",
   ].filter(Boolean).join("；");
   const tier = tierFor(pct, item.market);
   const volume = tick?.extra?.turnover;
@@ -431,10 +428,15 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
         <span ref={priceRef} className="price">{fmtPrice(price)}</span>
         <span className="pct">{fmtPct(pct)}</span>
       </div>
-      {(premiumPct != null || extQuote) && (
+      {(extQuote || contractPct != null) && (
         <div className="card-ext" title={extraTitle}>
-          {premiumPct != null && <span className={premiumPct >= 0 ? "up" : "down"}>{premiumLabel} {fmtPct(premiumPct)}</span>}
-          {extQuote && <span className={extQuote.change_pct >= 0 ? "up" : "down"}><i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPct(extQuote.change_pct)}</span>}
+          {extQuote && (
+            <span className="ext-line">
+              <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
+              <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
+            </span>
+          )}
+          {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
         </div>
       )}
       <div className="sub">
@@ -458,10 +460,11 @@ const Card = memo(CardImpl, (a, b) =>
     && a.removable === b.removable
     && a.dragEnabled === b.dragEnabled
     && a.motion === b.motion
-    && (a.premiumPct ?? null) === (b.premiumPct ?? null)
-    && a.premiumOf === b.premiumOf
-    && (a.extended?.session ?? "") === (b.extended?.session ?? "")
-    && (a.extended?.change_pct ?? null) === (b.extended?.change_pct ?? null),
+    && (a.extra?.kind ?? "") === (b.extra?.kind ?? "")
+    && (a.extra?.premium ?? null) === (b.extra?.premium ?? null)
+    && (a.extra?.extended?.session ?? "") === (b.extra?.extended?.session ?? "")
+    && (a.extra?.extended?.change_pct ?? null) === (b.extra?.extended?.change_pct ?? null)
+    && (a.extra?.extended?.price ?? null) === (b.extra?.extended?.price ?? null),
 );
 
 function CardGrid({ keys, maxSize, usExtra, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
@@ -506,9 +509,7 @@ function CardGrid({ keys, maxSize, usExtra, onOpen, onRemove, onReorder, removab
             key={k}
             item={item}
             size={size}
-            premiumPct={usExtra?.[k]?.premium ?? null}
-            premiumOf={usExtra?.[k]?.premiumOf ?? "perp"}
-            extended={usExtra?.[k]?.extended ?? null}
+            extra={usExtra?.[k] ?? null}
             onOpen={onOpen}
             onRemove={onRemove}
             onDragStart={() => { drag.current = k; }}
@@ -606,9 +607,7 @@ function GroupedGrid({ sections, showHeaders, maxSize, usExtra, pinned, selected
         key={k}
         item={item}
         size={size}
-        premiumPct={usExtra?.[k]?.premium ?? null}
-        premiumOf={usExtra?.[k]?.premiumOf ?? "perp"}
-        extended={usExtra?.[k]?.extended ?? null}
+        extra={usExtra?.[k] ?? null}
         pinned={pinned.has(k)}
         selected={selected.has(k)}
         selectMode={selectMode}
@@ -703,11 +702,11 @@ function AssetLogo({ item }: { item: MetaItem }) {
   );
 }
 
-const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, showRemove = false, dragEnabled, isFav, inWatch, note, premiumPct = null, premiumOf = "perp", extended = null, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, motion = true }: {
+const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, showRemove = false, dragEnabled, isFav, inWatch, note, extra = null, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, motion = true }: {
   k: string; item: MetaItem;
   pinned: boolean; selected: boolean; selectMode: boolean; removable: boolean; showRemove?: boolean; dragEnabled: boolean;
   isFav: boolean; inWatch: boolean; note?: string;
-  premiumPct?: number | null; premiumOf?: PremiumKind; extended?: UsExtraQuote | null;
+  extra?: UsExtra | null;
   onToggleFav: (k: string) => void; onEditNote: (k: string, text: string) => void;
   onToggleSelect: (k: string) => void; onOpen: (k: string) => void; onRemove: (k: string) => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void; motion?: boolean;
@@ -731,12 +730,14 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
     || dataStatus === "no_data"
     || (!dataStatus && (!!tick.stale || !sourceConnected));
   const pct = tick?.change_pct;
-  const premiumLabel = premiumOf === "stock" ? "合约溢价" : "溢价";
+  // 与卡片一致：正股显示扩展时段（标签 + 价格 + 涨跌幅），合约只显示相对正股涨跌幅。
+  const isUsStock = item.source === "global_stock" && item.market === "us";
+  const isContract = item.source === "binance_tradifi";
+  const extQuote = isUsStock ? (extra?.kind === "stock" ? extra.extended : null) ?? extendedOfWatch(tick) : null;
+  const contractPct = isContract && extra?.kind === "contract" ? extra.premium : null;
   const extTitle = [
-    premiumPct != null
-      ? premiumOf === "stock" ? "合约溢价 = 对应永续合约相对该正股的溢价" : "溢价 = 合约价格相对正股"
-      : "",
-    extended ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
+    extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
+    contractPct != null ? "相对正股涨跌幅" : "",
   ].filter(Boolean).join("；");
   const tier = tierFor(pct, item.market);
   const info = infoFor(item.symbol);
@@ -832,11 +833,15 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         className={`wl-pct wl-pct-24h ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
       >
         <span>{fmtPct(pct)}</span>
-        {(premiumPct != null || extended) && (
+        {(extQuote || contractPct != null) && (
           <span className="wl-ext" title={extTitle}>
-            {premiumPct != null && <span className={premiumPct >= 0 ? "up" : "down"}>{premiumLabel} {fmtPct(premiumPct)}</span>}
-            {premiumPct != null && extended && " · "}
-            {extended && <span className={extended.change_pct >= 0 ? "up" : "down"}>{extendedLabel(extended.session)} {fmtPct(extended.change_pct)}</span>}
+            {extQuote && (
+              <>
+                <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
+                <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
+              </>
+            )}
+            {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
           </span>
         )}
       </div>
@@ -865,10 +870,11 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
   && a.isFav === b.isFav
   && a.inWatch === b.inWatch
   && a.note === b.note
-  && (a.premiumPct ?? null) === (b.premiumPct ?? null)
-  && a.premiumOf === b.premiumOf
-  && (a.extended?.session ?? "") === (b.extended?.session ?? "")
-  && (a.extended?.change_pct ?? null) === (b.extended?.change_pct ?? null));
+  && (a.extra?.kind ?? "") === (b.extra?.kind ?? "")
+  && (a.extra?.premium ?? null) === (b.extra?.premium ?? null)
+  && (a.extra?.extended?.session ?? "") === (b.extra?.extended?.session ?? "")
+  && (a.extra?.extended?.change_pct ?? null) === (b.extra?.extended?.change_pct ?? null)
+  && (a.extra?.extended?.price ?? null) === (b.extra?.extended?.price ?? null));
 
 // 文档式列表视图：分组内以「合约 | 标的 | 价格 | 涨跌」的紧凑行展示，
 // 而不是卡片块（对应 ai-watchlist.md 的表格形态）。
@@ -1005,9 +1011,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
         isFav={favSet.has(k)}
         inWatch={watchSet.has(k)}
         note={notes[k]}
-        premiumPct={usExtra?.[k]?.premium ?? null}
-        premiumOf={usExtra?.[k]?.premiumOf ?? "perp"}
-        extended={usExtra?.[k]?.extended ?? null}
+        extra={usExtra?.[k] ?? null}
         onToggleFav={onToggleFav}
         onEditNote={onEditNote}
         onToggleSelect={onToggleSelect}
@@ -1882,40 +1886,22 @@ export default function App() {
 
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
-  // 收藏页里需要附加行情的标的：tradifi 合约 + 美股正股。
-  // 正股自身没有溢价接口，这里把它映射到同名 ticker 的永续合约，
-  // 用「合约溢价」补齐同一组价格关系；映射不到就只显示扩展时段。
+  // 收藏页里需要附加行情的标的：tradifi 合约（相对正股涨跌幅）+ 美股正股（扩展时段）。
   const watchUsKeys = useMemo(() => {
-    const all: string[] = [];
-    const tradifi: string[] = [];
-    const stockPerp: Record<string, string> = {};
+    const specs: UsExtraKeySpec[] = [];
     if (tab === "watch" && meta) {
-      // 单次遍历建 ticker -> 合约 key 索引（优先 .PERP），避免对每只正股再扫全表。
-      const perpByTicker = new Map<string, string>();
-      for (const [key, item] of Object.entries(meta.items)) {
-        if (item.source !== "binance_tradifi") continue;
-        const ticker = (item.symbol || "").toUpperCase().replace(/USDT$/, "");
-        if (!ticker) continue;
-        if (!perpByTicker.has(ticker) || key.endsWith(".PERP")) perpByTicker.set(ticker, key);
-      }
       for (const key of filtered) {
         const item = meta.items[key];
         if (!item) continue;
-        if (item.source === "binance_tradifi") {
-          all.push(key);
-          tradifi.push(key);
-        } else if (item.source === "global_stock" && item.market === "us") {
-          all.push(key);
-          const perpKey = perpByTicker.get((item.symbol || "").toUpperCase());
-          if (perpKey) stockPerp[key] = perpKey;
-        }
+        if (item.source === "binance_tradifi") specs.push({ key, kind: "contract" });
+        else if (item.source === "global_stock" && item.market === "us") specs.push({ key, kind: "stock" });
       }
     }
-    all.sort();
-    tradifi.sort();
-    const premiumKeys = [...new Set([...tradifi, ...Object.values(stockPerp)])].sort();
+    specs.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const all = specs.map((spec) => spec.key);
+    const premiumKeys = specs.filter((spec) => spec.kind === "contract").map((spec) => spec.key);
     return {
-      all, stockPerp, premiumKeys,
+      specs, all, premiumKeys,
       signature: all.join(","),
       premiumSignature: premiumKeys.join(","),
     };
@@ -1926,9 +1912,9 @@ export default function App() {
     let timer = 0;
     const controller = new AbortController();
     const keys = watchUsKeys.all;
-    const stockPerp = watchUsKeys.stockPerp;
+    const specs = watchUsKeys.specs;
     const premiumKeys = watchUsKeys.premiumKeys;
-    const post = async (url: string, body: unknown): Promise<{ items?: Record<string, Record<string, unknown>> } | null> => {
+    const post = async <T,>(url: string, body: unknown): Promise<T | null> => {
       try {
         const response = await fetch(url, {
           method: "POST",
@@ -1937,43 +1923,23 @@ export default function App() {
           signal: controller.signal,
         });
         if (!response.ok) return null;
-        return await response.json();
+        return (await response.json()) as T;
       } catch {
         return null;
       }
     };
     const load = async () => {
       const [premiumData, extendedData] = await Promise.all([
-        premiumKeys.length ? post("/api/premium-batch", { keys: premiumKeys }) : Promise.resolve(null),
-        post("/api/extended-batch", { keys }),
+        premiumKeys.length ? post<PremiumResponse>("/api/premium-batch", { keys: premiumKeys }) : Promise.resolve(null),
+        post<ExtendedResponse>("/api/extended-batch", { keys }),
       ]);
       if (!alive) return;
-      setUsExtra((prev) => {
-        const next: Record<string, UsExtra> = {};
-        const premiumPctFor = (key: string): number | null => {
-          const row = premiumData?.items?.[key];
-          return row && typeof row.premium_pct === "number" ? row.premium_pct : null;
-        };
-        for (const key of keys) {
-          // 正股取对应合约的溢价；映射不到就是 null，不显示溢价这一项。
-          const perpKey = stockPerp[key];
-          const kind: PremiumKind = perpKey ? "stock" : "perp";
-          const pct = perpKey ? premiumPctFor(perpKey) : premiumPctFor(key);
-          const raw = extendedData?.items?.[key];
-          let ext: UsExtraQuote | null = null;
-          if (raw && (raw.session === "pre" || raw.session === "post" || raw.session === "overnight")
-            && typeof raw.change_pct === "number") {
-            ext = { session: raw.session, change_pct: raw.change_pct };
-          }
-          // 请求失败时保留上一帧，成功时以服务端结果为准（含“确实没有”）。
-          const previous = prev[key];
-          const premium = premiumData ? pct : previous?.premium ?? null;
-          const of = premiumData ? kind : previous?.premiumOf ?? kind;
-          const extended = extendedData ? ext : previous?.extended ?? null;
-          if (premium != null || extended) next[key] = { premium, premiumOf: of, extended };
-        }
-        return next;
-      });
+      setUsExtra((prev) => mergeUsExtra(prev, {
+        keys: specs,
+        premiumData,
+        extendedData,
+        now: Date.now(),
+      }));
       if (alive) timer = window.setTimeout(load, 15000);
     };
     void load();

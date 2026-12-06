@@ -472,6 +472,8 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 /* 收藏卡片：24h 之外的补充口径（合约溢价 / 正股扩展时段），不顶替主涨跌幅。 */
 .card-ext { display: flex; gap: 6px; overflow: hidden; margin-top: 1px; color: var(--muted); font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.1; white-space: nowrap; }
 .card-ext span { overflow: hidden; text-overflow: ellipsis; }
+/* 合约相对正股涨跌幅：固定强调色，与正股红绿涨跌区分。 */
+.ext-rel { color: var(--amber); }
 .empty { grid-column: 1/-1; padding: 40px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius-lg); }
 
 /* dock */

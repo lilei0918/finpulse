@@ -52,7 +52,7 @@ from .binance_gateway import BinanceRequestGateway
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .live_news import EqnNews, OneMsNews
-from .market_sessions import all_sessions
+from .market_sessions import all_sessions, session_for
 from .news import NewsCollector, NewsStore
 from .news.history import HistoryNewsService, HistoryNewsStore
 from .news.symbols import normalize_symbol, register_alias
@@ -996,8 +996,13 @@ async def api_extended_batch(payload: dict):
     空结果，不能因外部行情源抖动影响列表本身。
     """
     keys = payload.get("keys") if isinstance(payload, dict) else None
+    # 顶层时段让前端区分「扩展时段确实结束」与「本次没取到数据」，缺失时兜底 unknown。
+    try:
+        us_session = str(session_for("us", int(time.time() * 1000)).get("session") or "unknown")
+    except Exception:  # noqa: BLE001 - 时段判定失败不能影响行情本身
+        us_session = "unknown"
     if not isinstance(keys, list):
-        return JSONResponse({"items": {}, "source": "sina-extended",
+        return JSONResponse({"items": {}, "session": us_session, "source": "sina-extended",
                              "quality": "insufficient"})
     try:
         store: SnapshotStore = app.state.store
@@ -1023,7 +1028,7 @@ async def api_extended_batch(payload: dict):
                 continue
             key_ticker[key] = ticker
         if not key_ticker:
-            return JSONResponse({"items": {}, "source": "sina-extended",
+            return JSONResponse({"items": {}, "session": us_session, "source": "sina-extended",
                                  "quality": "insufficient",
                                  "server_ts": int(time.time() * 1000)})
         # 复用行情循环里的批量抓取：替身条目只需要 market/symbol 两个字段。
@@ -1062,7 +1067,7 @@ async def api_extended_batch(payload: dict):
                 "price": quote.get("price"),
                 "regular_price": quote.get("regular_price"),
             }
-        body: dict = {"items": items, "source": "sina-extended",
+        body: dict = {"items": items, "session": us_session, "source": "sina-extended",
                       "quality": "ok" if items else "insufficient",
                       "server_ts": int(time.time() * 1000)}
         if errors and not items:
@@ -1070,7 +1075,7 @@ async def api_extended_batch(payload: dict):
         return JSONResponse(body)
     except Exception as exc:  # noqa: BLE001 - 扩展行情失败不能影响主列表
         log.warning("批量扩展行情失败: %r", exc)
-        return JSONResponse({"items": {}, "source": "sina-extended",
+        return JSONResponse({"items": {}, "session": us_session, "source": "sina-extended",
                              "quality": "insufficient", "detail": str(exc)})
 
 

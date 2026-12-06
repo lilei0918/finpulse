@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "test:static": "node --test scripts/test-motion.cjs scripts/test-spot-assets.cjs scripts/test-layout.cjs scripts/test-contrast.cjs scripts/test-topbar.cjs scripts/test-chart-head.cjs scripts/test-quick-wins.cjs scripts/test-underlying-stocks.cjs scripts/test-snapshot-delta.cjs scripts/test-rest-ui.cjs scripts/test-ux-p0.cjs scripts/test-kline-health.cjs scripts/test-design-system.cjs scripts/test-layout-metrics.cjs scripts/test-watch-grouping.cjs",
+    "test:static": "tsc -p tsconfig.us-extra-tests.json && node --test scripts/test-motion.cjs scripts/test-spot-assets.cjs scripts/test-layout.cjs scripts/test-contrast.cjs scripts/test-topbar.cjs scripts/test-chart-head.cjs scripts/test-quick-wins.cjs scripts/test-underlying-stocks.cjs scripts/test-snapshot-delta.cjs scripts/test-rest-ui.cjs scripts/test-ux-p0.cjs scripts/test-kline-health.cjs scripts/test-design-system.cjs scripts/test-layout-metrics.cjs scripts/test-watch-grouping.cjs scripts/test-us-extra.cjs",
     "test:search": "tsc -p tsconfig.search-tests.json && node --test scripts/test-search-logic.cjs",
     "test:indicators": "tsc -p tsconfig.indicator-tests.json && node --test scripts/indicator-tests.cjs",
     "test:snapshot": "node --test scripts/test-snapshot-merge.mjs",
