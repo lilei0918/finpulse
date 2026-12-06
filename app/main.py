@@ -12,6 +12,7 @@ from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import httpx
@@ -57,7 +58,7 @@ from .news.history import HistoryNewsService, HistoryNewsStore
 from .news.symbols import normalize_symbol, register_alias
 from .paper_trading import PaperTradingEngine
 from .paths import cache_dir, env, web_dist
-from .premium import premium_batch, premium_for
+from .premium import premium_batch, premium_for, yahoo_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance, search_tencent
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
@@ -67,6 +68,7 @@ from .sources.stock_global import (
     GlobalStockSource,
     current_daily_row,
     fetch_klines_with_source as fetch_global_klines_with_source,
+    fetch_extended_quotes,
     fetch_stock_profile,
     fetch_yahoo_extended,
 )
@@ -984,6 +986,68 @@ async def api_extended(symbol: str):
     if not quote:
         return JSONResponse({"available": False, "reason": "no_extended"})
     return JSONResponse({"available": True, **quote})
+
+
+@app.post("/api/extended-batch")
+async def api_extended_batch(payload: dict):
+    """批量美股盘前/盘后行情：合约先映射到对应正股 ticker，再一次性取。
+
+    只服务前端收藏页的展示（合约溢价 + 正股扩展时段），任何异常都降级为
+    空结果，不能因外部行情源抖动影响列表本身。
+    """
+    keys = payload.get("keys") if isinstance(payload, dict) else None
+    if not isinstance(keys, list):
+        return JSONResponse({"items": {}, "source": "sina-extended",
+                             "quality": "insufficient"})
+    try:
+        store: SnapshotStore = app.state.store
+        # key -> ticker；同一 ticker 被多个合约引用时共享一次请求结果。
+        key_ticker: dict[str, str] = {}
+        for raw in keys[:400]:
+            key = str(raw)
+            item = store.config.items.get(key)
+            if item is None:
+                continue
+            ticker = ""
+            if item.source == "global_stock" and item.market == "us":
+                ticker = str(item.symbol or "").upper()
+            elif item.source == "binance_tradifi":
+                mapping = yahoo_for(item.symbol)
+                if mapping is None:
+                    continue
+                ticker = str(mapping[0] or "").upper()
+            if not ticker or not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", ticker):
+                continue
+            # 只保留纯美股 ticker：带市场后缀的非美标的一律跳过。
+            if "." in ticker and ticker.rsplit(".", 1)[-1] != "US":
+                continue
+            key_ticker[key] = ticker
+        if not key_ticker:
+            return JSONResponse({"items": {}, "source": "sina-extended",
+                                 "quality": "insufficient",
+                                 "server_ts": int(time.time() * 1000)})
+        # 复用行情循环里的批量抓取：替身条目只需要 market/symbol 两个字段。
+        stubs = [SimpleNamespace(market="us", symbol=ticker)
+                 for ticker in sorted(set(key_ticker.values()))]
+        quotes = await fetch_extended_quotes(app.state.http, stubs)
+        items: dict[str, dict] = {}
+        for key, ticker in key_ticker.items():
+            quote = quotes.get(ticker)
+            if not quote:
+                continue
+            items[key] = {
+                "session": quote.get("session"),
+                "change_pct": quote.get("change_pct"),
+                "price": quote.get("price"),
+                "regular_price": quote.get("regular_price"),
+            }
+        return JSONResponse({"items": items, "source": "sina-extended",
+                             "quality": "ok" if items else "insufficient",
+                             "server_ts": int(time.time() * 1000)})
+    except Exception as exc:  # noqa: BLE001 - 扩展行情失败不能影响主列表
+        log.warning("批量扩展行情失败: %r", exc)
+        return JSONResponse({"items": {}, "source": "sina-extended",
+                             "quality": "insufficient", "detail": str(exc)})
 
 
 @app.get("/api/klines")

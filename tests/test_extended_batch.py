@@ -1,0 +1,73 @@
+"""批量扩展行情端点：只验证 key/ticker 映射与批量转发，不联网。"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from app import main as main_module
+
+
+def _item(key: str, symbol: str, source: str, market: str):
+    return SimpleNamespace(key=key, symbol=symbol, source=source, market=market)
+
+
+def _store(items: dict):
+    return SimpleNamespace(config=SimpleNamespace(items=items))
+
+
+@pytest.mark.asyncio
+async def test_extended_batch_maps_tradifi_and_us_stock(monkeypatch):
+    items = {
+        "NVDAUSDT.PERP": _item("NVDAUSDT.PERP", "NVDAUSDT", "binance_tradifi", "us_perp"),
+        "AAPL.US": _item("AAPL.US", "AAPL", "global_stock", "us"),
+        "0700.HK": _item("0700.HK", "00700", "global_stock", "hk"),
+    }
+    calls: list[list] = []
+
+    async def fake_extended(_client, stubs):
+        calls.append(list(stubs))
+        return {"NVDA": {"session": "post", "change_pct": 1.5,
+                         "price": 101.0, "regular_price": 100.0}}
+
+    monkeypatch.setattr(main_module, "fetch_extended_quotes", fake_extended)
+    monkeypatch.setattr(main_module.app.state, "store", _store(items), raising=False)
+    monkeypatch.setattr(main_module.app.state, "http", object(), raising=False)
+
+    response = await main_module.api_extended_batch(
+        {"keys": ["NVDAUSDT.PERP", "AAPL.US", "0700.HK"]},
+    )
+    data = json.loads(response.body)
+
+    # 港股不进入美股扩展行情；结果按原始 key 返回。
+    assert data["quality"] == "ok"
+    assert set(data["items"]) == {"NVDAUSDT.PERP"}
+    assert data["items"]["NVDAUSDT.PERP"]["change_pct"] == pytest.approx(1.5)
+    assert data["items"]["NVDAUSDT.PERP"]["session"] == "post"
+
+    # 一次批量调用，替身条目都是 market="us"；合约与正股都映射到了 ticker。
+    assert len(calls) == 1
+    assert [stub.market for stub in calls[0]] == ["us", "us"]
+    assert sorted(stub.symbol for stub in calls[0]) == ["AAPL", "NVDA"]
+
+
+@pytest.mark.asyncio
+async def test_extended_batch_degrades_on_error(monkeypatch):
+    items = {"NVDAUSDT.PERP": _item("NVDAUSDT.PERP", "NVDAUSDT", "binance_tradifi", "us_perp")}
+
+    async def boom(_client, _stubs):
+        raise RuntimeError("upstream down")
+
+    monkeypatch.setattr(main_module, "fetch_extended_quotes", boom)
+    monkeypatch.setattr(main_module.app.state, "store", _store(items), raising=False)
+    monkeypatch.setattr(main_module.app.state, "http", object(), raising=False)
+
+    data = json.loads((await main_module.api_extended_batch(
+        {"keys": ["NVDAUSDT.PERP"]},
+    )).body)
+
+    assert data["items"] == {}
+    assert data["quality"] == "insufficient"
+    assert "upstream down" in data["detail"]
