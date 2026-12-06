@@ -106,7 +106,7 @@ interface Props {
 /**
  * 扫描器：把已经算好的派生指标集中成可排序的榜单。
  *
- * 溢价数据来自 `/api/premium-batch`（后端已批量预热），异动数据直接读快照里的
+ * 溢价数据来自 `/api/premium-batch`（后端已批量预热），涨跌数据直接读快照里的
  * `change_5m` / `change_pct` / `turnover`，不新增行情链路。
  */
 export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
@@ -219,7 +219,7 @@ export function ScannerModal({ open, onClose, tradfiKeys, onPick }: Props) {
         <div className="scanner-tools">
           <div className="seg">
             <button className={tab === "premium" ? "on" : ""} onClick={() => setTab("premium")}>正股溢价</button>
-            <button className={tab === "movers" ? "on" : ""} onClick={() => setTab("movers")}>异动</button>
+            <button className={tab === "movers" ? "on" : ""} onClick={() => setTab("movers")}>涨跌榜</button>
           </div>
           {tab === "movers" && (
             <div className="seg">

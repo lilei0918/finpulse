@@ -2497,7 +2497,7 @@ export default function App() {
 
             <SearchBox onPick={() => setQuery("")} />
             <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
-            <button className="icon-btn" aria-label="扫描器：正股溢价 / 异动排行" data-tip="扫描器：正股溢价 / 异动排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
+            <button className="icon-btn" aria-label="扫描器：正股溢价与涨跌排行" data-tip="扫描器：正股溢价与涨跌排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
             <button className="icon-btn" aria-label="Google 日历" data-tip="Google 日历：只读日程" onClick={() => setCalendarOpen(true)}><CalendarDays size={14} /></button>
             <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
           </div>

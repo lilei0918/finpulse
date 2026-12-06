@@ -28,7 +28,7 @@ interface PaletteAction {
 }
 
 const ACTIONS: PaletteAction[] = [
-  { id: "scanner", label: "打开扫描器", hint: "正股溢价 / 异动排行" },
+  { id: "scanner", label: "打开扫描器", hint: "正股溢价 / 涨跌排行" },
   { id: "alerts", label: "提醒管理", hint: "查看与编辑价格提醒" },
   { id: "settings", label: "打开设置", hint: "主题 / 字体 / 动效" },
   { id: "layout", label: "切换四图 / 单图", hint: "图表布局" },
