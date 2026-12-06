@@ -75,8 +75,11 @@ async def test_extended_batch_degrades_on_error(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_extended_batch_chunks_large_ticker_lists(monkeypatch):
+    # 120 个不同 tradifi 合约：走 yahoo_for 映射，每个映射出不同的美股 ticker。
     items = {
-        f"T{i:03d}.US": _item(f"T{i:03d}.US", f"T{i:03d}", "global_stock", "us")
+        f"T{i:03d}USDT.PERP": _item(
+            f"T{i:03d}USDT.PERP", f"T{i:03d}USDT", "binance_tradifi", "us_perp",
+        )
         for i in range(120)
     }
     batches: list[list] = []
