@@ -68,4 +68,8 @@
   --chart-down: var(--negative);
   --chart-volume-up: color-mix(in srgb, var(--positive) 40%, transparent);
   --chart-volume-down: color-mix(in srgb, var(--negative) 40%, transparent);
+  /* 扩展时段价线标签：固定灰底白字，不随主题反转——
+     浅色主题下也保持同一个深灰 chip，白字才始终读得清。 */
+  --chart-ext-label-bg: #434b5a;
+  --chart-ext-label-text: #ffffff;
 }

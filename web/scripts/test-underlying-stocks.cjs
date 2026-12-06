@@ -73,10 +73,10 @@ test("盘前/盘后涨跌幅展示", () => {
   const line = chart.match(/createPriceLine\(\{[\s\S]{0,500}?\}\)/g)?.find((block) => /price: extended\.price/.test(block));
   assert.ok(line, "扩展时段价线应存在");
   assert.match(line, /axisLabelVisible: true/, "扩展时段价线必须有轴标签");
-  assert.match(line, /axisLabelColor: p\.surface/, "扩展时段轴标签用中性底色，区别于收盘价");
-  assert.match(line, /axisLabelTextColor: p\.textStrong/);
-  assert.match(line, /title: extendedLabel\(extended\.session\)/, "画布标题只写时段名");
-  assert.doesNotMatch(line, /title: `[^`]*\$\{fmtPrice/, "标题不得重复价格数字，价格交给轴标签");
+  assert.match(line, /axisLabelColor: p\.extLabelBg/, "扩展时段标签用固定灰底");
+  assert.match(line, /axisLabelTextColor: p\.extLabelText/, "扩展时段标签用白字");
+  assert.match(line, /title: ""/, "画布上不得出现「盘前/盘后」文字");
+  assert.doesNotMatch(line, /extendedLabel/, "价线不得再引用时段名");
   assert.match(chart, /priceLineVisible: true[\s\S]{0,80}lastValueVisible: true/, "收盘价必须保留价格线与最后值标签");
 });
 

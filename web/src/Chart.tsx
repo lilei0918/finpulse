@@ -172,10 +172,9 @@ type Palette = {
   dim: string;
   info: string;
   error: string;
-  /** 三级表面：用于价格轴上的中性标签底。 */
-  surface: string;
-  /** 正文色：用于中性标签文字。 */
-  textStrong: string;
+  /** 扩展时段价线标签：灰底白字，固定不随主题反转。 */
+  extLabelBg: string;
+  extLabelText: string;
 };
 
 /**
@@ -202,8 +201,8 @@ function palette(theme: string): Palette {
     dim: read("--dim", "#657072"),
     info: read("--blue", "#5ab8ff"),
     error: read("--error", "#f6465d"),
-    surface: read("--panel-3", "#2a2e39"),
-    textStrong: read("--text", "#e8ecf3"),
+    extLabelBg: read("--chart-ext-label-bg", "#434b5a"),
+    extLabelText: read("--chart-ext-label-text", "#ffffff"),
   };
   paletteCache = { key, value };
   return value;
@@ -1081,14 +1080,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     extendedLineRef.current = series.createPriceLine({
       price: extended.price,
       // 中性灰虚线 = 扩展时段参考价；收盘价是涨跌色实线 + 涨跌色标签。
-      // 画布标题只写「盘前/盘后」，价格由轴标签给出，不重复同一个数字。
+      // 画布上不写「盘前/盘后」任何文字，只在价格轴上给一个灰底白字的数字。
       color: p.dim,
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       axisLabelVisible: true,
-      title: extendedLabel(extended.session),
-      axisLabelColor: p.surface,
-      axisLabelTextColor: p.textStrong,
+      title: "",
+      axisLabelColor: p.extLabelBg,
+      axisLabelTextColor: p.extLabelText,
     });
     return () => {
       if (extendedLineRef.current && series) {
