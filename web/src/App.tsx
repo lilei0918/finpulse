@@ -8,7 +8,7 @@ import {
   CONCEPT_ORDER, MARKET_ORDER, PRIMARY_ORDER,
   listingStatusOf, marketLabel, marketOf, primaryOf, subOf, tagsOf,
 } from "./classification";
-import { DEFAULT_GROUP, naturalGroupId, newGroupId, normalizeGroups, readGroups, writeGroups, type GroupConfig } from "./groups";
+import { DEFAULT_GROUP, newGroupId, normalizeGroups, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { NewsVoice } from "./components/NewsVoice";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
@@ -1653,10 +1653,11 @@ export default function App() {
     return "industry";
   });
   useEffect(() => { writeText(STORAGE_KEYS.allView, allView); }, [allView]);
-  // 「收藏」= 手动收藏（未归入自定义分组）；「全部」= 全市场 + 我的分组 + 自动板块。
+  // 「收藏」= 自选全部（不含 futu）；「全部」= 全市场 + 我的分组 + 自动板块。
+  // 自定义分组只影响「全部 → 我的分组」的归档展示，不能让标的从收藏页消失。
   const favKeys = useMemo(
-    () => watchKeys.filter((k) => (groups.assignments[k] || DEFAULT_GROUP) === DEFAULT_GROUP && meta?.items[k]?.source !== "futu"),
-    [watchKeys, groups.assignments, meta],
+    () => watchKeys.filter((k) => meta?.items[k]?.source !== "futu"),
+    [watchKeys, meta],
   );
   const favSet = useMemo(() => new Set(favKeys), [favKeys]);
   const [coinInfo, setCoinInfo] = useState<Record<string, { name?: string; mcap?: number; rank?: number; vol24?: number }>>({});
@@ -1850,7 +1851,8 @@ export default function App() {
 
   const chartItems = chartKeys.map((k) => (k && meta ? meta.items[k] : undefined));
   useEffect(() => { setNewsLocate(null); }, [chartItems[activeChart]?.key]);
-  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => favKeys.includes(k))
+  // 收藏页的源与 favKeys 同集合（仅排除 futu），直接沿用自选排序，不再二次求交。
+  const sourceKeys = tab === "watch" ? sortedWatchKeys(useApp.getState()).filter((k) => meta?.items[k]?.source !== "futu")
     : tab === "all" ? visibleAllSystemKeys
     : tradfiKeys;
   const filtered = useMemo(() => {
@@ -1994,7 +1996,7 @@ export default function App() {
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
   const sections = useMemo<WatchSection[]>(() => {
     if (tab === "watch") {
-      // 收藏页只显示默认「收藏」里的标的，不再按自定义分组拆段。
+      // 收藏页平铺显示全部自选（不含 futu），自定义分组不在此拆段。
       return [{ id: "fav", name: "收藏", keys: filtered, collapsed: false }];
     }
     if (tab !== "all" || !meta) return [];
@@ -2164,11 +2166,12 @@ export default function App() {
     });
   }, []);
 
-  // 星标 = 是否在「收藏」中。取消收藏后标的仍在自选，并回到其天然分组，显示在「全部」页。
+  // 星标 = 是否在「收藏」（= 自选）中。加入收藏即加入自选并清掉旧分组归属；
+  // 取消收藏即移出自选、删除分组归属与置顶残留，不再“挪回默认分组后继续留在收藏”。
   const toggleFav = useCallback(async (key: string) => {
     const state = useApp.getState();
     if (!state.watchKeys.includes(key)) {
-      // 从「全部」加入收藏：先加入自选，再放入默认「收藏」组。
+      // 从「全部」加入收藏：先加入自选并清掉旧分组归属，再落库。
       setGroups((prev) => {
         const assignments = { ...prev.assignments };
         delete assignments[key];
@@ -2189,21 +2192,22 @@ export default function App() {
       }
       return;
     }
+    // 取消收藏：先本地移出自选/分组/置顶，再请求后端，避免界面等一个往返。
+    useApp.setState((prev) => ({
+      watchKeys: prev.watchKeys.filter((k) => k !== key),
+      order: prev.order.filter((k) => k !== key),
+      selectedKey: prev.selectedKey === key ? null : prev.selectedKey,
+    }));
     setGroups((prev) => {
       const assignments = { ...prev.assignments };
-      const cur = assignments[key] || DEFAULT_GROUP;
-      if (cur !== DEFAULT_GROUP) {
-        // 分组内点星：回到「收藏」。
-        delete assignments[key];
-      } else {
-        // 收藏内取消星：移到天然分组，仍保留在自选和行情订阅里。
-        const item = meta?.items[key];
-        const nat = item ? naturalGroupId(key, item.symbol, item.market) : null;
-        if (nat) assignments[key] = nat;
-      }
-      return { ...prev, assignments };
+      delete assignments[key];
+      return { ...prev, assignments, pinned: prev.pinned.filter((k) => k !== key) };
     });
-  }, [meta]);
+    try {
+      await removeWatchlist(key);
+    } catch { /* 后端失败时由 reloadWatchlist 回填真实状态 */ }
+    await useApp.getState().reloadWatchlist();
+  }, []);
 
   const toggleSelect = useCallback((key: string) => {
     setSelectedCards((prev) => {
