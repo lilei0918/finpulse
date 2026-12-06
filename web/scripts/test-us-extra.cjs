@@ -111,6 +111,7 @@ test("正股有效扩展行情 → 写入 price / change_pct", () => {
     premium: null,
     extended: { session: "pre", change_pct: 0.8, price: 120.5 },
     updatedAt: NOW,
+    stale: false,
   });
 });
 
@@ -119,6 +120,7 @@ test("合约取相对正股涨跌幅，无文字标签口径依赖", () => {
     keys: [{ key: "NVDAUSDT.PERP", kind: "contract" }],
     premiumData: { items: { "NVDAUSDT.PERP": { premium_pct: 1.23 } } },
     extendedData: { session: "pre", items: {} },
+    lastData: null,
     now: NOW,
   });
   assert.deepEqual(next["NVDAUSDT.PERP"], {
@@ -127,4 +129,115 @@ test("合约取相对正股涨跌幅，无文字标签口径依赖", () => {
     extended: null,
     updatedAt: NOW,
   });
+});
+
+// ---- 休市兜底：最近一次扩展时段（last） ----
+
+const lastPayload = {
+  session: "closed",
+  items: {},
+  last: {
+    "NVDA.US": { session: "post", change_pct: -3.73, price: 133.63, quote_date: "12-04" },
+  },
+};
+
+test("当前时段有值 → 用当前值且 stale=false，即使 last 也有值", () => {
+  const next = mergeUsExtra({}, {
+    keys: stockSpec,
+    premiumData: null,
+    extendedData: {
+      session: "post",
+      items: { "NVDA.US": { session: "post", change_pct: -1.1, price: 137.28 } },
+    },
+    lastData: lastPayload,
+    now: NOW,
+  });
+  const row = next["NVDA.US"];
+  assert.equal(row.stale, false);
+  assert.equal(row.extended.price, 137.28);
+  assert.equal(row.quoteDate, undefined);
+});
+
+test("当前无值但 last 有值 → 用 last 且 stale=true、日期正确", () => {
+  const next = mergeUsExtra({}, {
+    keys: stockSpec,
+    premiumData: null,
+    extendedData: lastPayload,
+    lastData: lastPayload,
+    now: NOW,
+  });
+  assert.deepEqual(next["NVDA.US"], {
+    kind: "stock",
+    premium: null,
+    extended: { session: "post", change_pct: -3.73, price: 133.63 },
+    updatedAt: NOW,
+    stale: true,
+    quoteDate: "12-04",
+  });
+});
+
+test("last 缺 price（正股）→ 不产生条目", () => {
+  const next = mergeUsExtra({}, {
+    keys: stockSpec,
+    premiumData: null,
+    extendedData: {
+      session: "closed",
+      items: {},
+      last: { "NVDA.US": { session: "post", change_pct: -3.73, quote_date: "12-04" } },
+    },
+    lastData: {
+      session: "closed",
+      items: {},
+      last: { "NVDA.US": { session: "post", change_pct: -3.73, quote_date: "12-04" } },
+    },
+    now: NOW,
+  });
+  assert.equal(next["NVDA.US"], undefined);
+});
+
+test("last 条目不受 5 分钟 TTL 影响：30 分钟后仍保留", () => {
+  const first = mergeUsExtra({}, {
+    keys: stockSpec,
+    premiumData: null,
+    extendedData: lastPayload,
+    lastData: lastPayload,
+    now: NOW,
+  });
+  assert.equal(first["NVDA.US"].stale, true);
+
+  // 之后两次轮询都没有 last（接口抖动），历史值仍应保留，直到拿到实时值。
+  const second = mergeUsExtra(first, {
+    keys: stockSpec,
+    premiumData: null,
+    extendedData: { session: "closed", items: {} },
+    lastData: null,
+    now: NOW + 15 * 60_000,
+  });
+  const third = mergeUsExtra(second, {
+    keys: stockSpec,
+    premiumData: null,
+    extendedData: { session: "closed", items: {} },
+    lastData: null,
+    now: NOW + 30 * 60_000,
+  });
+  assert.deepEqual(third["NVDA.US"], first["NVDA.US"]);
+});
+
+test("合约不受 last 影响：只在 premium_pct 有效时产生条目", () => {
+  const next = mergeUsExtra({}, {
+    keys: [{ key: "NVDAUSDT.PERP", kind: "contract" }],
+    premiumData: null,
+    extendedData: {
+      session: "closed",
+      items: {},
+      last: { "NVDAUSDT.PERP": { session: "post", change_pct: -3.73, price: 133.63, quote_date: "12-04" } },
+    },
+    lastData: {
+      session: "closed",
+      items: {},
+      last: { "NVDAUSDT.PERP": { session: "post", change_pct: -3.73, price: 133.63, quote_date: "12-04" } },
+    },
+    now: NOW,
+  });
+  assert.equal(next["NVDAUSDT.PERP"], undefined);
 });
