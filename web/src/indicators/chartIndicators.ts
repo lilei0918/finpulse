@@ -50,16 +50,17 @@ interface PaneLayout {
 }
 
 const LAYOUTS: PaneLayout[] = [
+  // 副图高度 = 原值的一半，价格区相应增高；调整时保持 price/volume/panes 互不重叠。
   { price: { top: 0.08, bottom: 0.28 }, volume: { top: 0.76, bottom: 0.02 }, panes: [] },
   {
-    price: { top: 0.04, bottom: 0.54 },
-    volume: { top: 0.48, bottom: 0.40 },
-    panes: [{ top: 0.62, bottom: 0.02 }],
+    price: { top: 0.04, bottom: 0.32 },
+    volume: { top: 0.68, bottom: 0.20 },
+    panes: [{ top: 0.80, bottom: 0.02 }],
   },
   {
-    price: { top: 0.04, bottom: 0.48 },
-    volume: { top: 0.54, bottom: 0.34 },
-    panes: [{ top: 0.68, bottom: 0.17 }, { top: 0.85, bottom: 0.02 }],
+    price: { top: 0.04, bottom: 0.31 },
+    volume: { top: 0.69, bottom: 0.19 },
+    panes: [{ top: 0.81, bottom: 0.12 }, { top: 0.88, bottom: 0.05 }],
   },
 ];
 
