@@ -312,22 +312,6 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .wl-remove.always { opacity: .78; }
 .wl-row:hover .wl-remove.always { opacity: 1; }
 .tf-row .wl-remove { opacity: 0.55; }
-.wl-trade {
-  flex: 0 0 auto; opacity: 0; border: 0; background: transparent; color: var(--accent); cursor: pointer;
-  padding: 0 2px; display: inline-grid; place-items: center; border-radius: var(--radius-xs);
-}
-.wl-row:hover .wl-trade, .wl-row:focus-within .wl-trade { opacity: 1; }
-.wl-trade:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.card-trade {
-  position: absolute; top: 4px; right: 20px;
-  opacity: 0; border: 0; background: transparent; color: var(--accent); cursor: pointer;
-  padding: 2px; display: inline-grid; place-items: center; border-radius: var(--radius-xs);
-}
-.card:hover .card-trade, .card:focus-within .card-trade { opacity: 1; }
-.card-trade:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-@media (max-width: 720px) {
-  .card-trade, .wl-trade { opacity: 1; }
-}
 .wl-link { flex: 0 0 auto; width: 16px; height: 16px; display: inline-grid; place-items: center; color: var(--dim); border-radius: var(--radius-xs); opacity: 0; }
 .tf-row .wl-link { opacity: 0.35; }
 .wl-row:hover .wl-link, .tf-row:hover .wl-link,
@@ -358,8 +342,8 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .wl-row.offline { opacity: .82; }
 .wl-row.offline .wl-price, .wl-row.offline .wl-pct { color: var(--dim) !important; }
 /* 触控目标：hover-only 小按钮视觉尺寸不变，点击热区补到 24px（WCAG 2.5.8） */
-.wl-remove, .wl-trade, .wl-link, .card-trade { position: relative; }
-.wl-remove::after, .wl-trade::after, .wl-link::after, .card-trade::after {
+.wl-remove, .wl-link { position: relative; }
+.wl-remove::after, .wl-link::after {
   content: ""; position: absolute; left: 50%; top: 50%;
   width: 24px; height: 24px; transform: translate(-50%, -50%);
 }

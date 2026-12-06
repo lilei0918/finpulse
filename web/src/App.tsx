@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CalendarDays, Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, DollarSign, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { CalendarDays, Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -424,9 +424,6 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
         {statusText && <span className={`state-dot ${offline ? "offline" : delayed ? "delayed" : "closed"}`} title={statusText} />}
         {dragEnabled && <span className="drag" data-tip="拖动排序"><GripVertical size={12} /></span>}
         {removable && <button className="remove" data-tip="移除" onClick={(e) => { e.stopPropagation(); onRemove(item.key); }}><X size={11} /></button>}
-        <button className="card-trade" data-tip="交易" onClick={(e) => { e.stopPropagation(); useApp.getState().openTradingDock(item.symbol, "buy"); }}>
-          <DollarSign size={10} />
-        </button>
         {selected && <span className="select-mark">✓</span>}
       </div>
       <div className="name" title={item.label}>{item.label}</div>
@@ -843,11 +840,6 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
           </span>
         )}
       </div>
-      {!selectMode && (
-        <button className="wl-trade" data-tip="交易" onClick={(e) => { e.stopPropagation(); useApp.getState().openTradingDock(item.symbol, "buy"); }}>
-          <DollarSign size={10} />
-        </button>
-      )}
       {removable && (inWatch || showRemove) && !selectMode && (
         <button
           className={`wl-remove ${showRemove ? "always" : ""}`}
