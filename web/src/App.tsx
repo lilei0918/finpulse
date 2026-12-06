@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CalendarDays, Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { CalendarDays, Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -46,8 +46,7 @@ import { StockNewsPanel } from "./components/StockNewsPanel";
 import { setPinnedKeys } from "./sparklineStore";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { MoversStrip } from "./components/MoversStrip";
-import { bucketLabel, bucketOf, classificationSymbol, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
-import { HEAT_SECTORS, sectorFor } from "./heatSectors";
+import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
 import { pushRecentKey, readMarketFocusPrefs, writeMarketFocusPrefs } from "./uxPrefs";
 import { STORAGE_KEYS, readFlag, readJson, readText, writeFlag, writeJson, writeText } from "./storage";
 import { Header } from "./components/Header";
@@ -539,6 +538,8 @@ interface WatchSection {
   keys: string[];
   collapsed: boolean;
   subsections?: WatchSubsection[];
+  /** 分组头的补充说明（data-tip）。 */
+  tip?: string;
 }
 
 function groupedGrid(width: number, height: number, sections: WatchSection[], maxSize: number): { cols: number; size: number } {
@@ -640,7 +641,7 @@ function GroupedGrid({ sections, showHeaders, maxSize, usExtra, pinned, selected
         const pinCount = keys.filter((k) => pinned.has(k)).length;
         return (
           <section className="watch-group" key={section.id}>
-            <button className="watch-group-head" onClick={() => onToggleCollapse(section.id)}>
+            <button className="watch-group-head" data-tip={section.tip} onClick={() => onToggleCollapse(section.id)}>
               {section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
               <b>{section.name}</b>
               <span>{keys.length}</span>
@@ -1051,7 +1052,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
               onMouseEnter={item.kind === "row" ? freeze : undefined}
             >
               {item.kind === "section" && (
-                <button className="watch-group-head" onClick={() => onToggleCollapse(item.section.id)}>
+                <button className="watch-group-head" data-tip={item.section.tip} onClick={() => onToggleCollapse(item.section.id)}>
                   {item.section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                   <b>{item.section.name}</b>
                   <span>{item.count}</span>
@@ -1262,7 +1263,7 @@ function TradFiList({ sections, notes, watchSet, favSet, scrollRef, onToggleFav,
           if (item.kind === "section") {
             return (
               <div key={virtual.key} className="virtual-row section" style={{ height: virtual.size, transform: `translateY(${virtual.start}px)` }}>
-                <button className="watch-group-head" onClick={() => onToggleCollapse(item.section.id)}>
+                <button className="watch-group-head" data-tip={item.section.tip} onClick={() => onToggleCollapse(item.section.id)}>
                   {item.section.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                   <b>{item.section.name}</b>
                   <span>{item.section.keys.length}</span>
@@ -1643,9 +1644,10 @@ export default function App() {
     // 只在首次挂载时同步；后续由 groups 变更写回。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [allView, setAllView] = useState<"industry" | "concept" | "market" | "custom" | "sector">(() => {
+  const [allView, setAllView] = useState<"industry" | "concept" | "market" | "custom">(() => {
     const saved = readText(STORAGE_KEYS.allView, "");
-    if (saved === "concept" || saved === "market" || saved === "custom" || saved === "sector") return saved;
+    if (saved === "concept" || saved === "market" || saved === "custom") return saved;
+    // 旧版本存过 "sector"（主流）；视图已移除，回落到产业，避免老用户白屏。
     return "industry";
   });
   useEffect(() => { writeText(STORAGE_KEYS.allView, allView); }, [allView]);
@@ -1991,31 +1993,8 @@ export default function App() {
         };
       }).filter((s) => s.keys.length > 0);
     }
-    if (allView === "sector") {
-      const bySector = new Map<string, string[]>();
-      for (const key of filtered) {
-        const item = itemFor(key);
-        if (!item) continue;
-        const symbol = classificationSymbol(item.symbol || item.key);
-        const sector = sectorFor(primaryOf(symbol), subOf(symbol));
-        const list = bySector.get(sector.id) || [];
-        list.push(key);
-        bySector.set(sector.id, list);
-      }
-      return HEAT_SECTORS.map((sector) => {
-        const keys = sortByTurnover(bySector.get(sector.id) || []);
-        const stockKeys = keys.filter((k) => typeRank(k) === 0);
-        const contractKeys = keys.filter((k) => typeRank(k) !== 0);
-        const id = `all:sector:${sector.id}`;
-        const subsections = stockKeys.length && contractKeys.length ? [
-          { id: `${id}:stock`, name: "正股", keys: stockKeys, collapsed: false },
-          { id: `${id}:contract`, name: "合约 / 永续", keys: contractKeys, collapsed: false },
-        ] : undefined;
-        return { id, name: sector.name, keys, collapsed: collapsed.has(id), subsections };
-      }).filter((section) => section.keys.length > 0);
-    }
     if (allView === "concept") {
-      return CONCEPT_ORDER.map((tag) => {
+      const conceptSections: WatchSection[] = CONCEPT_ORDER.map((tag) => {
         const id = `all:concept:${tag}`;
         const keys = filtered.filter((k) => {
           const item = itemFor(k);
@@ -2023,6 +2002,22 @@ export default function App() {
         });
         return { id, name: tag, keys: sortByTurnover(keys), collapsed: collapsed.has(id) };
       }).filter((s) => s.keys.length > 0);
+      // 兜底：没有概念标签的标的原本会从视图里消失，集中放进「未归类」。
+      const untaggedId = "all:concept:__untagged";
+      const untaggedKeys = filtered.filter((k) => {
+        const item = itemFor(k);
+        return item ? tagsOf(item.symbol).length === 0 : false;
+      });
+      if (untaggedKeys.length > 0) {
+        conceptSections.push({
+          id: untaggedId,
+          name: "未归类",
+          keys: sortByTurnover(untaggedKeys),
+          collapsed: collapsed.has(untaggedId),
+          tip: "没有概念标签的标的集中在这里",
+        });
+      }
+      return conceptSections;
     }
     if (allView === "market") {
       const ipoKeys = filtered.filter((k) => {
@@ -2059,7 +2054,7 @@ export default function App() {
       return [...ipoSection, ...marketSections];
     }
     // 产业分类：一级分组 + 默认折叠的二级赛道。
-    return PRIMARY_ORDER.map((primary) => {
+    const primarySections: WatchSection[] = PRIMARY_ORDER.map((primary) => {
       const id = `all:primary:${primary.name}`;
       const keys = filtered.filter((k) => {
         const item = itemFor(k);
@@ -2085,6 +2080,23 @@ export default function App() {
         subsections,
       };
     }).filter((s) => s.keys.length > 0);
+    // 兜底：primaryOf 未命中 PRIMARY_ORDER 的标的（如 EVAA / ZEC）不能凭空消失。
+    const primaryNames = new Set(PRIMARY_ORDER.map((primary) => primary.name));
+    const otherId = "all:primary:__other";
+    const otherKeys = filtered.filter((k) => {
+      const item = itemFor(k);
+      return item ? !primaryNames.has(primaryOf(item.symbol)) : false;
+    });
+    if (otherKeys.length > 0) {
+      primarySections.push({
+        id: otherId,
+        name: "未分类",
+        keys: sortByTurnover(otherKeys),
+        collapsed: collapsed.has(otherId),
+        tip: "没有命中任何产业分类的标的集中在这里",
+      });
+    }
+    return primarySections;
   }, [tab, filtered, meta, turnover, collapsed, groups, allView]);
   const flatKeys = useMemo(() => {
     if (tab !== "watch") return filtered;
@@ -2620,6 +2632,20 @@ export default function App() {
               <span className="filter-count">{filtered.length} 个标的</span>
               {query ? <button aria-label="清除列表过滤" onClick={() => { setQuery(""); filterRef.current?.focus(); }}><X size={13} /></button> : <kbd>/</kbd>}
             </div>
+            {tab === "all" && (
+              <div className="watch-view-actions">
+                <button
+                  aria-label="折叠全部分组"
+                  data-tip="折叠全部分组"
+                  onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}
+                ><ChevronsDownUp size={13} /></button>
+                <button
+                  aria-label="展开全部分组"
+                  data-tip="展开全部分组"
+                  onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}
+                ><ChevronsUpDown size={13} /></button>
+              </div>
+            )}
             {tab === "watch" && (
               <div className="watch-tools">
                 <button className={groups.groupView ? "on" : ""} onClick={() => setGroups({ ...groups, groupView: !groups.groupView })} data-tip={groups.groupView ? "切换为平铺卡片" : "切换为列表"}><Layers size={11} /> {groups.groupView ? "列表" : "卡片"}</button>
@@ -2651,13 +2677,10 @@ export default function App() {
             )}
             {tab === "all" && (
               <div className="watch-tools">
+                <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} data-tip="手动创建的分组；与收藏相互独立，收藏页不拆组（只看「全部」页）">我的分组</button>
                 <button className={allView === "industry" ? "on" : ""} onClick={() => setAllView("industry")} data-tip="按 11 个一级产业 + 二级赛道分组（只看「全部」页，不影响收藏）">产业</button>
-                <button className={allView === "sector" ? "on" : ""} onClick={() => setAllView("sector")} data-tip="按板块分组，同一板块内正股与合约分开（只看「全部」页）">主流</button>
                 <button className={allView === "concept" ? "on" : ""} onClick={() => setAllView("concept")} data-tip="按跨板块概念标签分组，一只标的可属多个概念（只看「全部」页）">概念</button>
                 <button className={allView === "market" ? "on" : ""} onClick={() => setAllView("market")} data-tip="按底层资产市场分组：美股 / 港股 / A股 / 加密（只看「全部」页）">市场</button>
-                <button className={allView === "custom" ? "on" : ""} onClick={() => setAllView("custom")} data-tip="手动创建的分组；与收藏相互独立，收藏页不拆组（只看「全部」页）">我的分组</button>
-                <button onClick={() => setGroups({ ...groups, collapsed: [...new Set([...groups.collapsed, ...sections.map((s) => s.id)])] })}>折叠</button>
-                <button onClick={() => setGroups({ ...groups, collapsed: groups.collapsed.filter((id) => !id.startsWith("all:")) })}>展开</button>
                 <button onClick={() => setGroupOpen(true)} data-tip="新建、重命名或删除标的分组">管理分组</button>
                 <button className={bulkMode ? "on" : ""} onClick={() => setBulkMode((v) => !v)}><ListChecks size={13} />批量</button>
                 <button

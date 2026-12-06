@@ -172,8 +172,8 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(chart, /sectorFor\(primaryOf\(symbol\)/);
   assert.match(chart, /const showKlineHealth =/);
   assert.match(chart, /showKlineHealth && \(/);
-  // 收藏页不再按自定义分组拆段，只显示默认收藏。
-  assert.match(app, /sortedWatchKeys\(useApp\.getState\(\)\)\.filter\(\(k\) => favKeys\.includes\(k\)\)/);
+  // 收藏 = 自选全部（仅排除 futu），不再按自定义分组拆段。
+  assert.match(app, /sortedWatchKeys\(useApp\.getState\(\)\)\.filter\(\(k\) => meta\?\.items\[k\]\?\.source !== "futu"\)/);
   assert.doesNotMatch(app, /watch:\$\{gid\}/);
   assert.match(app, /NewsVoice enabled=/);
   assert.match(app, /资讯语音播报/);
@@ -226,9 +226,13 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(app, /PinnedSparkline/);
   assert.match(app, /setPinnedKeys/);
   assert.match(app, /quote-spark-line/);
-  assert.match(app, /allView === "sector"/);
-  assert.match(app, />主流</);
-  assert.match(app, /HEAT_SECTORS/);
+  assert.match(app, /allView === "concept"/);
+  assert.match(app, /allView === "market"/);
+  assert.match(app, /allView === "custom"/);
+  assert.doesNotMatch(app, /allView === "sector"/, "「主流」板块视图已移除");
+  assert.doesNotMatch(app, />主流</, "不再渲染「主流」按钮");
+  assert.match(app, /all:concept:__untagged/, "概念视图必须兜底未归类");
+  assert.match(app, /all:primary:__other/, "产业视图必须兜底未分类");
 
   const sparkStore = read("web/src/sparklineStore.ts");
   assert.match(sparkStore, /SPARK_MAX_SAMPLES|SPARK_SAMPLE_MS/);
