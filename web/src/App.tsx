@@ -45,7 +45,6 @@ import { InstrumentDetails } from "./components/InstrumentDetails";
 import { StockNewsPanel } from "./components/StockNewsPanel";
 import { setPinnedKeys } from "./sparklineStore";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
-import { MoversStrip } from "./components/MoversStrip";
 import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
 import { pushRecentKey, readMarketFocusPrefs, writeMarketFocusPrefs } from "./uxPrefs";
 import { STORAGE_KEYS, readFlag, readJson, readText, writeFlag, writeJson, writeText } from "./storage";
@@ -2727,7 +2726,6 @@ export default function App() {
               </div>
             )}
             {tab === "watch" && deleteResult && <div className="bulk-result" role="status">{deleteResult}<button className="mini" onClick={() => setDeleteResult("")}>关闭</button></div>}
-            <MoversStrip onPick={openCard} onOpenScanner={() => setScannerOpen(true)} />
             <div className="watch-scroll" ref={watchScrollRef}>
               {(tab === "watch" || tab === "all") && filtered.length === 0 ? (
                 query.trim() ? (
