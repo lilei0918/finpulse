@@ -63,6 +63,7 @@ from .search import UNDERLYING_TAG, binance_universe, search_binance, search_ten
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
+from .sources import stock_global as stock_global_source
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.stock_global import (
     GlobalStockSource,
@@ -1029,7 +1030,30 @@ async def api_extended_batch(payload: dict):
         # 复用行情循环里的批量抓取：替身条目只需要 market/symbol 两个字段。
         stubs = [SimpleNamespace(market="us", symbol=ticker)
                  for ticker in sorted(set(key_ticker.values()))]
-        quotes = await fetch_extended_quotes(app.state.http, stubs)
+        # fetch_extended_quotes 把所有 ticker 拼进一个 GET；自选可能上百个，
+        # URL 过长会被新浪拒绝，因此按 50 个一批、并发上限 3 分块抓取。
+        chunk_size = 50
+        batches = [stubs[i:i + chunk_size] for i in range(0, len(stubs), chunk_size)]
+        semaphore = asyncio.Semaphore(3)
+        errors: list[str] = []
+
+        async def fetch_batch(batch: list) -> dict[str, dict]:
+            async with semaphore:
+                if len(batches) > 1:
+                    # fetch_extended_quotes 的进程内缓存按整批结果存储；分块时
+                    # 必须先失效，否则后面的块会命中前一块的缓存拿不到自己的数据。
+                    stock_global_source._EXTENDED_CACHE = (0.0, {})
+                try:
+                    return await fetch_extended_quotes(app.state.http, batch)
+                except Exception as exc:  # noqa: BLE001 - 单批失败只丢这一批
+                    errors.append(str(exc))
+                    log.warning("扩展行情批次失败(%d 个 ticker): %r", len(batch), exc)
+                    return {}
+
+        quotes: dict[str, dict] = {}
+        for part in await asyncio.gather(*(fetch_batch(batch) for batch in batches)):
+            if part:
+                quotes.update(part)
         items: dict[str, dict] = {}
         for key, ticker in key_ticker.items():
             quote = quotes.get(ticker)
@@ -1041,9 +1065,12 @@ async def api_extended_batch(payload: dict):
                 "price": quote.get("price"),
                 "regular_price": quote.get("regular_price"),
             }
-        return JSONResponse({"items": items, "source": "sina-extended",
-                             "quality": "ok" if items else "insufficient",
-                             "server_ts": int(time.time() * 1000)})
+        body: dict = {"items": items, "source": "sina-extended",
+                      "quality": "ok" if items else "insufficient",
+                      "server_ts": int(time.time() * 1000)}
+        if errors and not items:
+            body["detail"] = errors[0]
+        return JSONResponse(body)
     except Exception as exc:  # noqa: BLE001 - 扩展行情失败不能影响主列表
         log.warning("批量扩展行情失败: %r", exc)
         return JSONResponse({"items": {}, "source": "sina-extended",

@@ -71,3 +71,32 @@ async def test_extended_batch_degrades_on_error(monkeypatch):
     assert data["items"] == {}
     assert data["quality"] == "insufficient"
     assert "upstream down" in data["detail"]
+
+
+@pytest.mark.asyncio
+async def test_extended_batch_chunks_large_ticker_lists(monkeypatch):
+    items = {
+        f"T{i:03d}.US": _item(f"T{i:03d}.US", f"T{i:03d}", "global_stock", "us")
+        for i in range(120)
+    }
+    batches: list[list] = []
+
+    async def fake_extended(_client, stubs):
+        batches.append(list(stubs))
+        return {}
+
+    monkeypatch.setattr(main_module, "fetch_extended_quotes", fake_extended)
+    monkeypatch.setattr(main_module.app.state, "store", _store(items), raising=False)
+    monkeypatch.setattr(main_module.app.state, "http", object(), raising=False)
+
+    data = json.loads((await main_module.api_extended_batch(
+        {"keys": list(items)},
+    )).body)
+
+    # 120 个 ticker 按 50/50/20 分三批，单批都不超过 50，全部 ticker 都送到。
+    assert len(batches) == 3
+    assert sorted(len(batch) for batch in batches) == [20, 50, 50]
+    assert all(len(batch) <= 50 for batch in batches)
+    assert len({stub.symbol for batch in batches for stub in batch}) == 120
+    assert data["items"] == {}
+    assert data["quality"] == "insufficient"
