@@ -11,6 +11,7 @@ const root = path.resolve(__dirname, "../..");
 const styles = fs.readFileSync(path.join(root, "web/src/styles.css"), "utf8");
 const tokens = fs.readFileSync(path.join(root, "web/src/theme/tokens.css"), "utf8");
 const density = fs.readFileSync(path.join(root, "web/src/theme/density.css"), "utf8");
+const app = fs.readFileSync(path.join(root, "web/src/App.tsx"), "utf8");
 
 const RADIUS_ALLOWED = new Set([
   "var(--radius-xs)",
@@ -81,4 +82,29 @@ test("阴影只给浮层", () => {
       `静态面板不得用投影：${value}`,
     );
   }
+});
+
+test("列表 24h 列只放数值，扩展时段不得再撑宽固定列", () => {
+  // 旧实现把「盘后 133.63 -3.73% · 12-04」塞进 24h 单元格，靠 max-content 把
+  // minmax(84px, auto) 轨道逐行撑到不同宽度，行与表头列位置漂移。
+  assert.doesNotMatch(styles, /\.wl-ext/, "wl-ext 已移除，扩展时段改用 .quote-ext 放在符号列");
+  assert.match(styles, /\.quote-list \.quote-ext \{/, "应有列表专用 .quote-ext 样式");
+  assert.match(styles, /\.quote-sub \{/, "符号列第二行应有 .quote-sub 容器");
+
+  const cell = app.match(/className=\{`wl-pct wl-pct-24h[\s\S]*?<\/div>/);
+  assert.ok(cell, "应能定位 24h 单元格代码块");
+  assert.doesNotMatch(cell[0], /wl-ext|quote-ext/, "24h 单元格只允许一个数值，不得包含扩展时段节点");
+  assert.match(cell[0], /fmtPct\(pct\)/, "24h 单元格仍应显示 24h 涨跌幅");
+
+  const symbol = app.match(/<div className="quote-symbol">[\s\S]*?<\/div>\s*<span ref=\{priceRef\}/);
+  assert.ok(symbol, "应能定位符号列代码块");
+  assert.match(symbol[0], /className="quote-sub"/, "扩展时段应位于符号列第二行的 .quote-sub 内");
+  assert.match(symbol[0], /quote-ext/, "符号列第二行应渲染 .quote-ext");
+});
+
+test("卡片扩展行不撑宽，紧凑卡片隐藏", () => {
+  assert.match(styles, /\.card-ext \{[^}]*min-width: 0;/, "card-ext 必须允许收缩");
+  assert.match(styles, /\.card-ext \.ext-line \{[^}]*min-width: 0;/, "ext-line 必须可截断");
+  assert.match(styles, /\.card-ext \.ext-rel \{[^}]*flex: none;/, "ext-rel 不得被压缩");
+  assert.match(styles, /\.card\.compact \.card-ext \{ display: none; \}/, "紧凑卡片必须隐藏扩展行");
 });
