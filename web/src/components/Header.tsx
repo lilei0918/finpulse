@@ -11,14 +11,47 @@ const CLOCKS: [string, string | null][] = [
   ["UTC", "UTC"],
 ];
 
-function clockText(tz: string | null): string {
-  return new Intl.DateTimeFormat("en-GB", {
+/**
+ * 日期 + 时间拆开取，避免依赖 locale 的日期分隔符（en-GB 的 2-digit 日期会用 `/`）。
+ * 统一输出 `MM-DD HH:mm:ss`，窄屏可单独隐藏秒。
+ */
+function clockParts(tz: string | null): { date: string; hm: string; sec: string } {
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: tz || undefined,
     hourCycle: "h23",
+    month: "2-digit",
+    day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  }).format(new Date());
+  }).formatToParts(new Date());
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    date: `${pick("month")}-${pick("day")}`,
+    hm: `${pick("hour")}:${pick("minute")}`,
+    sec: pick("second"),
+  };
+}
+
+function clockText(tz: string | null): string {
+  const { date, hm, sec } = clockParts(tz);
+  return `${date} ${hm}:${sec}`;
+}
+
+/** 浮层标题用的完整日期（含年份）。 */
+function clockTitle(tz: string | null): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz || undefined,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date());
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}:${pick("second")}`;
 }
 
 /** 顶栏统一的行情源：三个币安源参与整体状态判定，OKX 作为备用单独展示。 */
@@ -203,21 +236,28 @@ function StatusHub() {
 
 /** 单时钟常驻，其余时区在悬停 / 聚焦时展开；保留 clock-row 类名供专注模式隐藏。 */
 function ClockHub() {
-  const [now, setNow] = useState(() => clockText(null));
+  const [now, setNow] = useState(() => clockParts(null));
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(clockText(null)), 1000);
+    const timer = window.setInterval(() => setNow(clockParts(null)), 1000);
     return () => window.clearInterval(timer);
   }, []);
   return (
     <div className="clock-row">
-      <button className="clock-main" type="button" aria-label={`本地时间 ${now}，查看其他时区`}>
+      <button
+        className="clock-main"
+        type="button"
+        title={`本地时间 ${clockTitle(null)}`}
+        aria-label={`本地时间 ${now.date} ${now.hm}:${now.sec}，查看其他时区`}
+      >
         <span className="clock-main-label">本地</span>
-        <span className="clock-main-time">{now}</span>
+        <span className="clock-main-time">
+          <span className="clock-date">{now.date}</span> {now.hm}<span className="clock-secs">:{now.sec}</span>
+        </span>
         <ChevronDown size={11} />
       </button>
       <div className="clock-panel" role="tooltip" aria-label="世界时钟">
         {CLOCKS.map(([label, tz]) => (
-          <div className="clock-zone" key={label}>
+          <div className="clock-zone" key={label} title={`${label} ${clockTitle(tz)}`}>
             <span>{label}</span>
             <span>{clockText(tz)}</span>
           </div>

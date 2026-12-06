@@ -124,9 +124,10 @@ html[data-motion="off"] .sh-chevron { transition: none; }
 .clock-main { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 7px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-family: var(--mono); font-size: var(--text-2xs); cursor: default; }
 .clock-main:hover { border-color: var(--line); background: var(--panel-2); }
 .clock-main-label { color: var(--dim); }
-.clock-main-time { color: var(--text); font-size: var(--text-sm); font-weight: 600; }
+.clock-main-time { color: var(--text); font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clock-date { color: var(--text-2); font-weight: 500; }
 .clock-main > svg { color: var(--dim); }
-.clock-panel { position: absolute; top: calc(100% + 5px); right: 0; z-index: 60; width: 134px; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow-popover); opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity .14s, transform .14s, visibility .14s; }
+.clock-panel { position: absolute; top: calc(100% + 5px); right: 0; z-index: 60; width: 190px; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow-popover); opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity .14s, transform .14s, visibility .14s; }
 .clock-row:hover .clock-panel, .clock-row:focus-within .clock-panel { opacity: 1; visibility: visible; transform: translateY(0); }
 .clock-zone { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-family: var(--mono); font-size: var(--text-2xs); }
 .clock-zone + .clock-zone { border-top: 1px solid var(--line); }
@@ -1582,6 +1583,7 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   .topbar-right { grid-area: 1 / 3; justify-self: end; gap: 3px; }
   .clock-main { padding: 0 4px; }
   .clock-main-label { display: none; }
+  .clock-secs { display: none; }
   .market-ribbon { grid-area: 2 / 1 / 3 / -1; }
   .market-ribbon .ribbon-pill { flex: 1; justify-content: center; gap: 5px; }
   .market-ribbon .rp-name { display: inline; }
