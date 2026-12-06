@@ -18,8 +18,11 @@ import { DOCK_MAX, DOCK_MIN, readWorkspace, writeWorkspace, type WorkspaceMode }
 import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
-import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
+import { extendedLabel, extendedOf } from "./extended";
 import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
+/** 收藏页附加行情：合约溢价 / 正股扩展时段，只做 24h 涨跌幅之外的补充展示。 */
+type UsExtraQuote = { session: "pre" | "post" | "overnight"; change_pct: number };
+interface UsExtra { premium: number | null; extended: UsExtraQuote | null; }
 const RESEARCH_LAYOUT_KEY = "finpulse_research_layout_v1";
 const DEFAULT_RESEARCH_LAYOUT = { infoRatio: 3 / 8, height: 343 };
 function readResearchLayout(): { infoRatio: number; height: number } {
@@ -331,9 +334,11 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   );
 }
 
-function CardImpl({ item, size, pinned = false, selected = false, selectMode = false, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true, motion = true }: {
+function CardImpl({ item, size, pinned = false, selected = false, selectMode = false, premiumPct = null, extended = null, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, removable = true, dragEnabled = true, motion = true }: {
   item: MetaItem; size: number;
-  pinned?: boolean; selected?: boolean; selectMode?: boolean; onToggleSelect?: (key: string) => void;
+  pinned?: boolean; selected?: boolean; selectMode?: boolean;
+  premiumPct?: number | null; extended?: UsExtraQuote | null;
+  onToggleSelect?: (key: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void;
   removable?: boolean; dragEnabled?: boolean; motion?: boolean;
@@ -348,9 +353,9 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   const group = groupFor(item);
   const price = tick?.price;
   const pct = tick?.change_pct;
-  const extended = extendedOf(tick);
-  const shownPct = extended ? extended.change_pct : pct;
-  const tier = tierFor(shownPct, item.market);
+  // 批次接口未返回时退回 tick 自带的扩展行情，避免首屏空一帧。
+  const extQuote = extended ?? extendedOf(tick);
+  const tier = tierFor(pct, item.market);
   const volume = tick?.extra?.turnover;
   const funding = tick?.extra?.funding_rate;
   const sess = quality?.session ? SESSION_LABEL[quality.session] || quality.session : "";
@@ -402,7 +407,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
   }, [price, offline, motion]);
 
   return (
-    <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pinned ? "pinned" : ""} ${selected ? "selected" : ""} ${shownPct != null && shownPct >= 0 ? "up" : shownPct != null ? "down" : ""} ${offline ? "offline" : ""} ${delayed ? "delayed" : ""} ${closed ? "closed" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}${statusText ? ` · ${statusText}` : ""}${pinned ? " · 已置顶" : ""}`} role="button" tabIndex={0} aria-label={`${displaySymbol(item)} ${item.label}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectMode ? onToggleSelect?.(item.key) : onOpen(item.key); } }} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={() => selectMode ? onToggleSelect?.(item.key) : onOpen(item.key)} data-key={item.key}>
+    <div className={`card ${compact ? "compact" : ""} ${tiny ? "tiny" : ""} ${pinned ? "pinned" : ""} ${selected ? "selected" : ""} ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${offline ? "offline" : ""} ${delayed ? "delayed" : ""} ${closed ? "closed" : ""}`} data-group={group} data-offline={offline ? "1" : "0"} title={`${displaySymbol(item)} · ${item.label}${statusText ? ` · ${statusText}` : ""}${pinned ? " · 已置顶" : ""}`} role="button" tabIndex={0} aria-label={`${displaySymbol(item)} ${item.label}`} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectMode ? onToggleSelect?.(item.key) : onOpen(item.key); } }} draggable={dragEnabled} onDragStart={(e) => { if (!dragEnabled) return; e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragOver={(e) => { if (dragEnabled) e.preventDefault(); }} onDrop={(e) => { if (dragEnabled) { e.preventDefault(); onDrop(); } }} onDragEnd={onDragEnd} onClick={() => selectMode ? onToggleSelect?.(item.key) : onOpen(item.key)} data-key={item.key}>
       <div className="card-head">
         <span className="sym">{displaySymbol(item)}</span>
         <span className="tag" data-tag={tag}>{tag}</span>
@@ -418,11 +423,14 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
       <div className="name" title={item.label}>{item.label}</div>
       <div className="quote">
         <span ref={priceRef} className="price">{fmtPrice(price)}</span>
-        <span className="pct" title={extended ? `常规收盘 ${fmtPct(pct)}` : undefined}>
-          {extended && <i className="ext-tag">{extendedLabel(extended.session)}</i>}
-          {fmtPct(shownPct)}
-        </span>
+        <span className="pct">{fmtPct(pct)}</span>
       </div>
+      {(premiumPct != null || extQuote) && (
+        <div className="card-ext" title="溢价=合约相对正股；盘前/盘后=正股扩展时段相对常规收盘">
+          {premiumPct != null && <span className={premiumPct >= 0 ? "up" : "down"}>溢价 {fmtPct(premiumPct)}</span>}
+          {extQuote && <span className={extQuote.change_pct >= 0 ? "up" : "down"}><i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPct(extQuote.change_pct)}</span>}
+        </div>
+      )}
       <div className="sub">
         {statusText && <span className={`status-tag ${offline ? "offline" : delayed ? "delayed" : "closed"}`}>{statusText}</span>}
         <span>{volume != null ? `成交额 $${fmtCompact(volume)}` : "成交额 —"}</span>
@@ -443,11 +451,15 @@ const Card = memo(CardImpl, (a, b) =>
     && a.selectMode === b.selectMode
     && a.removable === b.removable
     && a.dragEnabled === b.dragEnabled
-    && a.motion === b.motion,
+    && a.motion === b.motion
+    && (a.premiumPct ?? null) === (b.premiumPct ?? null)
+    && (a.extended?.session ?? "") === (b.extended?.session ?? "")
+    && (a.extended?.change_pct ?? null) === (b.extended?.change_pct ?? null),
 );
 
-function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
-  keys: string[]; maxSize: number; onOpen: (k: string) => void; onRemove: (k: string) => void; onReorder: (from: string, to: string) => void;
+function CardGrid({ keys, maxSize, usExtra, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
+  keys: string[]; maxSize: number; usExtra?: Record<string, UsExtra>;
+  onOpen: (k: string) => void; onRemove: (k: string) => void; onReorder: (from: string, to: string) => void;
   removable?: boolean; dragEnabled?: boolean; motion?: boolean;
 }) {
   const meta = useApp((s) => s.meta);
@@ -487,6 +499,8 @@ function CardGrid({ keys, maxSize, onOpen, onRemove, onReorder, removable = true
             key={k}
             item={item}
             size={size}
+            premiumPct={usExtra?.[k]?.premium ?? null}
+            extended={usExtra?.[k]?.extended ?? null}
             onOpen={onOpen}
             onRemove={onRemove}
             onDragStart={() => { drag.current = k; }}
@@ -542,8 +556,8 @@ function groupedGrid(width: number, height: number, sections: WatchSection[], ma
   return { cols: best.cols, size: Math.max(CARD_MIN, Math.floor(best.size)) };
 }
 
-function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectMode, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
-  sections: WatchSection[]; showHeaders: boolean; maxSize: number;
+function GroupedGrid({ sections, showHeaders, maxSize, usExtra, pinned, selected, selectMode, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, removable = true, dragEnabled = true, motion = true }: {
+  sections: WatchSection[]; showHeaders: boolean; maxSize: number; usExtra?: Record<string, UsExtra>;
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
   onToggleSelect: (key: string) => void; onToggleCollapse: (id: string) => void;
   onOpen: (key: string) => void; onRemove: (key: string) => void; onReorder: (from: string, to: string) => void;
@@ -584,6 +598,8 @@ function GroupedGrid({ sections, showHeaders, maxSize, pinned, selected, selectM
         key={k}
         item={item}
         size={size}
+        premiumPct={usExtra?.[k]?.premium ?? null}
+        extended={usExtra?.[k]?.extended ?? null}
         pinned={pinned.has(k)}
         selected={selected.has(k)}
         selectMode={selectMode}
@@ -678,10 +694,11 @@ function AssetLogo({ item }: { item: MetaItem }) {
   );
 }
 
-const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, showRemove = false, dragEnabled, isFav, inWatch, note, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, motion = true }: {
+const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectMode, removable, showRemove = false, dragEnabled, isFav, inWatch, note, premiumPct = null, extended = null, onToggleFav, onEditNote, onToggleSelect, onOpen, onRemove, onDragStart, onDrop, onDragEnd, motion = true }: {
   k: string; item: MetaItem;
   pinned: boolean; selected: boolean; selectMode: boolean; removable: boolean; showRemove?: boolean; dragEnabled: boolean;
   isFav: boolean; inWatch: boolean; note?: string;
+  premiumPct?: number | null; extended?: UsExtraQuote | null;
   onToggleFav: (k: string) => void; onEditNote: (k: string, text: string) => void;
   onToggleSelect: (k: string) => void; onOpen: (k: string) => void; onRemove: (k: string) => void;
   onDragStart: () => void; onDrop: () => void; onDragEnd: () => void; motion?: boolean;
@@ -705,9 +722,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
     || dataStatus === "no_data"
     || (!dataStatus && (!!tick.stale || !sourceConnected));
   const pct = tick?.change_pct;
-  const extended = extendedOfWatch(tick);
-  const shownPct = extended ? extended.change_pct : pct;
-  const tier = tierFor(shownPct, item.market);
+  const tier = tierFor(pct, item.market);
   const info = infoFor(item.symbol);
   const brief = note || info?.brief;
 
@@ -739,7 +754,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
 
   return (
     <div
-      className={`wl-row ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${shownPct != null && shownPct >= 0 ? "tier-up" : "tier-down"}` : ""}`}
+      className={`wl-row ${selected ? "selected" : ""} ${pinned ? "pinned" : ""} ${offline ? "offline" : ""} ${tier ? `tier-${tier} ${pct != null && pct >= 0 ? "tier-up" : "tier-down"}` : ""}`}
       role="button"
       tabIndex={0}
       aria-label={`${displaySymbol(item)} ${item.label}`}
@@ -797,13 +812,18 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         </small>}
       </span>
       <span className={`wl-pct wl-pct-5m ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
-      <span
-        className={`wl-pct wl-pct-24h ${shownPct != null && shownPct >= 0 ? "up" : shownPct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
-        title={extended ? `常规收盘 ${fmtPct(pct)}；${extendedLabel(extended.session)} ${fmtPct(extended.change_pct)}` : undefined}
+      <div
+        className={`wl-pct wl-pct-24h ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
       >
-        {extended && <i className="ext-tag">{extendedLabel(extended.session)}</i>}
-        {fmtPct(shownPct)}
-      </span>
+        <span>{fmtPct(pct)}</span>
+        {(premiumPct != null || extended) && (
+          <span className="wl-ext" title="溢价=合约相对正股；盘前/盘后=正股扩展时段相对常规收盘">
+            {premiumPct != null && <span className={premiumPct >= 0 ? "up" : "down"}>溢价 {fmtPct(premiumPct)}</span>}
+            {premiumPct != null && extended && " · "}
+            {extended && <span className={extended.change_pct >= 0 ? "up" : "down"}>{extendedLabel(extended.session)} {fmtPct(extended.change_pct)}</span>}
+          </span>
+        )}
+      </div>
       {!selectMode && (
         <button className="wl-trade" data-tip="交易" onClick={(e) => { e.stopPropagation(); useApp.getState().openTradingDock(item.symbol, "buy"); }}>
           <DollarSign size={10} />
@@ -833,7 +853,10 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
   && a.dragEnabled === b.dragEnabled
   && a.isFav === b.isFav
   && a.inWatch === b.inWatch
-  && a.note === b.note);
+  && a.note === b.note
+  && (a.premiumPct ?? null) === (b.premiumPct ?? null)
+  && (a.extended?.session ?? "") === (b.extended?.session ?? "")
+  && (a.extended?.change_pct ?? null) === (b.extended?.change_pct ?? null));
 
 // 文档式列表视图：分组内以「合约 | 标的 | 价格 | 涨跌」的紧凑行展示，
 // 而不是卡片块（对应 ai-watchlist.md 的表格形态）。
@@ -842,12 +865,13 @@ type VirtualListRow =
   | { kind: "sub"; sub: WatchSubsection; pins: number }
   | { kind: "row"; key: string; sectionId: string };
 
-function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, scrollRef, scrollToBucket = null, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, showRemove = false, dragEnabled = true, motion = true }: {
+function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet, notes, usExtra, scrollRef, scrollToBucket = null, hideSectionHeaders = false, onToggleSelect, onToggleCollapse, onOpen, onRemove, onReorder, onToggleFav, onEditNote, removable = true, showRemove = false, dragEnabled = true, motion = true }: {
   sections: WatchSection[];
   pinned: Set<string>; selected: Set<string>; selectMode: boolean;
   watchSet: Set<string>;
   favSet: Set<string>;
   notes: Record<string, string>;
+  usExtra?: Record<string, UsExtra>;
   scrollRef: React.RefObject<HTMLDivElement | null>;
   /** 市场胶囊的定位请求（`nonce` 变化即触发一次滚动，不改用户的分组视图）。 */
   scrollToBucket?: { bucket: MarketBucket; nonce: number } | null;
@@ -969,6 +993,8 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
         isFav={favSet.has(k)}
         inWatch={watchSet.has(k)}
         note={notes[k]}
+        premiumPct={usExtra?.[k]?.premium ?? null}
+        extended={usExtra?.[k]?.extended ?? null}
         onToggleFav={onToggleFav}
         onEditNote={onEditNote}
         onToggleSelect={onToggleSelect}
@@ -1628,6 +1654,8 @@ export default function App() {
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedCards, setSelectedCards] = useState<Set<string>>(new Set());
   const [bulkGroup, setBulkGroup] = useState(DEFAULT_GROUP);
+  /** 收藏页附加行情（合约溢价 + 正股盘前/盘后），只在收藏页轮询。 */
+  const [usExtra, setUsExtra] = useState<Record<string, UsExtra>>({});
   const [toasts, setToasts] = useState<{ alert: Alert; value: number }[]>([]);
   const activeChartRef = useRef(activeChart);
   const paletteOpenRef = useRef(paletteOpen);
@@ -1839,6 +1867,81 @@ export default function App() {
 
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
+  // 收藏页里需要附加行情的标的：tradifi 合约 + 美股正股。
+  const watchUsKeys = useMemo(() => {
+    const all: string[] = [];
+    const tradifi: string[] = [];
+    if (tab === "watch" && meta) {
+      for (const key of filtered) {
+        const item = meta.items[key];
+        if (!item) continue;
+        if (item.source === "binance_tradifi") {
+          all.push(key);
+          tradifi.push(key);
+        } else if (item.source === "global_stock" && item.market === "us") {
+          all.push(key);
+        }
+      }
+    }
+    all.sort();
+    tradifi.sort();
+    return { all, tradifi, signature: all.join(",") };
+  }, [tab, filtered, meta]);
+  useEffect(() => {
+    if (tab !== "watch" || !watchUsKeys.signature) return;
+    let alive = true;
+    let timer = 0;
+    const controller = new AbortController();
+    const keys = watchUsKeys.all;
+    const tradifiKeys = watchUsKeys.tradifi;
+    const post = async (url: string, body: unknown): Promise<{ items?: Record<string, Record<string, unknown>> } | null> => {
+      try {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        if (!response.ok) return null;
+        return await response.json();
+      } catch {
+        return null;
+      }
+    };
+    const load = async () => {
+      const [premiumData, extendedData] = await Promise.all([
+        tradifiKeys.length ? post("/api/premium-batch", { keys: tradifiKeys }) : Promise.resolve(null),
+        post("/api/extended-batch", { keys }),
+      ]);
+      if (!alive) return;
+      setUsExtra((prev) => {
+        const next: Record<string, UsExtra> = {};
+        for (const key of keys) {
+          const row = premiumData?.items?.[key];
+          const pct = row && typeof row.premium_pct === "number" ? row.premium_pct : null;
+          const raw = extendedData?.items?.[key];
+          let ext: UsExtraQuote | null = null;
+          if (raw && (raw.session === "pre" || raw.session === "post" || raw.session === "overnight")
+            && typeof raw.change_pct === "number") {
+            ext = { session: raw.session, change_pct: raw.change_pct };
+          }
+          // 请求失败时保留上一帧，成功时以服务端结果为准（含“确实没有”）。
+          const previous = prev[key];
+          const premium = premiumData ? pct : previous?.premium ?? null;
+          const extended = extendedData ? ext : previous?.extended ?? null;
+          if (premium != null || extended) next[key] = { premium, extended };
+        }
+        return next;
+      });
+      if (alive) timer = window.setTimeout(load, 15000);
+    };
+    void load();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [tab, watchUsKeys.signature]);
   const pinned = useMemo(() => new Set(groups.pinned), [groups.pinned]);
   useEffect(() => { setPinnedKeys(pinned); }, [pinned]);
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
@@ -2617,6 +2720,7 @@ export default function App() {
                       watchSet={watchSet}
                       favSet={favSet}
                       notes={notes}
+                      usExtra={usExtra}
                       hideSectionHeaders
                       onToggleFav={toggleFav}
                       onEditNote={editNote}
@@ -2632,6 +2736,7 @@ export default function App() {
                       sections={[{ id: "all", name: "全部", keys: flatKeys, collapsed: false }]}
                       showHeaders={false}
                       maxSize={cardMax}
+                      usExtra={usExtra}
                       pinned={pinned}
                       selected={selectedCards}
                       selectMode={bulkMode}
