@@ -63,7 +63,6 @@ from .search import UNDERLYING_TAG, binance_universe, search_binance, search_ten
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
-from .sources import stock_global as stock_global_source
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.stock_global import (
     GlobalStockSource,
@@ -1039,12 +1038,10 @@ async def api_extended_batch(payload: dict):
 
         async def fetch_batch(batch: list) -> dict[str, dict]:
             async with semaphore:
-                if len(batches) > 1:
-                    # fetch_extended_quotes 的进程内缓存按整批结果存储；分块时
-                    # 必须先失效，否则后面的块会命中前一块的缓存拿不到自己的数据。
-                    stock_global_source._EXTENDED_CACHE = (0.0, {})
                 try:
-                    return await fetch_extended_quotes(app.state.http, batch)
+                    # 分批调用不复用全局缓存：该缓存是「整批结果」语义，写入会
+                    # 让行情主循环拿到只有这一批 ticker 的残缺集合。
+                    return await fetch_extended_quotes(app.state.http, batch, use_cache=False)
                 except Exception as exc:  # noqa: BLE001 - 单批失败只丢这一批
                     errors.append(str(exc))
                     log.warning("扩展行情批次失败(%d 个 ticker): %r", len(batch), exc)

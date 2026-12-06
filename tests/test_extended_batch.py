@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import main as main_module
+from app.sources import stock_global
 
 
 def _item(key: str, symbol: str, source: str, market: str):
@@ -27,7 +28,7 @@ async def test_extended_batch_maps_tradifi_and_us_stock(monkeypatch):
     }
     calls: list[list] = []
 
-    async def fake_extended(_client, stubs):
+    async def fake_extended(_client, stubs, **_kwargs):
         calls.append(list(stubs))
         return {"NVDA": {"session": "post", "change_pct": 1.5,
                          "price": 101.0, "regular_price": 100.0}}
@@ -57,7 +58,7 @@ async def test_extended_batch_maps_tradifi_and_us_stock(monkeypatch):
 async def test_extended_batch_degrades_on_error(monkeypatch):
     items = {"NVDAUSDT.PERP": _item("NVDAUSDT.PERP", "NVDAUSDT", "binance_tradifi", "us_perp")}
 
-    async def boom(_client, _stubs):
+    async def boom(_client, _stubs, **_kwargs):
         raise RuntimeError("upstream down")
 
     monkeypatch.setattr(main_module, "fetch_extended_quotes", boom)
@@ -83,11 +84,16 @@ async def test_extended_batch_chunks_large_ticker_lists(monkeypatch):
         for i in range(120)
     }
     batches: list[list] = []
+    options: list[dict] = []
+    sentinel = (123456.0, {"SENTINEL": {"session": "post", "change_pct": 0.0,
+                                       "price": 1.0, "regular_price": 1.0}})
 
-    async def fake_extended(_client, stubs):
+    async def fake_extended(_client, stubs, **kwargs):
         batches.append(list(stubs))
+        options.append(kwargs)
         return {}
 
+    monkeypatch.setattr(stock_global, "_EXTENDED_CACHE", sentinel)
     monkeypatch.setattr(main_module, "fetch_extended_quotes", fake_extended)
     monkeypatch.setattr(main_module.app.state, "store", _store(items), raising=False)
     monkeypatch.setattr(main_module.app.state, "http", object(), raising=False)
@@ -101,5 +107,8 @@ async def test_extended_batch_chunks_large_ticker_lists(monkeypatch):
     assert sorted(len(batch) for batch in batches) == [20, 50, 50]
     assert all(len(batch) <= 50 for batch in batches)
     assert len({stub.symbol for batch in batches for stub in batch}) == 120
+    # 分批调用必须显式绕过全局缓存，且不得改写行情主循环共享的缓存。
+    assert all(kwargs.get("use_cache") is False for kwargs in options)
+    assert stock_global._EXTENDED_CACHE is sentinel
     assert data["items"] == {}
     assert data["quality"] == "insufficient"

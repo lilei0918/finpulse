@@ -177,12 +177,17 @@ async def _cnbc_extended(client: httpx.AsyncClient, symbols: list[str],
 
 
 async def fetch_extended_quotes(client: httpx.AsyncClient,
-                                 items: list) -> dict[str, dict]:
+                                 items: list,
+                                 *,
+                                 use_cache: bool = True) -> dict[str, dict]:
     """美股盘前/盘后价（新浪 gb_ 接口）；仅在 pre/post 时段返回。
 
     腾讯 qt 只有常规时段价，盘前盘后会显示前收；新浪字段 21-23 是
     扩展时段最新价/涨跌额/涨跌幅，这里用「扩展价 / 常规收盘价」重算
     同一口径的涨跌幅。
+
+    `use_cache=False` 时既不读也不写进程内缓存：批量端点按 ticker 分块调用时，
+    全局缓存是「整批结果」语义，写入会让行情主循环拿到残缺集合。
     """
     global _EXTENDED_CACHE
     symbols = [str(it.symbol or "").upper() for it in items if it.market == "us"]
@@ -199,7 +204,7 @@ async def fetch_extended_quotes(client: httpx.AsyncClient,
     if session not in ("pre", "post", "overnight"):
         return {}
     cached_at, cached = _EXTENDED_CACHE
-    if cached and now - cached_at < _EXTENDED_TTL:
+    if use_cache and cached and now - cached_at < _EXTENDED_TTL:
         return cached
     try:
         response = await client.get(
@@ -233,15 +238,18 @@ async def fetch_extended_quotes(client: httpx.AsyncClient,
                 "ts": int(now * 1000),
             }
         if out:
-            _EXTENDED_CACHE = (now, out)
+            if use_cache:
+                _EXTENDED_CACHE = (now, out)
             return out
         fallback = await _cnbc_extended(client, symbols, session, now)
-        _EXTENDED_CACHE = (now, fallback)
+        if use_cache:
+            _EXTENDED_CACHE = (now, fallback)
         return fallback
     except (httpx.HTTPError, OSError, ValueError) as exc:
         log.warning("新浪盘前/盘后行情失败: %s", exc)
         fallback = await _cnbc_extended(client, symbols, session, now)
-        _EXTENDED_CACHE = (now, fallback)
+        if use_cache:
+            _EXTENDED_CACHE = (now, fallback)
         return fallback
 
 
