@@ -1950,7 +1950,7 @@ export default function App() {
     };
     const load = async () => {
       const [premiumData, extendedData] = await Promise.all([
-        post("/api/premium-batch", { keys: premiumKeys }),
+        premiumKeys.length ? post("/api/premium-batch", { keys: premiumKeys }) : Promise.resolve(null),
         post("/api/extended-batch", { keys }),
       ]);
       if (!alive) return;
