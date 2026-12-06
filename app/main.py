@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import alerts as alert_store
 from . import calendar_feed
+from . import extended_last
 from . import user_settings
 from . import watchlist
 from .alerts import AlertEngine
@@ -988,6 +989,73 @@ async def api_extended(symbol: str):
     return JSONResponse({"available": True, **quote})
 
 
+_LAST_MAX_AGE_DAYS = 7
+_LAST_FALLBACK_LIMIT = 8
+
+
+async def _last_extended_quotes(key_ticker: dict[str, str],
+                               stock_keys: set[str]) -> dict[str, dict]:
+    """组装「最近一次扩展时段」行情，供休市/本时段无数据时展示历史值。
+
+    先一次性读入磁盘缓存（避免每个 key 各读一遍文件）；未命中且该 key 是美股
+    正股时，才用 Yahoo 兜底，单次请求最多 8 个 ticker、并发 2；合约不做兜底，
+    避免上百个合约把 Yahoo 打爆。任何失败只返回已拿到的部分。
+    """
+    max_age_ms = _LAST_MAX_AGE_DAYS * 86_400_000
+    now = time.time()
+    now_ms = int(now * 1000)
+    try:
+        cached = (await asyncio.to_thread(extended_last.load)).get("items", {})
+    except Exception as exc:  # noqa: BLE001 - 缓存读取失败只影响兜底
+        log.warning("读取最近扩展时段缓存失败: %r", exc)
+        cached = {}
+    last: dict[str, dict] = {}
+    missing: list[tuple[str, str]] = []
+    for key, ticker in key_ticker.items():
+        row = cached.get(ticker)
+        if row is not None and now_ms - int(row.get("quote_ts") or 0) <= max_age_ms:
+            public = extended_last.as_public(row, now=now)
+            if public:
+                last[key] = public
+                continue
+        if key in stock_keys:
+            missing.append((key, ticker))
+    if not missing:
+        return last
+    # 同一 ticker 被多个 key 引用时只请求一次；合约永远不进入这里。
+    targets: list[str] = []
+    for _key, ticker in missing:
+        if ticker not in targets and len(targets) < _LAST_FALLBACK_LIMIT:
+            targets.append(ticker)
+    semaphore = asyncio.Semaphore(2)
+    fetched: dict[str, dict] = {}
+
+    async def fetch_one(ticker: str) -> None:
+        async with semaphore:
+            try:
+                quote = await fetch_yahoo_extended(
+                    app.state.http, SimpleNamespace(market="us", symbol=ticker),
+                )
+            except Exception as exc:  # noqa: BLE001 - 单只失败只丢这一只
+                log.debug("Yahoo 兜底扩展行情失败 %s: %r", ticker, exc)
+                return
+            if quote:
+                fetched[ticker] = quote
+
+    await asyncio.gather(*(fetch_one(ticker) for ticker in targets))
+    if fetched:
+        try:
+            await asyncio.to_thread(extended_last.put_many, fetched)
+        except Exception as exc:  # noqa: BLE001 - 落盘失败不影响本次响应
+            log.warning("最近扩展时段落盘失败: %r", exc)
+    for key, ticker in missing:
+        quote = fetched.get(ticker)
+        public = extended_last.as_public(quote, now=now) if quote else None
+        if public:
+            last[key] = public
+    return last
+
+
 @app.post("/api/extended-batch")
 async def api_extended_batch(payload: dict):
     """批量美股盘前/盘后行情：合约先映射到对应正股 ticker，再一次性取。
@@ -1003,7 +1071,7 @@ async def api_extended_batch(payload: dict):
         us_session = "unknown"
     if not isinstance(keys, list):
         return JSONResponse({"items": {}, "session": us_session, "source": "sina-extended",
-                             "quality": "insufficient"})
+                             "quality": "insufficient", "last": {}})
     try:
         store: SnapshotStore = app.state.store
         # key -> ticker；同一 ticker 被多个合约引用时共享一次请求结果。
@@ -1029,7 +1097,7 @@ async def api_extended_batch(payload: dict):
             key_ticker[key] = ticker
         if not key_ticker:
             return JSONResponse({"items": {}, "session": us_session, "source": "sina-extended",
-                                 "quality": "insufficient",
+                                 "quality": "insufficient", "last": {},
                                  "server_ts": int(time.time() * 1000)})
         # 复用行情循环里的批量抓取：替身条目只需要 market/symbol 两个字段。
         stubs = [SimpleNamespace(market="us", symbol=ticker)
@@ -1056,8 +1124,18 @@ async def api_extended_batch(payload: dict):
         for part in await asyncio.gather(*(fetch_batch(batch) for batch in batches)):
             if part:
                 quotes.update(part)
+        # 落盘「最近一次扩展时段」：休市时前端靠它显示带日期的历史行情。
+        if quotes:
+            try:
+                await asyncio.to_thread(extended_last.put_many, quotes)
+            except Exception as exc:  # noqa: BLE001 - 缓存落盘不能影响响应
+                log.debug("扩展时段缓存落盘失败: %r", exc)
         items: dict[str, dict] = {}
+        stock_keys: set[str] = set()
         for key, ticker in key_ticker.items():
+            item = store.config.items.get(key)
+            if item is not None and item.source == "global_stock" and item.market == "us":
+                stock_keys.add(key)
             quote = quotes.get(ticker)
             if not quote:
                 continue
@@ -1067,8 +1145,17 @@ async def api_extended_batch(payload: dict):
                 "price": quote.get("price"),
                 "regular_price": quote.get("regular_price"),
             }
+        # 休市（regular/closed）或本时段完全没数据时，退回最近一次扩展时段行情。
+        last: dict[str, dict] = {}
+        if us_session in ("regular", "closed") or not items:
+            try:
+                last = await _last_extended_quotes(key_ticker, stock_keys)
+            except Exception as exc:  # noqa: BLE001 - 兜底失败就返回空
+                log.warning("最近扩展时段组装失败: %r", exc)
+                last = {}
         body: dict = {"items": items, "session": us_session, "source": "sina-extended",
                       "quality": "ok" if items else "insufficient",
+                      "last": last,
                       "server_ts": int(time.time() * 1000)}
         if errors and not items:
             body["detail"] = errors[0]
@@ -1076,7 +1163,7 @@ async def api_extended_batch(payload: dict):
     except Exception as exc:  # noqa: BLE001 - 扩展行情失败不能影响主列表
         log.warning("批量扩展行情失败: %r", exc)
         return JSONResponse({"items": {}, "session": us_session, "source": "sina-extended",
-                             "quality": "insufficient", "detail": str(exc)})
+                             "quality": "insufficient", "last": {}, "detail": str(exc)})
 
 
 @app.get("/api/klines")

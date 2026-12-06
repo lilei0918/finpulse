@@ -15,6 +15,18 @@ def _item(key: str, symbol: str, source: str, market: str):
     return SimpleNamespace(key=key, symbol=symbol, source=source, market=market)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_last_cache(tmp_path, monkeypatch):
+    """接口会落盘「最近一次扩展时段」：测试必须隔离，且不得打真实 Yahoo。"""
+    monkeypatch.setenv("FINPULSE_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("TBOARD_CACHE_DIR", raising=False)
+
+    async def _no_yahoo(_client, _item):
+        return None
+
+    monkeypatch.setattr(main_module, "fetch_yahoo_extended", _no_yahoo)
+
+
 def _store(items: dict):
     return SimpleNamespace(config=SimpleNamespace(items=items))
 
