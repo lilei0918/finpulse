@@ -2798,6 +2798,13 @@ export default function App() {
                     />
                   )
                 ) : tab === "all" ? (
+                  allView === "custom" && sections.length === 0 ? (
+                    <EmptyState
+                      title="还没有自定义分组"
+                      hint="分组只在「全部」页生效，和收藏互不影响。可以用上方的「管理分组」新建，或在「批量」里把标的移动到分组。"
+                      action={{ label: "管理分组", onClick: () => setGroupOpen(true) }}
+                    />
+                  ) : (
                   <GroupedList
                     sections={sections}
                     pinned={pinned}
@@ -2819,6 +2826,7 @@ export default function App() {
                     dragEnabled={false}
                     motion={motion}
                   />
+                  )
                 ) : (
                   <TradFiList
                     sections={tradfiSections}
