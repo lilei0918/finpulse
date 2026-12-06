@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-02T00:30:00+00:00",
+  "generated_at": "2026-12-06T21:48:57+00:00",
   "primary_order": [
     {
       "name": "AI芯片与半导体",
@@ -875,7 +875,9 @@
       "issuer_id": "300308",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "CPO与光通信"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -1195,7 +1197,9 @@
       "issuer_id": "AMZN",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -1214,7 +1218,9 @@
       "issuer_id": "ORCL",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -1948,7 +1954,9 @@
       "issuer_id": "NEAR",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -1967,7 +1975,9 @@
       "issuer_id": "ICP",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -1986,7 +1996,9 @@
       "issuer_id": "LINK",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2005,7 +2017,9 @@
       "issuer_id": "EIGEN",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2024,7 +2038,9 @@
       "issuer_id": "TAO",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2043,7 +2059,9 @@
       "issuer_id": "FET",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2062,7 +2080,9 @@
       "issuer_id": "VVV",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2081,7 +2101,9 @@
       "issuer_id": "0G",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2184,7 +2206,9 @@
       "issuer_id": "VIRTUAL",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2203,7 +2227,9 @@
       "issuer_id": "AIXBT",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2222,7 +2248,9 @@
       "issuer_id": "ACT",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2241,7 +2269,9 @@
       "issuer_id": "GOAT",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2260,7 +2290,9 @@
       "issuer_id": "ZEREBRO",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2279,7 +2311,9 @@
       "issuer_id": "GRASS",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2298,7 +2332,9 @@
       "issuer_id": "GRT",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2317,7 +2353,9 @@
       "issuer_id": "VANA",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2336,7 +2374,9 @@
       "issuer_id": "COOKIE",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2355,7 +2395,9 @@
       "issuer_id": "KAITO",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2374,7 +2416,9 @@
       "issuer_id": "FIL",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "GPU租赁与算力价格"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2393,7 +2437,9 @@
       "issuer_id": "AR",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "GPU租赁与算力价格"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2431,7 +2477,9 @@
       "issuer_id": "XRP",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2450,7 +2498,9 @@
       "issuer_id": "WLD",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2469,7 +2519,9 @@
       "issuer_id": "BRETT",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2488,7 +2540,9 @@
       "issuer_id": "SPX",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2812,7 +2866,9 @@
       "issuer_id": "TENCENT",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -2852,7 +2908,9 @@
       "issuer_id": "0700",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "AI大模型竞争"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -4486,7 +4544,9 @@
       "issuer_id": "KSTR",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "韩国半导体联动"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,
@@ -4783,7 +4843,9 @@
       "issuer_id": "SOXL",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": 3,
       "is_inverse": false,
       "is_watchlist": null,
@@ -4802,7 +4864,9 @@
       "issuer_id": "SOXS",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": 3,
       "is_inverse": true,
       "is_watchlist": null,
@@ -5185,7 +5249,9 @@
       "issuer_id": "XAG",
       "settlement_currency": "USDT",
       "listing_status": "listed",
-      "theme_tags": [],
+      "theme_tags": [
+        "宏观风险偏好"
+      ],
       "leverage_factor": null,
       "is_inverse": false,
       "is_watchlist": null,

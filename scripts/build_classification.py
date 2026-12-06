@@ -131,6 +131,31 @@ CONCEPTS: dict[str, list[str]] = {
     "宏观风险偏好": "BTC ETH SOL QQQ SPY TQQQ SQQQ UVXY XAU TMF TBT".split(),
 }
 CONCEPT_ORDER = list(CONCEPTS)
+# 二级赛道补充：按 symbol 精确补充，避免用 sub_category 批量映射误伤
+# （例如 NVDA/AMD 已在别的概念里，不能整组塞进去）。
+EXTRA_CONCEPTS: dict[str, list[str]] = {
+    # 加密：公链/支付/Meme/杠杆产品 统一归入宏观风险偏好
+    "XRP": ["宏观风险偏好"], "WLD": ["宏观风险偏好"],
+    "NEAR": ["宏观风险偏好"], "LINK": ["宏观风险偏好"],
+    "ICP": ["宏观风险偏好"], "EIGEN": ["宏观风险偏好"],
+    "SPX": ["宏观风险偏好"], "BRETT": ["宏观风险偏好"],
+    "SOXL": ["宏观风险偏好"], "SOXS": ["宏观风险偏好"],
+    "XAG": ["宏观风险偏好"],
+    # AI 模型 / 智能体 / 数据层
+    "TAO": ["AI大模型竞争"], "FET": ["AI大模型竞争"],
+    "VVV": ["AI大模型竞争"], "0G": ["AI大模型竞争"],
+    "COOKIE": ["AI大模型竞争"], "GRASS": ["AI大模型竞争"],
+    "KAITO": ["AI大模型竞争"], "GRT": ["AI大模型竞争"],
+    "VANA": ["AI大模型竞争"], "VIRTUAL": ["AI大模型竞争"],
+    "ACT": ["AI大模型竞争"], "ZEREBRO": ["AI大模型竞争"],
+    "AIXBT": ["AI大模型竞争"], "GOAT": ["AI大模型竞争"],
+    "AMZN": ["AI大模型竞争"], "ORCL": ["AI大模型竞争"],
+    "TENCENT": ["AI大模型竞争"], "0700": ["AI大模型竞争"],
+    # 去中心化存储 → 算力/DePIN
+    "FIL": ["GPU租赁与算力价格"], "AR": ["GPU租赁与算力价格"],
+    # 光通信 / 韩国 ETF
+    "300308": ["CPO与光通信"], "KSTR": ["韩国半导体联动"],
+}
 EXTRA_LABELS = {
     "600519": "贵州茅台", "300308": "中际旭创", "000001": "平安银行",
     "510300": "沪深300ETF", "0700": "腾讯控股", "9988": "阿里巴巴",
@@ -225,6 +250,12 @@ def main() -> None:
     for concept, symbols in CONCEPTS.items():
         for base in symbols:
             if base in tags_by_base and concept not in tags_by_base[base]:
+                tags_by_base[base].append(concept)
+    for base, concepts in EXTRA_CONCEPTS.items():
+        if base not in tags_by_base:
+            continue
+        for concept in concepts:
+            if concept not in tags_by_base[base]:
                 tags_by_base[base].append(concept)
 
     symbols: dict[str, dict] = {}
