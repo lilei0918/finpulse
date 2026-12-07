@@ -1,0 +1,65 @@
+# Market Data V2 Test Report
+
+Date: 2026-12-08 (Asia/Shanghai).
+
+## 1. Unit / regression suite
+
+```bash
+.venv/bin/python -m pytest -q
+# 540 passed, 3 warnings
+```
+
+V2-specific coverage (`tests/market_data/`):
+
+- UTC seconds/ms/us/ns normalization and invalid-timestamp rejection
+- gap detection without synthetic fills
+- OI delta breaks across missing samples; no zero fill
+- capability matrix for Binance spot/USD-M and OKX spot/swap
+- Binance raw kline/OI/funding/ratio normalization and units
+- idempotent V2 SQLite OI writes and market isolation
+- native OI sync does not append the current snapshot to the sampled series
+- shadow comparison reports field-level mismatches
+- CCXT backward pagination for bars and OI without duplicates
+- Freqtrade adapter is disabled by default and never requests fill-up options
+- Cryptofeed callback normalization retains source/timestamp/closed semantics
+- OI/bars health center gap and stale detection
+
+## 2. Real-market contract tests
+
+`PYTHONPATH=. .venv/bin/python scripts/market_data_v2_contract.py --out docs/market_data/contract_report.json`
+
+Result: PASS for BTCUSDT/ETHUSDT/SOLUSDT.
+
+- 149/149/149 closed 5m bars vs official Binance REST, 0 field mismatches
+- 19/20/20 native OI samples vs official `openInterestHist`, 0 mismatches
+- 288/288/288 closed bars from 2026-12-06 vs Binance Vision ZIP, 0 mismatches
+- Current unclosed candle excluded by design
+
+## 3. Manual V2 API smoke
+
+Temporary server: `FINPULSE_MARKET_DATA_ENGINE=v2 uvicorn app.main:app --port 8877`.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/market-data/v2/capabilities` | `mode=v2`, 5 venue rows |
+| `GET /api/market-data/v2/oi?...&refresh=true` | `ok`, 12 native samples, contract units, latest change |
+| `GET /api/market-data/v2/bars?...` | `ok`, 5 bars |
+| `GET /api/market-data/v2/health-center` | 39 configured instruments, OI health `ok` |
+| `GET /api/klines?...` in v2 | 100 rows returned in existing 12-column contract |
+
+No console/API exceptions were observed during the smoke test.
+
+## 4. Not yet verified
+
+- Cryptofeed 2.4.1 on Windows (no wheel; source build untested).
+- Freqtrade external sidecar invocation (not installed; GPL sidecar not bundled).
+- 7-day continuous shadow run.
+- Windows 11 real-device install.
+- OKX per-instrument native OI/ratios contract.
+- Full 30-day OI scheduling at scale.
+
+## 5. Frontend
+
+No frontend API contract was broken.  V2 endpoints are additive; `/api/klines`
+retains its array shape.  A dedicated V2 health-center UI is not part of this
+checkpoint.

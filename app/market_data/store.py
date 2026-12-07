@@ -1,0 +1,312 @@
+"""SQLite storage for V2-native metrics and provenance.
+
+Kline bars continue to live in :class:`app.kline_db.KlineStore`; this database
+only owns exchange-native derivative/research series that the legacy
+``derivatives.db`` cannot represent without losing units/provenance.  No table
+is written by both engines at once.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Iterable, Optional
+
+from ..paths import cache_dir, env
+from .model import FundingPoint, OpenInterestPoint, RatioPoint
+
+log = logging.getLogger(__name__)
+
+DB_FILE = "market_data_v2.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS oi_points (
+    exchange TEXT NOT NULL,
+    market_type TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    amount REAL,
+    amount_unit TEXT NOT NULL,
+    value REAL,
+    value_currency TEXT,
+    base_quantity REAL,
+    native_sampling INTEGER NOT NULL DEFAULT 1,
+    source TEXT NOT NULL,
+    collected_at INTEGER NOT NULL,
+    raw_json TEXT,
+    PRIMARY KEY (exchange, market_type, symbol, interval, ts)
+);
+CREATE INDEX IF NOT EXISTS idx_v2_oi_lookup
+    ON oi_points(exchange, market_type, symbol, interval, ts);
+
+CREATE TABLE IF NOT EXISTS funding_points (
+    exchange TEXT NOT NULL,
+    market_type TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    rate REAL,
+    mark_price REAL,
+    source TEXT NOT NULL,
+    collected_at INTEGER NOT NULL,
+    raw_json TEXT,
+    PRIMARY KEY (exchange, market_type, symbol, ts)
+);
+
+CREATE TABLE IF NOT EXISTS ratio_points (
+    exchange TEXT NOT NULL,
+    market_type TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    long_value REAL,
+    short_value REAL,
+    ratio REAL,
+    buy_value REAL,
+    sell_value REAL,
+    source TEXT NOT NULL,
+    collected_at INTEGER NOT NULL,
+    raw_json TEXT,
+    PRIMARY KEY (exchange, market_type, symbol, kind, interval, ts)
+);
+
+CREATE TABLE IF NOT EXISTS liquidation_events (
+    exchange TEXT NOT NULL,
+    market_type TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    side TEXT NOT NULL,
+    price REAL,
+    quantity REAL,
+    notional REAL,
+    source TEXT NOT NULL,
+    raw_json TEXT,
+    PRIMARY KEY (exchange, market_type, symbol, event_id)
+);
+CREATE INDEX IF NOT EXISTS idx_v2_liq_lookup
+    ON liquidation_events(exchange, market_type, symbol, ts);
+
+CREATE TABLE IF NOT EXISTS health_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_v2_health_scope ON health_snapshots(scope, ts);
+
+CREATE TABLE IF NOT EXISTS series_meta (
+    exchange TEXT NOT NULL,
+    market_type TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    coverage_start INTEGER,
+    coverage_end INTEGER,
+    last_sync_at INTEGER,
+    last_error TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (exchange, market_type, symbol, interval)
+);
+"""
+
+
+class MarketDataV2Store:
+    def __init__(self, path: Optional[Path] = None) -> None:
+        override = env("MARKET_DATA_V2_DB")
+        self.path = Path(path or override or (cache_dir() / DB_FILE))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn.executescript(SCHEMA)
+        self._conn.commit()
+
+    def _json(self, raw) -> Optional[str]:
+        if raw is None:
+            return None
+        try:
+            return json.dumps(raw, ensure_ascii=False, default=str)
+        except (TypeError, ValueError):
+            return None
+
+    def write_oi(self, exchange: str, market_type: str, symbol: str,
+                 interval: str, points: Iterable[OpenInterestPoint]) -> int:
+        rows = []
+        now = int(time.time() * 1000)
+        for point in points:
+            if point.amount is None and point.value is None:
+                continue
+            rows.append((
+                exchange, market_type, symbol, interval, point.ts, point.amount,
+                point.amount_unit, point.value, point.value_currency,
+                point.base_quantity, int(bool(point.native_sampling)),
+                point.source, now, self._json(point.raw),
+            ))
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """INSERT INTO oi_points
+                   (exchange, market_type, symbol, interval, ts, amount, amount_unit,
+                    value, value_currency, base_quantity, native_sampling, source,
+                    collected_at, raw_json)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(exchange, market_type, symbol, interval, ts) DO UPDATE SET
+                     amount=excluded.amount, amount_unit=excluded.amount_unit,
+                     value=excluded.value, value_currency=excluded.value_currency,
+                     base_quantity=excluded.base_quantity,
+                     native_sampling=excluded.native_sampling,
+                     source=excluded.source, collected_at=excluded.collected_at,
+                     raw_json=excluded.raw_json""", rows,
+            )
+            self._conn.commit()
+        return len(rows)
+
+    def write_funding(self, exchange: str, market_type: str, symbol: str,
+                      points: Iterable[FundingPoint]) -> int:
+        now = int(time.time() * 1000)
+        rows = [(exchange, market_type, symbol, p.ts, p.rate, p.mark_price,
+                 p.source, now, self._json(p.raw)) for p in points]
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """INSERT INTO funding_points
+                   (exchange, market_type, symbol, ts, rate, mark_price, source,
+                    collected_at, raw_json)
+                   VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(exchange, market_type, symbol, ts) DO UPDATE SET
+                     rate=excluded.rate, mark_price=excluded.mark_price,
+                     source=excluded.source, collected_at=excluded.collected_at,
+                     raw_json=excluded.raw_json""", rows)
+            self._conn.commit()
+        return len(rows)
+
+    def write_ratios(self, exchange: str, market_type: str, symbol: str,
+                     kind: str, interval: str, points: Iterable[RatioPoint]) -> int:
+        now = int(time.time() * 1000)
+        rows = [(exchange, market_type, symbol, kind, interval, p.ts, p.long,
+                 p.short, p.ratio, p.buy, p.sell, p.source, now, self._json(p.raw))
+                for p in points]
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """INSERT INTO ratio_points
+                   (exchange, market_type, symbol, kind, interval, ts, long_value,
+                    short_value, ratio, buy_value, sell_value, source, collected_at, raw_json)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(exchange, market_type, symbol, kind, interval, ts) DO UPDATE SET
+                     long_value=excluded.long_value, short_value=excluded.short_value,
+                     ratio=excluded.ratio, buy_value=excluded.buy_value,
+                     sell_value=excluded.sell_value, source=excluded.source,
+                     collected_at=excluded.collected_at, raw_json=excluded.raw_json""", rows)
+            self._conn.commit()
+        return len(rows)
+
+    def oi_series(self, exchange: str, market_type: str, symbol: str,
+                  interval: str, since_ms: int = 0, limit: int = 5000) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT ts, amount, amount_unit, value, value_currency, base_quantity,
+                          native_sampling, source
+                   FROM oi_points
+                   WHERE exchange=? AND market_type=? AND symbol=? AND interval=? AND ts>=?
+                   ORDER BY ts ASC LIMIT ?""",
+                (exchange, market_type, symbol, interval, int(since_ms), int(limit)),
+            ).fetchall()
+        return [{"ts": r[0], "amount": r[1], "amount_unit": r[2], "value": r[3],
+                 "value_currency": r[4], "base_quantity": r[5],
+                 "native_sampling": bool(r[6]), "source": r[7]} for r in rows]
+
+    def latest_oi(self, exchange: str, market_type: str, symbol: str) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                """SELECT interval, ts, amount, amount_unit, value, value_currency,
+                          base_quantity, native_sampling, source
+                   FROM oi_points WHERE exchange=? AND market_type=? AND symbol=?
+                   ORDER BY ts DESC LIMIT 1""",
+                (exchange, market_type, symbol),
+            ).fetchone()
+        if not row:
+            return None
+        return {"interval": row[0], "ts": row[1], "amount": row[2],
+                "amount_unit": row[3], "value": row[4], "value_currency": row[5],
+                "base_quantity": row[6], "native_sampling": bool(row[7]),
+                "source": row[8]}
+
+    def funding_series(self, exchange: str, market_type: str, symbol: str,
+                       limit: int = 200) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT ts, rate, mark_price, source FROM funding_points
+                   WHERE exchange=? AND market_type=? AND symbol=?
+                   ORDER BY ts ASC LIMIT ?""",
+                (exchange, market_type, symbol, int(limit)),
+            ).fetchall()
+        return [{"ts": r[0], "rate": r[1], "mark_price": r[2], "source": r[3]} for r in rows]
+
+    def ratio_series(self, exchange: str, market_type: str, symbol: str,
+                     kind: str, interval: str, limit: int = 500) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT ts, long_value, short_value, ratio, buy_value, sell_value, source
+                   FROM ratio_points
+                   WHERE exchange=? AND market_type=? AND symbol=? AND kind=? AND interval=?
+                   ORDER BY ts ASC LIMIT ?""",
+                (exchange, market_type, symbol, kind, interval, int(limit)),
+            ).fetchall()
+        return [{"ts": r[0], "long": r[1], "short": r[2], "ratio": r[3],
+                 "buy": r[4], "sell": r[5], "source": r[6]} for r in rows]
+
+    def set_series_meta(self, exchange: str, market_type: str, symbol: str,
+                        interval: str, *, coverage_start: Optional[int] = None,
+                        coverage_end: Optional[int] = None, last_error: str = "") -> None:
+        with self._lock:
+            old = self._conn.execute(
+                """SELECT coverage_start FROM series_meta
+                   WHERE exchange=? AND market_type=? AND symbol=? AND interval=?""",
+                (exchange, market_type, symbol, interval)).fetchone()
+            start = coverage_start
+            if old and old[0] is not None and coverage_start is not None:
+                start = min(old[0], coverage_start)
+            self._conn.execute(
+                """INSERT INTO series_meta
+                   (exchange, market_type, symbol, interval, coverage_start,
+                    coverage_end, last_sync_at, last_error)
+                   VALUES (?,?,?,?,?,?,?,?)
+                   ON CONFLICT(exchange, market_type, symbol, interval) DO UPDATE SET
+                     coverage_start=excluded.coverage_start,
+                     coverage_end=excluded.coverage_end,
+                     last_sync_at=excluded.last_sync_at,
+                     last_error=excluded.last_error""",
+                (exchange, market_type, symbol, interval, start, coverage_end,
+                 int(time.time() * 1000), last_error),
+            )
+            self._conn.commit()
+
+    def record_health(self, scope: str, payload: dict) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO health_snapshots(scope, ts, payload) VALUES (?,?,?)",
+                (scope, int(time.time() * 1000), json.dumps(payload, ensure_ascii=False)),
+            )
+            self._conn.commit()
+
+    def stats(self) -> dict:
+        with self._lock:
+            def count(table: str) -> int:
+                return self._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            size = self.path.stat().st_size if self.path.exists() else 0
+            return {"path": str(self.path), "size_mb": round(size / 1024 / 1024, 2),
+                    "oi_rows": count("oi_points"), "funding_rows": count("funding_points"),
+                    "ratio_rows": count("ratio_points"),
+                    "liquidation_rows": count("liquidation_events")}
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()

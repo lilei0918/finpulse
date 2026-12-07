@@ -1,0 +1,39 @@
+{
+  "generated_at": "2026-12-07T23:36:50Z",
+  "runtime": "3.12.13",
+  "network": {
+    "closed_5m_bars_1500_ms": {
+      "runs": 3,
+      "median_ms": 502.6,
+      "min_ms": 309.97,
+      "max_ms": 978.67
+    },
+    "native_oi_500_ms": {
+      "runs": 3,
+      "median_ms": 107.09,
+      "min_ms": 105.83,
+      "max_ms": 107.78
+    },
+    "funding_500_ms": {
+      "runs": 3,
+      "median_ms": 111.19,
+      "min_ms": 104.3,
+      "max_ms": 407.41
+    },
+    "long_short_500_ms": {
+      "runs": 3,
+      "median_ms": 104.37,
+      "min_ms": 103.33,
+      "max_ms": 143.75
+    }
+  },
+  "sqlite": {
+    "oi_rows": 5000,
+    "read_5000_ms": 137.92,
+    "peak_python_kib": 2545.9
+  },
+  "notes": [
+    "Network numbers include internet and exchange latency.",
+    "Do not compare across networks without repeats."
+  ]
+}

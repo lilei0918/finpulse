@@ -1,0 +1,285 @@
+{
+  "v1_kline": {
+    "path": "/home/lilei/.local/share/finpulse/kline.db",
+    "size_mb": 518.76,
+    "series": [
+      {
+        "market": "futures",
+        "interval": "12h",
+        "count": 1770,
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796472000000
+      },
+      {
+        "market": "futures",
+        "interval": "15m",
+        "count": 1101024,
+        "coverage_start": 1778270400000,
+        "coverage_end": 1796686200000
+      },
+      {
+        "market": "futures",
+        "interval": "1M",
+        "count": 383,
+        "coverage_start": 1567296000000,
+        "coverage_end": 1796083200000
+      },
+      {
+        "market": "futures",
+        "interval": "1d",
+        "count": 18215,
+        "coverage_start": 1567900800000,
+        "coverage_end": 1796601600000
+      },
+      {
+        "market": "futures",
+        "interval": "1h",
+        "count": 557659,
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796612400000
+      },
+      {
+        "market": "futures",
+        "interval": "1m",
+        "count": 317034,
+        "coverage_start": 1795282500000,
+        "coverage_end": 1796590560000
+      },
+      {
+        "market": "futures",
+        "interval": "1w",
+        "count": 1634,
+        "coverage_start": 1567382400000,
+        "coverage_end": 1795996800000
+      },
+      {
+        "market": "futures",
+        "interval": "1y",
+        "count": 22,
+        "coverage_start": 1546300800000,
+        "coverage_end": 1767225600000
+      },
+      {
+        "market": "futures",
+        "interval": "2h",
+        "count": 9116,
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796479200000
+      },
+      {
+        "market": "futures",
+        "interval": "30m",
+        "count": 35563,
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796482800000
+      },
+      {
+        "market": "futures",
+        "interval": "3d",
+        "count": 2010,
+        "coverage_start": 1567900800000,
+        "coverage_end": 1796256000000
+      },
+      {
+        "market": "futures",
+        "interval": "3m",
+        "count": 101396,
+        "coverage_start": 1795305600000,
+        "coverage_end": 1796650560000
+      },
+      {
+        "market": "futures",
+        "interval": "4h",
+        "count": 102154,
+        "coverage_start": 1724299200000,
+        "coverage_end": 1796601600000
+      },
+      {
+        "market": "futures",
+        "interval": "5m",
+        "count": 252411,
+        "coverage_start": 1790483400000,
+        "coverage_end": 1796686500000
+      },
+      {
+        "market": "futures",
+        "interval": "6h",
+        "count": 3239,
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796472000000
+      },
+      {
+        "market": "futures",
+        "interval": "8h",
+        "count": 12552,
+        "coverage_start": 1652313600000,
+        "coverage_end": 1796601600000
+      },
+      {
+        "market": "spot",
+        "interval": "15m",
+        "count": 5010,
+        "coverage_start": 1791790200000,
+        "coverage_end": 1796298300000
+      },
+      {
+        "market": "spot",
+        "interval": "3m",
+        "count": 5000,
+        "coverage_start": 1795402080000,
+        "coverage_end": 1796301900000
+      },
+      {
+        "market": "spot",
+        "interval": "5m",
+        "count": 40003,
+        "coverage_start": 1794790500000,
+        "coverage_end": 1796293800000
+      }
+    ],
+    "audited_series": {
+      "futures:BTCUSDT:5m": {
+        "count": 20678,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1790483400000,
+        "coverage_end": 1796686500000
+      },
+      "futures:BTCUSDT:15m": {
+        "count": 20463,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1778270400000,
+        "coverage_end": 1796686200000
+      },
+      "futures:BTCUSDT:1h": {
+        "count": 17665,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796601600000
+      },
+      "futures:BTCUSDT:4h": {
+        "count": 5021,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1724313600000,
+        "coverage_end": 1796601600000
+      },
+      "futures:BTCUSDT:1d": {
+        "count": 2648,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1567900800000,
+        "coverage_end": 1796601600000
+      },
+      "spot:BTCUSDT:15m": {
+        "count": 5010,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1791790200000,
+        "coverage_end": 1796298300000
+      },
+      "futures:ETHUSDT:5m": {
+        "count": 5346,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1794700800000,
+        "coverage_end": 1796304300000
+      },
+      "futures:ETHUSDT:15m": {
+        "count": 20235,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1778475600000,
+        "coverage_end": 1796686200000
+      },
+      "futures:ETHUSDT:1h": {
+        "count": 17649,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796544000000
+      },
+      "futures:ETHUSDT:4h": {
+        "count": 4396,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1733011200000,
+        "coverage_end": 1796299200000
+      },
+      "futures:ETHUSDT:1d": {
+        "count": 2567,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1574812800000,
+        "coverage_end": 1796515200000
+      },
+      "spot:ETHUSDT:5m": {
+        "count": 5001,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1794790500000,
+        "coverage_end": 1796290500000
+      },
+      "futures:SOLUSDT:15m": {
+        "count": 5007,
+        "gaps": 0,
+        "quality": "ok",
+        "coverage_start": 1791791100000,
+        "coverage_end": 1796296500000
+      }
+    }
+  },
+  "v1_derivatives": {
+    "path": "/home/lilei/.local/share/finpulse/derivatives.db",
+    "size_mb": 20.78,
+    "oi_rows": 93310,
+    "funding_rows": 1271,
+    "liquidation_rows": 59250,
+    "coverage_start": 1796164214221
+  },
+  "v2": {
+    "path": "/home/lilei/.local/share/finpulse/market_data_v2.db",
+    "size_mb": 2.71,
+    "oi_rows": 1500,
+    "funding_rows": 1500,
+    "ratio_rows": 6000,
+    "liquidation_rows": 0,
+    "series": [
+      {
+        "exchange": "binance",
+        "market_type": "usdm_perp",
+        "symbol": "BTCUSDT",
+        "interval": "5m",
+        "count": 500,
+        "coverage_start": 1796536800000,
+        "coverage_end": 1796686500000
+      },
+      {
+        "exchange": "binance",
+        "market_type": "usdm_perp",
+        "symbol": "ETHUSDT",
+        "interval": "5m",
+        "count": 500,
+        "coverage_start": 1796536500000,
+        "coverage_end": 1796686200000
+      },
+      {
+        "exchange": "binance",
+        "market_type": "usdm_perp",
+        "symbol": "SOLUSDT",
+        "interval": "5m",
+        "count": 500,
+        "coverage_start": 1796536800000,
+        "coverage_end": 1796686500000
+      }
+    ]
+  },
+  "backup_dir": "/home/lilei/.local/share/finpulse/backups/marketdata-v1-20261208-073719",
+  "notes": [
+    "V1 is still the active engine.",
+    "V2 tables are additive and isolated by source/units.",
+    "No data was deleted or migrated by this report."
+  ]
+}

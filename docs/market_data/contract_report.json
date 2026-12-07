@@ -1,0 +1,88 @@
+{
+  "generated_at": "2026-12-07T23:36:43.162119+00:00",
+  "symbols": [
+    {
+      "symbol": "BTCUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 19,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "compared",
+        "date": "2026-12-06",
+        "compared": 288,
+        "mismatches": 0,
+        "url": "https://data.binance.vision/data/futures/um/daily/klines/BTCUSDT/5m/BTCUSDT-5m-2026-12-06.zip",
+        "archive_rows": 288
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ETHUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "compared",
+        "date": "2026-12-06",
+        "compared": 288,
+        "mismatches": 0,
+        "url": "https://data.binance.vision/data/futures/um/daily/klines/ETHUSDT/5m/ETHUSDT-5m-2026-12-06.zip",
+        "archive_rows": 288
+      },
+      "pass": true
+    },
+    {
+      "symbol": "SOLUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "compared",
+        "date": "2026-12-06",
+        "compared": 288,
+        "mismatches": 0,
+        "url": "https://data.binance.vision/data/futures/um/daily/klines/SOLUSDT/5m/SOLUSDT-5m-2026-12-06.zip",
+        "archive_rows": 288
+      },
+      "pass": true
+    }
+  ],
+  "pass": true,
+  "excluded": [
+    "unclosed current candle",
+    "OI values not interpolated"
+  ]
+}

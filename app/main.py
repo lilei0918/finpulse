@@ -52,6 +52,10 @@ from .binance_ratelimit import (
 from .binance_gateway import BinanceRequestGateway
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
+from .market_data.engine import MarketDataEngine, engine_mode
+from .market_data.model import Bar
+from .market_data.health import health_center_payload
+from .market_data.instruments import instrument_for_source, instruments_for_items
 from .live_news import EqnNews, OneMsNews
 from .market_sessions import all_sessions, session_for
 from .news import NewsCollector, NewsStore
@@ -573,6 +577,16 @@ async def lifespan(app: FastAPI):
         await app.state.derivatives.start()
         log.info("衍生品采集已启动：%d 个永续标的", len(perp_symbols))
 
+    # Market Data V2 is opt-in.  V1 remains default until shadow/contract
+    # reports and migration are complete; importing/setting it up is lazy.
+    app.state.market_data_v2 = None
+    if engine_mode() != "v1":
+        try:
+            app.state.market_data_v2 = MarketDataEngine()
+            log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
+        except Exception as exc:  # noqa: BLE001 - V1 remains usable
+            log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
+
     app.state.binance = build_client(cfg)
     log.info("币安 API 客户端已启动: mode=%s ready=%s", app.state.binance.mode_label, app.state.binance.ready)
 
@@ -664,6 +678,8 @@ async def lifespan(app: FastAPI):
             # 退出后再关闭连接，也不阻塞事件循环。
             await asyncio.to_thread(app.state.news_store.close)
         app.state.news_ready = False
+        if getattr(app.state, "market_data_v2", None) is not None:
+            await app.state.market_data_v2.close()
         await app.state.contract_klines.close()
         if getattr(app.state, "kline_db", None) is not None:
             await asyncio.to_thread(app.state.kline_db.close)
@@ -963,6 +979,32 @@ async def _schedule_local_sync(symbol: str, interval: str, rows: list,
     pending[key] = task
 
 
+def _v2_engine():
+    return getattr(app.state, "market_data_v2", None)
+
+
+def _v2_instrument(symbol: str, *, spot: bool = False):
+    store = getattr(app.state, "store", None)
+    if store is None:
+        return None
+    preferred = "binance_spot" if spot else "binance_futures"
+    items = list(store.config.items.values())
+    item = next((it for it in items if it.symbol == symbol and it.source == preferred), None)
+    if item is None:
+        item = next((it for it in items if it.symbol == symbol and it.source in
+                     ("binance_futures", "binance_spot", "okx")), None)
+    if item is None:
+        return None
+    return instrument_for_source(item.symbol, item.source)
+
+
+def _bar_to_kline(bar, interval: str) -> list:
+    step = INTERVAL_MS.get(interval, 60_000)
+    return [bar.ts, bar.open, bar.high, bar.low, bar.close, bar.volume,
+            bar.ts + step - 1, bar.quote_volume, bar.trades,
+            bar.taker_buy_base, bar.taker_buy_quote, None]
+
+
 @app.get("/api/stock-profile")
 async def api_stock_profile(symbol: str, market: str):
     """A股/港股公司资料（东方财富 F10），供详情窗使用。"""
@@ -1210,6 +1252,22 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         return JSONResponse({"error": "invalid interval"}, status_code=400)
     limit = max(10, min(int(limit), 20000))
     item = next((it for it in store.config.items.values() if it.symbol == symbol), None)
+
+    # Market Data V2 cut-over path.  Only Binance/OKX crypto identities are
+    # served here; TradFi perps and non-crypto symbols keep the V1 path.
+    now = time.time()
+    v2 = _v2_engine()
+    if v2 is not None and engine_mode() == "v2" and limit <= 20000:
+        try:
+            v2_instrument = _v2_instrument(symbol, spot=spot)
+            if v2_instrument is not None:
+                v2_bars = await v2.fetch_bars(v2_instrument, interval, limit=limit)
+                if v2_bars:
+                    rows = [_bar_to_kline(bar, interval) for bar in v2_bars]
+                    cache.put((symbol, interval, limit, spot), (now, rows, "binance-v2"))
+                    return _kline_response(rows, "binance-v2", "ccxt")
+        except Exception as exc:  # noqa: BLE001 - preserve V1 availability
+            log.warning("Market Data V2 K 线失败，回退 V1 %s %s: %s", symbol, interval, exc)
 
     now = time.time()
     cache = app.state.kline_cache
@@ -2897,6 +2955,175 @@ def _health_payload() -> dict:
         "kline_cache": cache.stats() if cache is not None else {"entries": 0, "bars": 0, "hits": 0, "misses": 0, "hit_rate": 0},
         "websocket_clients": len(manager.active),
     }
+
+
+@app.get("/api/market-data/v2/capabilities")
+async def api_market_data_v2_capabilities():
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    return JSONResponse(v2.capabilities())
+
+
+@app.get("/api/market-data/v2/health")
+async def api_market_data_v2_health():
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    return JSONResponse(await v2.health())
+
+
+@app.get("/api/market-data/v2/health-center")
+async def api_market_data_v2_health_center():
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    store = getattr(app.state, "store", None)
+    items = list(store.config.items.values()) if store is not None else []
+    instruments = instruments_for_items(items)
+    payload = health_center_payload(v2, instruments)
+    payload["mode"] = v2.mode
+    payload["rest"] = v2.adapter.stats()
+    payload["store"] = v2.store.stats()
+    return JSONResponse(payload)
+
+
+@app.get("/api/market-data/v2/oi")
+async def api_market_data_v2_oi(symbol: str, interval: str = "5m",
+                                hours: int = 24, days: int = 0,
+                                refresh: bool = False):
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    instrument = _v2_instrument(symbol)
+    if instrument is None:
+        return JSONResponse({"error": "no crypto V2 instrument for symbol"}, status_code=404)
+    if interval not in ("5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d"):
+        return JSONResponse({"quality": "unsupported", "reason": "OI interval is not native"},
+                            status_code=422)
+    sync_error = ""
+    if days:
+        hours = max(hours, min(int(days), 30) * 24)
+    if refresh:
+        try:
+            points = min(10_000, max(500, (max(1, min(int(days), 30)) * 86_400_000)
+                                     // max(1, INTERVAL_MS.get(interval, 300_000))))
+            await v2.sync_oi(instrument, interval, limit=points)
+        except Exception as exc:  # noqa: BLE001 - expose failure without hiding stored history
+            sync_error = f"{type(exc).__name__}: {exc}"
+    payload = v2.oi(instrument, interval, hours)
+    payload["identity"] = instrument.to_dict()
+    payload["sync_error"] = sync_error
+    return JSONResponse(payload)
+
+
+@app.get("/api/market-data/v2/bars")
+async def api_market_data_v2_bars(symbol: str, interval: str = "5m", limit: int = 500,
+                                  spot: bool = False):
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    instrument = _v2_instrument(symbol, spot=spot)
+    if instrument is None:
+        return JSONResponse({"error": "no crypto V2 instrument for symbol"}, status_code=404)
+    try:
+        bars = await v2.fetch_bars(instrument, interval, limit=max(1, min(int(limit), 1500)))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": f"{type(exc).__name__}: {exc}"},
+                            status_code=502)
+    return JSONResponse({
+        "cash": None,
+        "identity": instrument.to_dict(),
+        "interval": interval,
+        "quality": "ok" if bars else "insufficient",
+        "source": "ccxt",
+        "points": [bar.to_dict() for bar in bars],
+    })
+
+
+@app.get("/api/market-data/v2/funding")
+async def api_market_data_v2_funding(symbol: str, refresh: bool = False,
+                                     limit: int = 200):
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    instrument = _v2_instrument(symbol)
+    if instrument is None:
+        return JSONResponse({"error": "no crypto V2 instrument for symbol"}, status_code=404)
+    error = ""
+    if refresh:
+        try:
+            points = await v2.adapter.fetch_funding_history(instrument, limit=limit)
+            v2.store.write_funding(instrument.exchange, instrument.market_type,
+                                   instrument.native_symbol, points)
+        except Exception as exc:  # noqa: BLE001
+            error = f"{type(exc).__name__}: {exc}"
+    rows = v2.store.funding_series(instrument.exchange, instrument.market_type,
+                                   instrument.native_symbol, max(1, min(int(limit), 1000)))
+    return JSONResponse({"quality": "ok" if rows else "insufficient",
+                         "source": "exchange-native funding history",
+                         "error": error, "points": rows})
+
+
+@app.get("/api/market-data/v2/ratios")
+async def api_market_data_v2_ratios(symbol: str, interval: str = "5m",
+                                    limit: int = 500, refresh: bool = False):
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    instrument = _v2_instrument(symbol)
+    if instrument is None:
+        return JSONResponse({"error": "no crypto V2 instrument for symbol"}, status_code=404)
+    kinds = ("global_account", "top_account", "top_position", "taker")
+    error = ""
+    if refresh:
+        for kind in kinds:
+            try:
+                points = await v2.adapter.fetch_ratio_history(
+                    instrument, kind, interval=interval, limit=limit)
+                v2.store.write_ratios(instrument.exchange, instrument.market_type,
+                                      instrument.native_symbol, kind, interval, points)
+            except Exception as exc:  # noqa: BLE001 - one kind may be unsupported
+                error = f"{kind}: {type(exc).__name__}: {exc}"
+    payload = {}
+    for kind in kinds:
+        payload[kind] = v2.store.ratio_series(
+            instrument.exchange, instrument.market_type, instrument.native_symbol,
+            kind, interval, max(1, min(int(limit), 500)))
+    return JSONResponse({"quality": "ok" if any(payload.values()) else "insufficient",
+                         "source": "exchange-native ratio history", "error": error,
+                         "interval": interval, "points": payload})
+
+
+@app.get("/api/market-data/v2/shadow")
+async def api_market_data_v2_shadow(symbol: str, interval: str = "5m", limit: int = 500):
+    """Compare V1 local bars and V2 REST on common timestamps; read-only."""
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    instrument = _v2_instrument(symbol)
+    if instrument is None:
+        return JSONResponse({"error": "no crypto V2 instrument for symbol"}, status_code=404)
+    local = await _local_bars(symbol, interval, limit,
+                              market="spot" if instrument.market_type == "spot" else "futures")
+    if not local:
+        return JSONResponse({"quality": "insufficient", "reason": "V1 local history empty"},
+                            status_code=409)
+    v1_bars = [Bar(ts=int(r[0]), open=float(r[1]) if r[1] is not None else None,
+                   high=float(r[2]) if r[2] is not None else None,
+                   low=float(r[3]) if r[3] is not None else None,
+                   close=float(r[4]) if r[4] is not None else None,
+                   volume=float(r[5]) if r[5] is not None else None)
+               for r in local]
+    return JSONResponse(await v2.compare_and_record(instrument, interval, v1_bars, limit))
 
 
 @app.get("/api/health")

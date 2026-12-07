@@ -1,0 +1,149 @@
+# FinPulse Market Data Engine V2 — Architecture
+
+Status: **V2 is implemented as an opt-in engine; V1 remains the default.**
+Last updated: 2026-12-08 (Asia/Shanghai)
+
+## 1. Ownership
+
+| Layer | Owner | Responsibility |
+|---|---|---|
+| REST public data | **CCXT** | exchange symbols, OHLCV, native OI current/history, funding, long/short and taker ratios, mark/index prices, order book, trades |
+| Realtime | **Cryptofeed** (optional) | trades, candles, funding, order book, liquidation callbacks; Binance/OKX WS routing |
+| Bulk history | **Freqtrade** (external sidecar) | download-data, timerange expansion, Feather/JSON history management |
+| Official archive | **Binance Vision** | independent historical OHLCV reference and validation source |
+| Correctness, storage, indicators, research, UI | **FinPulse** | identity, units, provenance, quality center, SQLite access, indicators, FastAPI/React/Electron |
+
+No engine may silently substitute another exchange or another market type. Spot and
+USD-M futures use separate identities and separate storage keys.
+
+## 2. Runtime modes
+
+`FINPULSE_MARKET_DATA_ENGINE`:
+
+- `v1` (default): existing sources, `/api/klines`, `DerivativeCollector`; V2 module is dormant.
+- `v2`: `/api/klines` uses CCXT for crypto identities; `/api/market-data/v2/*` is active.
+- `shadow`: reserved for non-authoritative side-by-side comparisons; it must not alter V1 responses.
+
+Example:
+
+```bash
+FINPULSE_MARKET_DATA_ENGINE=v2 \
+  .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765
+```
+
+V2 initialization is additive: failure logs a warning and leaves V1 available. The
+V2 SQLite database is created lazily by `MarketDataV2Store`; it is not a replacement
+for `kline.db` until the cut-over criteria are met.
+
+## 3. Components
+
+```
+app/market_data/
+  model.py             canonical Instrument/Bar/OI/Funding/Ratio types + UTC units
+  capabilities.py      static capability matrix (exchange/market/data type)
+  normalize.py         Binance REST rows -> canonical types
+  instruments.py       config symbol -> explicit exchange identity
+  ccxt_adapter.py      async CCXT REST adapter, one request semaphore and shared limiter
+  cryptofeed_feed.py   optional isolated realtime FeedHandler thread
+  freqtrade_adapter.py optional external Freqtrade history sidecar
+  store.py             V2 SQLite metrics/provenance (OI/funding/ratios/health)
+  health.py            gap/completeness/staleness detectors
+  engine.py            orchestration, shadow diff, API-facing methods
+```
+
+### CCXT
+
+- One exchange object per CCXT id inside the adapter.
+- `enableRateLimit=True`; all V2 REST calls pass through one semaphore.
+- Native Binance raw endpoints are invoked through CCXT (`fapiDataGetOpenInterestHist`,
+  `fapiPublicGetKlines`, ratio endpoints) so rate limiting and signing conventions stay
+  in one place.
+- Raw rows are retained in memory objects (`Bar.raw`, `OpenInterestPoint.raw`); the
+  database currently stores normalized values plus raw JSON where applicable.
+
+### Cryptofeed
+
+- Runs in a separate thread with its own event loop.
+- Emits normalised payloads back to the FastAPI loop through `call_soon_threadsafe`.
+- Cryptofeed `open_interest` is REST polling, **not** an exchange-native OI WS stream.
+  It must be budgeted together with CCXT REST; it must not be counted as WS-native OI.
+- Disabled unless explicitly enabled in a future cut-over; it is not started alongside
+  the V1 Binance feed in this version.
+
+### Freqtrade
+
+- GPL-3.0: invoked only as an external executable (`FINPULSE_FREQTRADE_BIN`), never
+  imported into the FinPulse process and never bundled into the Electron/PyInstaller
+  artifact.
+- Pinned version: `2026.11`; adapter verifies `freqtrade --version`.
+- Output is treated as read-only history. `fill_up_missing`, `ohlcv_fill_up_missing_data`
+  and similar helpers are not called in the raw ingestion path.
+- Without the sidecar, history falls back to CCXT/Binance Vision.
+
+### Binance Vision
+
+- Official daily/monthly archive is the independent reference.
+- Used by the contract audit; not mixed into exchange-native OI or WS data.
+
+## 4. Data model and provenance
+
+`Instrument` always carries exchange, market type, native symbol, canonical symbol,
+base, quote and settle. `Bar` and derivative points carry source, UTC millisecond
+timestamp, closed flag and (where relevant) raw payload.
+
+Timestamps are normalised by magnitude:
+
+- seconds (`< 1e11`) -> ms
+- milliseconds (`1e11..1e14`) -> unchanged
+- microseconds -> /1000
+- nanoseconds -> /1e6
+
+Invalid/missing/zero timestamps raise in normalisation rather than becoming `0`.
+
+## 5. OI rules
+
+- Binance USD-M native OI history is sampled at `5m/15m/30m/1h/2h/4h/6h/12h/1d`,
+  retained by the exchange for roughly 30 days.
+- `amount` is contracts; `value` is quote notional; `base_quantity` is only
+  populated when contract-size metadata is explicitly known.
+- OI is never summed as volume, never interpolated, and never backfilled from the
+  current snapshot.
+- `oi_change` is emitted only for adjacent true samples; a missing sample breaks the
+  delta series.
+- Non-native OI periods return `unsupported`/`insufficient`; they do not get synthetic
+  bars.
+
+## 6. Stores
+
+- `kline.db` (`KlineStore`): V1 active bars, archive shards and repair tasks.
+- `derivatives.db` (`DerivativeStore`): V1 OI/funding/liquidation series.
+- `market_data_v2.db` (`MarketDataV2Store`): additive V2 OI/funding/ratio/liquidation
+  tables with exchange/market/unit/provenance; never dual-written by V1.
+- Only one authoritative writer per series exists at a time. Migration must explicitly
+  move/copy data and switch readers; it is not a background dual-write.
+
+## 7. API
+
+New, primary-only endpoints (all require V2 enabled except capabilities documentation):
+
+```text
+GET /api/market-data/v2/capabilities
+GET /api/market-data/v2/health
+GET /api/market-data/v2/health-center
+GET /api/market-data/v2/bars?symbol=BTCUSDT&interval=5m&limit=500[&spot=true]
+GET /api/market-data/v2/oi?symbol=BTCUSDT&interval=5m&hours=24[&days=30][&refresh=true]
+GET /api/market-data/v2/funding?symbol=BTCUSDT[&refresh=true]
+GET /api/market-data/v2/ratios?symbol=BTCUSDT&interval=5m[&refresh=true]
+GET /api/market-data/v2/shadow?symbol=BTCUSDT&interval=5m
+```
+
+`/api/klines` keeps its original array contract. In `v2` mode it forwards crypto
+identities to CCXT and converts bars back to the existing 12-column array shape; on
+failure it explicitly falls back to V1 rather than returning an untagged mix.
+
+## 8. Non-goals and safety
+
+- No trading, private endpoints or keys are used.
+- No spot data is used to silently repair a perpetual series.
+- V2 does not delete or rewrite V1 data.
+- V1 remains available for rollback for the duration of the migration.
