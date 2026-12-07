@@ -14,6 +14,8 @@ import { fetchIndexFutures, type IndexFuture } from "../api";
 const POLL_MS = 15_000;
 const ORDER = ["YM", "NQ", "ES"] as const;
 
+const points = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 function fmtPct(value: number): string {
   const sign = value > 0 ? "+" : "";
   return `${sign}${value.toFixed(2)}%`;
@@ -57,17 +59,21 @@ export function IndexFuturesStrip() {
   if (ordered.some((item) => item === undefined)) return null;
 
   return (
-    <div className="idx-futures" aria-label="股指期货">
-      {ordered.map((item) => {
-        const future = item as IndexFuture;
-        const tone = future.change_pct >= 0 ? "up" : "down";
-        return (
-          <span className="idx-chip" key={future.id} title={tipOf(future)}>
-            <b>{future.label}</b>
-            <span className={tone}>{fmtPct(future.change_pct)}</span>
-          </span>
-        );
-      })}
-    </div>
+    <section className="idx-futures" aria-label="美股股指期货">
+      <header><strong>美股股指期货</strong><span>点位 · 较昨结算</span></header>
+      <div className="idx-quotes">
+        {ordered.map((item) => {
+          const future = item as IndexFuture;
+          const tone = future.change_pct >= 0 ? "up" : "down";
+          return (
+            <span className="idx-chip" key={future.id} title={tipOf(future)}>
+              <b>{future.label.replace(/期货$/, "")}<small>{future.id}</small></b>
+              <strong>{points.format(future.price)}</strong>
+              <span className={tone}>{fmtPct(future.change_pct)}</span>
+            </span>
+          );
+        })}
+      </div>
+    </section>
   );
 }

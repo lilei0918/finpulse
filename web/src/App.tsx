@@ -363,7 +363,7 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
     ? `最近一次扩展时段行情（${extDate ? `${extDate} ` : ""}${extendedLabel(extQuote.session)}），非实时`
     : [
       extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
-      contractPct != null ? "相对正股涨跌幅" : "",
+      contractPct != null ? "合约相对标的价格的溢折价" : "",
     ].filter(Boolean).join("；");
   const tier = tierFor(pct, item.market);
   const volume = tick?.extra?.turnover;
@@ -443,7 +443,10 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
                 </>
               )}
               {contractPct != null && (
-                <span className={contractPct >= 0 ? "up" : "down"}>{fmtPct(contractPct)}</span>
+                <>
+                  <i className="ext-tag">{contractPct > 0 ? "溢价" : contractPct < 0 ? "折价" : "平价"}</i>
+                  <span className={contractPct >= 0 ? "up" : "down"}>{fmtPct(contractPct)}</span>
+                </>
               )}
             </span>
           )}
@@ -756,7 +759,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
     ? `最近一次扩展时段行情（${extDate ? `${extDate} ` : ""}${extendedLabel(extQuote.session)}），非实时`
     : [
       extQuote ? "盘前/盘后 = 正股扩展时段相对常规收盘" : "",
-      contractPct != null ? "相对正股涨跌幅" : "",
+      contractPct != null ? "合约相对标的价格的溢折价" : "",
     ].filter(Boolean).join("；");
   const tier = tierFor(pct, item.market);
   const info = infoFor(item.symbol);
@@ -880,7 +883,10 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
               {extStale && extDate ? <span className="ext-date">· {extDate}</span> : null}
             </>)}
             {contractPct != null && (
-              <span className={contractPct >= 0 ? "up" : "down"}>{fmtPct(contractPct)}</span>
+              <>
+                <i className="ext-tag">{contractPct > 0 ? "溢价" : contractPct < 0 ? "折价" : "平价"}</i>
+                <span className={contractPct >= 0 ? "up" : "down"}>{fmtPct(contractPct)}</span>
+              </>
             )}
           </span>
         )}
@@ -992,7 +998,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) => {
       const item = flatItems[index];
-      return item?.kind === "row" ? 34 : item?.kind === "sub" ? 21 : 24;
+      return item?.kind === "row" ? (usExtra ? 48 : 34) : item?.kind === "sub" ? 21 : 24;
     },
     overscan: 12,
     getItemKey: (index) => {
@@ -1063,7 +1069,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
   return (
     <div className={`watch-groups watch-list quote-list ${selectMode ? "selecting" : ""}`} onMouseLeave={() => { setFrozen(null); setSortFrozen(false); }}>
       <div className="wl-cols">
-        <span className="quote-caption">币对</span>
+        <span className="quote-caption">标的</span>
         {([["price", "最新价"], ["5m", "5m"], ["24h", "24h"]] as const).map(([field, label]) => (
           <button key={field} className={sort?.field === field ? "sorted" : ""} data-tip={field === "5m" ? "最近五分钟涨跌幅，积累足够行情后显示" : label}
             onClick={() => { setFrozen(null); setSort(sort?.field !== field ? { field, direction: -1 } : sort.direction === -1 ? { field, direction: 1 } : null); }}>
@@ -2774,7 +2780,7 @@ export default function App() {
               </div>
             )}
             {tab === "watch" && deleteResult && <div className="bulk-result" role="status">{deleteResult}<button className="mini" onClick={() => setDeleteResult("")}>关闭</button></div>}
-            <div className="watch-scroll" ref={watchScrollRef}>
+            <div className={tab === "watch" ? "watch-scroll favorites" : "watch-scroll"} ref={watchScrollRef}>
               {tab === "watch" && <IndexFuturesStrip />}
               {(tab === "watch" || tab === "all") && filtered.length === 0 ? (
                 query.trim() ? (

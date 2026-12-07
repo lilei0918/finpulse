@@ -1885,7 +1885,33 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .sn-locate { border: 0; background: transparent; color: var(--dim); cursor: pointer; padding: 0; display: grid; place-items: center; }
 .sn-locate:hover { color: var(--blue); }
 
-/* 收藏页顶部：道指/纳指/标普500 期货涨跌幅（新浪 hf_） */
-.idx-futures { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px 2px; }
-.idx-chip { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 6px; border-radius: var(--radius-xs); background: var(--panel-3); font-size: var(--text-2xs); }
-.idx-chip b { color: var(--muted); font-weight: 500; }
+/* 收藏页：指数概览与标的报价使用同一侧栏宽度。 */
+.idx-futures { margin: 4px 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--panel-2); }
+.idx-futures header, .idx-chip b { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; }
+.idx-futures header { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--text-2xs); }
+.idx-futures header strong { color: var(--text); font-size: var(--text-xs); }
+.idx-quotes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.idx-chip { display: grid; gap: 2px; padding: 6px 8px; text-align: right; font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; }
+.idx-chip + .idx-chip { border-left: 1px solid var(--line); }
+.idx-chip b { color: var(--muted); font: var(--text-xs) var(--ui); }
+.idx-chip small { font: var(--text-2xs) var(--mono); color: var(--dim); }
+.idx-chip strong { color: var(--text); font-size: var(--text-md); }
+
+.favorites .quote-list { --col-24h: 68px; }
+.favorites .wl-row { height: 48px; grid-template-rows: 29px 16px; row-gap: 0; border-bottom: 1px solid var(--line); }
+.favorites .wl-row > * { grid-row: 1; }
+.favorites .wl-row:has(.ext-chip) .quote-symbol { grid-row: 1 / 3; }
+.favorites .wl-row:not(:has(.ext-chip)) { grid-template-rows: 1fr; }
+.favorites .wl-row .wl-pct-24h { display: contents; }
+.favorites .wl-pct-value { grid-column: -2; grid-row: 1; text-align: right; font: 600 var(--text-xs) var(--mono); }
+.favorites .wl-pct-24h .ext-chip { grid-column: -4 / -1; grid-row: 2; justify-self: end; }
+.favorites .ext-price { color: var(--text); }
+.favorites .card:not(.compact) .quote { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.favorites .card:not(.compact) .quote-right { display: contents; }
+.favorites .card .ext-chip { grid-column: 1 / -1; justify-self: end; }
+@container watch-panel (max-width: 370px) {
+  .favorites .quote-list.selecting :is(.wl-row, .wl-cols) { grid-template-columns: 12px 14px 14px minmax(30px, 1fr) var(--col-price) var(--col-24h); }
+  .favorites .selecting :is(.wl-logo, .wl-pct-5m, .wl-cols button:nth-child(3)) { display: none; }
+  .favorites .selecting .quote-caption { grid-column: span 4; }
+  .favorites .wl-pct-24h .ext-chip { grid-column: -3 / -1; }
+}
