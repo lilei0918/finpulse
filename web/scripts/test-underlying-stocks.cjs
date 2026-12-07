@@ -281,6 +281,6 @@ test("收藏页顶部股指期货条：仅收藏页、自轮询、不订阅整�
   assert.match(app, /tab === "watch" && <IndexFuturesStrip \/>/);
 
   assert.match(api, /\/api\/index-futures/);
-  assert.match(css, /\.idx-quotes \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
-  assert.match(strip, /points.format\(future.price\)/);
+  assert.match(css, /\.idx-futures \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.doesNotMatch(strip, /\b(?:item|future)\.(?:price|prev_close)\b/);
 });

@@ -1886,25 +1886,24 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .sn-locate:hover { color: var(--blue); }
 
 /* 收藏页：指数概览与标的报价使用同一侧栏宽度。 */
-.idx-futures { margin: 4px 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--panel-2); }
-.idx-futures header, .idx-chip b { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; }
-.idx-futures header { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--text-2xs); }
-.idx-futures header strong { color: var(--text); font-size: var(--text-xs); }
-.idx-quotes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.idx-chip { display: grid; gap: 2px; padding: 6px 8px; text-align: right; font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; }
+.idx-futures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 0; border-bottom: 1px solid var(--line); }
+.idx-chip { display: flex; align-items: baseline; justify-content: space-between; gap: 2px; padding: 0 4px; white-space: nowrap; font: var(--text-2xs) var(--mono); font-variant-numeric: tabular-nums; }
 .idx-chip + .idx-chip { border-left: 1px solid var(--line); }
-.idx-chip b { color: var(--muted); font: var(--text-xs) var(--ui); }
-.idx-chip small { font: var(--text-2xs) var(--mono); color: var(--dim); }
-.idx-chip strong { color: var(--text); font-size: var(--text-md); }
+.idx-chip b { color: var(--muted); font: var(--text-2xs) var(--ui); }
 
-.favorites .quote-list { --col-24h: 68px; }
-.favorites .wl-row { height: 48px; grid-template-rows: 29px 16px; row-gap: 0; border-bottom: 1px solid var(--line); }
+.favorites .quote-list { --col-24h: 84px; }
+.favorites .wl-row { grid-template-rows: 18px 15px; row-gap: 0; border-bottom: 1px solid var(--line); }
 .favorites .wl-row > * { grid-row: 1; }
 .favorites .wl-row:has(.ext-chip) .quote-symbol { grid-row: 1 / 3; }
 .favorites .wl-row:not(:has(.ext-chip)) { grid-template-rows: 1fr; }
 .favorites .wl-row .wl-pct-24h { display: contents; }
 .favorites .wl-pct-value { grid-column: -2; grid-row: 1; text-align: right; font: 600 var(--text-xs) var(--mono); }
-.favorites .wl-pct-24h .ext-chip { grid-column: -4 / -1; grid-row: 2; justify-self: end; }
+.favorites .wl-pct-24h .ext-chip { grid-column: -4 / -1; grid-row: 2; display: grid; grid-template-columns: var(--col-price) 1fr auto auto; justify-self: stretch; padding: 0; background: transparent; }
+.ext-last { display: inline-flex; align-items: baseline; gap: 3px; min-width: 0; }
+.favorites .wl-row .ext-last { grid-area: 1 / 1; justify-content: flex-end; }
+.favorites .wl-row .ext-tag { grid-area: 1 / 3; margin: 0; }
+.favorites .wl-row .ext-chip > :is(.up, .down) { grid-area: 1 / 4; }
+.quote-sub .quote-warning { flex: none; }
 .favorites .ext-price { color: var(--text); }
 .favorites .card:not(.compact) .quote { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .favorites .card:not(.compact) .quote-right { display: contents; }

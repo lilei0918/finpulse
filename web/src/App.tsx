@@ -746,6 +746,8 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
     || dataStatus === "source_offline"
     || dataStatus === "no_data"
     || (!dataStatus && (!!tick.stale || !sourceConnected));
+  const warning = !connected || dataStatus === "source_offline" ? "离线"
+    : dataStatus === "delayed" ? `延迟 ${tick?.stale_secs ?? Math.round((tick?.age_ms ?? 0) / 1000)} 秒` : "";
   const pct = tick?.change_pct;
   // 与卡片一致：正股显示扩展时段（标签 + 价格 + 涨跌幅），合约只显示相对正股涨跌幅。
   const isUsStock = item.source === "global_stock" && item.market === "us";
@@ -852,6 +854,7 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         <span className="wl-sym" title={item.label}>{displaySymbol(item)}</span>
         {/* 第二行只放备注/迷你走势：唯一弹性列，长文本在这里吸收。 */}
         <span className="quote-sub">
+          {warning && <small className="quote-warning" title={warning}>{warning}</small>}
           {pinned ? (
             <span className="quote-spark-line"><PinnedSparkline symbolKey={k} /></span>
           ) : editing ? <input className="wl-brief-input" autoFocus value={draft} aria-label="编辑备注"
@@ -865,9 +868,6 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         </span>
       </div>
       <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}
-        {(!connected || dataStatus === "source_offline" || dataStatus === "delayed") && <small className="quote-warning">
-          {!connected || dataStatus === "source_offline" ? "离线" : `延迟 ${tick?.stale_secs ?? Math.round((tick?.age_ms ?? 0) / 1000)} 秒`}
-        </small>}
       </span>
       <span className={`wl-pct wl-pct-5m ${fiveMinute == null ? "" : fiveMinute >= 0 ? "up" : "down"}`}>{fmtPct(fiveMinute)}</span>
       <div
@@ -878,9 +878,11 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
           <span className={extStale ? "ext-chip ext-stale" : "ext-chip"} title={extTitle}>
             {extQuote && (<>
               <i className="ext-tag">{extendedLabel(extQuote.session)}</i>
-              <span className="ext-price">{fmtPrice(extQuote.price)}</span>
+              <span className="ext-last">
+                {extStale && <span className="ext-date">{extDate || "历史"}</span>}
+                <span className="ext-price">{fmtPrice(extQuote.price)}</span>
+              </span>
               <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
-              {extStale && extDate ? <span className="ext-date">· {extDate}</span> : null}
             </>)}
             {contractPct != null && (
               <>
@@ -998,7 +1000,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) => {
       const item = flatItems[index];
-      return item?.kind === "row" ? (usExtra ? 48 : 34) : item?.kind === "sub" ? 21 : 24;
+      return item?.kind === "row" ? 34 : item?.kind === "sub" ? 21 : 24;
     },
     overscan: 12,
     getItemKey: (index) => {

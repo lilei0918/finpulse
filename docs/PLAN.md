@@ -1,5 +1,9 @@
 # FinPulse 性能提升方案
 
+## 2026-12-07 收藏页紧凑布局修订
+
+期指使用单行三列的涨跌幅条。参考 TradingView 自选列表的 Extended Hours 行情字段，收藏侧栏用同一行内的次级文字展示扩展报价。价格与价格对齐，百分比与百分比对齐。参考 [TradingView 自选列表说明](https://www.tradingview.com/support/solutions/43000745825-mastering-the-tradingview-watchlists/)。
+
 ## 2026-12-07 收藏行情布局
 
 收藏页按三列等宽展示美股期指点位与较昨结算涨跌。标的主报价共用固定数字列，扩展时段及合约溢折价占用数字区第二行。
