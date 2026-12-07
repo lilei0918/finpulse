@@ -108,7 +108,7 @@ def health_center_payload(engine, instruments: Iterable[Any]) -> dict:
         if inst.is_perp and cap["oi_native_history"]:
             interval = cap["oi_intervals"][0] if cap["oi_intervals"] else "5m"
             rows = engine.store.oi_series(inst.exchange, inst.market_type,
-                                           inst.native_symbol, interval, 0, 5000)
+                                           inst.native_symbol, interval, 0, 20000)
             oi = oi_health(rows, interval)
         items.append({**cap, "identity": inst.identity,
                       "symbol": inst.native_symbol, "oi_health": oi,

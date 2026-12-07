@@ -139,10 +139,45 @@ class MarketDataEngine:
                     instrument.native_symbol, interval, last_error=self.last_error)
                 raise
 
+    async def sync_funding(self, instrument, limit: int = 500) -> dict:
+        if not instrument.is_perp:
+            return {"quality": "unsupported", "reason": "spot has no funding"}
+        points = await self.adapter.fetch_funding_history(instrument, limit=limit)
+        count = self.store.write_funding(instrument.exchange, instrument.market_type,
+                                         instrument.native_symbol, points)
+        if points:
+            self.store.set_series_meta(
+                instrument.exchange, instrument.market_type, instrument.native_symbol,
+                "funding", coverage_start=min(p.ts for p in points),
+                coverage_end=max(p.ts for p in points))
+        return {"quality": "ok" if points else "insufficient",
+                "written": count, "points": len(points),
+                "coverage_start": min((p.ts for p in points), default=None),
+                "coverage_end": max((p.ts for p in points), default=None)}
+
+    async def sync_ratios(self, instrument, interval: str = "5m",
+                          limit: int = 500) -> dict:
+        if not instrument.is_perp:
+            return {"quality": "unsupported", "reason": "spot has no ratios"}
+        kinds = ("global_account", "top_account", "top_position", "taker")
+        written = 0
+        errors = []
+        for kind in kinds:
+            try:
+                points = await self.adapter.fetch_ratio_history(
+                    instrument, kind, interval=interval, limit=limit)
+                written += self.store.write_ratios(
+                    instrument.exchange, instrument.market_type,
+                    instrument.native_symbol, kind, interval, points)
+            except Exception as exc:  # noqa: BLE001 - a kind may be unsupported
+                errors.append(f"{kind}: {type(exc).__name__}: {exc}")
+        return {"quality": "ok" if written else "insufficient",
+                "written": written, "errors": errors}
+
     def oi(self, instrument, interval: str = "5m", hours: int = 24) -> dict:
         since = int(time.time() * 1000) - max(1, min(hours, 24 * 30)) * 3_600_000
         rows = self.store.oi_series(instrument.exchange, instrument.market_type,
-                                     instrument.native_symbol, interval, since, 5000)
+                                     instrument.native_symbol, interval, since, 20000)
         points = [OpenInterestPoint(
             ts=r["ts"], amount=r["amount"], amount_unit=r["amount_unit"],
             value=r["value"], value_currency=r["value_currency"],

@@ -6,7 +6,7 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 540 passed, 3 warnings
+# 543 passed, 3 warnings
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -67,10 +67,25 @@ checkpoint.
 
 ## 6. Packaging / CI checkpoint (2026-12-08)
 
-- Backend: 540 passed.
+- Backend: 543 passed.
 - Frontend static: 128 passed (includes existing UI changes, not V2-specific).
 - Windows GitHub Actions run `47946728621`: **success**, including CCXT-containing
   PyInstaller backend, backend smoke test, NSIS installer and Release
   `win-build-39-1`.
 - The Windows package contains CCXT. Cryptofeed 2.4.1 is not in that package because
   it is an optional extra and has no Windows wheel; this is documented as unverified.
+
+
+## 7. Scheduler / health UI checkpoint (2026-12-08)
+
+- `MarketDataV2Scheduler` runs three bounded families (OI/ratios/funding) only in
+  `v2` mode; initial OI limit 10,000 (native 5m ~30 days), then 2-sample increments.
+- In `v2` mode V1 `DerivativeCollector` is started with `collect_oi=False` and
+  `collect_funding=False`, leaving V1 only the liquidation WS.  This prevents two
+  writers for the same metrics at the same time.
+- `/api/derivatives/oi` and `/api/derivatives/funding` read V2 data in v2 mode;
+  `/api/indicators/*` derivative context uses the same V2 series.
+- Health dashboard now renders a Market Data V2 card: mode, OI sample counts, gap
+  counts, latest age, and per-family sync status.  Verified in headless Chrome with
+  zero console errors.
+- Backend 543 passed; frontend static 128 passed; TypeScript/production build passed.

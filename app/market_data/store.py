@@ -214,9 +214,13 @@ class MarketDataV2Store:
             rows = self._conn.execute(
                 """SELECT ts, amount, amount_unit, value, value_currency, base_quantity,
                           native_sampling, source
-                   FROM oi_points
-                   WHERE exchange=? AND market_type=? AND symbol=? AND interval=? AND ts>=?
-                   ORDER BY ts ASC LIMIT ?""",
+                   FROM (
+                     SELECT ts, amount, amount_unit, value, value_currency, base_quantity,
+                            native_sampling, source
+                     FROM oi_points
+                     WHERE exchange=? AND market_type=? AND symbol=? AND interval=? AND ts>=?
+                     ORDER BY ts DESC LIMIT ?
+                   ) ORDER BY ts ASC""",
                 (exchange, market_type, symbol, interval, int(since_ms), int(limit)),
             ).fetchall()
         return [{"ts": r[0], "amount": r[1], "amount_unit": r[2], "value": r[3],
@@ -243,9 +247,11 @@ class MarketDataV2Store:
                        limit: int = 200) -> list[dict]:
         with self._lock:
             rows = self._conn.execute(
-                """SELECT ts, rate, mark_price, source FROM funding_points
-                   WHERE exchange=? AND market_type=? AND symbol=?
-                   ORDER BY ts ASC LIMIT ?""",
+                """SELECT ts, rate, mark_price, source FROM (
+                     SELECT ts, rate, mark_price, source FROM funding_points
+                     WHERE exchange=? AND market_type=? AND symbol=?
+                     ORDER BY ts DESC LIMIT ?
+                   ) ORDER BY ts ASC""",
                 (exchange, market_type, symbol, int(limit)),
             ).fetchall()
         return [{"ts": r[0], "rate": r[1], "mark_price": r[2], "source": r[3]} for r in rows]
@@ -255,9 +261,12 @@ class MarketDataV2Store:
         with self._lock:
             rows = self._conn.execute(
                 """SELECT ts, long_value, short_value, ratio, buy_value, sell_value, source
-                   FROM ratio_points
-                   WHERE exchange=? AND market_type=? AND symbol=? AND kind=? AND interval=?
-                   ORDER BY ts ASC LIMIT ?""",
+                   FROM (
+                     SELECT ts, long_value, short_value, ratio, buy_value, sell_value, source
+                     FROM ratio_points
+                     WHERE exchange=? AND market_type=? AND symbol=? AND kind=? AND interval=?
+                     ORDER BY ts DESC LIMIT ?
+                   ) ORDER BY ts ASC""",
                 (exchange, market_type, symbol, kind, interval, int(limit)),
             ).fetchall()
         return [{"ts": r[0], "long": r[1], "short": r[2], "ratio": r[3],

@@ -56,6 +56,7 @@ from .market_data.engine import MarketDataEngine, engine_mode
 from .market_data.model import Bar
 from .market_data.health import health_center_payload
 from .market_data.instruments import instrument_for_source, instruments_for_items
+from .market_data.scheduler import MarketDataV2Scheduler
 from .live_news import EqnNews, OneMsNews
 from .market_sessions import all_sessions, session_for
 from .news import NewsCollector, NewsStore
@@ -561,6 +562,17 @@ async def lifespan(app: FastAPI):
     app.state.paper = PaperTradingEngine(store)
     log.info("模拟交易引擎已启动: %s", app.state.paper.state_path)
 
+    # Market Data V2 is opt-in.  V1 remains default until shadow/contract
+    # reports and migration are complete; importing/setting it up is lazy.
+    app.state.market_data_v2 = None
+    if engine_mode() != "v1":
+        try:
+            app.state.market_data_v2 = MarketDataEngine()
+            app.state.market_data_v2_scheduler = None
+            log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
+        except Exception as exc:  # noqa: BLE001 - V1 remains usable
+            log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
+
     # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。
     app.state.derivative_store = DerivativeStore()
     app.state.indicator_engine = IndicatorEngine()
@@ -570,22 +582,32 @@ async def lifespan(app: FastAPI):
         perp_symbols = sorted({
             it.symbol for it in store.config.items.values() if it.source == "binance_futures"
         })
+        v2_active = app.state.market_data_v2 is not None
         app.state.derivatives = DerivativeCollector(
             app.state.derivative_store, app.state.http, perp_symbols,
             gateway=app.state.binance_gateway,
+            # In v2 mode OI/funding have exactly one writer: the V2 scheduler.
+            # V1 keeps only its liquidation WS collector.
+            collect_oi=not v2_active,
+            collect_funding=not v2_active,
         )
         await app.state.derivatives.start()
         log.info("衍生品采集已启动：%d 个永续标的", len(perp_symbols))
 
-    # Market Data V2 is opt-in.  V1 remains default until shadow/contract
-    # reports and migration are complete; importing/setting it up is lazy.
-    app.state.market_data_v2 = None
-    if engine_mode() != "v1":
-        try:
-            app.state.market_data_v2 = MarketDataEngine()
-            log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
-        except Exception as exc:  # noqa: BLE001 - V1 remains usable
-            log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
+    if app.state.market_data_v2 is not None and env("MARKET_DATA_V2_SYNC", "1") not in ("0", "false", "no"):
+        allowed = {part.strip().upper() for part in
+                   env("MARKET_DATA_V2_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT").split(",")
+                   if part.strip()}
+
+        def _v2_perp_instruments():
+            items = list(app.state.store.config.items.values())
+            return [inst for inst in instruments_for_items(items)
+                    if inst.is_perp and inst.native_symbol in allowed]
+
+        app.state.market_data_v2_scheduler = MarketDataV2Scheduler(
+            app.state.market_data_v2, _v2_perp_instruments)
+        await app.state.market_data_v2_scheduler.start()
+        log.info("Market Data V2 后台同步标的: %s", sorted(allowed))
 
     app.state.binance = build_client(cfg)
     log.info("币安 API 客户端已启动: mode=%s ready=%s", app.state.binance.mode_label, app.state.binance.ready)
@@ -678,6 +700,8 @@ async def lifespan(app: FastAPI):
             # 退出后再关闭连接，也不阻塞事件循环。
             await asyncio.to_thread(app.state.news_store.close)
         app.state.news_ready = False
+        if getattr(app.state, "market_data_v2_scheduler", None) is not None:
+            await app.state.market_data_v2_scheduler.stop()
         if getattr(app.state, "market_data_v2", None) is not None:
             await app.state.market_data_v2.close()
         await app.state.contract_klines.close()
@@ -1645,8 +1669,17 @@ def _derivative_data(symbol: str) -> dict:
     """为事件引擎组装当前衍生品数据（不阻塞事件循环时由调用方包 to_thread）。"""
     store: DerivativeStore = app.state.derivative_store
     now = int(time.time() * 1000)
-    oi_rows = store.oi_series(symbol, now - 3_600_000, 12)
-    funding_rows = store.funding_series(symbol, 1)
+    v2 = _v2_engine()
+    instrument = _v2_instrument(symbol) if v2 is not None and engine_mode() == "v2" else None
+    if instrument is not None:
+        payload = v2.oi(instrument, "5m", 1)
+        oi_rows = [{"ts": p["ts"], "oi": p["amount"], "oi_value": p["value"]}
+                   for p in payload.get("points", [])][-12:]
+        funding_rows = v2.store.funding_series(instrument.exchange, instrument.market_type,
+                                               instrument.native_symbol, 1)
+    else:
+        oi_rows = store.oi_series(symbol, now - 3_600_000, 12)
+        funding_rows = store.funding_series(symbol, 1)
     liq_stats = store.liquidation_stats(symbol, now - 3_600_000, 300_000)
     return {
         "oi_points": oi_rows,
@@ -1852,11 +1885,30 @@ async def api_derivatives_status():
     payload = {"enabled": collector is not None, "store": await asyncio.to_thread(store.stats)}
     if collector is not None:
         payload["collector"] = collector.stats()
+    if app.state.market_data_v2 is not None:
+        scheduler = getattr(app.state, "market_data_v2_scheduler", None)
+        payload["engine"] = {"mode": app.state.market_data_v2.mode,
+                             "scheduler": scheduler.snapshot() if scheduler else None}
     return JSONResponse(payload)
 
 
 @app.get("/api/derivatives/oi")
 async def api_derivatives_oi(symbol: str, hours: int = 24):
+    v2 = _v2_engine()
+    if v2 is not None and engine_mode() == "v2":
+        instrument = _v2_instrument(symbol)
+        if instrument is not None and instrument.is_perp:
+            payload = v2.oi(instrument, "5m", hours)
+            points = [{"ts": p["ts"], "oi": p["amount"], "oi_value": p["value"]}
+                      for p in payload.get("points", [])]
+            return JSONResponse({
+                "symbol": symbol, "interval": "5m",
+                "source": payload.get("source"),
+                "quality": payload.get("quality"),
+                "coverage_start": payload.get("coverage_start"),
+                "native_sampling": True, "amount_unit": "contracts",
+                "points": points,
+            })
     store: DerivativeStore = app.state.derivative_store
     since = int(time.time() * 1000) - max(1, min(hours, 24 * 400)) * 3_600_000
     rows = await asyncio.to_thread(store.oi_series, symbol, since, 4000)
@@ -1872,6 +1924,18 @@ async def api_derivatives_oi(symbol: str, hours: int = 24):
 
 @app.get("/api/derivatives/funding")
 async def api_derivatives_funding(symbol: str, limit: int = 100):
+    v2 = _v2_engine()
+    if v2 is not None and engine_mode() == "v2":
+        instrument = _v2_instrument(symbol)
+        if instrument is not None and instrument.is_perp:
+            rows = v2.store.funding_series(instrument.exchange, instrument.market_type,
+                                           instrument.native_symbol,
+                                           max(1, min(int(limit), 1000)))
+            return JSONResponse({
+                "symbol": symbol, "source": "v2 native funding",
+                "quality": "ok" if rows else "insufficient",
+                "points": rows,
+            })
     store: DerivativeStore = app.state.derivative_store
     rows = await asyncio.to_thread(store.funding_series, symbol, max(1, min(limit, 1000)))
     return JSONResponse({
@@ -2966,6 +3030,17 @@ async def api_market_data_v2_capabilities():
     return JSONResponse(v2.capabilities())
 
 
+@app.get("/api/market-data/v2/scheduler")
+async def api_market_data_v2_scheduler():
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    scheduler = getattr(app.state, "market_data_v2_scheduler", None)
+    return JSONResponse({"mode": v2.mode,
+                         "scheduler": scheduler.snapshot() if scheduler else None})
+
+
 @app.get("/api/market-data/v2/health")
 async def api_market_data_v2_health():
     v2 = _v2_engine()
@@ -2988,6 +3063,8 @@ async def api_market_data_v2_health_center():
     payload["mode"] = v2.mode
     payload["rest"] = v2.adapter.stats()
     payload["store"] = v2.store.stats()
+    scheduler = getattr(app.state, "market_data_v2_scheduler", None)
+    payload["scheduler"] = scheduler.snapshot() if scheduler else None
     return JSONResponse(payload)
 
 

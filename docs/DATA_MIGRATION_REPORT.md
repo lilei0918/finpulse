@@ -57,8 +57,9 @@ the SQLite snapshot backup above is the restore source.
 
 ## 6. Known migration risks
 
-- `market_data_v2.db` currently holds only a partial sample (500 OI/500 funding/500 per
-  ratio kind), not 30 days.
+- `market_data_v2.db` now has a 30-day native OI backfill for the enabled scheduler
+  symbols (BTC/ETH/SOL) plus 500-row funding/ratio seeds; the scheduler keeps the
+  OI series current.  Coverage is still symbol-scoped, not the entire watchlist.
 - OI values are native samples, not candles; UI consumers must be migrated to show
   units and sampling semantics.
 - Freqtrade is not installed in the runtime; the external sidecar is documented but not

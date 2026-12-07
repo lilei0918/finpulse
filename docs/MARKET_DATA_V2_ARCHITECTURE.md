@@ -70,6 +70,16 @@ app/market_data/
 - Disabled unless explicitly enabled in a future cut-over; it is not started alongside
   the V1 Binance feed in this version.
 
+### Background scheduler
+
+`MarketDataV2Scheduler` is started only in `v2` mode.  It has one loop per metric
+family with a global concurrency cap of 2 and never overlaps a family run.  Initial
+OI backfill is 10,000 native 5m samples (~30 days); subsequent cycles fetch 2 samples.
+In v2 mode V1 `DerivativeCollector` keeps only the liquidation WS and does not collect
+OI/funding, so each metric has exactly one writer.  `/api/derivatives/oi` and
+`/api/derivatives/funding` transparently read the V2 series while the frontend
+contract stays unchanged.
+
 ### Freqtrade
 
 - GPL-3.0: invoked only as an external executable (`FINPULSE_FREQTRADE_BIN`), never

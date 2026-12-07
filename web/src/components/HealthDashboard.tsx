@@ -28,6 +28,71 @@ function fmtTime(ts: number | null | undefined): string {
   return `${Math.floor(age / 1000)}s 前`;
 }
 
+interface V2FamilyStatus {
+  family: string; running: boolean; last_ok: boolean; last_error: string;
+  runs: number; points: number; last_finished_at: number | null;
+}
+interface V2HealthItem {
+  identity: string; exchange: string; market_type: string; symbol: string;
+  oi_native_history: boolean; oi_health?: {
+    quality: string; count: number; gap_count: number; latest_age_ms: number | null;
+    stale: boolean; native_sampling: boolean;
+  };
+  funding_points: number;
+}
+interface V2HealthPayload {
+  mode: string; server_ts: number; items: V2HealthItem[];
+  scheduler?: { enabled: boolean; families: Record<string, V2FamilyStatus> } | null;
+  error?: string;
+}
+
+function fmtAge(ms: number | null | undefined): string {
+  if (ms == null) return "—";
+  return fmtDuration(Math.max(0, ms));
+}
+
+function V2Panel({ payload }: { payload: V2HealthPayload }) {
+  const items = payload.items || [];
+  const withOi = items.filter((item) => item.oi_health && item.oi_health.count != null);
+  const ok = withOi.filter((item) => item.oi_health?.quality === "ok").length;
+  const gaps = withOi.reduce((sum, item) => sum + (item.oi_health?.gap_count || 0), 0);
+  return (
+    <div className="health-card v2-health">
+      <h4><Activity size={13} /> Market Data V2 <span className={`v2-mode ${payload.mode}`}>{payload.mode.toUpperCase()}</span></h4>
+      <div className="health-grid">
+        <div><b>{items.length}</b><span>标的</span></div>
+        <div><b>{ok}/{withOi.length}</b><span>OI 健康</span></div>
+        <div><b>{gaps}</b><span>缺口</span></div>
+        <div><b>{withOi.reduce((sum, item) => sum + (item.oi_health?.count || 0), 0).toLocaleString()}</b><span>OI 样本</span></div>
+      </div>
+      {payload.scheduler && (
+        <div className="v2-families">
+          {Object.values(payload.scheduler.families).map((family) => (
+            <span className={`v2-family ${family.last_ok ? "up" : "warn"}`} key={family.family}
+              title={family.last_error || `最近完成 ${family.last_finished_at ? new Date(family.last_finished_at).toLocaleString() : "—"}`}>
+              {family.family} · {family.running ? "同步中" : family.last_ok ? "正常" : "异常"} · {family.points}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="v2-list">
+        {withOi.slice(0, 12).map((item) => (
+          <div className="v2-row" key={item.identity}>
+            <span className="v2-symbol">{item.symbol}</span>
+            <span className="v2-market">{item.exchange}/{item.market_type}</span>
+            <span className={`v2-quality ${item.oi_health?.quality}`}>{item.oi_health?.quality}</span>
+            <span>{item.oi_health?.count.toLocaleString()} 样本</span>
+            <span className={item.oi_health?.gap_count ? "v2-warn" : "dim"}>{item.oi_health?.gap_count} 缺口</span>
+            <span className="dim">最新 {fmtAge(item.oi_health?.latest_age_ms)} 前</span>
+          </div>
+        ))}
+        {withOi.length === 0 && <div className="health-empty">V2 原生 OI 尚未入库</div>}
+      </div>
+      {withOi.length > 12 && <div className="v2-more">仅显示前 12 个标的</div>}
+    </div>
+  );
+}
+
 function SourceRow({ name, status }: { name: string; status: SourceStatus }) {
   const latency = status.latency_ms;
   const age = status.last_msg_ts ? Date.now() - status.last_msg_ts : null;
@@ -133,6 +198,22 @@ export function HealthDashboard() {
   const setOpen = useApp((s) => s.setHealthOpen);
   const payload = useApp((s) => s.healthPayload);
   const [stale, setStale] = useState(false);
+  const [v2Health, setV2Health] = useState<V2HealthPayload | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const load = () => fetch("/api/market-data/v2/health-center", { cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!alive) return;
+        setV2Health({ ...body, mode: body.mode || "v1" });
+      })
+      .catch(() => { if (alive) setV2Health(null); });
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -166,6 +247,7 @@ export function HealthDashboard() {
                 <span>{payload.tick_count.toLocaleString()} 个活跃报价</span>
                 <span>{payload.websocket_clients} 个 WebSocket 客户端</span>
               </div>
+              <V2Panel payload={v2Health || { mode: "v1", server_ts: 0, items: [] }} />
               <div className="health-card">
                 <h4><Activity size={13} /> 数据源状态</h4>
                 <div className="health-sources">

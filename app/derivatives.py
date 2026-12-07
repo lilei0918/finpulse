@@ -287,6 +287,8 @@ class DerivativeCollector:
         funding_interval_s: int = 900,
         enable_liquidation: bool = True,
         gateway=None,
+        collect_oi: bool = True,
+        collect_funding: bool = True,
     ) -> None:
         self.store = store
         self.gateway = gateway
@@ -295,6 +297,8 @@ class DerivativeCollector:
         self.oi_interval_s = oi_interval_s
         self.funding_interval_s = funding_interval_s
         self.enable_liquidation = enable_liquidation
+        self.collect_oi = collect_oi
+        self.collect_funding = collect_funding
         self._tasks: list[asyncio.Task] = []
         self._ws: Optional[BinanceWSConnection] = None
         self.liq_state = ConnState()
@@ -311,8 +315,11 @@ class DerivativeCollector:
         if not self.symbols:
             log.info("[derivatives] 无可采集标的，跳过")
             return
-        self._tasks.append(asyncio.create_task(self._oi_loop(), name="deriv-oi"))
-        self._tasks.append(asyncio.create_task(self._funding_loop(), name="deriv-funding"))
+        if self.collect_oi:
+            self._tasks.append(asyncio.create_task(self._oi_loop(), name="deriv-oi"))
+        if self.collect_funding:
+            self._tasks.append(asyncio.create_task(
+                self._funding_loop(), name="deriv-funding"))
         if self.enable_liquidation:
             self._liq_flush_task = asyncio.create_task(
                 self._liq_flush_loop(), name="deriv-liq-flush")
@@ -526,6 +533,8 @@ class DerivativeCollector:
     def stats(self) -> dict:
         return {
             "symbols": len(self.symbols),
+            "collect_oi": self.collect_oi,
+            "collect_funding": self.collect_funding,
             "oi_writes": self.oi_writes,
             "funding_writes": self.funding_writes,
             "liquidation_writes": self.liquidation_writes,
