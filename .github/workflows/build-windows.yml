@@ -3,6 +3,9 @@ name: Build Windows installer
 on:
   workflow_dispatch:
   push:
+    branches:
+      - design/terminal-ui-v2
+      - main
     tags:
       - "v*"
 
