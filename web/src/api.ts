@@ -94,6 +94,22 @@ export function fetchMarketSessions() {
   return json<import("./types").MarketSessionsPayload>("/api/market-sessions", { cache: "no-store" });
 }
 
+export interface IndexFuture {
+  id: string;
+  label: string;
+  name?: string;
+  price: number;
+  prev_close: number;
+  change_pct: number;
+  quote_date?: string;
+  quote_time?: string;
+}
+
+/** 道指/纳指/标普500 外盘期货涨跌幅（后端新浪 hf_ 源，5 秒缓存）。 */
+export function fetchIndexFutures(signal?: AbortSignal) {
+  return json<{ items: IndexFuture[] }>("/api/index-futures", { cache: "no-store", signal });
+}
+
 export function fetchNews(symbol: string, days = 200, limit = 80, offset = 0) {
   return json<{
     symbol: string;

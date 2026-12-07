@@ -1884,3 +1884,8 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .sn-locate { border: 0; background: transparent; color: var(--dim); cursor: pointer; padding: 0; display: grid; place-items: center; }
 .sn-locate:hover { color: var(--blue); }
+
+/* 收藏页顶部：道指/纳指/标普500 期货涨跌幅（新浪 hf_） */
+.idx-futures { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px 2px; }
+.idx-chip { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 6px; border-radius: var(--radius-xs); background: var(--panel-3); font-size: var(--text-2xs); }
+.idx-chip b { color: var(--muted); font-weight: 500; }

@@ -258,3 +258,29 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(app, /隐藏资讯/);
   assert.match(read("web/src/components/SymbolDetails.tsx"), /useState\(false\)/);
 });
+
+test("收藏页顶部股指期货条：仅收藏页、自轮询、不订阅整表", () => {
+  const strip = read("web/src/components/IndexFuturesStrip.tsx");
+  const app = read("web/src/App.tsx");
+  const api = read("web/src/api.ts");
+  const css = read("web/src/styles.css");
+
+  // 期货条自己按 15000ms 轮询并用 AbortController 收尾，失败保留上一帧。
+  assert.match(strip, /15_000|15000/);
+  assert.match(strip, /AbortController/);
+  assert.match(strip, /clearInterval/);
+  // 性能红线：不得订阅 useApp 的行情整表。
+  assert.doesNotMatch(strip, /s\.ticks|useApp\(/);
+  // 只渲染三条期货，且缺一条就整条不渲染。
+  for (const code of ["YM", "NQ", "ES"]) assert.match(strip, new RegExp(`"${code}"`));
+  assert.match(strip, /期货涨跌幅/);
+
+  // App 里只在收藏页挂载一次。
+  const mounts = app.match(/<IndexFuturesStrip\s*\/>/g) || [];
+  assert.equal(mounts.length, 1, "IndexFuturesStrip 只应挂载一次");
+  assert.match(app, /tab === "watch" && <IndexFuturesStrip \/>/);
+
+  assert.match(api, /\/api\/index-futures/);
+  assert.match(css, /\.idx-futures \{[^}]*display: flex[^}]*flex-wrap: wrap/);
+  assert.match(css, /\.idx-chip \{[^}]*background: var\(--panel-3\)[^}]*font-size: var\(--text-2xs\)/);
+});
