@@ -429,20 +429,24 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
       <div className="name" title={item.label}>{item.label}</div>
       <div className="quote">
         <span ref={priceRef} className="price">{fmtPrice(price)}</span>
-        <span className="pct">{fmtPct(pct)}</span>
-      </div>
-      {(extQuote || contractPct != null) && (
-        <div className="card-ext" title={extraTitle}>
-          {extQuote && (
-            <span className={extStale ? "ext-line ext-stale" : "ext-line"}>
-              <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
-              <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
-              {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
+        <span className="quote-right">
+          <span className="pct">{fmtPct(pct)}</span>
+          {(extQuote || contractPct != null) && (
+            <span className={extStale ? "ext-chip ext-stale" : "ext-chip"} title={extraTitle}>
+              {extQuote && (
+                <>
+                  <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
+                  <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
+                  {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
+                </>
+              )}
+              {contractPct != null && (
+                <span className={contractPct >= 0 ? "up" : "down"}>{fmtPct(contractPct)}</span>
+              )}
             </span>
           )}
-          {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
-        </div>
-      )}
+        </span>
+      </div>
       <div className="sub">
         {statusText && <span className={`status-tag ${offline ? "offline" : delayed ? "delayed" : "closed"}`}>{statusText}</span>}
         <span>{volume != null ? `成交额 $${fmtCompact(volume)}` : "成交额 —"}</span>
@@ -822,10 +826,26 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       >
         <Star size={11} fill={starred ? "currentColor" : "none"} />
       </button>
+      {/* 删除按钮放在数值列之前：最右侧必须是 price/5m/24h 三个数值列，右边缘对齐。
+          槽位始终参与 grid 占位，按钮不渲染时也不会让后续列整体左移。 */}
+      {!selectMode && (
+        <span className="wl-remove-slot">
+          {removable && (inWatch || showRemove) && (
+            <button
+              className={`wl-remove ${showRemove ? "always" : ""}`}
+              aria-label={showRemove ? "删除" : "从自选移除"}
+              data-tip={showRemove ? "删除" : "从自选移除"}
+              onClick={(e) => { e.stopPropagation(); onRemove(k); }}
+            >
+              <X size={11} />
+            </button>
+          )}
+        </span>
+      )}
       <AssetLogo item={item} />
       <div className="quote-symbol">
         <span className="wl-sym" title={item.label}>{displaySymbol(item)}</span>
-        {/* 第二行：备注/迷你走势 + 扩展时段。扩展时段只占唯一弹性列，绝不影响右侧固定列。 */}
+        {/* 第二行只放备注/迷你走势：唯一弹性列，长文本在这里吸收。 */}
         <span className="quote-sub">
           {pinned ? (
             <span className="quote-spark-line"><PinnedSparkline symbolKey={k} /></span>
@@ -837,18 +857,6 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
               if (e.key === "Enter") e.currentTarget.blur();
             }} /> :
             <button className="quote-note" data-tip={brief || "编辑备注"} aria-label="编辑备注" onClick={e => { e.stopPropagation(); setDraft(note || ""); setEditing(true); }}><Pencil size={10} className="quote-note-pencil" /><span>{note || item.label}</span></button>}
-          {(extQuote || contractPct != null) && (
-            <span className={extStale ? "quote-ext ext-stale" : "quote-ext"} title={extTitle}>
-              {extQuote && (
-                <>
-                  <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
-                  <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
-                  {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
-                </>
-              )}
-              {contractPct != null && <span className="ext-rel" title="相对正股涨跌幅">{fmtPct(contractPct)}</span>}
-            </span>
-          )}
         </span>
       </div>
       <span ref={priceRef} className="wl-price">{fmtPrice(tick?.price)}
@@ -860,18 +868,21 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
       <div
         className={`wl-pct wl-pct-24h ${pct != null && pct >= 0 ? "up" : pct != null ? "down" : ""} ${tier ? `tier-${tier}` : ""}`}
       >
-        <span>{fmtPct(pct)}</span>
+        <span className="wl-pct-value">{fmtPct(pct)}</span>
+        {(extQuote || contractPct != null) && (
+          <span className={extStale ? "ext-chip ext-stale" : "ext-chip"} title={extTitle}>
+            {extQuote && (<>
+              <i className="ext-tag">{extendedLabel(extQuote.session)}</i>{" "}
+              {fmtPrice(extQuote.price)}{" "}
+              <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
+              {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
+            </>)}
+            {contractPct != null && (
+              <span className={contractPct >= 0 ? "up" : "down"}>{fmtPct(contractPct)}</span>
+            )}
+          </span>
+        )}
       </div>
-      {removable && (inWatch || showRemove) && !selectMode && (
-        <button
-          className={`wl-remove ${showRemove ? "always" : ""}`}
-          aria-label={showRemove ? "删除" : "从自选移除"}
-          data-tip={showRemove ? "删除" : "从自选移除"}
-          onClick={(e) => { e.stopPropagation(); onRemove(k); }}
-        >
-          <X size={11} />
-        </button>
-      )}
     </div>
   );
 }, (a, b) =>

@@ -84,27 +84,57 @@ test("阴影只给浮层", () => {
   }
 });
 
-test("列表 24h 列只放数值，扩展时段不得再撑宽固定列", () => {
-  // 旧实现把「盘后 133.63 -3.73% · 12-04」塞进 24h 单元格，靠 max-content 把
-  // minmax(84px, auto) 轨道逐行撑到不同宽度，行与表头列位置漂移。
-  assert.doesNotMatch(styles, /\.wl-ext/, "wl-ext 已移除，扩展时段改用 .quote-ext 放在符号列");
-  assert.match(styles, /\.quote-list \.quote-ext \{/, "应有列表专用 .quote-ext 样式");
-  assert.match(styles, /\.quote-sub \{/, "符号列第二行应有 .quote-sub 容器");
+test("列表 24h 单元格两行（数值 + 扩展时段 chip），列宽固定不漂移", () => {
+  // 历史实现：扩展时段曾在 24h 单元格用 minmax(84px, auto) 被撑开 → 列位置漂移；
+  // 也曾在符号列第二行。现在回到 24h 单元格第二行，但轨道是固定 px，内容长不出来。
+  assert.doesNotMatch(styles, /\.wl-ext/, "wl-ext 已移除，扩展时段统一用 .ext-chip");
+  assert.doesNotMatch(styles, /\.quote-list \.quote-ext \{/, "列表不再把扩展时段塞进符号列");
+  assert.match(styles, /\.quote-sub \{/, "符号列第二行仍应保留 .quote-sub");
 
   const cell = app.match(/className=\{`wl-pct wl-pct-24h[\s\S]*?<\/div>/);
   assert.ok(cell, "应能定位 24h 单元格代码块");
-  assert.doesNotMatch(cell[0], /wl-ext|quote-ext/, "24h 单元格只允许一个数值，不得包含扩展时段节点");
+  assert.match(cell[0], /wl-pct-value/, "24h 数值必须单独包一层 .wl-pct-value");
+  assert.match(cell[0], /ext-chip/, "24h 单元格第二行必须是 .ext-chip（灰底 chip）");
   assert.match(cell[0], /fmtPct\(pct\)/, "24h 单元格仍应显示 24h 涨跌幅");
+  assert.doesNotMatch(cell[0], /ext-rel/, "合约溢价改用 .up/.down，不再用固定 amber 的 ext-rel");
 
   const symbol = app.match(/<div className="quote-symbol">[\s\S]*?<\/div>\s*<span ref=\{priceRef\}/);
   assert.ok(symbol, "应能定位符号列代码块");
-  assert.match(symbol[0], /className="quote-sub"/, "扩展时段应位于符号列第二行的 .quote-sub 内");
-  assert.match(symbol[0], /quote-ext/, "符号列第二行应渲染 .quote-ext");
+  assert.doesNotMatch(symbol[0], /ext-chip|quote-ext/, "扩展时段不得再放在符号列");
 });
 
-test("卡片扩展行不撑宽，紧凑卡片隐藏", () => {
-  assert.match(styles, /\.card-ext \{[^}]*min-width: 0;/, "card-ext 必须允许收缩");
-  assert.match(styles, /\.card-ext \.ext-line \{[^}]*min-width: 0;/, "ext-line 必须可截断");
-  assert.match(styles, /\.card-ext \.ext-rel \{[^}]*flex: none;/, "ext-rel 不得被压缩");
-  assert.match(styles, /\.card\.compact \.card-ext \{ display: none; \}/, "紧凑卡片必须隐藏扩展行");
+test("三个数值列固定 px + 右对齐，表头共用同一套轨道", () => {
+  assert.match(styles, /\.quote-list \{ --col-price: 84px; --col-5m: 54px; --col-24h: 112px; \}/,
+    "三个数值列宽必须由同一处变量声明");
+  const track = styles.match(/\.quote-list \.wl-row, \.quote-list \.wl-cols \{[^}]*grid-template-columns:([^;]+);/);
+  assert.ok(track, "表头与行必须共用一条 grid-template-columns");
+  assert.match(track[1], /var\(--col-price\)\s+var\(--col-5m\)\s+var\(--col-24h\)/,
+    "数值轨道必须是固定 px 变量，顺序 price/5m/24h");
+  assert.doesNotMatch(track[1], /auto\)|\d+ch\)/, "数值轨道不得再出现 auto/ch 这类会被内容撑开的写法");
+
+  assert.match(styles, /\.quote-list \.wl-price \{ flex: 0 0 var\(--col-price\); width: var\(--col-price\); max-width: var\(--col-price\); \}/);
+  assert.match(styles, /\.quote-list \.wl-pct-5m \{ flex: 0 0 var\(--col-5m\); width: var\(--col-5m\); max-width: var\(--col-5m\); \}/);
+  assert.match(styles, /\.quote-list \.wl-pct-24h \{[^}]*flex: 0 0 var\(--col-24h\)[^}]*overflow: hidden[^}]*text-align: right/);
+  assert.match(styles, /\.quote-list .wl-cols button \{ justify-self: end; \}/, "数值列表头必须右对齐");
+  assert.match(styles, /\.quote-list :is\(\.wl-price, \.wl-pct\) \{[^}]*text-align: right;/, "数值单元格必须右对齐");
+
+  // 删除按钮左移后仍需占位，否则按钮不渲染时后续列会左移一格。
+  assert.match(app, /className="wl-remove-slot"/, "删除按钮必须有常驻占位槽");
+  assert.match(styles, /\.quote-list \.wl-remove-slot \{ display: inline-grid/);
+});
+
+test("卡片扩展信息并入 .quote-right，紧凑卡片隐藏 chip", () => {
+  assert.doesNotMatch(styles, /\.card-ext/, "card-ext 已下线");
+  assert.doesNotMatch(app, /card-ext/, "App.tsx 不再渲染 card-ext");
+  assert.doesNotMatch(app, /ext-rel/, "合约溢价改用 .up/.down 跟随红绿偏好");
+  assert.match(styles, /\.quote-right \{[^}]*flex-direction: column;[^}]*align-items: flex-end;/,
+    "quote-right 必须右对齐纵向堆叠");
+  assert.match(styles, /\.card\.compact \.ext-chip \{ display: none; \}/, "紧凑卡片必须隐藏扩展 chip");
+  assert.match(styles, /\.ext-chip \{[^}]*background: var\(--panel-3\)/, "chip 必须有灰底");
+  assert.match(styles, /\.ext-chip \{[^}]*max-width: 100%/, "chip 宽度受父容器约束");
+
+  const quote = app.match(/<div className="quote">[\s\S]*?<\/div>\s*<div className="sub">/);
+  assert.ok(quote, "应能定位卡片 .quote 代码块");
+  assert.match(quote[0], /className="quote-right"/, "24h 与扩展信息必须包进 .quote-right");
+  assert.match(quote[0], /ext-chip/, "卡片扩展信息渲染为 .ext-chip");
 });

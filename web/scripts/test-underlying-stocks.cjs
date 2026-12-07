@@ -110,8 +110,8 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(chart, /createPriceLine/);
   assert.match(read("web/src/api.ts"), /export async function fetchExtended/);
   assert.match(read("web/src/styles.css"), /container: watch-panel \/ inline-size/);
-  assert.match(read("web/src/styles.css"), /minmax\(82px, 10ch\)/);
-  assert.match(read("web/src/styles.css"), /minmax\(84px, auto\)/);
+  // 数值列改固定 px（84/54/112），不再用 minmax(…, 10ch/auto) 这类会被内容撑开的轨道。
+  assert.match(read("web/src/styles.css"), /--col-price: 84px; --col-5m: 54px; --col-24h: 112px;/);
   assert.match(read("web/src/styles.css"), /\.wl-pct-24h/);
   assert.match(read("web/src/styles.css"), /quote-note-pencil/);
   assert.match(read("web/src/styles.css"), /font-variant-numeric: tabular-nums/);
