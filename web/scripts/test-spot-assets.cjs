@@ -46,3 +46,14 @@ test("除显式标记外没有重复的 SPOT_ASSETS key", () => {
     }
   }
 });
+
+test("顶部现货只保留 BTC / ETH / USDC", () => {
+  const keys = entries
+    .map((entry) => entry.match(/key:\s*"([^"]+)"/)?.[1])
+    .filter(Boolean);
+  assert.deepEqual(keys, ["BTCUSDT.SPOT", "ETHUSDT.SPOT", "USDCUSDT.SPOT"]);
+  for (const removed of ["BNBUSDT.SPOT", "SOLUSDT.SPOT", "HYPEUSDT.SPOT"]) {
+    assert.ok(!keys.includes(removed), `spotAssets.ts 不应再包含 ${removed}`);
+    assert.ok(!yamlKeys.has(removed), `config/sources.yaml 不应再声明 ${removed}`);
+  }
+});

@@ -1886,10 +1886,10 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .sn-locate:hover { color: var(--blue); }
 
 /* 收藏页：指数概览与标的报价使用同一侧栏宽度。 */
-.idx-futures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 0; border-bottom: 1px solid var(--line); }
-.idx-chip { display: flex; align-items: baseline; justify-content: center; gap: 3px; padding: 0 4px; white-space: nowrap; font: var(--text-2xs) var(--mono); font-variant-numeric: tabular-nums; }
-.idx-chip + .idx-chip { border-left: 1px solid var(--line); }
-.idx-chip b { color: var(--muted); font: var(--text-2xs) var(--ui); }
+/* 顶部现货条里的股指期货胶囊：沿用现货胶囊外形，但只读、不响应点击。 */
+.idx-pill { cursor: default; padding: 0 8px; gap: 5px; }
+.idx-pill:hover { background: var(--panel); border-color: var(--line); }
+.idx-pill b { color: var(--muted); font: var(--text-2xs) var(--ui); white-space: nowrap; }
 
 .favorites .quote-list { --col-24h: 84px; }
 .favorites .wl-row { grid-template-rows: 18px 15px; row-gap: 0; border-bottom: 1px solid var(--line); }

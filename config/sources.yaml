@@ -21,18 +21,6 @@ crypto:
     source: binance_spot
     symbol: ETHUSDT
     hidden: true
-  BNBUSDT.SPOT:
-    source: binance_spot
-    symbol: BNBUSDT
-    hidden: true
-  SOLUSDT.SPOT:
-    source: binance_spot
-    symbol: SOLUSDT
-    hidden: true
-  HYPEUSDT.SPOT:
-    source: binance_spot
-    symbol: HYPEUSDT
-    hidden: true
   USDCUSDT.SPOT:
     source: binance_spot
     symbol: USDCUSDT

@@ -2,17 +2,17 @@ import { useEffect, useState } from "react";
 import { fetchIndexFutures, type IndexFuture } from "../api";
 
 /**
- * 收藏页顶部的道指/纳指/标普500 期货涨跌幅条。
+ * 顶部现货条里的道指/纳指/标普500 期货胶囊（跟随 BTC/ETH/USDC 现货胶囊）。
  *
  * 口径是「期货」而非指数现货/ETF：后端取新浪 `hf_YM/NQ/ES`，
  * 涨跌幅 = (最新价 / 昨结算价 - 1) * 100。
  *
  * 性能约束：不订阅 `useApp` 的任何行情表，只自己 15 秒轮询一次；
- * 请求失败保留上一帧，三条中任一缺失则整条不渲染（不显示 0 或占位）。
+ * 请求失败保留上一帧，三条中任一缺失则整组不渲染（不显示 0 或占位）。
  */
 
 const POLL_MS = 15_000;
-const ORDER = ["YM", "NQ", "ES"] as const;
+const ORDER = ["NQ", "ES", "YM"] as const;
 
 function fmtPct(value: number): string {
   const sign = value > 0 ? "+" : "";
@@ -24,7 +24,7 @@ function tipOf(item: IndexFuture): string {
   return `${name} · 较昨结算 · ${item.quote_time || "—"} · 期货涨跌幅`;
 }
 
-export function IndexFuturesStrip() {
+export function IndexFuturesPills() {
   const [items, setItems] = useState<IndexFuture[] | null>(null);
 
   useEffect(() => {
@@ -57,17 +57,17 @@ export function IndexFuturesStrip() {
   if (ordered.some((item) => item === undefined)) return null;
 
   return (
-    <section className="idx-futures" aria-label="美股股指期货">
+    <>
       {ordered.map((item) => {
         const future = item as IndexFuture;
         const tone = future.change_pct >= 0 ? "up" : "down";
         return (
-          <span className="idx-chip" key={future.id} title={tipOf(future)}>
-            <b>{future.label}</b>
-            <span className={tone}>{fmtPct(future.change_pct)}</span>
+          <span className="spot-pill idx-pill" key={future.id} title={tipOf(future)}>
+            <b>{future.id}</b>
+            <span className={`spot-pct ${tone}`}>{fmtPct(future.change_pct)}</span>
           </span>
         );
       })}
-    </section>
+    </>
   );
 }

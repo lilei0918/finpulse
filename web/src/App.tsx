@@ -18,7 +18,7 @@ import { DOCK_MAX, DOCK_MIN, readWorkspace, writeWorkspace, type WorkspaceMode }
 import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
-import { IndexFuturesStrip } from "./components/IndexFuturesStrip";
+import { IndexFuturesPills } from "./components/IndexFuturesPills";
 import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
 import { hideSymbol, pruneHidden, revealSymbol, useHiddenSymbols } from "./hidden";
 import { mergeUsExtra, type ExtendedResponse, type PremiumResponse, type UsExtra, type UsExtraKeySpec } from "./usExtra";
@@ -195,6 +195,7 @@ function SpotTicker({ onOpen, motion }: { onOpen: (key: string) => void; motion?
   return (
     <div className="spot-ticker">
       {SPOT_ASSETS.map((asset) => <SpotPillMemo asset={asset} key={asset.id} onOpen={onOpen} motion={motion} />)}
+      <IndexFuturesPills />
     </div>
   );
 }
@@ -2783,7 +2784,6 @@ export default function App() {
             )}
             {tab === "watch" && deleteResult && <div className="bulk-result" role="status">{deleteResult}<button className="mini" onClick={() => setDeleteResult("")}>关闭</button></div>}
             <div className={tab === "watch" ? "watch-scroll favorites" : "watch-scroll"} ref={watchScrollRef}>
-              {tab === "watch" && <IndexFuturesStrip />}
               {(tab === "watch" || tab === "all") && filtered.length === 0 ? (
                 query.trim() ? (
                   <EmptyState
