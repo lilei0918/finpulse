@@ -1887,7 +1887,7 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 
 /* 收藏页：指数概览与标的报价使用同一侧栏宽度。 */
 .idx-futures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 0; border-bottom: 1px solid var(--line); }
-.idx-chip { display: flex; align-items: baseline; justify-content: space-between; gap: 2px; padding: 0 4px; white-space: nowrap; font: var(--text-2xs) var(--mono); font-variant-numeric: tabular-nums; }
+.idx-chip { display: flex; align-items: baseline; justify-content: center; gap: 3px; padding: 0 4px; white-space: nowrap; font: var(--text-2xs) var(--mono); font-variant-numeric: tabular-nums; }
 .idx-chip + .idx-chip { border-left: 1px solid var(--line); }
 .idx-chip b { color: var(--muted); font: var(--text-2xs) var(--ui); }
 

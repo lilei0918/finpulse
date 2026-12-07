@@ -2,6 +2,8 @@
 
 ## 2026-12-07 收藏页紧凑布局修订
 
+每项期指的名称与涨跌幅作为一组居中，组内固定间距 3px。
+
 期指使用单行三列的涨跌幅条。参考 TradingView 自选列表的 Extended Hours 行情字段，收藏侧栏用同一行内的次级文字展示扩展报价。价格与价格对齐，百分比与百分比对齐。参考 [TradingView 自选列表说明](https://www.tradingview.com/support/solutions/43000745825-mastering-the-tradingview-watchlists/)。
 
 ## 2026-12-07 收藏行情布局
