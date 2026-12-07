@@ -65,6 +65,7 @@ from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
+from .sources.sina_index_futures import INDEX_FUTURES, fetch_index_futures
 from .sources.stock_global import (
     GlobalStockSource,
     current_daily_row,
@@ -1169,6 +1170,28 @@ async def api_extended_batch(payload: dict):
         log.warning("批量扩展行情失败: %r", exc)
         return JSONResponse({"items": {}, "session": us_session, "source": "sina-extended",
                              "quality": "insufficient", "last": {}, "detail": str(exc)})
+
+
+@app.get("/api/index-futures")
+async def api_index_futures():
+    """道指/纳指/标普500 期货涨跌幅（新浪 hf_ 外盘期货）。
+
+    只服务收藏页顶部展示；外部源异常时降级为空 items，不返回 500。
+    """
+    try:
+        quotes = await fetch_index_futures(app.state.http)
+        items = [quotes[code] for code, _label, _name in INDEX_FUTURES if code in quotes]
+        return JSONResponse({
+            "items": items,
+            "source": "sina-hf",
+            "quality": "ok" if len(items) == len(INDEX_FUTURES) else "insufficient",
+            "server_ts": int(time.time() * 1000),
+        })
+    except Exception as exc:  # noqa: BLE001 - 期货行情失败不能影响前端主流程
+        log.warning("股指期货接口失败: %r", exc)
+        return JSONResponse({"items": [], "source": "sina-hf",
+                             "quality": "insufficient",
+                             "server_ts": int(time.time() * 1000)})
 
 
 @app.get("/api/klines")
