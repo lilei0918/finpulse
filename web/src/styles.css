@@ -682,6 +682,12 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   font-variant-numeric: tabular-nums;
 }
 .ext-chip .ext-tag { color: var(--dim); }
+/* 空间不足时先牺牲价格与日期，涨跌幅永不被裁：价格可压缩出省略号，其余子项不收缩。 */
+.ext-chip .ext-price { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-chip .ext-tag,
+.ext-chip .ext-date,
+.ext-chip > .up,
+.ext-chip > .down { flex: none; }
 .ext-chip.ext-stale { color: var(--dim); opacity: .72; }
 .quote-ext { display: inline-flex; align-items: baseline; gap: 3px; font-family: var(--mono); font-size: var(--text-2xs); padding: 0; border: 0; }
 .quote-ext i { font-style: normal; font-family: var(--ui); color: var(--dim); }

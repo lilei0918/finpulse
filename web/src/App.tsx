@@ -435,9 +435,10 @@ function CardImpl({ item, size, pinned = false, selected = false, selectMode = f
             <span className={extStale ? "ext-chip ext-stale" : "ext-chip"} title={extraTitle}>
               {extQuote && (
                 <>
-                  <i className="ext-tag">{extendedLabel(extQuote.session)}</i> {fmtPrice(extQuote.price)}{" "}
+                  <i className="ext-tag">{extendedLabel(extQuote.session)}</i>
+                  <span className="ext-price">{fmtPrice(extQuote.price)}</span>
                   <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
-                  {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
+                  {extStale && extDate ? <span className="ext-date">· {extDate}</span> : null}
                 </>
               )}
               {contractPct != null && (
@@ -872,10 +873,10 @@ const WatchRow = memo(function WatchRowImpl({ k, item, pinned, selected, selectM
         {(extQuote || contractPct != null) && (
           <span className={extStale ? "ext-chip ext-stale" : "ext-chip"} title={extTitle}>
             {extQuote && (<>
-              <i className="ext-tag">{extendedLabel(extQuote.session)}</i>{" "}
-              {fmtPrice(extQuote.price)}{" "}
+              <i className="ext-tag">{extendedLabel(extQuote.session)}</i>
+              <span className="ext-price">{fmtPrice(extQuote.price)}</span>
               <span className={extQuote.change_pct >= 0 ? "up" : "down"}>{fmtPct(extQuote.change_pct)}</span>
-              {extStale && extDate ? <span className="ext-date"> · {extDate}</span> : null}
+              {extStale && extDate ? <span className="ext-date">· {extDate}</span> : null}
             </>)}
             {contractPct != null && (
               <span className={contractPct >= 0 ? "up" : "down"}>{fmtPct(contractPct)}</span>
