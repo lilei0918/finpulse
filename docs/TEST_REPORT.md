@@ -63,3 +63,14 @@ No console/API exceptions were observed during the smoke test.
 No frontend API contract was broken.  V2 endpoints are additive; `/api/klines`
 retains its array shape.  A dedicated V2 health-center UI is not part of this
 checkpoint.
+
+
+## 6. Packaging / CI checkpoint (2026-12-08)
+
+- Backend: 540 passed.
+- Frontend static: 128 passed (includes existing UI changes, not V2-specific).
+- Windows GitHub Actions run `47946728621`: **success**, including CCXT-containing
+  PyInstaller backend, backend smoke test, NSIS installer and Release
+  `win-build-39-1`.
+- The Windows package contains CCXT. Cryptofeed 2.4.1 is not in that package because
+  it is an optional extra and has no Windows wheel; this is documented as unverified.
