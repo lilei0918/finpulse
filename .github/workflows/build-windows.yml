@@ -136,16 +136,7 @@ jobs:
             throw "packaged backend looks empty: $backend"
           }
 
-      - name: Upload Windows installer (artifact best-effort)
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: finpulse-windows
-          path: release/*.exe
-          if-no-files-found: error
-
       - name: Publish Windows installer to GitHub Release
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('win-build-{0}-{1}', github.run_number, github.run_attempt) }}
