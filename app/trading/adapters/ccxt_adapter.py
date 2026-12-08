@@ -155,6 +155,12 @@ class CcxtAdapter:
         })
         return list((response.get("data") or []))
 
+    async def fetch_order_book(self, symbol: str, limit: int = 20) -> dict:
+        return await self.client.fetch_order_book(symbol, limit)
+
+    async def fetch_recent_trades(self, symbol: str, limit: int = 30) -> list[dict]:
+        return await self.client.fetch_trades(symbol, None, limit)
+
     async def fetch_my_trades(self, symbol: Optional[str] = None,
                               since: Optional[int] = None, limit: int = 100) -> list[dict]:
         return await self.client.fetch_my_trades(symbol, since, limit)

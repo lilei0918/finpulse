@@ -618,3 +618,15 @@ POST /api/trading/v1/risk/emergency-stop  {"enabled": true}
 - OMS 面板提供紧急停止按钮
 
 实测开启后 paper 新开仓返回 `quality=rejected/status=REJECTED`。
+
+
+## 盘口与成交
+
+`GET /api/trading/v1/market/{account_id}/depth?symbol=...&limit=15`：
+
+- 使用账户 adapter 的公共行情接口
+- 返回 bids/asks 前 N 档和最近成交
+- Paper/不支持账户返回 `quality=unsupported`
+- OMS 面板每 2 秒刷新盘口/最新成交
+
+实测 OKX demo：5 档买卖价 + 最新成交正常。

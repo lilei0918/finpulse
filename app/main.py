@@ -3048,6 +3048,15 @@ async def api_trading_v1_emergency_stop(payload: dict, request: Request):
     return JSONResponse(service.set_emergency_stop(enabled))
 
 
+@app.get("/api/trading/v1/market/{account_id}/depth")
+async def api_trading_v1_depth(account_id: str, symbol: str, request: Request,
+                               limit: int = 15):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse(await service.market_depth(account_id, symbol,
+                                                   max(1, min(limit, 50))))
+
+
 @app.get("/api/trading/v1/portfolio")
 async def api_trading_v1_portfolio(request: Request):
     _trading_guard(request)

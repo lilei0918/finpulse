@@ -86,6 +86,12 @@ interface ExchangeCapability {
   native_trailing?: boolean;
   read_only?: boolean;
 }
+interface Depth {
+  quality: string;
+  bids: Array<[string, string]>;
+  asks: Array<[string, string]>;
+  trades: Array<{ price: string; amount: string; side: string; ts: number | null }>;
+}
 interface Portfolio {
   quality: string;
   accounts: Array<{ account_id: string; quality: string; total_equity: string }>;
@@ -138,6 +144,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [tagStats, setTagStats] = useState<TagStat[]>([]);
   const [emergencyStop, setEmergencyStop] = useState(false);
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
+  const [depth, setDepth] = useState<Depth | null>(null);
   const [conditionals, setConditionals] = useState<ConditionalOrder[]>([]);
   const selectedAccount = status?.accounts?.find((a) => a.account_id === accountId);
   const accountCap = capabilities.find((c) => c.exchange === selectedAccount?.exchange
@@ -239,6 +246,22 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     if (!response.ok) setError(body.error || `HTTP ${response.status}`);
     else { setEmergencyStop(body.emergency_stop); setMessage(body.emergency_stop ? "紧急停止已开启" : "已恢复开仓"); await load(); }
   };
+
+  useEffect(() => {
+    let alive = true;
+    const loadDepth = async () => {
+      try {
+        const response = await fetch(
+          `/api/trading/v1/market/${encodeURIComponent(accountId)}/depth?symbol=${encodeURIComponent(symbol)}&limit=8`,
+          { cache: "no-store" });
+        const body = await response.json();
+        if (alive) setDepth(body.quality === "ok" ? body : null);
+      } catch { /* keep last */ }
+    };
+    void loadDepth();
+    const timer = window.setInterval(loadDepth, 2000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [accountId, symbol]);
 
   const buildPreview = async () => {
     try {
@@ -519,6 +542,22 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>触发</th><th>数量</th><th>状态</th><th></th></tr></thead>
                   <tbody>{conditionals.map((c) => <tr key={c.id}><td>{c.symbol}</td><td>{c.side === "buy" ? "买" : "卖"}</td><td>{c.trigger_direction === "below" ? "≤ " : "≥ "}{c.trigger_price}{c.kind === "trailing" ? " (移动)" : ""}</td><td>{c.qty}</td><td>{c.status}</td><td>{c.status === "ARMED" && <button className="tp-mini danger" onClick={() => cancelConditional(c)}>撤销</button>}</td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无条件单</div>}
+              <div className="okx-table-title">盘口 / 成交</div>
+              {depth ? (
+                <div className="oms-depth">
+                  <table className="td-table">
+                    <thead><tr><th>卖价</th><th>数量</th></tr></thead>
+                    <tbody>{[...depth.asks].slice(-5).reverse().map(([p, q], i) => <tr key={`a${i}`}><td className="down">{money(p)}</td><td>{q}</td></tr>)}</tbody>
+                  </table>
+                  <table className="td-table">
+                    <thead><tr><th>买价</th><th>数量</th></tr></thead>
+                    <tbody>{depth.bids.slice(0, 5).map(([p, q], i) => <tr key={`b${i}`}><td className="up">{money(p)}</td><td>{q}</td></tr>)}</tbody>
+                  </table>
+                  <div className="okx-table-title">最新成交</div>
+                  <table className="td-table"><thead><tr><th>价格</th><th>数量</th><th>方向</th></tr></thead>
+                    <tbody>{depth.trades.slice(0, 8).map((t, i) => <tr key={`t${i}`}><td>{money(t.price)}</td><td>{t.amount}</td><td className={t.side === "buy" ? "up" : "down"}>{t.side === "buy" ? "买" : "卖"}</td></tr>)}</tbody></table>
+                </div>
+              ) : <div className="td-empty">当前账户不支持盘口</div>}
               {tagStats.length > 0 && (
                 <>
                   <div className="okx-table-title">策略标签</div>

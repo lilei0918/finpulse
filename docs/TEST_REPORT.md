@@ -699,3 +699,10 @@ before the cut-over was declared stable.
 - Persistent emergency_stop meta; blocks new risk, allows reduce-only.
 - API/UI; rejected order quality corrected.
 - 615 backend tests pass.
+
+
+## 73. Market depth/tape
+
+- Order book + recent trades endpoint per account adapter.
+- OMS depth panel 2s refresh; unsupported accounts handled.
+- 615 backend tests pass.

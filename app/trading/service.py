@@ -399,6 +399,27 @@ class TradingService:
                            quote_ts=quote_ts, open_orders=len(open_orders),
                            positions=positions, realized_pnl_today=realized_today)
 
+    async def market_depth(self, account_id: str, symbol: str, limit: int = 15) -> dict:
+        adapter = self._adapter(account_id)
+        try:
+            await adapter.load_markets()
+            book = await adapter.fetch_order_book(symbol, limit=limit)
+            trades = await adapter.fetch_recent_trades(symbol, limit=min(limit, 30))
+            return {
+                "quality": "ok", "account_id": account_id, "symbol": symbol,
+                "bids": [[str(level[0]), str(level[1])]
+                         for level in (book.get("bids") or [])[:limit]],
+                "asks": [[str(level[0]), str(level[1])]
+                         for level in (book.get("asks") or [])[:limit]],
+                "trades": [{"price": str(t.get("price")), "amount": str(t.get("amount")),
+                            "side": t.get("side"), "ts": t.get("timestamp")}
+                           for t in (trades or [])[:30]],
+                "ts": max(int(book.get("timestamp") or 0), int((trades[0] if trades else {}).get("timestamp") or 0)) or None,
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"quality": "unsupported", "account_id": account_id,
+                    "symbol": symbol, "error": f"{type(exc).__name__}: {exc}"}
+
     async def preview(self, payload: dict) -> dict:
         adapter, intent = self._parse_intent(payload)
         ctx = await self._risk_context(adapter, intent)
