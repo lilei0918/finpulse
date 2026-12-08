@@ -34,6 +34,7 @@
 - 改单能力矩阵、OMS 改单、批量撤单；OKX demo 实测改价成功。
 - OMS 下单支持附加止盈/止损；RiskEngine 校验方向，OKX 实测 attachAlgoOrds 生效。
 - 交易统计接口与 OMS 统计行；成交名义按 contractSize 换算，修复合约张数误算。
+- 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：
   - 账户、持仓、当前委托同步；

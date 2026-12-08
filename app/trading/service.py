@@ -19,6 +19,7 @@ from .reconciliation import ReconciliationEngine
 from .streams import PrivateOrderStream
 from .repository import TradingRepository
 from .risk import RiskContext, RiskEngine, RiskLimits
+from .stats import max_drawdown, realized_pnl
 
 log = logging.getLogger(__name__)
 
@@ -404,6 +405,9 @@ class TradingService:
         first_equity = dec(balances[0]["total_equity"]) if balances else None
         last_equity = dec(balances[-1]["total_equity"]) if balances else None
         positions = self.repo.list_positions(account_id)
+        pnl = realized_pnl(fills)
+        equities = [dec(b["total_equity"]) for b in balances]
+        dd = max_drawdown(equities) if equities else Decimal("0")
         return {
             "quality": "ok", "account_id": account_id,
             "orders": len(orders), "orders_by_status": by_status,
@@ -419,7 +423,14 @@ class TradingService:
             else str(last_equity - first_equity),
             "equity_points": len(balances),
             "latest_balance_ts": balances[-1]["ts"] if balances else None,
-            "note": "equity_change is not cash-flow adjusted",
+            "realized_pnl": pnl["realized_pnl"],
+            "closed_trades": pnl["closed_trades"],
+            "wins": pnl["wins"], "losses": pnl["losses"],
+            "win_rate": pnl["win_rate"],
+            "profit_factor": pnl["profit_factor"],
+            "avg_win": pnl["avg_win"], "avg_loss": pnl["avg_loss"],
+            "equity_max_drawdown": str(dd),
+            "note": "equity_change is not cash-flow adjusted; PnL uses average-cost fills",
         }
 
     async def fills(self, account_id: str, limit: int = 100, *,

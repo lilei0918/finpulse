@@ -57,6 +57,11 @@ interface OmsStats {
   fees_usdt: string;
   positions: number;
   equity_points: number;
+  realized_pnl: string;
+  closed_trades: number;
+  win_rate: number | null;
+  profit_factor: number | null;
+  equity_max_drawdown: string;
 }
 interface Preview {
   decision: { allowed: boolean; rule: string; detail: string; notional: string; margin_required: string };
@@ -244,6 +249,11 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div className="oms-stats">
               订单 {stats.orders} · 成交 {stats.fills} · 名义 {money(stats.volume_usdt)} USDT
               · 手续费 {money(stats.fees_usdt)} · 权益点 {stats.equity_points}
+              <br />
+              已实现 {money(stats.realized_pnl)} USDT · 平仓 {stats.closed_trades}
+              · 胜率 {stats.win_rate == null ? "—" : `${(stats.win_rate * 100).toFixed(1)}%`}
+              · PF {stats.profit_factor == null ? "—" : Number(stats.profit_factor).toFixed(2)}
+              · 最大回撤 {stats.equity_max_drawdown}
             </div>
           )}
           <div className="td-tabs">

@@ -531,3 +531,10 @@ before the cut-over was declared stable.
 - Fill notional = qty × contractSize × price; schema v2 adds contract_size/notional.
 - Existing OKX fills backfilled to 4.79 USDT each; stats volume corrected.
 - 592 backend tests pass.
+
+
+## 50. Trading PnL statistics
+
+- Average-cost realized PnL, fees, win rate, profit factor, max drawdown.
+- OMS stats panel shows realized PnL/closed trades/win rate/PF/drawdown.
+- 595 backend tests pass.
