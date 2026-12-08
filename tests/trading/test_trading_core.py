@@ -294,3 +294,27 @@ def test_risk_daily_loss_blocks_new_orders():
     decision = engine.check(intent(), context)
     assert decision.allowed is False
     assert decision.rule == "daily_loss"
+
+
+@pytest.mark.asyncio
+async def test_portfolio_aggregates_accounts(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    from app.trading.service import TradingService
+    svc = TradingService(repo=repo)
+
+    class Fake:
+        def __init__(self, aid, eq):
+            self.account_id = aid
+            self.exchange = "okx"
+            self.mode = "demo"
+            self.eq = eq
+        async def fetch_account(self):
+            return AccountSnapshot(account_id=self.account_id, exchange=self.exchange,
+                                   mode=self.mode, total_equity=dec(self.eq),
+                                   available_balance=dec(self.eq))
+    svc.register_adapter(Fake("a1", "100"))
+    svc.register_adapter(Fake("a2", "50"))
+    out = await svc.portfolio()
+    assert out["quality"] == "ok"
+    assert out["totals"]["total_equity"] == "150"
+    repo.close()

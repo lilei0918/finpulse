@@ -85,6 +85,11 @@ interface ExchangeCapability {
   native_trailing?: boolean;
   read_only?: boolean;
 }
+interface Portfolio {
+  quality: string;
+  accounts: Array<{ account_id: string; quality: string; total_equity: string }>;
+  totals: { total_equity: string; available_balance: string; positions: number };
+}
 interface OmsStats {
   orders: number;
   fills: number;
@@ -130,6 +135,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [stats, setStats] = useState<OmsStats | null>(null);
   const [capabilities, setCapabilities] = useState<ExchangeCapability[]>([]);
   const [tagStats, setTagStats] = useState<TagStat[]>([]);
+  const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [conditionals, setConditionals] = useState<ConditionalOrder[]>([]);
   const selectedAccount = status?.accounts?.find((a) => a.account_id === accountId);
   const accountCap = capabilities.find((c) => c.exchange === selectedAccount?.exchange
@@ -204,6 +210,20 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     connect();
     return () => { alive = false; wsRef.current?.close(); };
   }, [load]);
+
+  useEffect(() => {
+    let alive = true;
+    const loadPortfolio = async () => {
+      try {
+        const response = await fetch("/api/trading/v1/portfolio", { cache: "no-store" });
+        const body = await response.json();
+        if (alive) setPortfolio(body.error ? null : body);
+      } catch { /* keep last */ }
+    };
+    void loadPortfolio();
+    const timer = window.setInterval(loadPortfolio, 30000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
 
   const buildPreview = async () => {
     try {
@@ -361,7 +381,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
           {!status?.enabled && <div className="td-warning"><AlertTriangle size={12} /><span>交易 OMS 未启用：设置 FINPULSE_TRADING_V1_ENABLED=1。</span></div>}
           <div className="td-summary">
             <div><Wallet size={11} /><b>{money(account?.available_balance)}</b><span>可用</span></div>
-            <div><b>{money(account?.total_equity)}</b><span>权益</span></div>
+            <div><b>{money(account?.total_equity)}</b><span>当前账户权益</span></div>
+            <div><b>{money(portfolio?.totals?.total_equity)}</b><span>全账户权益</span></div>
             <div><b>{account?.positions?.length ?? 0}</b><span>持仓</span></div>
             <div><b>{account?.margin_ratio == null ? "—" : `${(Number(account.margin_ratio) * 100).toFixed(1)}%`}</b><span>保证金率</span></div>
             <div><b>{orders.length}</b><span>本地订单</span></div>

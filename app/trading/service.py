@@ -179,6 +179,49 @@ class TradingService:
             raise TradingServiceError(f"unknown account: {account_id}")
         return adapter
 
+    async def portfolio(self) -> dict:
+        rows = []
+        total_equity = Decimal("0")
+        available = Decimal("0")
+        used = Decimal("0")
+        unrealized = Decimal("0")
+        for account_id, adapter in self.adapters.items():
+            try:
+                snapshot = await asyncio.wait_for(adapter.fetch_account(), timeout=20)
+                self.repo.record_balance(snapshot)
+                self.repo.save_positions(account_id, adapter.exchange, snapshot.positions)
+                positions = [self._position_dict(p) for p in snapshot.positions]
+                rows.append({
+                    "account_id": account_id, "exchange": adapter.exchange,
+                    "mode": adapter.mode, "quality": "ok",
+                    "total_equity": str(snapshot.total_equity),
+                    "wallet_balance": str(snapshot.wallet_balance),
+                    "available_balance": str(snapshot.available_balance),
+                    "used_margin": str(snapshot.used_margin),
+                    "maintenance_margin": str(snapshot.maintenance_margin),
+                    "margin_ratio": None if snapshot.margin_ratio is None
+                    else str(snapshot.margin_ratio),
+                    "unrealized_pnl": str(snapshot.unrealized_pnl),
+                    "positions": positions,
+                })
+                total_equity += snapshot.total_equity
+                available += snapshot.available_balance
+                used += snapshot.used_margin
+                unrealized += snapshot.unrealized_pnl
+            except Exception as exc:  # noqa: BLE001
+                rows.append({"account_id": account_id, "exchange": adapter.exchange,
+                             "mode": adapter.mode, "quality": "error",
+                             "error": f"{type(exc).__name__}: {exc}", "positions": []})
+        return {
+            "quality": "ok" if all(r.get("quality") == "ok" for r in rows) else "partial",
+            "ts": int(time.time() * 1000), "accounts": rows,
+            "totals": {"total_equity": str(total_equity),
+                       "available_balance": str(available),
+                       "used_margin": str(used),
+                       "unrealized_pnl": str(unrealized),
+                       "positions": sum(len(r.get("positions") or []) for r in rows)},
+        }
+
     async def account(self, account_id: str) -> dict:
         adapter = self._adapter(account_id)
         snap = await adapter.fetch_account()

@@ -548,3 +548,24 @@ exchange_order_id=<交易所订单号>
 - 已实现亏损 <= -max_daily_loss 时拒绝新开仓
 - 风控预览返回 `realized_pnl_today` 和 `max_daily_loss`
 - 仅统计已平仓腿，不含未实现盈亏
+
+
+## 多账户资产聚合
+
+`GET /api/trading/v1/portfolio`：
+
+- 并行读取各账户账户快照（20s 超时）
+- 保留每个账户的原始交易所/模式/余额/保证金/持仓
+- 返回全账户合计权益、可用、已用保证金、未实现盈亏、持仓数
+- 单个账户失败不阻塞其它账户，整体 quality=partial
+
+当前实测：
+
+```text
+paper   99999.79
+okx     5380.16
+binance 14.69
+total   105394.65
+```
+
+OMS 顶部同时显示当前账户权益与全账户权益。

@@ -672,3 +672,10 @@ before the cut-over was declared stable.
 - RiskEngine blocks new orders at max daily loss.
 - Preview exposes realized_pnl_today/max_daily_loss.
 - 611 backend tests pass.
+
+
+## 69. Portfolio aggregation
+
+- Parallel account snapshots with per-account error isolation.
+- Totals and raw account fields preserved.
+- 612 backend tests pass.
