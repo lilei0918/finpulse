@@ -49,16 +49,41 @@ class OkxSettings:
         return self.environment != "live"
 
 
+_CREDS_CACHE: tuple[float, tuple[str, str, str]] = (0.0, ("", "", ""))
+
+
+def _managed_credentials() -> tuple[str, str, str]:
+    """OS credential store first, explicit env fallback second."""
+    global _CREDS_CACHE
+    now = time.time()
+    if now - _CREDS_CACHE[0] < 30:
+        return _CREDS_CACHE[1]
+    key = os.environ.get("OKX_API_KEY", "")
+    secret = os.environ.get("OKX_API_SECRET", "")
+    passphrase = os.environ.get("OKX_API_PASSPHRASE", "")
+    try:
+        from .trading.credentials import CredentialManager
+        manager = CredentialManager()
+        found = manager.get("okx-demo", env_prefix="OKX")
+        if found is not None:
+            key, secret, passphrase = found.api_key, found.secret, found.passphrase
+    except Exception:  # noqa: BLE001 - env fallback remains usable
+        pass
+    _CREDS_CACHE = (now, (key, secret, passphrase))
+    return key, secret, passphrase
+
+
 def settings() -> OkxSettings:
     # OKX_* are deliberately not FINPULSE_-prefixed: they follow OKX's own
     # ecosystem naming and are loaded from the local .env by config.load_config().
     get = os.environ.get
+    key, secret, passphrase = _managed_credentials()
     return OkxSettings(
         enabled=str(get("OKX_TRADING_ENABLED", "0")).lower() in ("1", "true", "yes", "on"),
         environment=str(get("OKX_TRADING_ENV", "demo")).lower(),
-        api_key=get("OKX_API_KEY", ""),
-        secret=get("OKX_API_SECRET", ""),
-        passphrase=get("OKX_API_PASSPHRASE", ""),
+        api_key=key,
+        secret=secret,
+        passphrase=passphrase,
         max_notional_usdt=float(get("OKX_MAX_ORDER_USDT", "100") or 100),
         spot_inst=get("OKX_DEFAULT_SPOT", "BTC-USDT"),
         swap_inst=get("OKX_DEFAULT_SWAP", "BTC-USDT-SWAP"),

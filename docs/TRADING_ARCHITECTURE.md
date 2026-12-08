@@ -335,8 +335,16 @@ DELETE /api/trading/v1/credentials/{account}
 ```
 
 当前本机 OKX/Binance 凭证已迁移到 Secret Service；`status` 显示
-`backend=secret-service`。环境变量 fallback 仍为开启状态，待所有旧交易客户端
-迁移完成后关闭（`FINPULSE_TRADING_ALLOW_ENV_CREDENTIALS=0`）。
+`backend=secret-service`。
+
+旧 OKX 交易客户端和 Binance 只读客户端也已改为优先使用 CredentialManager。
+`.env` 中的交易密钥已移除，并通过 systemd drop-in 设置：
+
+```text
+FINPULSE_TRADING_ALLOW_ENV_CREDENTIALS=0
+```
+
+当前 `env_fallback=false`，两个交易所账户、私有 WS 和旧 OKX 面板均正常。
 
 
 ## 策略标签绩效

@@ -221,8 +221,22 @@ class BinanceClient:
             await self._client.aclose()
 
 
+def _managed_binance_credentials() -> tuple[str, str]:
+    try:
+        from .trading.credentials import CredentialManager
+        found = CredentialManager().get("binance-readonly", env_prefix="BINANCE")
+        if found is not None:
+            return found.api_key, found.secret
+    except Exception:  # noqa: BLE001 - env fallback remains usable
+        pass
+    return os.environ.get("BINANCE_API_KEY", ""), os.environ.get("BINANCE_API_SECRET", "")
+
+
 def build_client(config: Any | None = None) -> BinanceClient:
-    """从 AppConfig 或环境变量构建客户端。"""
+    """从 AppConfig / OS credential store / 环境变量构建客户端。"""
+    managed_key, managed_secret = _managed_binance_credentials()
+    if managed_key and managed_secret:
+        return BinanceClient(managed_key, managed_secret)
     if config is not None:
         return BinanceClient(config.binance_api_key, config.binance_api_secret)
     return BinanceClient(

@@ -568,3 +568,11 @@ before the cut-over was declared stable.
 - Tag attribution API/UI from trade notes.
 - PnL attributed to the closing order's tags; win rate by closing leg.
 - 601 backend tests pass.
+
+
+## 55. Legacy credential migration complete
+
+- Legacy OKX/Binance clients now use CredentialManager.
+- Trading API keys removed from `.env`; env fallback disabled.
+- Verified `backend=secret-service`, `env_fallback=false`, both private streams connected.
+- 601 backend tests pass.
