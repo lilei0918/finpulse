@@ -137,3 +137,21 @@ async def test_quick_plan_opponent_price_and_roe_stop():
     assert plan["sl_trigger_px"] == expected
     assert plan["attach_algo"][0]["slTriggerPx"] == str(expected)
     assert "tpTriggerPx" not in plan["attach_algo"][0]
+
+
+@pytest.mark.asyncio
+async def test_close_position_and_cancel_algo_payloads():
+    calls = []
+
+    class Fake(OkxTradingClient):
+        async def _request(self, method, path, **kwargs):
+            calls.append((method, path, kwargs))
+            return [{"ok": "1"}]
+
+    client = Fake(httpx.AsyncClient(), cfg())
+    await client.close_position("BTC-USDT-SWAP", pos_side=None)
+    await client.cancel_algo("BTC-USDT-SWAP", "123")
+    assert calls[0][1] == "/api/v5/trade/close-position"
+    assert calls[0][2]["body"]["autoCxl"] is True
+    assert calls[1][1] == "/api/v5/trade/cancel-algos"
+    assert calls[1][2]["body"] == [{"instId": "BTC-USDT-SWAP", "algoId": "123"}]

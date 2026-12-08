@@ -2983,6 +2983,42 @@ async def api_okx_orders():
         return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
 
 
+@app.post("/api/okx/close")
+async def api_okx_close(payload: dict):
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    inst_id = str(payload.get("instId") or "").upper()
+    if not inst_id:
+        return JSONResponse({"error": "instId 必填"}, status_code=400)
+    try:
+        rows = await _okx_client().close_position(
+            inst_id, pos_side=payload.get("posSide") or None)
+        return JSONResponse({"ok": True, "result": rows})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
+@app.post("/api/okx/cancel-algo")
+async def api_okx_cancel_algo(payload: dict):
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    inst_id = str(payload.get("instId") or "").upper()
+    algo_id = str(payload.get("algoId") or "")
+    if not inst_id or not algo_id:
+        return JSONResponse({"error": "instId 和 algoId 必填"}, status_code=400)
+    try:
+        rows = await _okx_client().cancel_algo(inst_id, algo_id)
+        return JSONResponse({"ok": True, "result": rows})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
 @app.get("/api/okx/quick-plan")
 async def api_okx_quick_plan(inst_id: str = "", side: str = "buy",
                              leverage: int = 30, size_pct: float = 100.0,

@@ -192,6 +192,16 @@ class OkxTradingClient:
         return await self._request("GET", "/api/v5/trade/orders-algo-pending",
                                    params={"instType": "SWAP", "ordType": "conditional"})
 
+    async def close_position(self, inst_id: str, *, pos_side: Optional[str] = None) -> list[dict]:
+        body = {"instId": inst_id, "mgnMode": "cross", "autoCxl": True}
+        if pos_side:
+            body["posSide"] = pos_side
+        return await self._request("POST", "/api/v5/trade/close-position", body=body)
+
+    async def cancel_algo(self, inst_id: str, algo_id: str) -> list[dict]:
+        return await self._request("POST", "/api/v5/trade/cancel-algos",
+                                   body=[{"instId": inst_id, "algoId": algo_id}])
+
     async def instruments(self, inst_type: str) -> list[dict]:
         cached = self._instrument_cache.get(inst_type)
         if cached and time.time() - cached[0] < 300:

@@ -1968,3 +1968,5 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .qh-quick-trade .mini { height: 22px; padding: 0 6px; font-size: var(--text-2xs); border-radius: var(--radius-sm); }
 .qh-quick-trade .mini.buy { color: var(--up-red); border-color: color-mix(in srgb, var(--up-red) 45%, transparent); }
 .qh-quick-trade .mini.sell { color: var(--down-green); border-color: color-mix(in srgb, var(--down-green) 45%, transparent); }
+
+.okx-shortcuts { color: var(--dim); font: var(--text-2xs) var(--mono); padding: 1px 0 3px; }

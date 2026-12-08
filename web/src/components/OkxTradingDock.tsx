@@ -225,6 +225,61 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
     else await refresh();
   };
 
+  const closePosition = async (p: Record<string, string>, ask = true) => {
+    const qty = p.pos;
+    if (ask && !window.confirm(`市价平仓 ${p.instId} ${qty} 张？`)) return;
+    setError("");
+    try {
+      const response = await fetch("/api/okx/close", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instId: p.instId, posSide: p.posSide === "net" ? undefined : p.posSide }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+      setMessage(`已平仓 ${p.instId}`);
+      await refresh();
+    } catch (exc) { setError(String(exc)); }
+  };
+
+  const closeAll = async () => {
+    const list = account?.positions || [];
+    if (!list.length) return;
+    if (!window.confirm(`市价平掉全部 ${list.length} 个持仓？`)) return;
+    for (const p of list) await closePosition(p, false);
+  };
+
+  const cancelAlgo = async (o: OkxAlgoOrder) => {
+    if (!window.confirm(`撤销 ${o.instId} 的止损保护？`)) return;
+    const response = await fetch("/api/okx/cancel-algo", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instId: o.instId, algoId: o.algoId }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage("止损保护已撤销"); await refresh(); }
+  };
+
+  const positionDir = (p: Record<string, string>) =>
+    p.posSide === "long" || (p.posSide === "net" && Number(p.pos) > 0) ? "多" : "空";
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "b") { event.preventDefault(); setSide("buy"); }
+      else if (key === "s") { event.preventDefault(); setSide("sell"); }
+      else if (key === "c") {
+        event.preventDefault();
+        const first = account?.positions?.[0];
+        if (first) void closePosition(first);
+      } else if (key === "escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  });
+
   return (
     <div className="trading-dock okx-dock">
       <div className="td-head">
@@ -265,6 +320,9 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
             <div><b>{money(account?.equity)}</b><span>权益</span></div>
             <div><b>{account?.positions?.length ?? 0}</b><span>持仓</span></div>
             <div><b>{algoOrders.length}</b><span>止损保护</span></div>
+            {(account?.positions?.length ?? 0) > 0 && (
+              <button className="tp-mini danger" onClick={closeAll}>全部平仓</button>
+            )}
           </div>
           <div className="td-tabs">
             {(["trade", "positions", "orders"] as const).map((t) => (
@@ -313,14 +371,15 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
                   {busy ? "提交中…" : plan?.ok ? "提交 OKX 快捷限价单" : "当前账户不可下单"}
                 </button>
                 <p className="td-hint">模拟盘 · 全仓 30x · 对手价1 · 100% · 止损 ROE -10% · 无止盈</p>
+                <p className="okx-shortcuts">快捷键：B 做多 · S 做空 · C 平首仓 · Esc 关闭面板</p>
               </div>
             )}
             {tab === "positions" && (
               <div className="td-list">
                 {(account?.positions?.length ?? 0) === 0 ? <div className="td-empty">暂无持仓</div> : (
-                  <table className="td-table"><thead><tr><th>产品</th><th>方向</th><th>数量</th><th>均价</th><th>标记价</th><th>盈亏</th></tr></thead>
+                  <table className="td-table"><thead><tr><th>产品</th><th>方向</th><th>数量</th><th>均价</th><th>标记价</th><th>盈亏</th><th></th></tr></thead>
                     <tbody>{account?.positions?.map((p) => (
-                      <tr key={p.instId}><td>{p.instId}</td><td className={p.posSide === "short" ? "short" : "long"}>{p.posSide || p.side || "—"}</td><td>{p.pos}</td><td>{p.avgPx}</td><td>{p.markPx}</td><td className={Number(p.upl) >= 0 ? "up" : "down"}>{money(p.upl)}</td></tr>
+                      <tr key={p.instId}><td>{p.instId}</td><td className={positionDir(p) === "空" ? "short" : "long"}>{positionDir(p)}</td><td>{p.pos}</td><td>{p.avgPx}</td><td>{p.markPx}</td><td className={Number(p.upl) >= 0 ? "up" : "down"}>{money(p.upl)}</td><td><button className="tp-mini danger" onClick={() => closePosition(p)}>平仓</button></td></tr>
                     ))}</tbody></table>
                 )}
               </div>
@@ -336,9 +395,9 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
                         ))}</tbody></table>
                     )}
                     {algoOrders.length > 0 && (
-                      <table className="td-table"><thead><tr><th>保护单</th><th>方向</th><th>止损触发</th><th>数量</th><th>状态</th></tr></thead>
+                      <table className="td-table"><thead><tr><th>止损保护</th><th>保护方向</th><th>触发价</th><th>数量</th><th>状态</th><th></th></tr></thead>
                         <tbody>{algoOrders.map((o) => (
-                          <tr key={o.algoId}><td>{o.instId}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.slTriggerPx}</td><td>{o.sz}</td><td>{o.state}</td></tr>
+                          <tr key={o.algoId}><td>{o.instId}</td><td className={o.side === "buy" ? "short" : "long"}>{o.side === "sell" ? "平多止损" : "平空止损"}</td><td>{o.slTriggerPx}</td><td>{o.sz}</td><td>{o.state}</td><td><button className="tp-mini danger" onClick={() => cancelAlgo(o)}>撤销</button></td></tr>
                         ))}</tbody></table>
                     )}
                   </>

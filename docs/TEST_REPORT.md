@@ -479,3 +479,12 @@ before the cut-over was declared stable.
 - Transaction still requires manual confirmation.
 - Verified headless: 2 buttons, dock opens OKX, no console errors.
 - Backend 582 passed; frontend 128 static passed.
+
+
+## 44. OKX close/cancel and shortcuts
+
+- Added close-position and cancel-algo backend endpoints.
+- UI adds position close, close-all, revoke stop, and B/S/C/Esc shortcuts.
+- Clarified that a `sell` stop is the protection side for a long position.
+- Live demo close verified: 311.29 contracts closed, position/protection cleared.
+- Backend 583 passed; frontend static 128 passed.
