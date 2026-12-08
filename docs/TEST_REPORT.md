@@ -606,3 +606,11 @@ before the cut-over was declared stable.
 - `/close` accepts qty/fraction; Reduce Only market order.
 - Verified paper 0.002 -> close 0.001 -> remaining 0.001.
 - 604 backend tests pass.
+
+
+## 60. Native OKX conditionals
+
+- OKX native trigger and trailing-stop adapter methods.
+- conditional API `native/kind/trailing_percent`.
+- Verified native trigger create/cancel; local conditional remains separate.
+- 604 backend / 128 frontend tests.

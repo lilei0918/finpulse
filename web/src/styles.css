@@ -1985,3 +1985,5 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-conditional { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 0; border-top: 1px solid var(--line); margin-top: 4px; }
 .oms-conditional span { color: var(--muted); font: var(--text-2xs) var(--mono); flex-basis: 100%; }
 .oms-conditional input, .oms-conditional select { height: 24px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); padding: 0 5px; font: inherit; width: 100px; }
+.oms-inline { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font: var(--text-2xs) var(--mono); }
+.oms-inline { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font: var(--text-2xs) var(--mono); }

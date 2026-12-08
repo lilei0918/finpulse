@@ -65,6 +65,9 @@ DELETE /api/trading/v1/conditional/{id}
 
 本地执行，服务离线时不保证触发。
 
+`native=true` 时使用 OKX 原生 trigger/move_order_stop；`kind=trigger|trailing`，
+移动止损用 `trailing_percent`。
+
 ### 逐笔成交标签
 
 ```text

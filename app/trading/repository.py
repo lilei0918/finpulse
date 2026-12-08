@@ -12,7 +12,7 @@ from typing import Any, Iterable, Optional
 from ..paths import data_dir
 from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def _json(value: Any) -> str:
@@ -97,6 +97,18 @@ class TradingRepository:
                     )
                 """)
                 self._conn.execute("PRAGMA user_version=5")
+                self._conn.commit()
+            if version < 6:
+                cols = {row[1] for row in self._conn.execute("PRAGMA table_info(conditional_orders)")}
+                for name, ddl in (
+                    ("native", "ALTER TABLE conditional_orders ADD COLUMN native INTEGER NOT NULL DEFAULT 0"),
+                    ("algo_id", "ALTER TABLE conditional_orders ADD COLUMN algo_id TEXT"),
+                    ("kind", "ALTER TABLE conditional_orders ADD COLUMN kind TEXT NOT NULL DEFAULT 'local'"),
+                    ("callback_ratio", "ALTER TABLE conditional_orders ADD COLUMN callback_ratio TEXT"),
+                ):
+                    if name not in cols:
+                        self._conn.execute(ddl)
+                self._conn.execute("PRAGMA user_version=6")
                 self._conn.commit()
 
     def _migrate_v1(self) -> None:
@@ -573,17 +585,21 @@ class TradingRepository:
             self._conn.execute("""
                 INSERT INTO conditional_orders(id, account_id, symbol, side, qty,
                     trigger_price, trigger_direction, order_type, limit_price,
-                    reduce_only, status, linked_local_id, error, created_at, triggered_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    reduce_only, status, linked_local_id, error, created_at, triggered_at,
+                    native, algo_id, kind, callback_ratio)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET
                   status=excluded.status, linked_local_id=excluded.linked_local_id,
-                  error=excluded.error, triggered_at=excluded.triggered_at
+                  error=excluded.error, triggered_at=excluded.triggered_at,
+                  algo_id=excluded.algo_id, native=excluded.native
             """, (row["id"], row["account_id"], row["symbol"], row["side"], str(row["qty"]),
                   str(row["trigger_price"]), row["trigger_direction"], row["order_type"],
                   None if row.get("limit_price") in (None, "") else str(row["limit_price"]),
                   int(bool(row.get("reduce_only"))), row["status"],
                   row.get("linked_local_id"), row.get("error", ""),
-                  int(row["created_at"]), row.get("triggered_at")))
+                  int(row["created_at"]), row.get("triggered_at"),
+                  int(bool(row.get("native"))), row.get("algo_id"),
+                  row.get("kind", "local"), row.get("callback_ratio")))
             self._conn.commit()
 
     def list_conditionals(self, *, account_id: Optional[str] = None,
@@ -612,7 +628,8 @@ class TradingRepository:
     def update_conditional(self, cid: str, **fields) -> None:
         if not fields:
             return
-        allowed = {"status", "linked_local_id", "error", "triggered_at"}
+        allowed = {"status", "linked_local_id", "error", "triggered_at",
+                   "algo_id", "native"}
         fields = {k: v for k, v in fields.items() if k in allowed}
         if not fields:
             return

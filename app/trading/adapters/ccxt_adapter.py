@@ -186,6 +186,51 @@ class CcxtAdapter:
         except ccxt.NotSupported:
             return []
 
+    async def create_native_trigger(self, intent: OrderIntent) -> dict:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止条件单")
+        if self.exchange != "okx":
+            raise SubmitRejected("native trigger currently supports OKX only")
+        params = {
+            "triggerPrice": float(intent.stop_loss if intent.stop_loss is not None
+                                  else intent.reference_price),
+            "orderPx": float(intent.price) if intent.price is not None else -1,
+            "marginMode": intent.margin_mode.value,
+            "reduceOnly": intent.reduce_only,
+        }
+        if intent.position_side.value != "both":
+            params["positionSide"] = intent.position_side.value
+        return await self.client.create_order(intent.symbol, "trigger", intent.side.value,
+                                              float(intent.qty), None, params)
+
+    async def create_native_trailing(self, intent: OrderIntent, callback_ratio: float) -> dict:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止移动止损")
+        if self.exchange != "okx":
+            raise SubmitRejected("native trailing currently supports OKX only")
+        params = {
+            "callbackRatio": str(callback_ratio),
+            "marginMode": intent.margin_mode.value,
+            "reduceOnly": intent.reduce_only,
+        }
+        return await self.client.create_order(intent.symbol, "move_order_stop",
+                                              intent.side.value, float(intent.qty),
+                                              None, params)
+
+    async def fetch_native_algo_orders(self, ord_type: str) -> list[dict]:
+        if self.exchange != "okx":
+            return []
+        response = await self.client.privateGetTradeOrdersAlgoPending({
+            "instType": "SWAP", "ordType": ord_type})
+        return list((response.get("data") or []))
+
+    async def cancel_native_algo(self, inst_id: str, algo_id: str) -> dict:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止撤单")
+        response = await self.client.privatePostTradeCancelAlgos(
+            [{"instId": inst_id, "algoId": algo_id}])
+        return response
+
     async def cancel_order(self, exchange_order_id: str, symbol: Optional[str] = None) -> dict:
         if self.read_only:
             raise SubmitRejected("只读/未授权模式禁止撤单")

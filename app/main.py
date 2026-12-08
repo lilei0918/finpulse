@@ -3132,7 +3132,7 @@ async def api_trading_v1_create_conditional(payload: dict, request: Request):
     service = _trading_service()
     try:
         return JSONResponse({"quality": "ok",
-                             "conditional": service.create_conditional(payload)})
+                             "conditional": await service.create_conditional(payload)})
     except TradingServiceError as exc:
         return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
 
@@ -3143,7 +3143,7 @@ async def api_trading_v1_cancel_conditional(cid: str, request: Request):
     service = _trading_service()
     try:
         return JSONResponse({"quality": "ok",
-                             "conditional": service.cancel_conditional(cid)})
+                             "conditional": await service.cancel_conditional(cid)})
     except TradingServiceError as exc:
         return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
 

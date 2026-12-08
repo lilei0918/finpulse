@@ -61,6 +61,8 @@ interface ConditionalOrder {
   status: string;
   linked_local_id: string | null;
   error: string;
+  kind: string;
+  native: number;
 }
 interface TagStat {
   tag: string;
@@ -109,6 +111,9 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [conditionals, setConditionals] = useState<ConditionalOrder[]>([]);
   const [triggerPrice, setTriggerPrice] = useState("");
   const [triggerDirection, setTriggerDirection] = useState<"above" | "below">("below");
+  const [nativeConditional, setNativeConditional] = useState(false);
+  const [conditionalKind, setConditionalKind] = useState<"trigger" | "trailing">("trigger");
+  const [trailingPercent, setTrailingPercent] = useState("0.01");
   const [symbol, setSymbol] = useState("BTC/USDT:USDT");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [type, setType] = useState<"limit" | "market">("limit");
@@ -257,10 +262,14 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ account_id: accountId, symbol, side, type,
                              qty, price: type === "limit" ? price : undefined,
-                             trigger_price: triggerPrice,
+                             trigger_price: triggerPrice || "0",
                              direction: triggerDirection,
                              limit_price: type === "limit" ? price : undefined,
-                             reduce_only: reduceOnly }),
+                             reduce_only: reduceOnly,
+                             native: nativeConditional,
+                             kind: nativeConditional ? conditionalKind : "trigger",
+                             trailing_percent: nativeConditional && conditionalKind === "trailing"
+                               ? trailingPercent : undefined }),
     });
     const body = await response.json();
     if (!response.ok) setError(body.error || `HTTP ${response.status}`);
@@ -386,6 +395,33 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               <button className={`td-submit ${side}`} disabled={busy || !status?.enabled} onClick={submit}>
                 {busy ? "提交中…" : "提交到 OMS"}
               </button>
+              <div className="oms-conditional">
+                <span>{nativeConditional ? "OKX 交易所原生条件单" : "本地条件单（服务在线触发）"}</span>
+                <label className="oms-inline"><input type="checkbox" checked={nativeConditional}
+                  onChange={(e) => setNativeConditional(e.target.checked)} /> 原生</label>
+                {nativeConditional && (
+                  <select value={conditionalKind}
+                    onChange={(e) => setConditionalKind(e.target.value as "trigger" | "trailing")}>
+                    <option value="trigger">触发单</option>
+                    <option value="trailing">移动止损</option>
+                  </select>
+                )}
+                {nativeConditional && conditionalKind === "trailing" ? (
+                  <input placeholder="回调比例 0.01" value={trailingPercent}
+                    onChange={(e) => setTrailingPercent(e.target.value)} />
+                ) : (
+                  <input placeholder="触发价" value={triggerPrice}
+                    onChange={(e) => setTriggerPrice(e.target.value)} />
+                )}
+                {!(nativeConditional && conditionalKind === "trailing") && (
+                  <select value={triggerDirection}
+                    onChange={(e) => setTriggerDirection(e.target.value as "above" | "below")}>
+                    <option value="below">价格 ≤</option>
+                    <option value="above">价格 ≥</option>
+                  </select>
+                )}
+                <button className="tp-mini" onClick={createConditional}>创建</button>
+              </div>
             </div>
             <div className="td-list">
               <div className="okx-table-title">持仓</div>
@@ -406,7 +442,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               <div className="okx-table-title">本地条件单</div>
               {conditionals.length > 0 ? (
                 <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>触发</th><th>数量</th><th>状态</th><th></th></tr></thead>
-                  <tbody>{conditionals.map((c) => <tr key={c.id}><td>{c.symbol}</td><td>{c.side === "buy" ? "买" : "卖"}</td><td>{c.trigger_direction === "below" ? "≤ " : "≥ "}{c.trigger_price}</td><td>{c.qty}</td><td>{c.status}</td><td>{c.status === "ARMED" && <button className="tp-mini danger" onClick={() => cancelConditional(c)}>撤销</button>}</td></tr>)}</tbody></table>
+                  <tbody>{conditionals.map((c) => <tr key={c.id}><td>{c.symbol}</td><td>{c.side === "buy" ? "买" : "卖"}</td><td>{c.trigger_direction === "below" ? "≤ " : "≥ "}{c.trigger_price}{c.kind === "trailing" ? " (移动)" : ""}</td><td>{c.qty}</td><td>{c.status}</td><td>{c.status === "ARMED" && <button className="tp-mini danger" onClick={() => cancelConditional(c)}>撤销</button>}</td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无条件单</div>}
               {tagStats.length > 0 && (
                 <>

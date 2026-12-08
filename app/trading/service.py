@@ -688,12 +688,14 @@ class TradingService:
             await asyncio.sleep(1)
             try:
                 await self.check_conditionals()
+                await self.sync_native_conditionals()
             except Exception as exc:  # noqa: BLE001
                 log.warning("conditional monitor failed: %s", exc)
 
     async def check_conditionals(self) -> int:
         triggered = 0
-        rows = self.repo.list_conditionals(statuses=["ARMED"])
+        rows = [r for r in self.repo.list_conditionals(statuses=["ARMED"])
+                if not r.get("native")]
         for row in rows:
             try:
                 result = self.price_provider(row["symbol"])
@@ -729,28 +731,72 @@ class TradingService:
                                              triggered_at=int(time.time() * 1000))
         return triggered
 
-    def create_conditional(self, payload: dict) -> dict:
+    async def sync_native_conditionals(self) -> int:
+        rows = [r for r in self.repo.list_conditionals(statuses=["ARMED", "TRIGGERING"])
+                if r.get("native")]
+        if not rows:
+            return 0
+        by_account: dict[str, list[dict]] = {}
+        for row in rows:
+            by_account.setdefault(row["account_id"], []).append(row)
+        pending_ids: set[str] = set()
+        for account_id in by_account:
+            adapter = self.adapters.get(account_id)
+            if not isinstance(adapter, CcxtAdapter) or adapter.exchange != "okx":
+                continue
+            for ord_type in ("trigger", "move_order_stop"):
+                try:
+                    for raw in await adapter.fetch_native_algo_orders(ord_type):
+                        pending_ids.add(str(raw.get("algoId") or ""))
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("native algo sync %s %s: %s", account_id, ord_type, exc)
+        for row in rows:
+            if row.get("algo_id") and row["algo_id"] not in pending_ids:
+                self.repo.update_conditional(row["id"], status="UNKNOWN",
+                                             error="native algo no longer pending; verify exchange")
+        return len(rows)
+
+    async def create_conditional(self, payload: dict) -> dict:
         account_id = str(payload.get("account_id") or "okx-demo")
-        self._adapter(account_id)
+        adapter = self._adapter(account_id)
         side = str(payload.get("side") or "").lower()
-        direction = str(payload.get("direction") or "").lower()
         if side not in ("buy", "sell"):
             raise TradingServiceError("side must be buy or sell")
-        if direction not in ("above", "below"):
-            raise TradingServiceError("direction must be above or below")
+        native = bool(payload.get("native", False))
+        kind = str(payload.get("kind") or "trigger").lower()
+        if kind not in ("trigger", "trailing"):
+            raise TradingServiceError("kind must be trigger or trailing")
+        if native and not isinstance(adapter, CcxtAdapter):
+            raise TradingServiceError("native conditional requires an exchange adapter")
+        if native and adapter.exchange != "okx":
+            raise TradingServiceError("native conditional/trailing currently supports OKX only")
         try:
             qty = dec(payload.get("qty"))
-            trigger = dec(payload.get("trigger_price"))
+            trigger = dec(payload.get("trigger_price") or 0)
         except ValueError as exc:
             raise TradingServiceError("qty/trigger_price must be numeric") from exc
-        if qty <= 0 or trigger <= 0:
-            raise TradingServiceError("qty and trigger_price must be positive")
+        if qty <= 0:
+            raise TradingServiceError("qty must be positive")
+        direction = str(payload.get("direction") or "below").lower()
+        if direction not in ("above", "below"):
+            raise TradingServiceError("direction must be above or below")
         order_type = str(payload.get("type") or "market").lower()
         if order_type not in ("market", "limit"):
             raise TradingServiceError("type must be market or limit")
         limit_price = payload.get("limit_price")
         if order_type == "limit" and not limit_price:
             raise TradingServiceError("limit_price required for limit conditional")
+        callback_ratio = payload.get("trailing_percent")
+        if kind == "trailing":
+            try:
+                callback = float(callback_ratio or 0)
+            except (TypeError, ValueError) as exc:
+                raise TradingServiceError("trailing_percent invalid") from exc
+            if callback <= 0 or callback >= 1:
+                raise TradingServiceError("trailing_percent must be 0..1 (e.g. 0.01 = 1%)")
+            trigger = trigger or Decimal("0")
+        elif trigger <= 0:
+            raise TradingServiceError("trigger_price must be positive")
         row = {
             "id": f"cond-{uuid.uuid4().hex}", "account_id": account_id,
             "symbol": str(payload.get("symbol") or ""), "side": side,
@@ -759,24 +805,55 @@ class TradingService:
             "limit_price": str(limit_price) if limit_price else None,
             "reduce_only": bool(payload.get("reduce_only", False)),
             "status": "ARMED", "error": "", "created_at": int(time.time() * 1000),
-            "triggered_at": None,
+            "triggered_at": None, "native": 1 if native else 0,
+            "algo_id": None, "kind": kind,
+            "callback_ratio": str(callback_ratio) if callback_ratio else None,
         }
         if not row["symbol"]:
             raise TradingServiceError("symbol required")
+        if native:
+            intent = OrderIntent(
+                account_id=account_id, exchange=adapter.exchange,
+                symbol=row["symbol"], side=Side(side),
+                order_type=OrderType(order_type), qty=qty,
+                price=dec(limit_price) if limit_price else None,
+                leverage=dec(payload.get("leverage") or 1),
+                reduce_only=row["reduce_only"],
+                stop_loss=Decimal(str(callback_ratio)) if kind == "trailing" else trigger,
+                reference_price=trigger,
+            )
+            try:
+                if kind == "trailing":
+                    raw = await adapter.create_native_trailing(intent, float(callback_ratio))
+                else:
+                    raw = await adapter.create_native_trigger(intent)
+            except Exception as exc:  # noqa: BLE001
+                raise TradingServiceError(f"native algo rejected: {exc}") from exc
+            algo_id = str((raw or {}).get("id") or ((raw or {}).get("info") or {}).get("algoId") or "")
+            if not algo_id:
+                raise TradingServiceError("native algo returned no algo id")
+            row["algo_id"] = algo_id
         self.repo.save_conditional(row)
         self.repo.record_audit("trading.conditional.create", target=row["id"],
-                               payload={k: row[k] for k in ("symbol", "side", "trigger_price")})
+                               payload={k: row[k] for k in ("symbol", "side", "trigger_price",
+                                                             "native", "kind")})
         return row
 
     def conditionals(self, account_id: Optional[str] = None) -> list[dict]:
         return self.repo.list_conditionals(account_id=account_id)
 
-    def cancel_conditional(self, cid: str) -> dict:
+    async def cancel_conditional(self, cid: str) -> dict:
         row = self.repo.get_conditional(cid)
         if row is None:
             raise TradingServiceError("conditional not found")
         if row["status"] != "ARMED":
             raise TradingServiceError("only ARMED conditional can be canceled")
+        if row.get("native"):
+            adapter = self._adapter(row["account_id"])
+            if not isinstance(adapter, CcxtAdapter):
+                raise TradingServiceError("native algo adapter unavailable")
+            await adapter.cancel_native_algo(
+                adapter.market(row["symbol"])["id"], row["algo_id"])
         self.repo.update_conditional(cid, status="CANCELED")
         self.repo.record_audit("trading.conditional.cancel", target=cid)
         return self.repo.get_conditional(cid) or row

@@ -409,7 +409,33 @@ status: ARMED -> TRIGGERED
 linked_order: ord-...
 ```
 
-交易所原生条件单/移动止损尚未接入，UI 不应宣称其为交易所功能。
+### 交易所原生条件单
+
+OKX 原生已接入：
+
+- 触发单 `trigger`：`triggerPx` + `orderPx`（限价或 -1 市价）
+- 移动止损 `move_order_stop`：`callbackRatio`
+
+API 仍为：
+
+```text
+POST /api/trading/v1/conditional
+```
+
+请求加：
+
+```json
+{"native": true, "kind": "trigger"}
+```
+
+或：
+
+```json
+{"native": true, "kind": "trailing", "trailing_percent": "0.01"}
+```
+
+原生条件单不依赖本地监控；本地条件单仍标明“服务在线触发”。
+交易所不支持时后端返回明确错误，不静默模拟。
 
 
 ## 部分平仓
