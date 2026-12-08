@@ -78,8 +78,12 @@ app/market_data/
   `enable_liquidation=False`; V2 persists idempotent events; V1 liquidation API and
   indicator context read the V2 table.  Live verification on 2026-12-08 captured and
   persisted a real BTCUSDT liquidation with `authoritative=true`.
+- **quote shadow:** in shadow mode, each Cryptofeed trade is compared with the active
+  V1 tick using the same native symbol; health records compared/mismatched counts,
+  average and max basis-point difference.  Live 643-trade sample: 0 mismatches over
+  5 bps, avg 0.303 bps.
 - Still pending: making Cryptofeed authoritative for quote/trade/candle streams and
-  stopping the V1 market WS after the shadow window.
+  stopping the V1 market WS after the 7-day shadow window.
 
 ### Background scheduler
 

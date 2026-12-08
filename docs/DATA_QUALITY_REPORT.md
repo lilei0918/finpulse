@@ -58,5 +58,7 @@ current candle is excluded and documented; it is expected to differ while formin
 - V1 remains the default; this report does not claim V2 is complete.
 - No Windows 11 real-device validation.
 - Cryptofeed shadow trades are verified on Linux/Python 3.13; primary liquidation
-  capture is verified and persisted, but quote/trade/candle replacement still needs
-  the 7-day shadow window before V1 WS can be removed.
+  capture is verified and persisted.  A live 18-second BTCUSDT trade shadow compared
+  643 Cryptofeed trades with the active V1 tick: 0 mismatches over 5 bps, average
+  0.303 bps, max 1.836 bps.  This is a short sample; the 7-day window is still
+  required before removing V1 WS.

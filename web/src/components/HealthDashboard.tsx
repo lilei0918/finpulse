@@ -44,7 +44,9 @@ interface V2HealthPayload {
   mode: string; server_ts: number; items: V2HealthItem[];
   scheduler?: { enabled: boolean; families: Record<string, V2FamilyStatus> } | null;
   realtime?: { enabled: boolean; events: number; errors: number;
-    events_by_type: Record<string, number>; authoritative: boolean } | null;
+    events_by_type: Record<string, number>; authoritative: boolean;
+    quote_compare?: { compared: number; mismatched: number; avg_bps: number | null;
+      max_bps: number } | null } | null;
   error?: string;
 }
 
@@ -73,6 +75,11 @@ function V2Panel({ payload }: { payload: V2HealthPayload }) {
           {" "}{payload.realtime.events.toLocaleString()} 事件
           {payload.realtime.errors > 0 ? ` · ${payload.realtime.errors} 错误` : ""}
           {" · 非权威"}
+          {payload.realtime.quote_compare?.compared ? (
+            <> · 对比 {payload.realtime.quote_compare.compared.toLocaleString()} 笔
+              · 超差 {payload.realtime.quote_compare.mismatched}
+              · 均值 {payload.realtime.quote_compare.avg_bps}b</>
+          ) : null}
         </div>
       )}
       {payload.scheduler && (

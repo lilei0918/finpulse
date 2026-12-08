@@ -45,3 +45,18 @@ def test_shadow_groups_ccxt_symbols_by_exchange():
                              binance_instrument("ETHUSDT")])
     groups = dict(shadow._group())
     assert groups["binanceusdm"] == ["BTC/USDT:USDT", "ETH/USDT:USDT"]
+
+
+@pytest.mark.asyncio
+async def test_shadow_quote_compare_against_v1_snapshot():
+    snapshot = {"ticks": {"BTC.PERP": {"price": 100.0, "ts_exchange": 1000}}}
+    shadow = RealtimeShadow(
+        [binance_instrument("BTCUSDT")], feed_factory=FakeFeed,
+        snapshot_provider=lambda: snapshot, tick_keys={"BTCUSDT": ["BTC.PERP"]},
+    )
+    shadow._on_event({"type": "trade", "symbol": "BTC/USDT:USDT",
+                      "price": 100.01, "ts": 1000})
+    compare = shadow.snapshot()["quote_compare"]
+    assert compare["compared"] == 1
+    assert compare["mismatched"] == 0
+    assert compare["max_bps"] > 0

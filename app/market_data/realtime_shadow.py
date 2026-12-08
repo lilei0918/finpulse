@@ -24,13 +24,19 @@ class RealtimeShadow:
                  channels: Optional[list[str]] = None,
                  feed_factory: Optional[Callable[..., Any]] = None,
                  store: Optional[Any] = None,
-                 authoritative: bool = False) -> None:
+                 authoritative: bool = False,
+                 snapshot_provider: Optional[Callable[[], dict]] = None,
+                 tick_keys: Optional[dict[str, list[str]]] = None) -> None:
         self.instruments = [inst for inst in instruments if inst.is_perp]
         self.channels = channels or ["trades"]
         self.feed_factory = feed_factory or CryptofeedRealtime
         self.store = store
         self.authoritative = authoritative
+        self.snapshot_provider = snapshot_provider
+        self.tick_keys = tick_keys or {}
         self._symbols = {inst.ccxt_symbol: inst.native_symbol for inst in self.instruments}
+        self.quote_compare = {"compared": 0, "mismatched": 0, "max_bps": 0.0,
+                              "sum_bps": 0.0, "last": None}
         self.feeds: list[Any] = []
         self.events = 0
         self.errors = 0
@@ -45,6 +51,8 @@ class RealtimeShadow:
         self.events_by_type[kind] = self.events_by_type.get(kind, 0) + 1
         self.last_event = payload
         self._recent.append(payload)
+        if kind == "trade" and self.snapshot_provider is not None:
+            self._compare_quote(payload)
         if (self.store is not None and kind == "liquidation"
                 and payload.get("price") is not None):
             exchange = "binance" if payload.get("exchange") == "binanceusdm" else payload.get("exchange")
@@ -63,6 +71,35 @@ class RealtimeShadow:
             except Exception as exc:  # noqa: BLE001
                 self.errors += 1
                 log.warning("Cryptofeed 强平落库失败: %s", exc)
+
+    def _compare_quote(self, payload: dict) -> None:
+        """Compare Cryptofeed trade price with the current V1 tick (shadow only)."""
+        price = payload.get("price")
+        if price is None:
+            return
+        native = self._symbols.get(str(payload.get("symbol")), str(payload.get("symbol")))
+        try:
+            ticks = (self.snapshot_provider() or {}).get("ticks") or {}
+        except Exception:  # noqa: BLE001
+            return
+        compare = self.quote_compare
+        for key in self.tick_keys.get(native, []):
+            tick = ticks.get(key)
+            if not isinstance(tick, dict):
+                continue
+            old = tick.get("price")
+            if old in (None, 0):
+                continue
+            bps = abs(float(price) - float(old)) / abs(float(old)) * 10_000
+            compare["compared"] += 1
+            compare["max_bps"] = max(compare["max_bps"], bps)
+            compare["sum_bps"] += bps
+            if bps > 5:  # >0.05% is a migration mismatch, not normal tick timing
+                compare["mismatched"] += 1
+            compare["last"] = {"native_symbol": native, "v1_price": old,
+                              "cryptofeed_price": float(price), "diff_bps": round(bps, 3),
+                              "v1_ts": tick.get("ts_exchange")}
+            return
 
     async def start(self) -> None:
         if self._task and not self._task.done():
@@ -117,4 +154,7 @@ class RealtimeShadow:
             "feeds": [feed.stats.to_dict() for feed in self.feeds],
             "server_ts": int(time.time() * 1000),
             "authoritative": self.authoritative,
+            "quote_compare": {**self.quote_compare,
+                              "avg_bps": round(self.quote_compare["sum_bps"] / self.quote_compare["compared"], 3)
+                              if self.quote_compare["compared"] else None},
         }

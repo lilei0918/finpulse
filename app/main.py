@@ -622,11 +622,17 @@ async def lifespan(app: FastAPI):
             if inst.is_perp and inst.native_symbol in allowed
         ]
         primary = realtime_mode == "primary"
+        tick_keys: dict[str, list[str]] = {}
+        for item in app.state.store.config.items.values():
+            if item.source == "binance_futures":
+                tick_keys.setdefault(item.symbol, []).append(item.key)
         app.state.market_data_v2_realtime = RealtimeShadow(
             shadow_instruments,
             channels=["liquidations"] if primary else ["trades"],
             store=app.state.market_data_v2.store if primary else None,
             authoritative=primary,
+            snapshot_provider=None if primary else app.state.store.snapshot,
+            tick_keys=tick_keys,
         )
         await app.state.market_data_v2_realtime.start()
         log.info("Cryptofeed 实时流已启动：%s", "primary/liquidations" if primary else "shadow/trades")
