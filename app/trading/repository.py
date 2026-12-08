@@ -261,6 +261,9 @@ class TradingRepository:
 
     def list_orders(self, *, account_id: Optional[str] = None,
                     statuses: Optional[Iterable[str]] = None,
+                    symbol: Optional[str] = None,
+                    since: Optional[int] = None,
+                    until: Optional[int] = None,
                     limit: int = 100) -> list[OrderState]:
         sql = "SELECT * FROM orders"
         clauses, args = [], []
@@ -271,6 +274,15 @@ class TradingRepository:
             vals = list(statuses)
             clauses.append("status IN (" + ",".join("?" for _ in vals) + ")")
             args.extend(vals)
+        if symbol:
+            clauses.append("symbol=?")
+            args.append(symbol)
+        if since is not None:
+            clauses.append("created_at>=?")
+            args.append(int(since))
+        if until is not None:
+            clauses.append("created_at<=?")
+            args.append(int(until))
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY updated_at DESC LIMIT ?"
@@ -313,14 +325,29 @@ class TradingRepository:
                 "SELECT * FROM fills WHERE order_local_id=? ORDER BY ts", (order_local_id,)).fetchall()
         return [dict(row) for row in rows]
 
-    def list_account_fills(self, account_id: str, limit: int = 100) -> list[dict]:
+    def list_account_fills(self, account_id: str, limit: int = 100, *,
+                           symbol: Optional[str] = None,
+                           since: Optional[int] = None,
+                           until: Optional[int] = None) -> list[dict]:
+        clauses = ["o.account_id=?"]
+        args: list[Any] = [account_id]
+        if symbol:
+            clauses.append("o.symbol=?")
+            args.append(symbol)
+        if since is not None:
+            clauses.append("f.ts>=?")
+            args.append(int(since))
+        if until is not None:
+            clauses.append("f.ts<=?")
+            args.append(int(until))
+        sql = """
+            SELECT f.exchange_fill_id, f.qty, f.price, f.fee, f.fee_currency, f.ts,
+                   o.local_id, o.account_id, o.exchange, o.symbol, o.side, o.order_type
+            FROM fills f JOIN orders o ON o.local_id = f.order_local_id
+            WHERE """ + " AND ".join(clauses) + " ORDER BY f.ts DESC LIMIT ?"
+        args.append(int(limit))
         with self._lock:
-            rows = self._conn.execute("""
-                SELECT f.exchange_fill_id, f.qty, f.price, f.fee, f.fee_currency, f.ts,
-                       o.local_id, o.account_id, o.exchange, o.symbol, o.side, o.order_type
-                FROM fills f JOIN orders o ON o.local_id = f.order_local_id
-                WHERE o.account_id=? ORDER BY f.ts DESC LIMIT ?
-            """, (account_id, int(limit))).fetchall()
+            rows = self._conn.execute(sql, args).fetchall()
         return [dict(row) for row in rows]
 
     # ---------------------------------------------------------------- positions

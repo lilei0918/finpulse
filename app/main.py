@@ -3026,21 +3026,44 @@ async def api_trading_v1_positions(account_id: str, request: Request):
 
 
 @app.get("/api/trading/v1/orders/{account_id}")
-async def api_trading_v1_orders(account_id: str, request: Request, limit: int = 100):
+async def api_trading_v1_orders(account_id: str, request: Request, limit: int = 100,
+                                symbol: str = "", since: int = 0, until: int = 0):
     _trading_guard(request)
     service = _trading_service()
-    return JSONResponse({"orders": await service.orders(account_id, limit=max(1, min(limit, 500)))})
+    return JSONResponse({"orders": await service.orders(
+        account_id, limit=max(1, min(limit, 500)),
+        symbol=symbol or None, since=since or None, until=until or None)})
 
 
 @app.get("/api/trading/v1/fills/{account_id}")
-async def api_trading_v1_fills(account_id: str, request: Request, limit: int = 100):
+async def api_trading_v1_fills(account_id: str, request: Request, limit: int = 100,
+                               symbol: str = "", since: int = 0, until: int = 0):
     _trading_guard(request)
     service = _trading_service()
     try:
         return JSONResponse({"quality": "ok",
-                             "fills": await service.fills(account_id, max(1, min(limit, 500)))})
+                             "fills": await service.fills(
+                                 account_id, max(1, min(limit, 500)),
+                                 symbol=symbol or None, since=since or None,
+                                 until=until or None)})
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
+@app.get("/api/trading/v1/export/{account_id}")
+async def api_trading_v1_export(account_id: str, request: Request,
+                                kind: str = "orders", format: str = "csv",
+                                symbol: str = "", since: int = 0, until: int = 0):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        content, media, filename = service.export(
+            account_id, kind=kind, fmt=format, symbol=symbol or None,
+            since=since or None, until=until or None)
+    except TradingServiceError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return Response(content=content, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @app.get("/api/trading/v1/chart")

@@ -1,6 +1,8 @@
 """Trading service facade: adapters + OMS + risk + repository."""
 from __future__ import annotations
 
+import csv
+import io
 import logging
 import os
 from decimal import Decimal
@@ -156,8 +158,12 @@ class TradingService:
         self.repo.save_positions(account_id, adapter.exchange, rows)
         return [self._position_dict(p) for p in rows]
 
-    async def orders(self, account_id: str, limit: int = 100) -> list[dict]:
-        return [self._order_dict(o) for o in self.repo.list_orders(account_id=account_id, limit=limit)]
+    async def orders(self, account_id: str, limit: int = 100, *,
+                     symbol: Optional[str] = None, since: Optional[int] = None,
+                     until: Optional[int] = None) -> list[dict]:
+        return [self._order_dict(o) for o in self.repo.list_orders(
+            account_id=account_id, limit=limit, symbol=symbol,
+            since=since, until=until)]
 
     @staticmethod
     def _order_dict(order) -> dict:
@@ -314,12 +320,47 @@ class TradingService:
                 written += 1
         return written
 
-    async def fills(self, account_id: str, limit: int = 100) -> list[dict]:
+    async def fills(self, account_id: str, limit: int = 100, *,
+                    symbol: Optional[str] = None, since: Optional[int] = None,
+                    until: Optional[int] = None) -> list[dict]:
         try:
             await self.sync_fills(account_id, limit=max(limit, 100))
         except Exception as exc:  # noqa: BLE001 - local fills remain readable
             log.warning("sync fills %s failed: %s", account_id, exc)
-        return self.repo.list_account_fills(account_id, limit=limit)
+        return self.repo.list_account_fills(account_id, limit=limit, symbol=symbol,
+                                            since=since, until=until)
+
+    def export(self, account_id: str, kind: str = "orders", fmt: str = "csv",
+               *, symbol: Optional[str] = None, since: Optional[int] = None,
+               until: Optional[int] = None, limit: int = 5000) -> tuple[str, str, str]:
+        if kind == "orders":
+            rows = [self._order_dict(o) for o in self.repo.list_orders(
+                account_id=account_id, limit=limit, symbol=symbol,
+                since=since, until=until)]
+        elif kind == "fills":
+            rows = self.repo.list_account_fills(
+                account_id, limit=limit, symbol=symbol, since=since, until=until)
+        else:
+            raise TradingServiceError("kind must be orders or fills")
+        stem = f"finpulse-{account_id}-{kind}"
+        if fmt == "json":
+            import json
+            return json.dumps(rows, ensure_ascii=False, indent=2), "application/json", f"{stem}.json"
+        if fmt != "csv":
+            raise TradingServiceError("format must be csv or json")
+        fields = (["local_id", "account_id", "exchange", "symbol", "client_order_id",
+                   "exchange_order_id", "side", "type", "status", "qty", "price",
+                   "filled_qty", "avg_price", "leverage", "margin_mode", "reduce_only",
+                   "stop_loss", "take_profit", "created_at", "updated_at"]
+                  if kind == "orders" else
+                  ["exchange_fill_id", "qty", "price", "fee", "fee_currency", "ts",
+                   "local_id", "account_id", "exchange", "symbol", "side", "order_type"])
+        out = io.StringIO()
+        writer = csv.DictWriter(out, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+        return out.getvalue(), "text/csv; charset=utf-8", f"{stem}.csv"
 
     def chart_snapshot(self, symbol: str) -> dict:
         positions = [p for p in self.repo.list_positions() if p["symbol"] == symbol]

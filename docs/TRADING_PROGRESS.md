@@ -29,6 +29,7 @@
 - 新增 OMS 面板：账户/持仓/本地订单/风险预览/下单/撤单/对账/平仓。
 - K 线图接入 OMS 持仓/委托线（5s 刷新，独立于行情管道）。
 - 成交记录同步：CCXT fetch_my_trades -> fills，OMS 面板显示；实测开/平仓成交与手续费。
+- 订单/成交按 symbol/时间筛选与 CSV/JSON 导出；OMS 面板提供下载链接。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：
   - 账户、持仓、当前委托同步；

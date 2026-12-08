@@ -198,7 +198,9 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div><b>{orders.length}</b><span>本地订单</span></div>
           </div>
           <div className="td-tabs">
-            <button className="active">下单 / 持仓 / 委托</button>
+            <button className="active">下单 / 持仓 / 成交</button>
+            <a className="tp-mini oms-export" href={`/api/trading/v1/export/${accountId}?kind=orders&format=csv`}>订单 CSV</a>
+            <a className="tp-mini oms-export" href={`/api/trading/v1/export/${accountId}?kind=fills&format=csv`}>成交 CSV</a>
           </div>
           <div className="td-body">
             <div className="td-form">

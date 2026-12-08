@@ -138,3 +138,27 @@ async def test_oms_rejects_when_risk_denies(tmp_path):
     order = await om.submit(intent(), ctx())
     assert order.status == OrderStatus.REJECTED
     assert adapter.calls == []
+
+
+def test_repository_filters_and_export(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    order = OrderState(local_id="o1", account_id="a1", exchange="okx",
+                       symbol="BTC/USDT:USDT", client_order_id="c1",
+                       side=Side.BUY, order_type=OrderType.LIMIT,
+                       qty=Decimal("1"), price=Decimal("100"))
+    repo.save_order(order)
+    repo.add_fill(Fill(order_local_id="o1", exchange_fill_id="f1",
+                       qty=Decimal("1"), price=Decimal("100"),
+                       fee=Decimal("0.1"), fee_currency="USDT", ts=1234))
+    assert len(repo.list_orders(symbol="BTC/USDT:USDT")) == 1
+    assert repo.list_orders(symbol="ETH/USDT:USDT") == []
+    fills = repo.list_account_fills("a1", symbol="BTC/USDT:USDT", since=1000, until=2000)
+    assert len(fills) == 1 and fills[0]["exchange_fill_id"] == "f1"
+    from app.trading.service import TradingService
+    svc = TradingService(repo=repo)
+    csv_text, media, name = svc.export("a1", kind="fills", fmt="csv")
+    assert "exchange_fill_id" in csv_text and "f1" in csv_text
+    assert media.startswith("text/csv") and name.endswith(".csv")
+    json_text, _, _ = svc.export("a1", kind="orders", fmt="json")
+    assert "o1" in json_text
+    repo.close()

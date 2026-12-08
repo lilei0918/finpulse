@@ -202,3 +202,11 @@ OMS 面板：
 - 风控规则是基础版，尚未有完整保证金/强平/滑点模型。
 - 没有交易统计/复盘页面。
 - 实盘交易未启用。
+
+
+## 历史筛选与导出
+
+- `GET /api/trading/v1/orders/{account}` 支持 `symbol/since/until/limit`
+- `GET /api/trading/v1/fills/{account}` 支持同样筛选
+- `GET /api/trading/v1/export/{account}?kind=orders|fills&format=csv|json`
+- OMS 面板提供“订单 CSV / 成交 CSV”下载

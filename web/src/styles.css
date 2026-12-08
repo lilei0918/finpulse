@@ -1976,3 +1976,5 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-preview { display: flex; flex-wrap: wrap; gap: 7px; padding: 4px 0; font: var(--text-2xs) var(--mono); color: var(--muted); }
 .oms-preview.ok { color: var(--up-red); }
 .oms-preview.bad { color: var(--warn); }
+.oms-export { margin-left: 6px; text-decoration: none; color: var(--muted); }
+.oms-export:hover { color: var(--text); }
