@@ -869,3 +869,11 @@ No exchange order was placed.
 
 - Endpoint cancels ARMED/TRIGGERING local/native conditionals.
 - Paper verified canceled=1; 619 backend (1 skipped)/128 frontend tests.
+
+
+## 96. Quick order defaults
+
+- OMS defaults cross 30x, counterparty-1 limit, 100% size, -10% stop.
+- Quick buttons force defaults; submit now uses preview decision returned from the request (no stale React state).
+- Risk caps for local OKX demo raised via systemd env to allow 100% size.
+- 620 backend / 128 frontend tests pass.

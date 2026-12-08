@@ -501,8 +501,10 @@ class TradingService:
             await adapter.load_markets()
             book = await adapter.fetch_order_book(symbol, limit=limit)
             trades = await adapter.fetch_recent_trades(symbol, limit=min(limit, 30))
+            market = adapter.market(symbol)
             return {
                 "quality": "ok", "account_id": account_id, "symbol": symbol,
+                "contract_size": str(market.get("contractSize") or 1),
                 "bids": [[str(level[0]), str(level[1])]
                          for level in (book.get("bids") or [])[:limit]],
                 "asks": [[str(level[0]), str(level[1])]
@@ -523,7 +525,9 @@ class TradingService:
         fee_rate = Decimal("0.0005")
         stop_loss_risk = None
         if intent.stop_loss is not None and ctx.quote_price is not None:
-            stop_loss_risk = str(abs(ctx.quote_price - intent.stop_loss) * intent.qty)
+            contract_size = dec(intent.metadata.get("contract_size") or 1)
+            stop_loss_risk = str(abs(ctx.quote_price - intent.stop_loss)
+                                 * intent.qty * contract_size)
         liquidation_price = None
         liquidation_method = ""
         mmr_rate = None

@@ -2006,3 +2006,9 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-modal-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .depth-row { cursor: pointer; }
 .depth-row:hover td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.oms-sizepct { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.oms-sizepct button { height: 24px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text-2); border-radius: var(--radius-sm); padding: 0 8px; cursor: pointer; }
+.oms-sizepct button.active { border-color: var(--accent); color: var(--accent); }
+.oms-quick { margin-top: 2px; }
+.oms-quick .td-submit { height: 28px; font-size: var(--text-xs); white-space: nowrap; min-width: 0; padding: 0 4px; }
+.oms-quick { grid-template-columns: 1fr 1fr; }

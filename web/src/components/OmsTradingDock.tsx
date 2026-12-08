@@ -91,6 +91,7 @@ interface ExchangeCapability {
 }
 interface Depth {
   quality: string;
+  contract_size?: string;
   bids: Array<[string, string]>;
   asks: Array<[string, string]>;
   trades: Array<{ price: string; amount: string; side: string; ts: number | null }>;
@@ -159,8 +160,11 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [type, setType] = useState<"limit" | "market">("limit");
   const [qty, setQty] = useState("0.01");
   const [price, setPrice] = useState("");
-  const [leverage, setLeverage] = useState("10");
+  const [leverage, setLeverage] = useState("30");
   const [marginMode, setMarginMode] = useState<"cross" | "isolated">("cross");
+  const [sizePercent, setSizePercent] = useState(100);
+  const [priceMode, setPriceMode] = useState<"counterparty" | "manual">("counterparty");
+  const [stopLossPct, setStopLossPct] = useState("-10");
   const [reduceOnly, setReduceOnly] = useState(false);
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
@@ -190,6 +194,24 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     if (orderFilter === "external") return o.strategy_tag === "external";
     return true;
   });
+
+  const counterpartyPrice = side === "buy"
+    ? Number(depth?.asks?.[0]?.[0])
+    : Number(depth?.bids?.[0]?.[0]);
+  const effectivePrice = type === "market"
+    ? (Number.isFinite(counterpartyPrice) && counterpartyPrice > 0 ? counterpartyPrice : Number(price))
+    : priceMode === "counterparty" && Number.isFinite(counterpartyPrice) && counterpartyPrice > 0
+      ? counterpartyPrice : Number(price);
+  const contractSize = Math.max(0.00000001, Number(depth?.contract_size || 1));
+  const available = Number(account?.available_balance || 0);
+  const levNum = Math.max(1, Number(leverage) || 1);
+  const resolvedQty = sizePercent > 0 && effectivePrice > 0 && available > 0
+    ? Math.floor((available * levNum * (sizePercent / 100)) / (effectivePrice * contractSize))
+    : Number(qty);
+  const stopLossPrice = effectivePrice > 0 && Number(stopLossPct) !== 0
+    ? Number((effectivePrice * (1 + (side === "buy" ? Number(stopLossPct) / 100
+        : -Number(stopLossPct) / 100))).toFixed(6))
+    : null;
 
   const load = useCallback(async () => {
     try {
@@ -325,43 +347,89 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     } catch (exc) { setCredMessage(String(exc)); }
   };
 
-  const buildPreview = async () => {
+  const buildPreview = async (sideOverride?: "buy" | "sell", quick = false) => {
+    const sideVal = sideOverride ?? side;
+    const levValue = quick ? 30 : levNum;
+    const sizeValue = quick ? 100 : sizePercent;
+    const pctValue = quick ? -10 : Number(stopLossPct);
+    const marginValue = quick ? "cross" : marginMode;
+    const entry = type === "market"
+      ? (Number.isFinite(counterpartyPrice) && counterpartyPrice > 0 ? counterpartyPrice : Number(price))
+      : (quick || priceMode === "counterparty") && Number.isFinite(counterpartyPrice) && counterpartyPrice > 0
+        ? counterpartyPrice : Number(price);
+    const qtyVal = sizeValue > 0 && entry > 0 && available > 0
+      ? Math.floor((available * levValue * (sizeValue / 100)) / (entry * contractSize))
+      : Number(qty);
+    const stopVal = entry > 0 && pctValue !== 0
+      ? Number((entry * (1 + (sideVal === "buy" ? pctValue / 100
+          : -pctValue / 100))).toFixed(6)) : null;
     try {
       const response = await fetch("/api/trading/v1/risk-preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
-                               price: type === "limit" ? price : undefined,
-                               leverage, margin_mode: marginMode, reduce_only: reduceOnly,
-                               stop_loss: stopLoss || undefined,
+        body: JSON.stringify({ account_id: accountId, symbol, side: sideVal, type,
+                               qty: String(qtyVal),
+                               price: type === "limit" ? entry : undefined,
+                               leverage: String(levValue), margin_mode: marginValue,
+                               reduce_only: reduceOnly,
+                               stop_loss: stopVal ?? undefined,
                                take_profit: takeProfit || undefined }),
       });
       const body = await response.json();
-      if (!response.ok) { setPreview(null); setError(body.error || `HTTP ${response.status}`); }
-      else { setPreview(body); setError(body.decision?.allowed ? "" : body.decision.detail); }
-    } catch (exc) { setError(String(exc)); }
+      if (!response.ok) { setPreview(null); setError(body.error || `HTTP ${response.status}`); return null; }
+      setPreview(body);
+      setError(body.decision?.allowed ? "" : body.decision.detail);
+      return body.decision;
+    } catch (exc) { setError(String(exc)); return null; }
   };
 
-  const submit = async () => {
-    await buildPreview();
-    const decision = preview?.decision;
+  const submit = async (sideOverride?: "buy" | "sell", quick = false) => {
+    const sideVal = sideOverride ?? side;
+    const levValue = quick ? 30 : levNum;
+    const sizeValue = quick ? 100 : sizePercent;
+    const pctValue = quick ? -10 : Number(stopLossPct);
+    const marginValue = quick ? "cross" : marginMode;
+    const entry = type === "market"
+      ? (Number.isFinite(counterpartyPrice) && counterpartyPrice > 0 ? counterpartyPrice : Number(price))
+      : (quick || priceMode === "counterparty") && Number.isFinite(counterpartyPrice) && counterpartyPrice > 0
+        ? counterpartyPrice : Number(price);
+    const qtyVal = sizeValue > 0 && entry > 0 && available > 0
+      ? Math.floor((available * levValue * (sizeValue / 100)) / (entry * contractSize))
+      : Number(qty);
+    const stopVal = entry > 0 && pctValue !== 0
+      ? Number((entry * (1 + (sideVal === "buy" ? pctValue / 100
+          : -pctValue / 100))).toFixed(6)) : null;
+    const decision = await buildPreview(sideVal, quick);
     if (!decision?.allowed) return;
-    const detail = `${side === "buy" ? "买/多" : "卖/空"} ${symbol}\n${type === "limit" ? `限价 ${price}` : "市价"} · ${qty}\n名义 ${decision.notional} USDT · 保证金 ${decision.margin_required} USDT\n${reduceOnly ? "Reduce Only\n" : ""}确认提交？`;
+    const detail = `${sideVal === "buy" ? "买/多" : "卖/空"} ${symbol}\n${type === "limit" ? `限价 ${entry}` : "市价"} · ${qtyVal}\n名义 ${decision.notional} USDT · 保证金 ${decision.margin_required} USDT\n止损 ${stopVal ?? "无"}\n${reduceOnly ? "Reduce Only\n" : ""}确认提交？`;
     if (!window.confirm(`交易 OMS：\n${detail}`)) return;
     setBusy(true);
     try {
       const response = await fetch("/api/trading/v1/order", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
-                               price: type === "limit" ? price : undefined,
-                               leverage, margin_mode: marginMode, reduce_only: reduceOnly,
-                               stop_loss: stopLoss || undefined,
+        body: JSON.stringify({ account_id: accountId, symbol, side: sideVal, type,
+                               qty: String(qtyVal),
+                               price: type === "limit" ? entry : undefined,
+                               leverage: String(levValue), margin_mode: marginValue,
+                               reduce_only: reduceOnly,
+                               stop_loss: stopVal ?? undefined,
                                take_profit: takeProfit || undefined }),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
-      setMessage(`订单 ${body.order?.local_id} ${body.order?.status}`);
-      await load();
+      if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+      else if (body.order?.status === "REJECTED") setError(`下单被拒：${body.order?.reason || "风控"}`);
+      else { setMessage(`订单 ${body.order?.status} ${body.order?.local_id}`); await load(); }
     } catch (exc) { setError(String(exc)); } finally { setBusy(false); }
+  };
+
+  const quickOrder = async (s: "buy" | "sell") => {
+    setSide(s);
+    setType("limit");
+    setPriceMode("counterparty");
+    setLeverage("30");
+    setMarginMode("cross");
+    setSizePercent(100);
+    setStopLossPct("-10");
+    await submit(s, true);
   };
 
   const closePosition = async (p: Position) => {
@@ -409,7 +477,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     const response = await fetch("/api/trading/v1/conditional", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ account_id: accountId, symbol, side, type,
-                             qty, price: type === "limit" ? price : undefined,
+                             qty: String(resolvedQty),
+                             price: type === "limit" ? effectivePrice : undefined,
                              trigger_price: triggerPrice || "0",
                              direction: triggerDirection,
                              limit_price: type === "limit" ? price : undefined,
@@ -434,6 +503,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     else { setMessage("条件单已取消"); await load(); }
   };
 
+
   const editNote = async (order: OmsOrder) => {
     const note = window.prompt(`交易备注 ${order.symbol}`, "");
     if (note == null) return;
@@ -446,6 +516,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     if (!response.ok) setError(body.error || `HTTP ${response.status}`);
     else setMessage("备注已保存");
   };
+
 
   const cancelAll = async () => {
     if (!window.confirm("撤销当前账户全部未成交委托？")) return;
@@ -534,16 +605,16 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <label><span>品种</span><input value={symbol} onChange={(e) => setSymbol(e.target.value)} /></label>
               </div>
               <div className="td-row">
-                <label><span>数量</span><input value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+                <label><span>数量 %</span><input type="number" min="1" max="100" step="1" value={sizePercent} onChange={(e) => setSizePercent(Number(e.target.value))} /></label>
                 <label><span>杠杆</span><input type="number" min="1" step="1" value={leverage} onChange={(e) => setLeverage(e.target.value)} /></label>
                 <div className="td-toggle oms-margin">
                   <button className={marginMode === "cross" ? "active" : ""} onClick={() => setMarginMode("cross")}>全仓</button>
                   <button className={marginMode === "isolated" ? "active" : ""} onClick={() => setMarginMode("isolated")}>逐仓</button>
                 </div>
-                <div className="td-toggle oms-margin">
-                  <button className={marginMode === "cross" ? "active" : ""} onClick={() => setMarginMode("cross")}>全仓</button>
-                  <button className={marginMode === "isolated" ? "active" : ""} onClick={() => setMarginMode("isolated")}>逐仓</button>
-                </div>
+              </div>
+              <div className="td-pct oms-sizepct">
+                {[25, 50, 75, 100].map((pct) => <button key={pct} className={sizePercent === pct ? "active" : ""} onClick={() => setSizePercent(pct)}>{pct}%</button>)}
+                <span className="td-hint">可用 {money(account?.available_balance)} · 约 {resolvedQty} 张</span>
               </div>
               <div className="td-row">
                 <div className="td-toggle">
@@ -555,13 +626,21 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                   <button className={type === "market" ? "active" : ""} onClick={() => setType("market")}>市价</button>
                 </div>
               </div>
-              {type === "limit" && <label className="td-limit"><span>限价</span><input value={price} onChange={(e) => setPrice(e.target.value)} /></label>}
+              {type === "limit" && <label className="td-limit"><span>委托价 · 对手价1</span>
+                <input value={priceMode === "counterparty" ? String(counterpartyPrice || "") : price}
+                  onChange={(e) => { setPriceMode("manual"); setPrice(e.target.value); }} />
+              </label>}
               <div className="td-row">
-                <label><span>止损价</span><input value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} placeholder="可选" /></label>
+                <label><span>止损 (%)</span><input type="number" step="1" value={stopLossPct} onChange={(e) => setStopLossPct(e.target.value)} /></label>
                 <label><span>止盈价</span><input value={takeProfit} onChange={(e) => setTakeProfit(e.target.value)} placeholder="可选" /></label>
               </div>
               <label className="oms-check"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} /> Reduce Only</label>
-              <button className="tp-mini" onClick={buildPreview}>风险预览</button>
+              <div className="td-row oms-quick">
+                <button className="td-submit long" disabled={busy || !status?.enabled} onClick={() => void quickOrder("buy")}>快捷买入/做多</button>
+                <button className="td-submit short" disabled={busy || !status?.enabled} onClick={() => void quickOrder("sell")}>快捷卖出/做空</button>
+              </div>
+              <div className="td-hint">默认：全仓 30x · 数量 100% · 对手价1 · 止损 -10%</div>
+              <button className="tp-mini" onClick={() => void buildPreview()}>风险预览</button>
               {preview && <div className={`oms-preview ${preview.decision.allowed ? "ok" : "bad"}`}>
                 <span>{preview.decision.allowed ? "风控通过" : preview.decision.detail}</span>
                 <span>名义 {money(preview.decision.notional)}</span>
@@ -574,7 +653,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               </div>}
               {error && <div className="td-error">{error}</div>}
               {message && <div className="td-hint">{message}</div>}
-              <button className={`td-submit ${side}`} disabled={busy || !status?.enabled} onClick={submit}>
+              <button className={`td-submit ${side}`} disabled={busy || !status?.enabled} onClick={() => void submit()}>
                 {busy ? "提交中…" : "提交到 OMS"}
               </button>
               <div className="oms-conditional">
@@ -642,11 +721,11 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <div className="oms-depth">
                   <table className="td-table">
                     <thead><tr><th>卖价</th><th>数量</th></tr></thead>
-                    <tbody>{[...depth.asks].slice(-5).reverse().map(([p, q], i) => <tr key={`a${i}`} className="depth-row" onClick={() => { setType("limit"); setPrice(p); }} title="点击填入限价"><td className="down">{money(p)}</td><td>{q}</td></tr>)}</tbody>
+                    <tbody>{[...depth.asks].slice(-5).reverse().map(([p, q], i) => <tr key={`a${i}`} className="depth-row" onClick={() => { setType("limit"); setPriceMode("manual"); setPrice(p); }} title="点击填入限价"><td className="down">{money(p)}</td><td>{q}</td></tr>)}</tbody>
                   </table>
                   <table className="td-table">
                     <thead><tr><th>买价</th><th>数量</th></tr></thead>
-                    <tbody>{depth.bids.slice(0, 5).map(([p, q], i) => <tr key={`b${i}`} className="depth-row" onClick={() => { setType("limit"); setPrice(p); }} title="点击填入限价"><td className="up">{money(p)}</td><td>{q}</td></tr>)}</tbody>
+                    <tbody>{depth.bids.slice(0, 5).map(([p, q], i) => <tr key={`b${i}`} className="depth-row" onClick={() => { setType("limit"); setPriceMode("manual"); setPrice(p); }} title="点击填入限价"><td className="up">{money(p)}</td><td>{q}</td></tr>)}</tbody>
                   </table>
                   <div className="okx-table-title">最新成交</div>
                   <table className="td-table"><thead><tr><th>价格</th><th>数量</th><th>方向</th></tr></thead>

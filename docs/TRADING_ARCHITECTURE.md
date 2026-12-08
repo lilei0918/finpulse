@@ -853,3 +853,18 @@ POST /api/trading/v1/conditional/cancel-all/{account_id}
 - OMS 面板显示“撤销条件单”按钮
 
 实测 paper：canceled=1，本地条件单状态 CANCELED。
+
+
+## 快捷下单默认值
+
+OMS 快捷下单：
+
+- 全仓 `cross`
+- 30x
+- 限价
+- 委托价 = 对手价1（买用卖一、卖用买一）
+- 数量 = 可用保证金 × 杠杆 / (价格 × contractSize)，按整数张
+- 止损 = 入场价 -10%（空单为 +10%）
+- 提交前显示确认和风险预览
+
+快捷按钮会强制使用上述默认值，不受用户临时修改影响；普通“提交到 OMS”使用当前表单值。
