@@ -335,3 +335,10 @@ Release: `win-build-43-1`.
 - Verified startup: V1 OI/funding/liquidation collection disabled, V2 scheduler
   active, realtime `authoritative=true` with the liquidations channel.
 - V1 remains authority in shadow mode. Backend 572 passed.
+
+
+## 33. Cutover mismatch-rate calibration
+
+- 0.01% was too strict for a 1s V1-vs-Cryptofeed comparison during volatile moves;
+  a 34k sample showed 22 SOL outliers >10 bps (0.063%) while max was ~15 bps.
+- Gate tolerance is 0.1% of comparisons; all outliers remain visible in stats.

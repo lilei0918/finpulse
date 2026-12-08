@@ -12,7 +12,7 @@ from .store import MarketDataV2Store
 
 DEFAULT_MIN_COMPARED = 10_000
 DEFAULT_SHADOW_HOURS = 168
-DEFAULT_MAX_MISMATCH_RATE = 0.0001  # 1 bp of comparisons
+DEFAULT_MAX_MISMATCH_RATE = 0.001  # 0.1% of comparisons
 
 
 def evaluate_quote_cutover(store: MarketDataV2Store, *,

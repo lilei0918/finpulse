@@ -231,7 +231,7 @@ recommend cut-over until:
 - at least 168 contiguous expected hourly buckets exist;
 - no hour buckets are missing in the window and the latest sample is <2h old;
 - at least 10,000 real trade/tick comparisons exist;
-- mismatch rate is <= 0.01% (mismatches defined as >10 bps within a 1s timestamp window).
+- mismatch rate is <= 0.1% (mismatches defined as >10 bps within a 1s timestamp window).
 
 It is read-only and never flips `MARKET_DATA_ENGINE` or
 `MARKET_DATA_V2_QUOTES`.

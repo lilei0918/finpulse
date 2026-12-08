@@ -108,7 +108,7 @@ curl -s http://127.0.0.1:8765/api/market-data/v2/cutover-check?hours=168
 ```
 
 The endpoint must return `"ready": true` with 168 hourly buckets, at least 10,000
-comparisons and <=0.01% mismatch rate.  It is advisory only; changing the default
+comparisons and <=0.1% mismatch rate.  It is advisory only; changing the default
 engine remains an explicit environment/unit change.
 
 ## Package rollback
