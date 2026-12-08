@@ -1110,9 +1110,15 @@ class TradingService:
                 price=dec(limit_price) if limit_price else None,
                 leverage=dec(payload.get("leverage") or 1),
                 reduce_only=row["reduce_only"],
-                stop_loss=Decimal(str(callback_ratio)) if kind == "trailing" else trigger,
+                stop_loss=None,
                 reference_price=trigger,
             )
+            ctx = await self._risk_context(adapter, intent)
+            decision = self.risk.check(intent, ctx)
+            self.repo.record_risk_event(account_id, row["symbol"], decision.allowed,
+                                        decision.rule, decision.detail, decision.to_dict())
+            if not decision.allowed:
+                raise TradingServiceError(f"risk rejected: {decision.detail}")
             try:
                 if kind == "trailing":
                     raw = await adapter.create_native_trailing(intent, float(callback_ratio))

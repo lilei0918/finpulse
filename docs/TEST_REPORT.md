@@ -808,3 +808,10 @@ TRADING SMOKE PASSED
 ```
 
 No exchange order was placed.
+
+
+## 87. Native conditional risk gate
+
+- RiskEngine check before native trigger/trailing create.
+- OKX native trigger 50000 created/canceled after gate.
+- 617 backend tests pass.

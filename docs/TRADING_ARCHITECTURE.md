@@ -762,3 +762,15 @@ OMS 头部“凭证管理”：
 ```
 
 不提交交易所订单；只创建/撤销一笔本地 paper 条件单。
+
+
+## 原生条件单风控
+
+原生 trigger/trailing 创建前也经过 RiskEngine：
+
+- 数量/杠杆/名义/保证金/紧急停止
+- 拒绝写 risk_events
+- 不把触发价当作 stop_loss 方向校验
+- 通过后才调用 OKX order-algo
+
+实测 OKX 原生 trigger 50000 创建后撤销成功。
