@@ -5,6 +5,7 @@ from pathlib import Path
 
 import asyncio
 import json
+import os
 import logging
 import re
 import socket
@@ -18,6 +19,16 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import httpx
+
+# NixOS can expose a CA bundle that aiohttp/cryptofeed rejects.  Set the
+# certifi bundle before Cryptofeed/aiohttp builds their TLS contexts.
+try:
+    import certifi
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
+except Exception:  # pragma: no cover
+    pass
+
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
