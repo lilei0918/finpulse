@@ -16,6 +16,9 @@ interface Position {
   entry_price: string;
   mark_price: string | null;
   leverage: string;
+  notional: string;
+  margin: string;
+  roe: string | null;
   unrealized_pnl: string | null;
 }
 interface Account {
@@ -599,8 +602,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div className="td-list">
               <div className="okx-table-title">持仓</div>
               {account?.positions?.length ? (
-                <table className="td-table"><thead><tr><th>品种</th><th>数量</th><th>均价</th><th>标记</th><th>盈亏</th><th></th></tr></thead>
-                  <tbody>{account.positions.map((p) => <tr key={p.symbol}><td>{p.symbol}</td><td>{p.qty}</td><td>{money(p.entry_price)}</td><td>{money(p.mark_price)}</td><td className={Number(p.unrealized_pnl) >= 0 ? "up" : "down"}>{money(p.unrealized_pnl)}</td><td><button className="tp-mini danger" onClick={() => closePosition(p)}>平仓</button></td></tr>)}</tbody></table>
+                <table className="td-table"><thead><tr><th>品种</th><th>数量</th><th>均价</th><th>标记</th><th>名义</th><th>盈亏</th><th>ROE</th><th></th></tr></thead>
+                  <tbody>{account.positions.map((p) => <tr key={p.symbol}><td>{p.symbol}</td><td>{p.qty}</td><td>{money(p.entry_price)}</td><td>{money(p.mark_price)}</td><td>{money(p.notional)}</td><td className={Number(p.unrealized_pnl) >= 0 ? "up" : "down"}>{money(p.unrealized_pnl)}</td><td className={Number(p.roe) >= 0 ? "up" : "down"}>{p.roe == null ? "—" : `${(Number(p.roe) * 100).toFixed(2)}%`}</td><td><button className="tp-mini danger" onClick={() => closePosition(p)}>平仓</button></td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无持仓</div>}
               <div className="okx-table-title">本地订单
                 <span className="oms-filter">

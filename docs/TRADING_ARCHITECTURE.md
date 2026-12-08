@@ -784,3 +784,14 @@ OMS 头部“凭证管理”：
 
 OMS 中所有依赖 state 的派生值必须放在对应 useState 之后。`orderFilter` 派生值曾放在其
 useState 之前，生产构建后表现为 opening OMS 时 ReferenceError（TDZ）。
+
+
+## 持仓名义/ROE
+
+账户持仓接口新增：
+
+- notional = abs(qty) * contract_size * mark/entry
+- margin = notional / leverage
+- roe = unrealized_pnl / margin
+
+OKX demo 实测 0.01 张 BTC-USDT-SWAP：notional≈4.78 USDT，margin≈0.478 USDT，ROE 正常。

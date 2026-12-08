@@ -312,10 +312,19 @@ class TradingService:
 
     @staticmethod
     def _position_dict(p) -> dict:
+        mark = p.mark_price or p.entry_price
+        notional = abs(p.qty) * (p.contract_size or Decimal("1")) * mark
+        margin = notional / max(Decimal("1"), p.leverage)
+        pnl = p.unrealized_pnl
+        roe = None
+        if pnl is not None and margin > 0:
+            roe = pnl / margin
         return {"symbol": p.symbol, "qty": str(p.qty), "entry_price": str(p.entry_price),
                 "mark_price": None if p.mark_price is None else str(p.mark_price),
                 "contract_size": str(p.contract_size),
                 "leverage": str(p.leverage), "margin_mode": p.margin_mode.value,
+                "notional": str(notional), "margin": str(margin),
+                "roe": None if roe is None else str(roe),
                 "unrealized_pnl": None if p.unrealized_pnl is None else str(p.unrealized_pnl),
                 "liquidation_price": None if p.liquidation_price is None else str(p.liquidation_price)}
 
@@ -1125,6 +1134,9 @@ class TradingService:
                 if kind == "trailing":
                     raw = await adapter.create_native_trailing(intent, float(callback_ratio))
                 else:
+                    if hasattr(adapter, "set_leverage"):
+                        await adapter.set_leverage(intent.symbol, intent.leverage,
+                                                   intent.margin_mode.value)
                     raw = await adapter.create_native_trigger(intent)
             except Exception as exc:  # noqa: BLE001
                 raise TradingServiceError(f"native algo rejected: {exc}") from exc
