@@ -318,3 +318,12 @@ async def test_portfolio_aggregates_accounts(tmp_path):
     assert out["quality"] == "ok"
     assert out["totals"]["total_equity"] == "150"
     repo.close()
+
+
+
+def test_emergency_stop_allows_reduce_only():
+    engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000"),
+                                   emergency_stop=True))
+    assert engine.check(intent(), ctx()).rule == "emergency_stop"
+    reduce_only = intent(reduce_only=True)
+    assert engine.check(reduce_only, ctx()).allowed is True

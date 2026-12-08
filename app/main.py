@@ -3031,6 +3031,23 @@ async def api_trading_v1_portfolio_risk(account_id: str, request: Request):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
+@app.get("/api/trading/v1/risk/emergency-stop")
+async def api_trading_v1_emergency_stop_get(request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"emergency_stop": service.limits.emergency_stop})
+
+
+@app.post("/api/trading/v1/risk/emergency-stop")
+async def api_trading_v1_emergency_stop(payload: dict, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    enabled = payload.get("enabled")
+    if not isinstance(enabled, bool):
+        return JSONResponse({"error": "enabled must be boolean"}, status_code=400)
+    return JSONResponse(service.set_emergency_stop(enabled))
+
+
 @app.get("/api/trading/v1/portfolio")
 async def api_trading_v1_portfolio(request: Request):
     _trading_guard(request)

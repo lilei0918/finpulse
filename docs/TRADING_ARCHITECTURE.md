@@ -600,3 +600,21 @@ Binance: enableReading=true enableFutures=false enableWithdrawals=false
 - 明确不包含手续费/资金费率
 
 无持仓时返回 0 / margin_ratio=0。
+
+
+## 紧急停止开仓
+
+API：
+
+```text
+GET  /api/trading/v1/risk/emergency-stop
+POST /api/trading/v1/risk/emergency-stop  {"enabled": true}
+```
+
+- 持久化到 `trading_meta`
+- 服务重启后保持
+- 开启时拒绝所有新开仓
+- **允许 Reduce Only 平仓/减仓**
+- OMS 面板提供紧急停止按钮
+
+实测开启后 paper 新开仓返回 `quality=rejected/status=REJECTED`。

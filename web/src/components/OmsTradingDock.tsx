@@ -5,6 +5,7 @@ import { useApp } from "../store";
 interface TradingStatus {
   quality: string;
   enabled: boolean;
+  emergency_stop?: boolean;
   accounts: Array<{ account_id: string; exchange: string; mode: string; read_only: boolean }>;
   risk_limits: Record<string, string | number>;
   reconciliation?: { runs: number; last_error: string } | null;
@@ -135,6 +136,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [stats, setStats] = useState<OmsStats | null>(null);
   const [capabilities, setCapabilities] = useState<ExchangeCapability[]>([]);
   const [tagStats, setTagStats] = useState<TagStat[]>([]);
+  const [emergencyStop, setEmergencyStop] = useState(false);
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [conditionals, setConditionals] = useState<ConditionalOrder[]>([]);
   const selectedAccount = status?.accounts?.find((a) => a.account_id === accountId);
@@ -167,6 +169,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       const sres = await fetch("/api/trading/v1/status", { cache: "no-store" });
       const sbody = await sres.json();
       setStatus(sbody);
+      setEmergencyStop(Boolean(sbody.emergency_stop));
       if (!sbody.enabled) { setAccount(null); setOrders([]); return; }
       const chosen = sbody.accounts.some((a: { account_id: string }) => a.account_id === accountId)
         ? accountId : sbody.accounts[0]?.account_id;
@@ -224,6 +227,18 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     const timer = window.setInterval(loadPortfolio, 30000);
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
+
+  const toggleEmergencyStop = async () => {
+    const enabled = !emergencyStop;
+    if (!window.confirm(enabled ? "紧急停止所有新开仓？" : "恢复允许新开仓？")) return;
+    const response = await fetch("/api/trading/v1/risk/emergency-stop", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setEmergencyStop(body.emergency_stop); setMessage(body.emergency_stop ? "紧急停止已开启" : "已恢复开仓"); await load(); }
+  };
 
   const buildPreview = async () => {
     try {
@@ -387,6 +402,9 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div><b>{account?.margin_ratio == null ? "—" : `${(Number(account.margin_ratio) * 100).toFixed(1)}%`}</b><span>保证金率</span></div>
             <div><b>{orders.length}</b><span>本地订单</span></div>
             {orders.length > 0 && <button className="tp-mini danger" onClick={cancelAll}>全部撤单</button>}
+            <button className={`tp-mini ${emergencyStop ? "danger" : ""}`} onClick={toggleEmergencyStop}>
+              {emergencyStop ? "已停止开仓" : "紧急停止"}
+            </button>
           </div>
           {stats && (
             <div className="oms-stats">

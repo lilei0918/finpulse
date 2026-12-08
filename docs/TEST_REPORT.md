@@ -692,3 +692,10 @@ before the cut-over was declared stable.
 
 - Aggregate position mm using tiers; missing tier -> partial.
 - 614 backend tests pass.
+
+
+## 72. Emergency stop
+
+- Persistent emergency_stop meta; blocks new risk, allows reduce-only.
+- API/UI; rejected order quality corrected.
+- 615 backend tests pass.

@@ -54,7 +54,7 @@ class RiskEngine:
 
     def check(self, intent: OrderIntent, ctx: RiskContext) -> RiskDecision:
         L = self.limits
-        if L.emergency_stop:
+        if L.emergency_stop and not intent.reduce_only:
             return RiskDecision(False, "emergency_stop", "紧急停止开仓已开启")
         if intent.qty <= 0:
             return RiskDecision(False, "qty", "数量必须大于 0")

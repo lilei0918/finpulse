@@ -50,6 +50,9 @@ class TradingService:
             max_margin_usage=Decimal(env("TRADING_MAX_MARGIN_USAGE", "0.8")),
             emergency_stop=env("TRADING_EMERGENCY_STOP", "0") in ("1", "true", "yes"),
         )
+        stored_stop = self.repo.get_meta("emergency_stop")
+        if stored_stop in ("0", "1"):
+            self.limits.emergency_stop = stored_stop == "1"
         self.risk = RiskEngine(self.limits)
         self.price_provider = price_provider
         self.bus = EventBus()
@@ -166,6 +169,7 @@ class TradingService:
                 for a in self.adapters.values()
             ],
             "risk_limits": self.limits.to_dict(),
+            "emergency_stop": self.limits.emergency_stop,
             "repository": self.repo.health(),
             "event_bus": self.bus.stats(),
             "reconciliation": self.reconciler.last_report if self.reconciler else None,
@@ -484,8 +488,9 @@ class TradingService:
         ctx = await self._risk_context(adapter, intent)
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         order = await om.submit(intent, ctx)
-        return {"quality": "ok" if order.status != OrderStatus.UNKNOWN else "unknown",
-                "order": self._order_dict(order)}
+        quality = ("rejected" if order.status == OrderStatus.REJECTED
+                   else "unknown" if order.status == OrderStatus.UNKNOWN else "ok")
+        return {"quality": quality, "order": self._order_dict(order)}
 
     def capabilities(self) -> list[dict]:
         return [capabilities_for(a.exchange, a.mode) for a in self.adapters.values()]
@@ -881,6 +886,13 @@ class TradingService:
                             tags=[str(t) for t in tags],
                             screenshot=str(payload.get("screenshot") or ""))
         return self.repo.get_note(local_id) or {}
+
+    def set_emergency_stop(self, enabled: bool) -> dict:
+        self.limits.emergency_stop = bool(enabled)
+        self.repo.set_meta("emergency_stop", "1" if enabled else "0")
+        self.repo.record_audit("trading.emergency_stop",
+                               detail="enabled" if enabled else "disabled")
+        return {"quality": "ok", "emergency_stop": self.limits.emergency_stop}
 
     def chart_snapshot(self, symbol: str) -> dict:
         positions = [p for p in self.repo.list_positions() if p["symbol"] == symbol]
