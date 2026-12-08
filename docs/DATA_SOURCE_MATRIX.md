@@ -52,6 +52,18 @@ the metric is an OHLCV candle.
 - Cryptofeed 3.0.5 real trade callback contract was verified on 2026-12-08:
   `BTC-USDT-PERP`, >20 trades in 15 seconds, correct exchange timestamp and source.
 
+## FinPulse V2 routing (current)
+
+| Data type | V2 implementation | Default |
+|---|---|---|
+| Crypto quote price/trades | Cryptofeed 3 `trades` via `CryptofeedQuoteSource` when `MARKET_DATA_V2_QUOTES=v2` | V1 WS |
+| 24h change/volume | CCXT REST ticker every 20s in V2 quote source | V1 WS/REST |
+| Funding/mark/index | Cryptofeed funding channel + raw index fields | V1 WS/REST |
+| OI/funding/ratios history | CCXT REST + V2 scheduler | V2 opt-in |
+| Liquidations | Cryptofeed primary mode; V1 WS otherwise | V1 WS |
+| Kline/OHLCV | V2 CCXT path in `MARKET_DATA_ENGINE=v2`; V1 otherwise | V1 |
+| History archive | Binance Vision / KlineStore; Freqtrade sidecar pending | V1 Vision |
+
 ## Unsupported / not claimed
 
 - No exchange-native historical liquidation series via REST.

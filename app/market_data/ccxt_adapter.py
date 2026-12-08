@@ -257,3 +257,17 @@ class CcxtAdapter:
         return {"requests": self._requests, "errors": self._errors,
                 "last_error": self._last_error,
                 "exchanges": sorted(self._exchanges)}
+
+    async def fetch_ticker(self, instrument: Instrument) -> dict:
+        data = await self._call(instrument.ccxt_exchange, "fetch_ticker",
+                                instrument.ccxt_symbol)
+        return {
+            "ts": utc_ms(data.get("timestamp") or time.time() * 1000),
+            "price": as_float(data.get("last") or data.get("close")),
+            "change_pct": as_float(data.get("percentage")),
+            "volume": as_float(data.get("baseVolume")),
+            "quote_volume": as_float(data.get("quoteVolume")),
+            "bid": as_float(data.get("bid")),
+            "ask": as_float(data.get("ask")),
+            "source": f"ccxt-{instrument.exchange}-ticker",
+        }

@@ -64,4 +64,6 @@ the SQLite snapshot backup above is the restore source.
   units and sampling semantics.
 - Freqtrade is not installed in the runtime; the external sidecar is documented but not
   validated on Windows 11.
-- Cryptofeed is optional and not started in production; V1 WS remains authoritative.
+- Cryptofeed quote source is implemented and live-tested behind
+  `FINPULSE_MARKET_DATA_V2_QUOTES=v2`, but is not the default; V1 WS remains
+  authoritative until the 7-day shadow/cut-over criteria are met.

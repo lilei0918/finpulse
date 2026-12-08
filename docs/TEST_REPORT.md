@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 551 passed, 3 warnings (Python 3.12)
-# 551 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 554 passed, 3 warnings (Python 3.12)
+# 554 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,7 +95,7 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 551 backend tests pass.
+  all 554 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
@@ -158,3 +158,15 @@ Release: `win-build-43-1`.
   0 mismatches, avg 0.503 bps, max 2.234 bps.
 - This supplies the durable evidence needed for the 7-day cut-over window.
 - Backend 551 passed; frontend static 128 and build pass.
+
+
+## 14. Cryptofeed authoritative quote source checkpoint
+
+- Added `CryptofeedQuoteSource` (opt-in `FINPULSE_MARKET_DATA_V2_QUOTES=v2`).
+- It replaces V1 BinanceFuturesSource quote role; V1 source and OKX failover are not
+  started in this mode.
+- Cryptofeed trades/funding/open-interest/ticker + CCXT 24h ticker refresh.
+- Live integration: 36 futures symbols, 325 ticks, source connected
+  (`cryptofeed+ticker`), 66k+ messages, UI rendered 29 watch rows with live prices.
+- Quote-source code has unit coverage for trade/funding/OI/unknown symbol behavior.
+- Backend 554 passed; frontend static 128 and build pass.

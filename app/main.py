@@ -283,9 +283,9 @@ def _kline_response(bars: list, source: str, cache_state: str | None = None):
     return JSONResponse(bars, headers=headers)
 
 
-def build_sources(cfg, store: SnapshotStore, gateway=None):
+def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None):
     items = list(cfg.items.values())
-    futures = BinanceFuturesSource(items, store.update_status, gateway=gateway)
+    futures = v2_quotes or BinanceFuturesSource(items, store.update_status, gateway=gateway)
     spot = BinanceSpotSource(items, store.update_status, gateway=gateway)
     us_perps = BinanceUsPerpsSource(items, store.update_status, gateway=gateway)
     okx = OkxMarketSource(items, store.update_status)
@@ -516,7 +516,30 @@ async def lifespan(app: FastAPI):
     app.state.coin_info_ts = 0
     app.state.started_at = time.time()
 
-    app.state.sources = build_sources(cfg, store, app.state.binance_gateway)
+    # Market Data V2 is opt-in.  V1 remains default until shadow/contract
+    # reports and migration are complete; importing/setting it up is lazy.
+    app.state.market_data_v2 = None
+    if engine_mode() != "v1":
+        try:
+            app.state.market_data_v2 = MarketDataEngine()
+            app.state.market_data_v2_scheduler = None
+            log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
+        except Exception as exc:  # noqa: BLE001 - V1 remains usable
+            log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
+
+    app.state.market_data_v2_quote_source = None
+    if (app.state.market_data_v2 is not None
+            and env("MARKET_DATA_V2_QUOTES", "v1").lower() == "v2"):
+        from .market_data.quote_source import CryptofeedQuoteSource
+        app.state.market_data_v2_quote_source = CryptofeedQuoteSource(
+            list(app.state.store.config.items.values()), store.update_status,
+            app.state.market_data_v2.adapter,
+        )
+        log.info("V2 Cryptofeed quote source 已启用（替代 V1 binance_futures WS）")
+    app.state.sources = build_sources(
+        cfg, store, app.state.binance_gateway,
+        v2_quotes=app.state.market_data_v2_quote_source,
+    )
     app.state.okx_source = next((s for s in app.state.sources if s.name == "okx"), None)
     app.state.failover = None
     for src in app.state.sources:
@@ -528,12 +551,18 @@ async def lifespan(app: FastAPI):
             log.error("数据源 %s 启动失败（不影响其他源）: %s", src.name, e)
 
     # 币安 WS 常开，OKX 只在币安不可用时由控制器拉起；恢复后自动切回。
-    app.state.failover = CryptoFailover(
-        store,
-        next((s for s in app.state.sources if s.name == "binance_futures"), None),
-        app.state.okx_source,
-    )
-    await app.state.failover.start()
+    if app.state.market_data_v2_quote_source is not None:
+        # V2 owns the Binance quote path; the OKX switchover would mix a second
+        # exchange into an explicitly selected V2 source.
+        app.state.failover = None
+        log.info("V2 quote source 活跃，OKX 自动切换已停用")
+    else:
+        app.state.failover = CryptoFailover(
+            store,
+            next((s for s in app.state.sources if s.name == "binance_futures"), None),
+            app.state.okx_source,
+        )
+        await app.state.failover.start()
 
     log.info("已启动 %d 个数据源", len(app.state.sources) - 1)
 
@@ -562,17 +591,6 @@ async def lifespan(app: FastAPI):
 
     app.state.paper = PaperTradingEngine(store)
     log.info("模拟交易引擎已启动: %s", app.state.paper.state_path)
-
-    # Market Data V2 is opt-in.  V1 remains default until shadow/contract
-    # reports and migration are complete; importing/setting it up is lazy.
-    app.state.market_data_v2 = None
-    if engine_mode() != "v1":
-        try:
-            app.state.market_data_v2 = MarketDataEngine()
-            app.state.market_data_v2_scheduler = None
-            log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
-        except Exception as exc:  # noqa: BLE001 - V1 remains usable
-            log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
 
     realtime_mode = env("MARKET_DATA_V2_REALTIME", "off").strip().lower()
     # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。

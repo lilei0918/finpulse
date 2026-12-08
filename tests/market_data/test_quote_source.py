@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from app.market_data.quote_source import CryptofeedQuoteSource
+
+
+def make_source():
+    item = SimpleNamespace(key="BTC.PERP", symbol="BTCUSDT", market="crypto",
+                           source="binance_futures", quality="realtime")
+    ticks = []
+    source = CryptofeedQuoteSource([item], lambda status: None, adapter=None)
+    source._emit = ticks.append
+    return source, ticks
+
+
+def test_trade_emits_authoritative_price():
+    source, ticks = make_source()
+    source._on_event({"type": "trade", "symbol": "BTCUSDT", "price": 100.0,
+                      "ts": 1000, "received_at": 1000})
+    assert ticks and ticks[-1].price == 100.0
+    assert ticks[-1].source == "binance_futures"
+    assert source.health()[0] is True
+
+
+def test_funding_and_oi_merge_into_extra():
+    source, ticks = make_source()
+    source._on_event({"type": "funding", "symbol": "BTCUSDT", "mark_price": 101,
+                      "rate": 0.0001, "index_price": 100.5, "next_funding_ts": 9000,
+                      "ts": 2000, "received_at": 2000})
+    extra = ticks[-1].extra
+    assert extra["mark_price"] == 101
+    assert extra["funding_rate"] == 0.0001
+    source._on_event({"type": "open_interest", "symbol": "BTCUSDT",
+                      "amount": 123, "ts": 3000, "received_at": 3000})
+    assert ticks[-1].extra["open_interest"] == 123
+
+
+def test_unknown_symbol_is_ignored():
+    source, ticks = make_source()
+    source._on_event({"type": "trade", "symbol": "ETHUSDT", "price": 1,
+                      "received_at": 1})
+    assert ticks == []

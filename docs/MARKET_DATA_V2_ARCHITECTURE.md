@@ -85,6 +85,22 @@ app/market_data/
 - Still pending: making Cryptofeed authoritative for quote/trade/candle streams and
   stopping the V1 market WS after the 7-day shadow window.
 
+### Cryptofeed quote source (cut-over candidate)
+
+`FINPULSE_MARKET_DATA_V2_QUOTES=v2` replaces the V1 `BinanceFuturesSource` quote
+role with `CryptofeedQuoteSource`:
+
+- Cryptofeed: trades, funding/mark, open interest, book ticker.
+- CCXT REST: 24h percentage/volume/quote volume refresh every 20s.
+- Kline history/indicators remain on the V2/legacy KlineStore paths.
+- Source keeps the display name `binance_futures`, so frontend source status and
+  tick dispatch remain compatible.
+- V1 `BinanceFuturesSource` and OKX automatic failover are not started in this mode;
+  this avoids two quote writers and cross-exchange mixing.
+- Live test on 2026-12-08: 36 futures symbols, `ticks=325`, source connected,
+  `detail=cryptofeed+ticker`, 66k+ Cryptofeed messages, UI rendered 29 watch rows.
+- This mode is opt-in; a 7-day run is still required before it becomes the default.
+
 ### Background scheduler
 
 `MarketDataV2Scheduler` is started only in `v2` mode.  It has one loop per metric

@@ -133,9 +133,26 @@ class CryptofeedRealtime:
                 "source": f"cryptofeed:{self.exchange}",
             })
         elif kind == "funding":
+            raw = attr("raw")
             payload.update({
                 "ts": int((attr("timestamp") or time.time()) * 1000),
                 "rate": number(attr("rate")), "mark_price": number(attr("mark_price")),
+                "index_price": number(raw.get("i")) if isinstance(raw, dict) else None,
+                "next_funding_ts": (int(raw.get("T") or 0) or None)
+                                   if isinstance(raw, dict) else None,
+                "raw": raw if isinstance(raw, dict) else None,
+                "source": f"cryptofeed:{self.exchange}",
+            })
+        elif kind == "ticker":
+            payload.update({
+                "ts": int((attr("timestamp") or time.time()) * 1000),
+                "bid": number(attr("bid")), "ask": number(attr("ask")),
+                "source": f"cryptofeed:{self.exchange}",
+            })
+        elif kind == "open_interest":
+            payload.update({
+                "ts": int((attr("timestamp") or time.time()) * 1000),
+                "amount": number(attr("open_interest")),
                 "source": f"cryptofeed:{self.exchange}",
             })
         elif kind == "liquidation":
@@ -178,7 +195,7 @@ class CryptofeedRealtime:
             pass
         try:
             from cryptofeed import FeedHandler  # type: ignore
-            from cryptofeed.defines import CANDLES, FUNDING, LIQUIDATIONS, TRADES, L2_BOOK  # type: ignore
+            from cryptofeed.defines import CANDLES, FUNDING, LIQUIDATIONS, OPEN_INTEREST, TICKER, TRADES, L2_BOOK  # type: ignore
             from cryptofeed.exchanges import Binance, BinanceFutures, OKX  # type: ignore
         except Exception as exc:  # pragma: no cover
             self.stats.errors += 1
@@ -191,10 +208,12 @@ class CryptofeedRealtime:
             return
         channel_map = {"trades": TRADES, "candles": CANDLES,
                        "funding": FUNDING, "l2_book": L2_BOOK,
-                       "liquidations": LIQUIDATIONS}
+                       "liquidations": LIQUIDATIONS, "ticker": TICKER,
+                       "open_interest": OPEN_INTEREST}
         kind_map = {"trades": "trade", "candles": "candle",
                     "funding": "funding", "l2_book": "l2_book",
-                    "liquidations": "liquidation"}
+                    "liquidations": "liquidation", "ticker": "ticker",
+                    "open_interest": "open_interest"}
         prepared = [self.cryptofeed_symbol(self.exchange, symbol)
                     for symbol in self.symbols]
         subs = {}
