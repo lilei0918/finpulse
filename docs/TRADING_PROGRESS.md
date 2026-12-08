@@ -45,6 +45,7 @@
 - 部分平仓：按 qty/fraction 平仓，paper 实测开 0.002 平 0.001 剩 0.001。
 - OKX 原生 trigger/move_order_stop 条件单接入；实测 native trigger 创建/撤销、move_order_stop 创建/撤销成功。
 - Capability 矩阵增加 native_trigger/native_trailing，只读账户自动禁用。
+- 原生移动止损实际触发成功：pending 消失后通过 algo history 同步为 TRIGGERED，持仓归零。
 - 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：

@@ -621,3 +621,10 @@ before the cut-over was declared stable.
 - OKX move_order_stop created (reduceOnly sell, callbackRatio 0.01) and canceled.
 - Native trigger and trailing capability flags; read-only adapters disabled.
 - 604 backend tests pass.
+
+
+## 62. Native trailing triggered
+
+- move_order_stop with callbackRatio 0.0001 triggered on OKX demo.
+- History sync maps effective -> TRIGGERED, canceled/order_failed correctly.
+- Position closed and account flat; 604 backend tests.

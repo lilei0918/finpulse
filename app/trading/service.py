@@ -732,7 +732,7 @@ class TradingService:
         return triggered
 
     async def sync_native_conditionals(self) -> int:
-        rows = [r for r in self.repo.list_conditionals(statuses=["ARMED", "TRIGGERING"])
+        rows = [r for r in self.repo.list_conditionals(statuses=["ARMED", "TRIGGERING", "UNKNOWN"])
                 if r.get("native")]
         if not rows:
             return 0
@@ -751,9 +751,30 @@ class TradingService:
                 except Exception as exc:  # noqa: BLE001
                     log.debug("native algo sync %s %s: %s", account_id, ord_type, exc)
         for row in rows:
-            if row.get("algo_id") and row["algo_id"] not in pending_ids:
-                self.repo.update_conditional(row["id"], status="UNKNOWN",
-                                             error="native algo no longer pending; verify exchange")
+            if not row.get("algo_id") or row["algo_id"] in pending_ids:
+                continue
+            adapter = self.adapters.get(row["account_id"])
+            state = ""
+            if isinstance(adapter, CcxtAdapter):
+                try:
+                    history = await adapter.fetch_native_algo_history(
+                        "move_order_stop" if row.get("kind") == "trailing" else "trigger",
+                        row["algo_id"])
+                    state = str((history[0] if history else {}).get("state") or "")
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("algo history %s: %s", row["algo_id"], exc)
+            if state in ("effective", "partially_effective"):
+                self.repo.update_conditional(row["id"], status="TRIGGERED",
+                                             error="", triggered_at=int(time.time() * 1000))
+            elif state in ("canceled", "order_failed"):
+                self.repo.update_conditional(
+                    row["id"], status="CANCELED" if state == "canceled" else "FAILED",
+                    error="" if state == "canceled" else "exchange order failed",
+                    triggered_at=int(time.time() * 1000))
+            elif not state:
+                self.repo.update_conditional(
+                    row["id"], status="UNKNOWN",
+                    error="native algo no longer pending; history not found")
         return len(rows)
 
     async def create_conditional(self, payload: dict) -> dict:

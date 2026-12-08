@@ -415,6 +415,7 @@ OKX 原生已接入：
 
 - 触发单 `trigger`：`triggerPx` + `orderPx`（限价或 -1 市价）
 - 移动止损 `move_order_stop`：`callbackRatio`
+- 同步：pending 列表 + algo history 判断 `effective`/`canceled`/`order_failed`
 
 API 仍为：
 
@@ -454,6 +455,19 @@ Capability 矩阵：
 ```text
 okx: native_trigger=true, native_trailing=true
 binance: native_trigger=false, native_trailing=false
+```
+
+### 移动止损触发实测
+
+OKX 模拟盘：
+
+```text
+开仓 0.01
+创建 move_order_stop：sell / reduceOnly / callbackRatio=0.0001
+algo 从 pending 消失
+history.state=effective
+条件单状态同步为 TRIGGERED
+账户持仓归零
 ```
 
 

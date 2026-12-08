@@ -224,6 +224,13 @@ class CcxtAdapter:
             "instType": "SWAP", "ordType": ord_type})
         return list((response.get("data") or []))
 
+    async def fetch_native_algo_history(self, ord_type: str, algo_id: str) -> list[dict]:
+        if self.exchange != "okx":
+            return []
+        response = await self.client.privateGetTradeOrdersAlgoHistory({
+            "instType": "SWAP", "ordType": ord_type, "algoId": algo_id})
+        return list((response.get("data") or []))
+
     async def cancel_native_algo(self, inst_id: str, algo_id: str) -> dict:
         if self.read_only:
             raise SubmitRejected("只读/未授权模式禁止撤单")
