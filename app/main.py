@@ -54,6 +54,7 @@ from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .market_data.engine import MarketDataEngine, engine_mode
 from .market_data.model import Bar
+from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
@@ -3085,6 +3086,21 @@ def _health_payload() -> dict:
         "kline_cache": cache.stats() if cache is not None else {"entries": 0, "bars": 0, "hits": 0, "misses": 0, "hit_rate": 0},
         "websocket_clients": len(manager.active),
     }
+
+
+@app.get("/api/market-data/v2/cutover-check")
+async def api_market_data_v2_cutover_check(hours: int = 168):
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    report = evaluate_quote_cutover(v2.store, hours=max(1, min(int(hours), 24 * 30)))
+    report["flags"] = {
+        "engine": engine_mode(),
+        "quotes": env("MARKET_DATA_V2_QUOTES", "v1").lower(),
+        "realtime": env("MARKET_DATA_V2_REALTIME", "off").lower(),
+    }
+    return JSONResponse(report)
 
 
 @app.get("/api/market-data/v2/runtime")

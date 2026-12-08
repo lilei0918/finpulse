@@ -69,6 +69,18 @@ sqlite3 /home/lilei/.local/share/finpulse/derivatives.db 'PRAGMA integrity_check
   symbol only.  Do not copy rows between them without mapping units and provenance.
 - Keep the backup until the V2 cut-over has passed the agreed shadow window.
 
+## Cut-over gate
+
+Before removing V1 WS, require:
+
+```bash
+curl -s http://127.0.0.1:8765/api/market-data/v2/cutover-check?hours=168
+```
+
+The endpoint must return `"ready": true` with 168 hourly buckets, at least 10,000
+comparisons and <=0.01% mismatch rate.  It is advisory only; changing the default
+engine remains an explicit environment/unit change.
+
 ## Package rollback
 
 If a Windows package must be rolled back, use the previous Release installer and keep

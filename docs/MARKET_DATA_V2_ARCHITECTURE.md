@@ -180,6 +180,7 @@ GET /api/market-data/v2/ratios?symbol=BTCUSDT&interval=5m[&refresh=true]
 GET /api/market-data/v2/shadow?symbol=BTCUSDT&interval=5m
 GET /api/market-data/v2/realtime
 GET /api/market-data/v2/runtime
+GET /api/market-data/v2/cutover-check
 ```
 
 `/api/klines` keeps its original array contract. In `v2` mode it forwards crypto
@@ -192,3 +193,16 @@ failure it explicitly falls back to V1 rather than returning an untagged mix.
 - No spot data is used to silently repair a perpetual series.
 - V2 does not delete or rewrite V1 data.
 - V1 remains available for rollback for the duration of the migration.
+
+
+## 9. Cut-over gate
+
+`/api/market-data/v2/cutover-check` reads `shadow_quote_stats` and refuses to
+recommend cut-over until:
+
+- at least 168 hourly buckets exist;
+- at least 10,000 real trade/tick comparisons exist;
+- mismatch rate is <= 0.01% (mismatches defined as >5 bps).
+
+It is read-only and never flips `MARKET_DATA_ENGINE` or
+`MARKET_DATA_V2_QUOTES`.
