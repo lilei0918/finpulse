@@ -3134,6 +3134,20 @@ def _health_payload() -> dict:
     failover = getattr(app.state, "failover", None)
     cache = getattr(app.state, "kline_cache", None)
     started = getattr(app.state, "started_at", 0.0)
+    scheduler = getattr(app.state, "market_data_v2_scheduler", None)
+    realtime = getattr(app.state, "market_data_v2_realtime", None)
+    history_guard = getattr(app.state, "market_data_v2_history_guard", None)
+    market_data = {
+        "engine": engine_mode(),
+        "quotes": env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower(),
+        "realtime": env(
+            "MARKET_DATA_V2_REALTIME",
+            "primary" if env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower() == "v2" else "off",
+        ).strip().lower(),
+        "scheduler": scheduler.snapshot() if scheduler is not None else None,
+        "realtime_status": realtime.snapshot() if realtime is not None else None,
+        "history_guard": history_guard.snapshot() if history_guard is not None else None,
+    }
     return {
         "status": "ok" if healthy else "degraded",
         "version": APP_VERSION,
@@ -3147,6 +3161,7 @@ def _health_payload() -> dict:
         "failover_history": failover.history() if failover is not None else [],
         "kline_cache": cache.stats() if cache is not None else {"entries": 0, "bars": 0, "hits": 0, "misses": 0, "hit_rate": 0},
         "websocket_clients": len(manager.active),
+        "market_data": market_data,
     }
 
 

@@ -89,6 +89,23 @@ export interface HealthPayload {
   failover_history: FailoverHistoryItem[];
   kline_cache: KlineCacheStats;
   websocket_clients: number;
+  market_data?: {
+    engine: "v1" | "v2" | "shadow";
+    quotes: string;
+    realtime: string;
+    scheduler?: {
+      enabled: boolean;
+      families: Record<string, { family: string; running: boolean; last_ok: boolean;
+        last_error: string; runs: number; points: number }>;
+    } | null;
+    realtime_status?: {
+      enabled: boolean; events: number; errors: number;
+      authoritative: boolean;
+      quote_compare?: { compared: number; mismatched: number; avg_bps: number | null } | null;
+    } | null;
+    history_guard?: { running: boolean; runs: number; gaps_found: number;
+      queued: number; last_error: string; last_series: number } | null;
+  };
 }
 
 export interface KlineIntegrityItem {

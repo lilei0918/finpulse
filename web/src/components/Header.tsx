@@ -107,48 +107,7 @@ function BrandMark() {
   );
 }
 
-function ModeRow() {
-  const cryptoMode = useApp((s) => s.cryptoMode);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const mode = cryptoMode.mode;
-  const selectMode = async (next: string) => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch("/api/market-mode", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: next }),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const updated = await response.json();
-      useApp.setState((state) => ({ cryptoMode: { ...state.cryptoMode, ...updated } }));
-    } catch (exc) {
-      setError(String(exc));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <label className="status-mode">
-        <span className="status-mode-label">行情源</span>
-        <select className="status-mode-btn" value={mode} disabled={busy}
-          onChange={(event) => { void selectMode(event.target.value); }}>
-          <option value="auto">自动 · {cryptoMode.active === "okx" ? "OKX 备用" : "币安优先"}</option>
-          <option value="binance">固定币安</option>
-          <option value="okx">固定 OKX</option>
-        </select>
-      </label>
-      {busy && <div className="status-feedback" role="status">正在切换行情源…</div>}
-      {error && <div className="status-feedback" role="alert">切换失败 · {error}</div>}
-    </>
-  );
-}
-
-/** 合并原 LIVE / 币安状态 / 模式切换 / 健康徽章四组指示为一个入口。 */
+/** 合并行情源、V2 引擎、实时链路与健康入口为一个状态入口。 */
 function StatusHub() {
   const connected = useApp((s) => s.connected);
   const sources = useApp((s) => s.sources);
@@ -157,7 +116,9 @@ function StatusHub() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), ref);
-
+  const marketData = healthPayload?.market_data;
+  const engineLabel = marketData?.engine === "v2" ? "V2"
+    : marketData?.engine === "shadow" ? "V2影" : "V1";
   const core = CORE_SOURCES.map(([id, label]) => ({ id, label, status: sources[id] }));
   const online = core.filter((x) => connected && x.status?.connected).length;
   const known = core.filter((x) => x.status).length;
@@ -170,9 +131,17 @@ function StatusHub() {
     if (!connected) return "error";
     const s = sources[id];
     if (!s) return "unknown";
-    if (id === "okx" && s.detail === "stopped") return "unknown";
     return s.connected ? "ok" : "error";
   };
+  const schedulerFamilies = marketData?.scheduler
+    ? Object.values(marketData.scheduler.families) : [];
+  const schedulerOk = schedulerFamilies.length > 0 && schedulerFamilies.every((f) => f.last_ok);
+  const realtimeOk = marketData?.realtime_status?.enabled
+    ? !!marketData.realtime_status.authoritative && (marketData.realtime_status.errors || 0) === 0
+    : false;
+  const guard = marketData?.history_guard;
+  const guardOk = guard ? (guard.gaps_found || 0) === 0 && !guard.last_error : false;
+  const aux = (ok: boolean): StatusLevel => (ok ? "ok" : "warn");
 
   return (
     <div className="status-hub" ref={ref}>
@@ -180,11 +149,12 @@ function StatusHub() {
         className={`status-hub-btn ${level}`}
         aria-expanded={open}
         aria-controls="status-hub-panel"
-        aria-label={`系统状态：${STATUS_LABEL[level]}，${online}/${core.length} 个行情源在线。${open ? "收起" : "展开"}详情`}
+        aria-label={`行情引擎 ${engineLabel}，系统状态：${STATUS_LABEL[level]}，${online}/${core.length} 个行情源在线。${open ? "收起" : "展开"}详情`}
         onClick={() => setOpen((v) => !v)}
+        title={`${engineLabel} · ${online}/${core.length} 个行情源在线`}
       >
         <i className="sh-dot" />
-        <span className="sh-label">{STATUS_LABEL[level]}</span>
+        <span className="sh-label">{engineLabel}</span>
         <span className="sh-count">{connected ? `${online}/${core.length}` : "—"}</span>
         <ChevronDown size={11} className={`sh-chevron ${open ? "open" : ""}`} />
       </button>
@@ -193,6 +163,12 @@ function StatusHub() {
           <div className="status-panel-head">
             <span>系统状态</span>
             <span className={`status-pill ${level}`}>{STATUS_LABEL[level]}</span>
+          </div>
+          <div className="status-engine">
+            <span>行情引擎</span>
+            <b>{engineLabel}</b>
+            <span>报价 {marketData?.quotes ?? "—"}</span>
+            <span>实时 {marketData?.realtime ?? "—"}</span>
           </div>
           <div className="status-source-list">
             {core.map(({ id, label }) => {
@@ -210,14 +186,31 @@ function StatusHub() {
               );
             })}
             <div className="status-source">
-              <i className={`ss-dot ${rowState("okx")}`} />
-              <span className="ss-name">OKX 备用</span>
-              <span className={`ss-detail ${rowState("okx")}`}>
-                {rowState("okx") === "ok" ? "已连接" : rowState("okx") === "error" ? "未连接" : "待命"}
+              <i className={`ss-dot ${aux(schedulerOk)}`} />
+              <span className="ss-name">V2 指标同步</span>
+              <span className={`ss-detail ${aux(schedulerOk)}`}>
+                {marketData?.scheduler ? (schedulerOk ? "正常" : "部分异常") : "未启用"}
+                {schedulerFamilies.length > 0 ? ` · ${schedulerFamilies.length} 族` : ""}
+              </span>
+            </div>
+            <div className="status-source">
+              <i className={`ss-dot ${aux(realtimeOk)}`} />
+              <span className="ss-name">Cryptofeed 实时</span>
+              <span className={`ss-detail ${aux(realtimeOk)}`}>
+                {marketData?.realtime_status
+                  ? (realtimeOk ? `权威 · ${marketData.realtime_status.events.toLocaleString()} 事件`
+                                : `异常 · ${marketData.realtime_status.errors} 错误`)
+                  : "未启用"}
+              </span>
+            </div>
+            <div className="status-source">
+              <i className={`ss-dot ${aux(guardOk)}`} />
+              <span className="ss-name">历史巡检</span>
+              <span className={`ss-detail ${aux(guardOk)}`}>
+                {guard ? (guardOk ? `正常 · ${guard.last_series} 条` : `缺口 ${guard.gaps_found}`) : "未启用"}
               </span>
             </div>
           </div>
-          <ModeRow />
           <div className="status-panel-foot">
             <button
               className={`status-health-link ${degraded ? "degraded" : ""}`}

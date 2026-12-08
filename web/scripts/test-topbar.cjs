@@ -26,10 +26,15 @@ test("四组状态指示合并为单一状态入口", () => {
   }
 });
 
-test("状态面板保留数据源明细、模式切换与健康入口", () => {
+test("状态面板适配 V2 引擎、实时链路与健康入口", () => {
   assert.match(headerSource, /CORE_SOURCES/);
-  assert.match(headerSource, /OKX 备用/);
-  assert.match(headerSource, /<ModeRow \/>/);
+  assert.match(headerSource, /marketData/);
+  assert.match(headerSource, /V2 指标同步/);
+  assert.match(headerSource, /Cryptofeed 实时/);
+  assert.match(headerSource, /历史巡检/);
+  assert.match(headerSource, /status-engine/);
+  assert.doesNotMatch(headerSource, /OKX 备用/);
+  assert.doesNotMatch(headerSource, /<ModeRow \/>/);
   assert.match(headerSource, /setHealthOpen\(true\)/);
   assert.match(headerSource, /status-health-link/);
 });

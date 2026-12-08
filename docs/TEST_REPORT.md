@@ -447,3 +447,16 @@ before the cut-over was declared stable.
   `23fd1bf0be44e3a3185602d44af4d978885a19afabaa7cf67a8c9e854f8d812f`.
 - Windows runtime smoke: `python=3.13.17 ccxt=4.5.50 cryptofeed=3.0.5`.
 - Remaining external validation: real Windows 11 desktop install.
+
+
+## 41. Top-bar status hub adapted to V2
+
+- `/api/health` now includes a `market_data` summary: engine, quote mode, realtime
+  mode, scheduler, realtime status and history guard.
+- Header shows `V2 3/3` (engine + online core sources) instead of the old
+  `在线 3/3`; the panel adds V2 scheduler, Cryptofeed realtime and history guard
+  rows and no longer exposes the removed OKX switch.
+- Visual check: panel renders engine V2 / quotes v2 / realtime primary, 3 sources
+  connected, 3 scheduler families, authoritative realtime, 7 history series;
+  no console errors.
+- Backend 574 passed; frontend static 128 passed.
