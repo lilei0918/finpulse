@@ -455,8 +455,9 @@ class TradingService:
                    "filled_qty", "avg_price", "leverage", "margin_mode", "reduce_only",
                    "stop_loss", "take_profit", "created_at", "updated_at"]
                   if kind == "orders" else
-                  ["exchange_fill_id", "qty", "price", "fee", "fee_currency", "ts",
-                   "local_id", "account_id", "exchange", "symbol", "side", "order_type"])
+                  ["exchange_fill_id", "qty", "price", "fee", "fee_currency",
+                   "contract_size", "notional", "ts", "local_id", "account_id",
+                   "exchange", "symbol", "side", "order_type"])
         out = io.StringIO()
         writer = csv.DictWriter(out, fieldnames=fields)
         writer.writeheader()
