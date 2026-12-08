@@ -40,6 +40,12 @@ interface V2HealthItem {
   };
   funding_points: number;
 }
+interface V2CutoverPayload {
+  ready: boolean; shadow_hours: number; compared: number; mismatched: number;
+  mismatch_rate: number | null; avg_bps: number | null;
+  blockers: string[]; window_hours: number;
+}
+
 interface V2HealthPayload {
   mode: string; server_ts: number; items: V2HealthItem[];
   scheduler?: { enabled: boolean; families: Record<string, V2FamilyStatus> } | null;
@@ -55,7 +61,7 @@ function fmtAge(ms: number | null | undefined): string {
   return fmtDuration(Math.max(0, ms));
 }
 
-function V2Panel({ payload }: { payload: V2HealthPayload }) {
+function V2Panel({ payload, cutover }: { payload: V2HealthPayload; cutover: V2CutoverPayload | null }) {
   const items = payload.items || [];
   const withOi = items.filter((item) => item.oi_health && item.oi_health.count != null);
   const ok = withOi.filter((item) => item.oi_health?.quality === "ok").length;
@@ -106,6 +112,15 @@ function V2Panel({ payload }: { payload: V2HealthPayload }) {
         {withOi.length === 0 && <div className="health-empty">V2 原生 OI 尚未入库</div>}
       </div>
       {withOi.length > 12 && <div className="v2-more">仅显示前 12 个标的</div>}
+      {cutover && (
+        <div className={`v2-cutover ${cutover.ready ? "ready" : "blocked"}`}>
+          <b>切换门禁 · {cutover.ready ? "就绪" : "未就绪"}</b>
+          <span>覆盖 {cutover.shadow_hours}/{cutover.window_hours}h</span>
+          <span>对比 {cutover.compared.toLocaleString()}/10,000</span>
+          <span>差异 {cutover.mismatch_rate == null ? "—" : `${(cutover.mismatch_rate * 100).toFixed(4)}%`}</span>
+          {cutover.blockers.length > 0 && <em title={cutover.blockers.join("\n")}>{cutover.blockers[0]}</em>}
+        </div>
+      )}
     </div>
   );
 }
@@ -216,17 +231,23 @@ export function HealthDashboard() {
   const payload = useApp((s) => s.healthPayload);
   const [stale, setStale] = useState(false);
   const [v2Health, setV2Health] = useState<V2HealthPayload | null>(null);
+  const [v2Cutover, setV2Cutover] = useState<V2CutoverPayload | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    const load = () => fetch("/api/market-data/v2/health-center", { cache: "no-store" })
-      .then(async (response) => {
-        const body = await response.json().catch(() => ({}));
+    const load = () => {
+      Promise.all([
+        fetch("/api/market-data/v2/health-center", { cache: "no-store" })
+          .then(async (response) => ({ ok: response.ok, body: await response.json().catch(() => ({})) })),
+        fetch("/api/market-data/v2/cutover-check?hours=168", { cache: "no-store" })
+          .then(async (response) => ({ ok: response.ok, body: await response.json().catch(() => ({})) })),
+      ]).then(([health, cutover]) => {
         if (!alive) return;
-        setV2Health({ ...body, mode: body.mode || "v1" });
-      })
-      .catch(() => { if (alive) setV2Health(null); });
+        setV2Health(health.ok ? { ...health.body, mode: health.body.mode || "v1" } : null);
+        setV2Cutover(cutover.ok ? cutover.body as V2CutoverPayload : null);
+      }).catch(() => { if (alive) { setV2Health(null); setV2Cutover(null); } });
+    };
     load();
     const timer = window.setInterval(load, 30_000);
     return () => { alive = false; window.clearInterval(timer); };
@@ -264,7 +285,7 @@ export function HealthDashboard() {
                 <span>{payload.tick_count.toLocaleString()} 个活跃报价</span>
                 <span>{payload.websocket_clients} 个 WebSocket 客户端</span>
               </div>
-              <V2Panel payload={v2Health || { mode: "v1", server_ts: 0, items: [] }} />
+              <V2Panel payload={v2Health || { mode: "v1", server_ts: 0, items: [] }} cutover={v2Cutover} />
               <div className="health-card">
                 <h4><Activity size={13} /> 数据源状态</h4>
                 <div className="health-sources">

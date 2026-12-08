@@ -1212,6 +1212,10 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .v2-quality.partial { color: var(--warn); }
 .v2-warn { color: var(--warn); }
 .v2-more { color: var(--dim); font-size: var(--text-2xs); padding-top: 3px; }
+.v2-cutover { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); color: var(--muted); font: var(--text-2xs) var(--mono); }
+.v2-cutover b { color: var(--text); font-weight: 600; }
+.v2-cutover em { flex-basis: 100%; color: var(--warn); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v2-cutover.ready b { color: var(--up-red); }
 
 .health-mode {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;

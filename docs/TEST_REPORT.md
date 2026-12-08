@@ -216,3 +216,10 @@ Release: `win-build-43-1`.
 - CCXT bars are written back with source `ccxt` and rank 20; no duplicate store.
 - Added tests for local cache use and missing-window fetch/cache.
 - Backend 559 passed.
+
+
+## 18. Cut-over gate in health UI
+
+- Health dashboard now fetches `/api/market-data/v2/cutover-check` and displays
+  coverage hours, comparison count, mismatch rate and first blocker.
+- Frontend static 128 and production build pass; backend unchanged at 559 tests.
