@@ -105,8 +105,11 @@ quote role:
   fallback continues to provide quotes while the feed is reconnecting.
 - V1 `BinanceFuturesSource` and OKX automatic failover are not started in this mode;
   this avoids two quote writers and cross-exchange mixing.
-- Live test on 2026-12-08: 36 futures symbols, `ticks=325`, source connected,
-  `detail=cryptofeed+ticker`, 66k+ Cryptofeed messages, UI rendered 29 watch rows.
+- Futures and Spot each have their own Cryptofeed quote source (`binance_futures`,
+  `binance_spot`); Spot subscribes trades/ticker only.
+- Live test on 2026-12-08: 36 futures + spot symbols, `ticks=325`, both sources
+  connected with `detail=cryptofeed+ticker`, 30k/4.6k Cryptofeed messages, UI
+  rendered 29 watch rows.
 - This mode is opt-in; a 7-day run is still required before it becomes the default.
 
 ### Background scheduler

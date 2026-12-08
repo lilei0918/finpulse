@@ -29,11 +29,15 @@ class CryptofeedQuoteSource(DataSource):
     source_kinds = ("binance_futures",)
 
     def __init__(self, items, status_cb, adapter, *, ticker_interval_s: float = 20.0,
-                 loops: Optional[dict] = None) -> None:
+                 exchange: str = "binanceusdm", name: str = "binance_futures",
+                 source_kinds: tuple[str, ...] = ("binance_futures",)) -> None:
         self.status_cb = status_cb
         self.adapter = adapter
         self.ticker_interval_s = ticker_interval_s
-        self.items = [it for it in items if it.source in self.source_kinds]
+        self.exchange = exchange
+        self.name = name
+        self.source_kinds = source_kinds
+        self.items = [it for it in items if it.source in source_kinds]
         self.by_symbol: dict[str, list] = {}
         self.instruments = {}
         for item in self.items:
@@ -88,8 +92,9 @@ class CryptofeedQuoteSource(DataSource):
 
     async def _create_feed(self) -> None:
         self._feed = CryptofeedRealtime(
-            exchange="binanceusdm", symbols=list(self.by_symbol),
-            channels=["trades", "funding", "open_interest", "ticker"],
+            exchange=self.exchange, symbols=list(self.by_symbol),
+            channels=(["trades", "ticker"] if self.exchange == "binance"
+                      else ["trades", "funding", "open_interest", "ticker"]),
             loop=self._loop, on_event=self._on_event,
         )
         await self._feed.start()

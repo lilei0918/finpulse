@@ -52,3 +52,15 @@ def test_add_remove_item_rebuilds_symbol_map():
     assert source.remove_item("ETH.PERP") is True
     assert "ETHUSDT" not in source.by_symbol
     assert source.remove_item("ETH.PERP") is False
+
+
+def test_spot_source_identity_and_symbols():
+    item = SimpleNamespace(key="BTC.SPOT", symbol="BTCUSDT", market="crypto",
+                           source="binance_spot", quality="realtime")
+    source = CryptofeedQuoteSource([item], lambda status: None, adapter=None,
+                                   exchange="binance", name="binance_spot",
+                                   source_kinds=("binance_spot",))
+    assert source.name == "binance_spot"
+    assert source.items and source.items[0].key == "BTC.SPOT"
+    from app.market_data.cryptofeed_feed import CryptofeedRealtime
+    assert CryptofeedRealtime.cryptofeed_symbol("binance", "BTCUSDT") == "BTC-USDT"

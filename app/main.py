@@ -302,10 +302,11 @@ def _kline_response(bars: list, source: str, cache_state: str | None = None):
     return JSONResponse(bars, headers=headers)
 
 
-def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None):
+def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None,
+                  v2_spot_quotes=None):
     items = list(cfg.items.values())
     futures = v2_quotes or BinanceFuturesSource(items, store.update_status, gateway=gateway)
-    spot = BinanceSpotSource(items, store.update_status, gateway=gateway)
+    spot = v2_spot_quotes or BinanceSpotSource(items, store.update_status, gateway=gateway)
     us_perps = BinanceUsPerpsSource(items, store.update_status, gateway=gateway)
     okx = OkxMarketSource(items, store.update_status)
     cn_stock = CnStockSource(items, store.update_status)
@@ -548,17 +549,27 @@ async def lifespan(app: FastAPI):
             log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
 
     app.state.market_data_v2_quote_source = None
+    app.state.market_data_v2_spot_source = None
     quotes_mode = env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower()
     if (app.state.market_data_v2 is not None and quotes_mode == "v2"):
         from .market_data.quote_source import CryptofeedQuoteSource
+        all_items = list(app.state.store.config.items.values())
         app.state.market_data_v2_quote_source = CryptofeedQuoteSource(
-            list(app.state.store.config.items.values()), store.update_status,
-            app.state.market_data_v2.adapter,
+            all_items, store.update_status, app.state.market_data_v2.adapter,
+            exchange="binanceusdm", name="binance_futures",
+            source_kinds=("binance_futures",),
         )
-        log.info("V2 Cryptofeed quote source 已启用（替代 V1 binance_futures WS）")
+        if any(it.source == "binance_spot" for it in all_items):
+            app.state.market_data_v2_spot_source = CryptofeedQuoteSource(
+                all_items, store.update_status, app.state.market_data_v2.adapter,
+                exchange="binance", name="binance_spot",
+                source_kinds=("binance_spot",),
+            )
+        log.info("V2 Cryptofeed quote sources 已启用（futures/spot）")
     app.state.sources = build_sources(
         cfg, store, app.state.binance_gateway,
         v2_quotes=app.state.market_data_v2_quote_source,
+        v2_spot_quotes=app.state.market_data_v2_spot_source,
     )
     app.state.okx_source = next((s for s in app.state.sources if s.name == "okx"), None)
     app.state.failover = None
@@ -571,7 +582,8 @@ async def lifespan(app: FastAPI):
             log.error("数据源 %s 启动失败（不影响其他源）: %s", src.name, e)
 
     # 币安 WS 常开，OKX 只在币安不可用时由控制器拉起；恢复后自动切回。
-    if app.state.market_data_v2_quote_source is not None:
+    if (app.state.market_data_v2_quote_source is not None
+            or app.state.market_data_v2_spot_source is not None):
         # V2 owns the Binance quote path; the OKX switchover would mix a second
         # exchange into an explicitly selected V2 source.
         app.state.failover = None
