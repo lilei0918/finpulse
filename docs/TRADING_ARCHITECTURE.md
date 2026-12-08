@@ -485,3 +485,23 @@ history.state=effective
 - 部分平仓后剩余持仓保留
 
 实测 paper：开 0.002，平 0.001，剩余 0.001，再全平归零。
+
+
+## 保证金风险字段
+
+账户快照现在保留：
+
+- total_equity
+- available_balance
+- used_margin
+- maintenance_margin（OKX mmr / Binance totalMaintMargin）
+- margin_ratio（若交易所返回）
+
+风险预览额外返回：
+
+- estimated_taker_fee
+- estimated_stop_loss
+- available_balance / used_margin / maintenance_margin / margin_ratio
+- liquidation_price
+
+强平价在无法获得维持保证金档位时明确返回 `null` 和说明，不使用杠杆倒数冒充。

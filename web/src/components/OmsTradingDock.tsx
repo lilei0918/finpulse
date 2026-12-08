@@ -21,6 +21,8 @@ interface Account {
   total_equity: string;
   available_balance: string;
   used_margin: string;
+  maintenance_margin: string;
+  margin_ratio: string | null;
   positions: Position[];
 }
 interface OmsOrder {
@@ -75,6 +77,13 @@ interface TagStat {
   losses: number;
   win_rate: number | null;
 }
+interface ExchangeCapability {
+  exchange: string;
+  mode: string;
+  native_trigger?: boolean;
+  native_trailing?: boolean;
+  read_only?: boolean;
+}
 interface OmsStats {
   orders: number;
   fills: number;
@@ -91,6 +100,14 @@ interface OmsStats {
 interface Preview {
   decision: { allowed: boolean; rule: string; detail: string; notional: string; margin_required: string };
   quote_price: string | null;
+  estimated_taker_fee: string;
+  estimated_stop_loss: string | null;
+  available_balance: string;
+  used_margin: string;
+  maintenance_margin: string;
+  margin_ratio: string | null;
+  liquidation_price: string | null;
+  liquidation_note: string;
 }
 
 const money = (n: string | number | null | undefined) => {
@@ -107,8 +124,13 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [orders, setOrders] = useState<OmsOrder[]>([]);
   const [fills, setFills] = useState<FillRow[]>([]);
   const [stats, setStats] = useState<OmsStats | null>(null);
+  const [capabilities, setCapabilities] = useState<ExchangeCapability[]>([]);
   const [tagStats, setTagStats] = useState<TagStat[]>([]);
   const [conditionals, setConditionals] = useState<ConditionalOrder[]>([]);
+  const selectedAccount = status?.accounts?.find((a) => a.account_id === accountId);
+  const accountCap = capabilities.find((c) => c.exchange === selectedAccount?.exchange
+    && c.mode === selectedAccount?.mode);
+  const canNativeConditional = Boolean(accountCap?.native_trigger || accountCap?.native_trailing);
   const [triggerPrice, setTriggerPrice] = useState("");
   const [triggerDirection, setTriggerDirection] = useState<"above" | "below">("below");
   const [nativeConditional, setNativeConditional] = useState(false);
@@ -139,13 +161,14 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       const chosen = sbody.accounts.some((a: { account_id: string }) => a.account_id === accountId)
         ? accountId : sbody.accounts[0]?.account_id;
       if (chosen !== accountId) { setAccountId(chosen); return; }
-      const [a, o, f, st, tg, cd] = await Promise.all([
+      const [a, o, f, st, tg, cd, cap] = await Promise.all([
         fetch(`/api/trading/v1/account/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/orders/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/fills/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
         fetch(`/api/trading/v1/stats/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
         fetch(`/api/trading/v1/tags/performance?account_id=${encodeURIComponent(chosen)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
         fetch(`/api/trading/v1/conditional?account_id=${encodeURIComponent(chosen)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+        fetch("/api/trading/v1/capabilities", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
       ]);
       if (a.error) setError(a.error); else setAccount(a);
       setOrders(o.orders || []);
@@ -153,6 +176,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       setStats(st && !st.error ? st : null);
       setTagStats(tg?.tags || []);
       setConditionals(cd?.orders || []);
+      setCapabilities(cap?.capabilities || []);
     } catch (exc) { setError(String(exc)); }
   }, [accountId]);
 
@@ -335,6 +359,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div><Wallet size={11} /><b>{money(account?.available_balance)}</b><span>可用</span></div>
             <div><b>{money(account?.total_equity)}</b><span>权益</span></div>
             <div><b>{account?.positions?.length ?? 0}</b><span>持仓</span></div>
+            <div><b>{account?.margin_ratio == null ? "—" : `${(Number(account.margin_ratio) * 100).toFixed(1)}%`}</b><span>保证金率</span></div>
             <div><b>{orders.length}</b><span>本地订单</span></div>
             {orders.length > 0 && <button className="tp-mini danger" onClick={cancelAll}>全部撤单</button>}
           </div>
@@ -389,6 +414,9 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <span>{preview.decision.allowed ? "风控通过" : preview.decision.detail}</span>
                 <span>名义 {money(preview.decision.notional)}</span>
                 <span>保证金 {money(preview.decision.margin_required)}</span>
+                <span>预估手续费 {money(preview.estimated_taker_fee)}</span>
+                {preview.estimated_stop_loss && <span>止损亏损 {money(preview.estimated_stop_loss)}</span>}
+                <span>强平价 {preview.liquidation_price ?? "不可用"}</span>
               </div>}
               {error && <div className="td-error">{error}</div>}
               {message && <div className="td-hint">{message}</div>}
@@ -396,8 +424,10 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 {busy ? "提交中…" : "提交到 OMS"}
               </button>
               <div className="oms-conditional">
-                <span>{nativeConditional ? "OKX 交易所原生条件单" : "本地条件单（服务在线触发）"}</span>
+                <span>{nativeConditional ? "OKX 交易所原生条件单" : "本地条件单（服务在线触发）"}
+                  {!canNativeConditional ? " · 当前账户不支持原生条件单" : ""}</span>
                 <label className="oms-inline"><input type="checkbox" checked={nativeConditional}
+                  disabled={!canNativeConditional}
                   onChange={(e) => setNativeConditional(e.target.checked)} /> 原生</label>
                 {nativeConditional && (
                   <select value={conditionalKind}

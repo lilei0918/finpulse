@@ -100,10 +100,20 @@ class CcxtAdapter:
         total = dec(balance.get("total", {}).get("USDT", 0))
         free = dec(balance.get("free", {}).get("USDT", 0))
         used = dec(balance.get("used", {}).get("USDT", 0))
+        maint = dec(raw.get("totalMaintMargin") or raw.get("mmr") or 0)
+        ratio_raw = raw.get("mgnRatio") or raw.get("marginRatio")
+        margin_ratio = None
+        if ratio_raw not in (None, ""):
+            try:
+                ratio = dec(ratio_raw)
+                # OKX reports mgnRatio as a percentage-like number; keep raw if <=1.
+                margin_ratio = ratio / 100 if ratio > 1 else ratio
+            except Exception:  # noqa: BLE001
+                margin_ratio = None
         return AccountSnapshot(
             account_id=self.account_id, exchange=self.exchange, mode=self.mode,
             total_equity=total, wallet_balance=total, available_balance=free,
-            used_margin=used,
+            used_margin=used, maintenance_margin=maint, margin_ratio=margin_ratio,
             unrealized_pnl=sum((p.unrealized_pnl or Decimal("0") for p in positions),
                                Decimal("0")),
             positions=positions, raw=raw,

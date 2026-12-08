@@ -127,7 +127,8 @@ POST /api/trading/v1/notes/{local_id}
 
 ### `POST /api/trading/v1/risk-preview`
 
-只做风控预览，不下单。返回 `decision.allowed/notional/margin_required`。
+只做风控预览，不下单。返回 `decision`、预估手续费、止损亏损、可用/已用/维持保证金、
+保证金率和强平可用性说明。
 
 ### `POST /api/trading/v1/close`
 

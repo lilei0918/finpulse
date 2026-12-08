@@ -187,6 +187,8 @@ class TradingService:
                 "total_equity": str(snap.total_equity),
                 "available_balance": str(snap.available_balance),
                 "used_margin": str(snap.used_margin),
+                "maintenance_margin": str(snap.maintenance_margin),
+                "margin_ratio": None if snap.margin_ratio is None else str(snap.margin_ratio),
                 "unrealized_pnl": str(snap.unrealized_pnl),
                 "positions": [self._position_dict(p) for p in snap.positions]}
 
@@ -281,12 +283,25 @@ class TradingService:
         adapter, intent = self._parse_intent(payload)
         ctx = await self._risk_context(adapter, intent)
         decision = self.risk.check(intent, ctx)
+        fee_rate = Decimal("0.0005")
+        stop_loss_risk = None
+        if intent.stop_loss is not None and ctx.quote_price is not None:
+            stop_loss_risk = str(abs(ctx.quote_price - intent.stop_loss) * intent.qty)
         return {"quality": "ok", "decision": decision.to_dict(),
                 "symbol": intent.symbol, "side": intent.side.value,
                 "qty": str(intent.qty), "price": None if intent.price is None else str(intent.price),
                 "quote_price": None if ctx.quote_price is None else str(ctx.quote_price),
                 "open_orders": ctx.open_orders,
-                "positions": len(ctx.positions)}
+                "positions": len(ctx.positions),
+                "estimated_taker_fee": str(decision.notional * fee_rate),
+                "estimated_stop_loss": stop_loss_risk,
+                "available_balance": str(ctx.account.available_balance),
+                "used_margin": str(ctx.account.used_margin),
+                "maintenance_margin": str(ctx.account.maintenance_margin),
+                "margin_ratio": None if ctx.account.margin_ratio is None
+                else str(ctx.account.margin_ratio),
+                "liquidation_price": None,
+                "liquidation_note": "not estimated: maintenance-margin tiers required"}
 
     async def submit(self, payload: dict) -> dict:
         adapter, intent = self._parse_intent(payload)

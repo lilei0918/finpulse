@@ -206,6 +206,8 @@ class AccountSnapshot:
     wallet_balance: Decimal = Decimal("0")
     available_balance: Decimal = Decimal("0")
     used_margin: Decimal = Decimal("0")
+    maintenance_margin: Decimal = Decimal("0")
+    margin_ratio: Optional[Decimal] = None
     unrealized_pnl: Decimal = Decimal("0")
     positions: list[PositionState] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)

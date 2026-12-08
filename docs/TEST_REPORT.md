@@ -628,3 +628,10 @@ before the cut-over was declared stable.
 - move_order_stop with callbackRatio 0.0001 triggered on OKX demo.
 - History sync maps effective -> TRIGGERED, canceled/order_failed correctly.
 - Position closed and account flat; 604 backend tests.
+
+
+## 63. Margin/risk preview fields
+
+- AccountSnapshot maintenance_margin/margin_ratio.
+- Preview returns fee, stop-loss risk, margin fields and explicit liquidation unavailable note.
+- 604 backend tests pass.
