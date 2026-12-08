@@ -453,6 +453,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
   const extendedLineRef = useRef<IPriceLine | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
+  const omsLinesRef = useRef<IPriceLine[]>([]);
   const locatePendingRef = useRef(0);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
@@ -577,6 +578,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       chart.remove();
       chartRef.current = null;
       livePriceLineRef.current = null;
+      omsLinesRef.current = [];
       candleRef.current = null;
       volRef.current = null;
       candleMapRef.current = new Map();
@@ -870,6 +872,69 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       low: Math.min(last.low, value),
     } as any);
   }, [tick?.price, tick?.change_pct, item.key, interval]);
+
+  // OMS 仓位/委托线：来自 /api/trading/v1/chart，每 5s 刷新。
+  useEffect(() => {
+    if (!(item.source === "binance_futures" || item.source === "binance_spot")) return;
+    const base = item.symbol.endsWith("USDT") ? item.symbol.slice(0, -4) : item.symbol;
+    const omsSymbol = item.source === "binance_spot"
+      ? `${base}/USDT` : `${base}/USDT:USDT`;
+    let alive = true;
+    const draw = async () => {
+      try {
+        const response = await fetch(`/api/trading/v1/chart?symbol=${encodeURIComponent(omsSymbol)}`,
+                                     { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json() as {
+          positions?: Array<{ qty: string; entry_price: string; liquidation_price: string | null }>;
+          orders?: Array<{ side: string; price: string | null; qty: string; status: string }>;
+        };
+        const series = candleRef.current;
+        if (!alive || !series) return;
+        for (const line of omsLinesRef.current) {
+          try { series.removePriceLine(line); } catch { /* ignore */ }
+        }
+        omsLinesRef.current = [];
+        const p = palette(useApp.getState().theme);
+        for (const pos of data.positions || []) {
+          const entry = Number(pos.entry_price);
+          if (Number.isFinite(entry) && entry > 0) {
+            omsLinesRef.current.push(series.createPriceLine({
+              price: entry, color: p.info, lineWidth: 1, lineStyle: LineStyle.Dashed,
+              axisLabelVisible: true, title: Number(pos.qty) >= 0 ? "持仓多" : "持仓空",
+            }));
+          }
+          const liq = Number(pos.liquidation_price);
+          if (Number.isFinite(liq) && liq > 0) {
+            omsLinesRef.current.push(series.createPriceLine({
+              price: liq, color: p.error, lineWidth: 1, lineStyle: LineStyle.LargeDashed,
+              axisLabelVisible: true, title: "强平",
+            }));
+          }
+        }
+        for (const order of data.orders || []) {
+          const price = Number(order.price);
+          if (!Number.isFinite(price) || price <= 0) continue;
+          omsLinesRef.current.push(series.createPriceLine({
+            price, color: order.side === "buy" ? p.up : p.down,
+            lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true,
+            title: `委托${order.side === "buy" ? "买" : "卖"} ${order.qty}`,
+          }));
+        }
+      } catch { /* trading V1 disabled or stale; chart must keep working */ }
+    };
+    void draw();
+    const timer = window.setInterval(draw, 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      const series = candleRef.current;
+      for (const line of omsLinesRef.current) {
+        try { series?.removePriceLine(line); } catch { /* ignore */ }
+      }
+      omsLinesRef.current = [];
+    };
+  }, [item.key, item.symbol, item.source]);
 
   // price alert horizontal lines
   useEffect(() => {

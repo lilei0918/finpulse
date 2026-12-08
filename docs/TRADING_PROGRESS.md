@@ -27,6 +27,7 @@
   - 自动重连和状态。
 - 新增 `/ws/trading` 事件 WebSocket（snapshot + heartbeat + order 事件）。
 - 新增 OMS 面板：账户/持仓/本地订单/风险预览/下单/撤单/对账/平仓。
+- K 线图接入 OMS 持仓/委托线（5s 刷新，独立于行情管道）。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：
   - 账户、持仓、当前委托同步；

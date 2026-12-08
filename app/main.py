@@ -3032,6 +3032,13 @@ async def api_trading_v1_orders(account_id: str, request: Request, limit: int = 
     return JSONResponse({"orders": await service.orders(account_id, limit=max(1, min(limit, 500)))})
 
 
+@app.get("/api/trading/v1/chart")
+async def api_trading_v1_chart(symbol: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse(service.chart_snapshot(symbol))
+
+
 @app.post("/api/trading/v1/reconcile")
 async def api_trading_v1_reconcile_all(request: Request, account_id: str = ""):
     _trading_guard(request)

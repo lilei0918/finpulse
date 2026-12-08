@@ -173,6 +173,8 @@ class TradingService:
             "avg_price": None if order.avg_price is None else str(order.avg_price),
             "leverage": str(order.leverage), "margin_mode": order.margin_mode.value,
             "reduce_only": order.reduce_only,
+            "stop_loss": None if order.stop_loss is None else str(order.stop_loss),
+            "take_profit": None if order.take_profit is None else str(order.take_profit),
             "created_at": order.created_at, "updated_at": order.updated_at,
         }
 
@@ -285,6 +287,19 @@ class TradingService:
         adapter = self._adapter(account_id)
         positions = positions_from_ccxt(account_id, adapter.exchange, rows)
         self.repo.save_positions(account_id, adapter.exchange, positions)
+
+    def chart_snapshot(self, symbol: str) -> dict:
+        positions = [p for p in self.repo.list_positions() if p["symbol"] == symbol]
+        open_statuses = ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED",
+                         "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"]
+        orders = [o for o in self.repo.list_orders(statuses=open_statuses, limit=500)
+                  if o.symbol == symbol]
+        return {"quality": "ok", "symbol": symbol,
+                "positions": [{"account_id": p["account_id"], "qty": p["qty"],
+                               "entry_price": p["entry_price"], "mark_price": p["mark_price"],
+                               "liquidation_price": p["liquidation_price"],
+                               "leverage": p["leverage"]} for p in positions],
+                "orders": [self._order_dict(o) for o in orders]}
 
     async def reconcile_accounts(self, account_id: Optional[str] = None) -> dict:
         if self.reconciler is None:
