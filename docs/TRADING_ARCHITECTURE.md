@@ -774,3 +774,7 @@ OMS 头部“凭证管理”：
 - 通过后才调用 OKX order-algo
 
 实测 OKX 原生 trigger 50000 创建后撤销成功。
+
+
+本地条件单触发后如果 OMS 风控拒绝，条件单状态为 FAILED，并记录触发订单状态；
+不会再误报 TRIGGERED。

@@ -988,11 +988,13 @@ class TradingService:
                 }
                 order_result = await self.submit(payload)
                 order = order_result.get("order") or {}
-                status = "TRIGGERED" if order.get("local_id") else "FAILED"
+                rejected = order.get("status") in ("REJECTED", "EXPIRED", "CANCELED")
+                status = "FAILED" if rejected or not order.get("local_id") else "TRIGGERED"
                 self.repo.update_conditional(
                     row["id"], status=status,
                     linked_local_id=order.get("local_id"),
-                    error="" if order.get("local_id") else "triggered order not created",
+                    error=("triggered order not created" if not order.get("local_id")
+                           else f"triggered order {order.get('status')}" if rejected else ""),
                     triggered_at=int(time.time() * 1000))
                 triggered += 1
             except Exception as exc:  # noqa: BLE001

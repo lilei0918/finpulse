@@ -108,3 +108,24 @@ async def test_duplicate_inflight_order_is_blocked(tmp_path):
     with pytest.raises(TradingServiceError, match="duplicate"):
         await svc.submit(payload)
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_local_conditional_risk_rejection_marks_failed(tmp_path):
+    from app.trading.service import TradingService
+    from app.trading.risk import RiskLimits
+    repo = TradingRepository(tmp_path / "t.db")
+    price = Decimal("100")
+    now_ms = int(__import__("time").time() * 1000)
+    svc = TradingService(repo=repo, limits=RiskLimits(emergency_stop=True),
+                         price_provider=lambda symbol: (price, now_ms))
+    svc.register_adapter(PaperAdapter(repo, lambda symbol: (price, now_ms)))
+    await svc.create_conditional({
+        "account_id": "paper", "symbol": "BTC/USDT:USDT", "side": "buy",
+        "type": "market", "qty": "1", "trigger_price": "1", "direction": "above",
+    })
+    await svc.check_conditionals()
+    row = svc.conditionals("paper")[0]
+    assert row["status"] == "FAILED"
+    assert "REJECTED" in row["error"]
+    repo.close()
