@@ -3021,6 +3021,28 @@ def _health_payload() -> dict:
     }
 
 
+@app.get("/api/market-data/v2/runtime")
+async def api_market_data_v2_runtime():
+    """Runtime/package probe: no exchange request, safe for installer smoke tests."""
+    from importlib.metadata import version
+    import platform
+
+    def package_version(name: str) -> str | None:
+        try:
+            return version(name)
+        except Exception:  # noqa: BLE001
+            return None
+
+    return JSONResponse({
+        "python": platform.python_version(),
+        "ccxt": package_version("ccxt"),
+        "cryptofeed": package_version("cryptofeed"),
+        "cryptofeed_available": package_version("cryptofeed") is not None,
+        "freqtrade": package_version("freqtrade"),
+        "mode": engine_mode(),
+    })
+
+
 @app.get("/api/market-data/v2/capabilities")
 async def api_market_data_v2_capabilities():
     v2 = _v2_engine()

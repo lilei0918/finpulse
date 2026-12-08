@@ -109,6 +109,11 @@ jobs:
             if (-not $health.status) { throw "health payload missing status" }
             $storage = Invoke-RestMethod -Uri "http://127.0.0.1:8876/api/kline-storage" -TimeoutSec 5
             if (-not $storage.storage.path) { throw "kline storage endpoint missing" }
+            $runtime = Invoke-RestMethod -Uri "http://127.0.0.1:8876/api/market-data/v2/runtime" -TimeoutSec 5
+            if (-not $runtime.cryptofeed_available) {
+              throw "cryptofeed is missing from the packaged backend (python=$($runtime.python), ccxt=$($runtime.ccxt))"
+            }
+            Write-Host "runtime: python=$($runtime.python) ccxt=$($runtime.ccxt) cryptofeed=$($runtime.cryptofeed)"
           } finally {
             Stop-Backend $p
           }
