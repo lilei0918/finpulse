@@ -204,3 +204,24 @@ def test_trade_note_roundtrip(tmp_path):
     assert note["note"] == "review" and note["tags"] == ["a", "b"]
     assert repo.list_notes()[0]["local_id"] == "o1"
     repo.close()
+
+
+def test_tag_performance_attribution(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    order = OrderState(local_id="o1", account_id="a1", exchange="okx",
+                       symbol="BTC/USDT:USDT", client_order_id="c1",
+                       side=Side.BUY, order_type=OrderType.MARKET,
+                       qty=Decimal("1"), price=Decimal("100"))
+    repo.save_order(order)
+    repo.add_fill(Fill(order_local_id="o1", exchange_fill_id="f1",
+                       qty=Decimal("1"), price=Decimal("100"),
+                       fee=Decimal("0.1"), fee_currency="USDT",
+                       notional=Decimal("100")))
+    repo.save_note("o1", note="breakout", tags=["trend", "btc"])
+    from app.trading.service import TradingService
+    svc = TradingService(repo=repo)
+    report = svc.tag_performance("a1")
+    tags = {row["tag"]: row for row in report["tags"]}
+    assert tags["trend"]["fills"] == 1
+    assert tags["btc"]["volume_usdt"] == "100"
+    repo.close()

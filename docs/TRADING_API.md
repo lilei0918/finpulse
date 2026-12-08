@@ -55,6 +55,12 @@ DELETE /api/trading/v1/credentials/{account_id}
 只返回 backend/available；不接受/不返回列表化密钥。写入后需重启交易服务重新加载
 adapter。
 
+### 策略标签绩效
+
+```text
+GET /api/trading/v1/tags/performance?account_id=...
+```
+
 ### 交易备注
 
 ```text

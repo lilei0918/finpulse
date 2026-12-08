@@ -3093,6 +3093,13 @@ async def api_trading_v1_save_note(local_id: str, payload: dict, request: Reques
         return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
 
 
+@app.get("/api/trading/v1/tags/performance")
+async def api_trading_v1_tag_performance(request: Request, account_id: str = ""):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse(service.tag_performance(account_id or None))
+
+
 @app.get("/api/trading/v1/stats/{account_id}")
 async def api_trading_v1_stats(account_id: str, request: Request):
     _trading_guard(request)

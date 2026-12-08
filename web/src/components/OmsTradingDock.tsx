@@ -50,6 +50,13 @@ interface FillRow {
   side: string;
   order_type: string;
 }
+interface TagStat {
+  tag: string;
+  orders: number;
+  fills: number;
+  volume_usdt: string;
+  fees_usdt: string;
+}
 interface OmsStats {
   orders: number;
   fills: number;
@@ -82,6 +89,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [orders, setOrders] = useState<OmsOrder[]>([]);
   const [fills, setFills] = useState<FillRow[]>([]);
   const [stats, setStats] = useState<OmsStats | null>(null);
+  const [tagStats, setTagStats] = useState<TagStat[]>([]);
   const [symbol, setSymbol] = useState("BTC/USDT:USDT");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [type, setType] = useState<"limit" | "market">("limit");
@@ -107,16 +115,18 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       const chosen = sbody.accounts.some((a: { account_id: string }) => a.account_id === accountId)
         ? accountId : sbody.accounts[0]?.account_id;
       if (chosen !== accountId) { setAccountId(chosen); return; }
-      const [a, o, f, st] = await Promise.all([
+      const [a, o, f, st, tg] = await Promise.all([
         fetch(`/api/trading/v1/account/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/orders/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/fills/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
         fetch(`/api/trading/v1/stats/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+        fetch(`/api/trading/v1/tags/performance?account_id=${encodeURIComponent(chosen)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
       ]);
       if (a.error) setError(a.error); else setAccount(a);
       setOrders(o.orders || []);
       setFills(f.fills || []);
       setStats(st && !st.error ? st : null);
+      setTagStats(tg?.tags || []);
     } catch (exc) { setError(String(exc)); }
   }, [accountId]);
 
@@ -332,6 +342,13 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                     <button className="tp-mini" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/reconcile`, o, "对账")}>对账</button>
                   </td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无本地订单</div>}
+              {tagStats.length > 0 && (
+                <>
+                  <div className="okx-table-title">策略标签</div>
+                  <table className="td-table"><thead><tr><th>标签</th><th>订单</th><th>成交</th><th>名义</th><th>手续费</th></tr></thead>
+                    <tbody>{tagStats.map((t) => <tr key={t.tag}><td>{t.tag}</td><td>{t.orders}</td><td>{t.fills}</td><td>{money(t.volume_usdt)}</td><td>{money(t.fees_usdt)}</td></tr>)}</tbody></table>
+                </>
+              )}
               <div className="okx-table-title">成交记录</div>
               {fills.length ? (
                 <table className="td-table"><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>价格</th><th>数量</th><th>名义</th><th>手续费</th></tr></thead>

@@ -413,6 +413,42 @@ class TradingService:
                 written += 1
         return written
 
+    def tag_performance(self, account_id: Optional[str] = None) -> dict:
+        notes = self.repo.list_notes(limit=2000)
+        orders = self.repo.list_orders(account_id=account_id, limit=5000)
+        by_id = {o.local_id: o for o in orders}
+        tags: dict[str, dict] = {}
+        for note in notes:
+            order = by_id.get(note["local_id"])
+            if order is None:
+                continue
+            fills = self.repo.list_fills(order.local_id)
+            volume = sum((dec(f["qty"]) * dec(f["price"])
+                          if dec(f.get("notional") or 0) == 0
+                          else dec(f["notional"]) for f in fills), Decimal("0"))
+            fees = sum((abs(dec(f["fee"])) for f in fills
+                        if f.get("fee_currency") == "USDT"), Decimal("0"))
+            for tag in note.get("tags") or []:
+                slot = tags.setdefault(str(tag), {
+                    "tag": str(tag), "orders": 0, "fills": 0,
+                    "volume_usdt": Decimal("0"), "fees_usdt": Decimal("0"),
+                    "symbols": set(),
+                })
+                slot["orders"] += 1
+                slot["fills"] += len(fills)
+                slot["volume_usdt"] += volume
+                slot["fees_usdt"] += fees
+                slot["symbols"].add(order.symbol)
+        rows = []
+        for slot in tags.values():
+            slot["symbols"] = sorted(slot["symbols"])
+            slot["volume_usdt"] = str(slot["volume_usdt"])
+            slot["fees_usdt"] = str(slot["fees_usdt"])
+            rows.append(slot)
+        rows.sort(key=lambda r: (r["fills"], r["orders"]), reverse=True)
+        return {"quality": "ok", "tags": rows, "count": len(rows),
+                "note": "tag stats are volume/fee attribution; PnL attribution needs leg-level tagging"}
+
     def stats(self, account_id: str) -> dict:
         orders = self.repo.list_orders(account_id=account_id, limit=5000)
         fills = self.repo.list_account_fills(account_id, limit=5000)

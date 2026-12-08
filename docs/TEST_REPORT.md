@@ -561,3 +561,9 @@ before the cut-over was declared stable.
 - Migrated OKX/Binance keys to Secret Service; service status backend=secret-service.
 - Credential status/set/delete endpoints.
 - 600 backend tests pass.
+
+
+## 54. Tag performance
+
+- Tag attribution API/UI from trade notes.
+- 601 backend tests pass.

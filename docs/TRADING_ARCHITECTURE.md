@@ -337,3 +337,14 @@ DELETE /api/trading/v1/credentials/{account}
 当前本机 OKX/Binance 凭证已迁移到 Secret Service；`status` 显示
 `backend=secret-service`。环境变量 fallback 仍为开启状态，待所有旧交易客户端
 迁移完成后关闭（`FINPULSE_TRADING_ALLOW_ENV_CREDENTIALS=0`）。
+
+
+## 策略标签绩效
+
+`GET /api/trading/v1/tags/performance?account_id=...`：
+
+- 按交易备注中的 tags 归集
+- 统计订单数、成交笔数、名义金额、手续费、涉及品种
+- 明确说明：当前是成交归因；更精细的逐腿 PnL 归因需要给每笔成交打标签
+
+OMS 面板显示标签绩效表。
