@@ -103,3 +103,8 @@
 3. 接入 CCXT Pro 私有 WS（需评估许可/依赖）。
 4. 建立交易 UI 工作区与订单/成交/持仓表。
 5. 做故障注入测试和交易统计。
+
+
+## 交付报告
+
+见 `docs/TRADING_FINAL_REPORT.md`（2026-12-08，NixOS Paper/OKX demo 可用，实盘未启用）。
