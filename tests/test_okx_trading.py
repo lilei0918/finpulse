@@ -122,6 +122,8 @@ async def test_quick_plan_opponent_price_and_roe_stop():
             return {"acctLv": "3", "posMode": "net_mode"}
         async def best_opponent_price(self, inst_id, side):
             return 47000.0
+        async def set_leverage(self, *args, **kwargs):
+            return {"lever": "30"}
         async def max_size(self, *args, **kwargs):
             return {"maxBuy": "10", "maxSell": "10"}
 

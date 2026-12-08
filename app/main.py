@@ -2929,8 +2929,7 @@ async def api_okx_instruments(inst_type: str = "SWAP"):
         return JSONResponse({"error": "inst_type 必须是 SPOT 或 SWAP"}, status_code=400)
     try:
         rows = await _okx_client().instruments(inst_type.upper())
-        wanted = [r for r in rows if r.get("instId") in (cfg.spot_inst, cfg.swap_inst)]
-        return JSONResponse({"instruments": wanted})
+        return JSONResponse({"instruments": rows})
     except OkxTradingError as exc:
         return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
 

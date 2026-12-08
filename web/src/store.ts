@@ -130,6 +130,7 @@ interface AppState {
   healthOpen: boolean;
   healthPayload: HealthPayload | null;
   tradingDockOpen: boolean;
+  tradingVenue: "binance" | "okx";
   tradingDockSymbol: string | null;
   tradingDockSide: "buy" | "sell" | null;
   paperAccount: PaperAccount | null;
@@ -161,6 +162,7 @@ interface AppState {
   setHealthOpen: (open: boolean) => void;
   setHealthPayload: (payload: HealthPayload | null) => void;
   setTradingDockOpen: (open: boolean) => void;
+  setTradingVenue: (venue: "binance" | "okx") => void;
   openTradingDock: (symbol?: string | null, side?: "buy" | "sell") => void;
   closeTradingDock: () => void;
   loadPaper: () => Promise<void>;
@@ -325,6 +327,7 @@ export const useApp = create<AppState>((set, get) => ({
   healthOpen: false,
   healthPayload: null,
   tradingDockOpen: true,
+  tradingVenue: "okx",
   tradingDockSymbol: null,
   tradingDockSide: null,
   paperAccount: null,
@@ -609,7 +612,11 @@ export const useApp = create<AppState>((set, get) => ({
   setHealthOpen: (healthOpen) => set({ healthOpen }),
   setHealthPayload: (healthPayload) => set({ healthPayload }),
   setTradingDockOpen: (tradingDockOpen) => set({ tradingDockOpen }),
-  openTradingDock: (symbol, side) => set({ tradingDockOpen: true, tradingDockSymbol: symbol ?? null, tradingDockSide: side ?? null }),
+  setTradingVenue: (tradingVenue) => set({ tradingVenue }),
+  openTradingDock: (symbol, side) => set({
+    tradingDockOpen: true, tradingVenue: "okx",
+    tradingDockSymbol: symbol ?? null, tradingDockSide: side ?? null,
+  }),
   closeTradingDock: () => set({ tradingDockOpen: false, tradingDockSymbol: null, tradingDockSide: null }),
   loadPaper: async () => {
     try {

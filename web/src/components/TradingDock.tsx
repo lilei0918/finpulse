@@ -103,7 +103,8 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   const load = isReal ? loadReal : loadPaper;
 
   const [collapsed, setCollapsed] = useState(false);
-  const [venue, setVenue] = useState<"binance" | "okx">("okx");
+  const venue = useApp((s) => s.tradingVenue);
+  const setVenue = useApp((s) => s.setTradingVenue);
   const [symbol, setSymbol] = useState(activeSymbol || "");
   const [qty, setQty] = useState("");
   const [price, setPrice] = useState("");
@@ -237,7 +238,9 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   if (!open) return null;
   if (venue === "okx") {
     return <OkxTradingDock onSwitchVenue={() => setVenue("binance")}
-                           onClose={() => setOpen(false)} />;
+                           onClose={() => setOpen(false)}
+                           initialSymbol={dockSymbol || activeSymbol || undefined}
+                           initialSide={dockSide || undefined} />;
   }
 
   return (

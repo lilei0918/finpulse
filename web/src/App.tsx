@@ -1584,6 +1584,7 @@ export default function App() {
   const theme = useApp((s) => s.theme);
   const updown = useApp((s) => s.updown);
   const tradingDockOpen = useApp((s) => s.tradingDockOpen);
+  const openTradingDock = useApp((s) => s.openTradingDock);
   const tab = useApp((s) => s.tab);
   const setTab = useApp((s) => s.setTab);
   const selectKey = useApp((s) => s.selectKey);
@@ -2580,6 +2581,9 @@ export default function App() {
                       note={notes[chartItems[activeChart]!.key]}
                       onEditNote={editNote}
                       onQuickAlert={(p) => quickAlert(chartItems[activeChart]!.key, p)}
+                      onQuickTrade={(chartItems[activeChart]!.source === "binance_futures" || chartItems[activeChart]!.source === "binance_spot")
+                        ? (side) => openTradingDock(chartItems[activeChart]!.symbol, side)
+                        : undefined}
                       slot={activeChart}
                       mode="monitor"
                       showAllToken={heatShowAllToken}
@@ -2654,6 +2658,9 @@ export default function App() {
                         note={notes[item.key]}
                         onEditNote={editNote}
                         onQuickAlert={(p) => quickAlert(item.key, p)}
+                        onQuickTrade={(item.source === "binance_futures" || item.source === "binance_spot")
+                          ? (side) => openTradingDock(item.symbol, side)
+                          : undefined}
                         slot={idx}
                         mode={mode}
                       />

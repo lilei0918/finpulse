@@ -74,9 +74,18 @@ const money = (n: number | string | null | undefined) => {
 };
 
 /** OKX V5 模拟盘手工限价单面板。密钥只在后端，前端不接触。 */
-export function OkxTradingDock({ onSwitchVenue, onClose }: {
+function swapInstrument(symbol?: string): string {
+  const s = (symbol || "").toUpperCase();
+  if (s.endsWith("USDT")) return `${s.slice(0, -4)}-USDT-SWAP`;
+  return "BTC-USDT-SWAP";
+}
+
+export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
+                                initialSide }: {
   onSwitchVenue: () => void;
   onClose: () => void;
+  initialSymbol?: string;
+  initialSide?: "buy" | "sell";
 }) {
   const meta = useApp((s) => s.meta);
   const [status, setStatus] = useState<OkxStatus | null>(null);
@@ -84,8 +93,8 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
   const [orders, setOrders] = useState<OkxOrder[]>([]);
   const [algoOrders, setAlgoOrders] = useState<OkxAlgoOrder[]>([]);
   const [instruments, setInstruments] = useState<Record<string, OkxInstrument>>({});
-  const [instId, setInstId] = useState("BTC-USDT-SWAP");
-  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [instId, setInstId] = useState(swapInstrument(initialSymbol));
+  const [side, setSide] = useState<"buy" | "sell">(initialSide || "buy");
   const [plan, setPlan] = useState<OkxPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -142,6 +151,14 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  useEffect(() => {
+    if (initialSymbol) setInstId(swapInstrument(initialSymbol));
+  }, [initialSymbol]);
+
+  useEffect(() => {
+    if (initialSide) setSide(initialSide);
+  }, [initialSide]);
 
   useEffect(() => {
     if (!status?.configured) return;

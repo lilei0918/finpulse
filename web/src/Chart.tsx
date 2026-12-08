@@ -322,10 +322,11 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
   return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, note, onEditNote, slot, mode, showAllToken = 0, locateAtMs, locateToken = 0 }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, onQuickTrade, note, onEditNote, slot, mode, showAllToken = 0, locateAtMs, locateToken = 0 }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
   height?: number; mcap?: number;
   onQuickAlert?: (price: number) => void;
+  onQuickTrade?: (side: "buy" | "sell") => void;
   note?: string;
   onEditNote?: (key: string, text: string) => void;
   slot: number;
@@ -1203,6 +1204,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           </div>
         </div>
         <div className="qh-actions">
+          {onQuickTrade && (
+            <div className="qh-quick-trade" role="group" aria-label="快速下单">
+              <button className="mini buy" title="快速做多/买入（OKX 模拟盘）" onClick={() => onQuickTrade("buy")}>买</button>
+              <button className="mini sell" title="快速做空/卖出（OKX 模拟盘）" onClick={() => onQuickTrade("sell")}>卖</button>
+            </div>
+          )}
           <div className="chart-menu-buttons">
             <button className="mini" aria-label="指标" title="显示指标工具" aria-expanded={menu === "指标"} onClick={() => setMenu(menu === "指标" ? null : "指标")}><Activity size={14} /><span>指标</span></button>
             {detailUrl && (

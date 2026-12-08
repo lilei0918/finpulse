@@ -1962,3 +1962,9 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   .favorites .selecting .quote-caption { grid-column: span 4; }
   .favorites .wl-pct-24h .ext-chip { grid-column: -3 / -1; }
 }
+
+
+.qh-quick-trade { display: inline-flex; gap: 3px; margin-right: 5px; }
+.qh-quick-trade .mini { height: 22px; padding: 0 6px; font-size: var(--text-2xs); border-radius: var(--radius-sm); }
+.qh-quick-trade .mini.buy { color: var(--up-red); border-color: color-mix(in srgb, var(--up-red) 45%, transparent); }
+.qh-quick-trade .mini.sell { color: var(--down-green); border-color: color-mix(in srgb, var(--down-green) 45%, transparent); }

@@ -470,3 +470,12 @@ before the cut-over was declared stable.
   opponent ask price, notional ~147,524 USDT.
 - Position filled; attached conditional SL live at 47,233.3 (ROE -10%), no TP.
 - Startup defaults verified: news hidden, trading dock open, OKX venue.
+
+
+## 43. Chart quick-order bridge
+
+- Chart header exposes buy/sell for Binance crypto symbols.
+- Opens OKX dock with mapped swap instrument and side; fixed 30x/100%/ROE -10% plan.
+- Transaction still requires manual confirmation.
+- Verified headless: 2 buttons, dock opens OKX, no console errors.
+- Backend 582 passed; frontend 128 static passed.

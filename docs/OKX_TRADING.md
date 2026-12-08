@@ -179,3 +179,65 @@ state: live
 - API Key 已配置在本地 `.env`，`.env` 已被 `.gitignore` 忽略。
 - 已实际发出并通过 OKX 模拟盘完成一笔 100% 快捷限价单，止损保护 live。
 - 验证顺序已完成：账户余额 → 快速计划 → 下单 → 持仓 → 止损保护查询。
+
+
+## K 线图快速下单
+
+图表头部对 Binance 加密标的显示：
+
+```text
+买 / 卖
+```
+
+点击后：
+
+1. 打开交易面板并切换到 OKX；
+2. 把图表标的映射为永续产品（如 `BTCUSDT` → `BTC-USDT-SWAP`）；
+3. 做多/做空方向同步到面板；
+4. 自动生成固定默认计划：全仓 30x、对手价1、100%、ROE -10% 止损、无止盈；
+5. 仍需人工二次确认后才提交。
+
+实盘测试中已从图表快捷入口打开 OKX 面板，无 console 错误。
+
+## 与 CCXT 的关系
+
+当前实现分两层：
+
+```text
+行情数据：CCXT REST + Cryptofeed
+OKX 执行：原生 OKX V5 REST 客户端
+```
+
+CCXT 4.5.50 已确认支持 OKX 交易：
+
+```python
+exchange = ccxt.okx({...})
+exchange.set_sandbox_mode(True)   # 自动加 x-simulated-trading: 1
+await exchange.fetch_balance()
+await exchange.fetch_positions()
+await exchange.set_leverage(30, "BTC/USDT:USDT", {"marginMode": "cross"})
+await exchange.create_order(
+    "BTC/USDT:USDT", "limit", "buy", amount, price,
+    {"marginMode": "cross", "stopLoss": {"triggerPrice": ...}},
+)
+```
+
+统一执行层的建议：
+
+- 增加 `ExecutionAdapter` 接口：
+  `account / positions / open_orders / plan / place / cancel / close`
+- 当前 OKX 原生客户端实现一个 adapter；
+- 再增加 CCXT adapter，用 `ccxt.okx` 做统一下单/撤单/账户查询；
+- 用同一组合约测试对比成交、手续费、止损保护、错误码；
+- 通过后再把 UI 从原生客户端切到 CCXT adapter，行情图表层不变。
+
+不要直接替换当前可用的原生下单链路；CCXT 的 amount 单位是基础币，永续需要
+按 `contractSize` 转换，附加快捷止损参数也要逐项验证。
+
+## 当前模拟盘持仓
+
+```text
+BTC-USDT-SWAP 多单 311.29 张
+30x cross
+止损保护 live @ 47,233.3
+```
