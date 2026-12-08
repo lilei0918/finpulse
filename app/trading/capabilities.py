@@ -20,7 +20,9 @@ CAPABILITIES: dict[str, dict] = {
         "time_in_force": ["GTC", "IOC", "FOK"],
         "stop_loss": True,
         "take_profit": True,
-        "trailing_stop": False,
+        "trailing_stop": True,
+        "native_trigger": True,
+        "native_trailing": True,
         "margin_modes": ["cross", "isolated"],
         "position_modes": ["net", "long_short"],
         "demo": True,
@@ -40,6 +42,8 @@ CAPABILITIES: dict[str, dict] = {
         "stop_loss": True,
         "take_profit": True,
         "trailing_stop": False,
+        "native_trigger": False,
+        "native_trailing": False,
         "margin_modes": ["cross", "isolated"],
         "position_modes": ["net", "long_short"],
         "demo": True,
@@ -55,7 +59,8 @@ def capabilities_for(exchange: str, mode: str = "demo") -> dict:
     base["mode"] = mode
     base["read_only"] = mode not in ("demo", "testnet")
     if base["read_only"]:
-        for field in ("rest_order", "edit_order", "cancel_all", "batch_order"):
+        for field in ("rest_order", "edit_order", "cancel_all", "batch_order",
+                      "native_trigger", "native_trailing"):
             base[field] = False
     base["supported"] = True
     return base

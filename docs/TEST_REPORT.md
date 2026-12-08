@@ -614,3 +614,10 @@ before the cut-over was declared stable.
 - conditional API `native/kind/trailing_percent`.
 - Verified native trigger create/cancel; local conditional remains separate.
 - 604 backend / 128 frontend tests.
+
+
+## 61. Native trailing verification
+
+- OKX move_order_stop created (reduceOnly sell, callbackRatio 0.01) and canceled.
+- Native trigger and trailing capability flags; read-only adapters disabled.
+- 604 backend tests pass.

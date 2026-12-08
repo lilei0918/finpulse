@@ -437,6 +437,25 @@ POST /api/trading/v1/conditional
 原生条件单不依赖本地监控；本地条件单仍标明“服务在线触发”。
 交易所不支持时后端返回明确错误，不静默模拟。
 
+### 原生移动止损实测
+
+OKX 模拟盘：
+
+```text
+开仓 0.01 BTC-USDT-SWAP
+创建 move_order_stop
+side=sell / reduceOnly=true / callbackRatio=0.01
+algo 状态 live
+撤销成功
+```
+
+Capability 矩阵：
+
+```text
+okx: native_trigger=true, native_trailing=true
+binance: native_trigger=false, native_trailing=false
+```
+
 
 ## 部分平仓
 
