@@ -50,6 +50,13 @@ CREATED -> VALIDATING -> SUBMITTING
 
 ## 幂等与持久化
 
+防重复下单：
+
+- 前端 client_order_id + OMS 幂等
+- 后端指纹去重：同账户/品种/方向/类型/数量/价格/ReduceOnly，在
+  `FINPULSE_TRADING_DUPLICATE_WINDOW_MS`（默认 2000ms）内且原单未终态时拒绝
+- 拒绝写 risk/audit 日志
+
 SQLite WAL 表：
 
 ```text

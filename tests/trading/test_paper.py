@@ -66,7 +66,7 @@ async def test_local_conditional_triggers_paper_order(tmp_path):
     svc = TradingService(repo=repo, price_provider=lambda symbol: (price, now_ms))
     paper = PaperAdapter(repo, lambda symbol: (price, now_ms))
     svc.register_adapter(paper)
-    row = svc.create_conditional({
+    row = await svc.create_conditional({
         "account_id": "paper", "symbol": "BTC/USDT:USDT", "side": "buy",
         "type": "market", "qty": "1", "trigger_price": "1", "direction": "above",
     })
@@ -91,4 +91,20 @@ async def test_partial_close_paper_position(tmp_path):
                                        "symbol": "BTC/USDT:USDT", "qty": "1"})
     assert result["order"]["status"] == "FILLED"
     assert (await svc.positions("paper"))[0]["qty"] == "1"
+    repo.close()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_inflight_order_is_blocked(tmp_path):
+    from app.trading.service import TradingService, TradingServiceError
+    repo = TradingRepository(tmp_path / "t.db")
+    price = Decimal("100")
+    now_ms = int(__import__("time").time() * 1000)
+    svc = TradingService(repo=repo, price_provider=lambda symbol: (price, now_ms))
+    svc.register_adapter(PaperAdapter(repo, lambda symbol: (price, now_ms)))
+    payload = {"account_id": "paper", "symbol": "BTC/USDT:USDT", "side": "buy",
+               "type": "limit", "qty": "1", "price": "1", "leverage": "1"}
+    await svc.submit(payload)
+    with pytest.raises(TradingServiceError, match="duplicate"):
+        await svc.submit(payload)
     repo.close()

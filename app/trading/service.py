@@ -304,8 +304,31 @@ class TradingService:
                 "liquidation_price": None,
                 "liquidation_note": "not estimated: maintenance-margin tiers required"}
 
+    def _check_duplicate(self, intent: OrderIntent) -> None:
+        try:
+            window_ms = int(env("TRADING_DUPLICATE_WINDOW_MS", "2000"))
+        except ValueError:
+            window_ms = 2000
+        if window_ms <= 0:
+            return
+        now = int(time.time() * 1000)
+        open_states = ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED",
+                       "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"]
+        rows = self.repo.list_orders(account_id=intent.account_id,
+                                     statuses=open_states, limit=100)
+        for row in rows:
+            if now - row.created_at > window_ms:
+                continue
+            if (row.symbol == intent.symbol and row.side == intent.side
+                    and row.order_type == intent.order_type
+                    and row.qty == intent.qty and row.price == intent.price
+                    and row.reduce_only == intent.reduce_only):
+                raise TradingServiceError(
+                    "duplicate order blocked: identical order is already in flight")
+
     async def submit(self, payload: dict) -> dict:
         adapter, intent = self._parse_intent(payload)
+        self._check_duplicate(intent)
         ctx = await self._risk_context(adapter, intent)
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         order = await om.submit(intent, ctx)

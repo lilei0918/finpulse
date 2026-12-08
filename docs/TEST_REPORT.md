@@ -643,3 +643,10 @@ before the cut-over was declared stable.
 - UI marks external orders; stats include them.
 - Live OKX imported 100 historical fills.
 - 605 backend tests pass.
+
+
+## 65. Duplicate inflight order guard
+
+- Fingerprint same account/symbol/side/type/qty/price/reduceOnly within 2s.
+- Duplicate while original non-terminal is rejected.
+- 606 backend tests pass.
