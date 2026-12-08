@@ -778,3 +778,9 @@ OMS 头部“凭证管理”：
 
 本地条件单触发后如果 OMS 风控拒绝，条件单状态为 FAILED，并记录触发订单状态；
 不会再误报 TRIGGERED。
+
+
+## UI 回归注意
+
+OMS 中所有依赖 state 的派生值必须放在对应 useState 之后。`orderFilter` 派生值曾放在其
+useState 之前，生产构建后表现为 opening OMS 时 ReferenceError（TDZ）。

@@ -821,3 +821,11 @@ No exchange order was placed.
 
 - Risk-rejected triggered order now FAILED with linked order status.
 - 618 backend tests pass.
+
+
+## 89. OMS TDZ runtime crash fix
+
+- `filteredOrders` referenced `orderFilter` before its useState initializer, causing:
+  `ReferenceError: Cannot access '...' before initialization` when opening OMS.
+- Moved derived values after all state declarations.
+- Browser verified OMS opens with no console errors; package rebuild started.
