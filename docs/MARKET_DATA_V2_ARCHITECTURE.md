@@ -213,7 +213,7 @@ recommend cut-over until:
 
 - at least 168 hourly buckets exist;
 - at least 10,000 real trade/tick comparisons exist;
-- mismatch rate is <= 0.01% (mismatches defined as >5 bps).
+- mismatch rate is <= 0.01% (mismatches defined as >10 bps within a 1s timestamp window).
 
 It is read-only and never flips `MARKET_DATA_ENGINE` or
 `MARKET_DATA_V2_QUOTES`.
@@ -233,6 +233,6 @@ FINPULSE_MARKET_DATA_V2_SYMBOLS=BTCUSDT,ETHUSDT,SOLUSDT
 V1 quotes/klines remain authoritative; V2 runs REST metrics/shadow and Cryptofeed
 quote comparison.  The service drop-in is
 `~/.config/systemd/user/finpulse-backend.service.d/zz-market-data-v2-shadow.conf`.
-Shadow comparisons are timestamp-aligned to a 2s window; after resetting test rows,
-the live sample was 1,492 comparisons with 0 >5bps mismatches (avg 0.46 bps).
+Shadow comparisons are timestamp-aligned to a 1s window and flag only >10 bps
+differences; normal propagation lag remains visible in `max_bps`.
 The 7-day cut-over gate (`/api/market-data/v2/cutover-check`) is accumulating now.

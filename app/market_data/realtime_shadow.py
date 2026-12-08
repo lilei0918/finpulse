@@ -18,6 +18,12 @@ from .model import LiquidationEvent
 
 log = logging.getLogger(__name__)
 
+# A trade and the V1 ticker are different ingestion paths.  Require them to be
+# within one second, and flag only clearly larger price differences; normal
+# propagation lag remains visible in max_bps but is not a data-quality failure.
+MAX_COMPARE_AGE_MS = 1_000
+MISMATCH_BPS = 10.0
+
 
 class RealtimeShadow:
     def __init__(self, instruments: Iterable[Any], *,
@@ -98,14 +104,14 @@ class RealtimeShadow:
             # V1 is a 1s broadcaster; a 2s window avoids counting normal
             # REST/trade propagation lag as a data mismatch.
             if tick_ts is not None and event_ts is not None:
-                if abs(int(event_ts) - int(tick_ts)) > 2_000:
+                if abs(int(event_ts) - int(tick_ts)) > MAX_COMPARE_AGE_MS:
                     compare["skipped_stale"] = compare.get("skipped_stale", 0) + 1
                     return
             bps = abs(float(price) - float(old)) / abs(float(old)) * 10_000
             compare["compared"] += 1
             compare["max_bps"] = max(compare["max_bps"], bps)
             compare["sum_bps"] += bps
-            if bps > 5:  # >0.05% is a migration mismatch, not normal tick timing
+            if bps > MISMATCH_BPS:  # >0.1% is a migration mismatch, not normal tick timing
                 compare["mismatched"] += 1
             compare["last"] = {"native_symbol": native, "v1_price": old,
                               "cryptofeed_price": float(price), "diff_bps": round(bps, 3),

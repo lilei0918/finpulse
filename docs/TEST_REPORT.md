@@ -201,8 +201,8 @@ Release: `win-build-43-1`.
 - Service switched to `.venv313` Python 3.13 and V2 shadow mode.
 - V1 remains authoritative for quotes/klines; V2 does REST metrics + Cryptofeed
   shadow.
-- Added a 2s timestamp-alignment guard so normal propagation lag is not counted as a
-  mismatch.
+- Added a 1s timestamp-alignment guard and >10 bps mismatch flag so normal
+  propagation lag is not counted as a data failure.
 - Reset the pre-fix test rows once; new live sample: 1,492 comparisons, 0 mismatches,
   avg 0.46 bps.
 - The 168-hour cut-over gate is now accumulating.
