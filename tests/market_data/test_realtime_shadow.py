@@ -60,3 +60,19 @@ async def test_shadow_quote_compare_against_v1_snapshot():
     assert compare["compared"] == 1
     assert compare["mismatched"] == 0
     assert compare["max_bps"] > 0
+
+
+@pytest.mark.asyncio
+async def test_shadow_quote_stats_persist(tmp_path):
+    from app.market_data.store import MarketDataV2Store
+    store = MarketDataV2Store(tmp_path / "v2.db")
+    snapshot = {"ticks": {"BTC.PERP": {"price": 100.0, "ts_exchange": 1000}}}
+    shadow = RealtimeShadow([binance_instrument("BTCUSDT")], feed_factory=FakeFeed,
+                            store=store, snapshot_provider=lambda: snapshot,
+                            tick_keys={"BTCUSDT": ["BTC.PERP"]})
+    shadow._on_event({"type": "trade", "symbol": "BTC/USDT:USDT", "price": 100.01,
+                      "ts": 1000, "exchange": "binanceusdm"})
+    await shadow._flush_quotes()
+    rows = store.shadow_quote_series(hours=24 * 30)
+    assert rows and rows[0]["compared"] == 1
+    store.close()

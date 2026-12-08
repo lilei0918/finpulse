@@ -60,5 +60,6 @@ current candle is excluded and documented; it is expected to differ while formin
 - Cryptofeed shadow trades are verified on Linux/Python 3.13; primary liquidation
   capture is verified and persisted.  A live 18-second BTCUSDT trade shadow compared
   643 Cryptofeed trades with the active V1 tick: 0 mismatches over 5 bps, average
-  0.303 bps, max 1.836 bps.  This is a short sample; the 7-day window is still
-  required before removing V1 WS.
+  0.303 bps, max 1.836 bps.  A second 20s run persisted 393 comparisons per hour
+  with 0 mismatches, avg 0.503 bps, max 2.234 bps.  The durable
+  `shadow_quote_stats` table now supplies the 7-day window; it is not yet complete.

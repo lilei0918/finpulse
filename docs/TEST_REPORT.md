@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 549 passed, 3 warnings (Python 3.12)
-# 549 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 551 passed, 3 warnings (Python 3.12)
+# 551 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,7 +95,7 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 549 backend tests pass.
+  all 551 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
@@ -148,3 +148,13 @@ Release: `win-build-43-1`.
   above 5 bps; average 0.303 bps; max 1.836 bps.
 - Health panel shows compared count, mismatch count and average bps.
 - This is a short sample, not the 7-day cut-over criterion.
+
+
+## 13. Persistent Cryptofeed/V1 shadow statistics
+
+- Added `shadow_quote_stats` SQLite table and `/api/market-data/v2/shadow/quotes`.
+- Shadow batches are flushed every 15 seconds and aggregated per hour/symbol.
+- Live 20s BTCUSDT test: 468 in-memory comparisons, 393 persisted comparisons,
+  0 mismatches, avg 0.503 bps, max 2.234 bps.
+- This supplies the durable evidence needed for the 7-day cut-over window.
+- Backend 551 passed; frontend static 128 and build pass.

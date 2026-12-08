@@ -99,6 +99,21 @@ CREATE TABLE IF NOT EXISTS health_snapshots (
 );
 CREATE INDEX IF NOT EXISTS idx_v2_health_scope ON health_snapshots(scope, ts);
 
+CREATE TABLE IF NOT EXISTS shadow_quote_stats (
+    hour_ts INTEGER NOT NULL,
+    symbol TEXT NOT NULL,
+    compared INTEGER NOT NULL,
+    mismatched INTEGER NOT NULL,
+    sum_bps REAL NOT NULL,
+    max_bps REAL NOT NULL,
+    last_v1 REAL,
+    last_cryptofeed REAL,
+    last_ts INTEGER,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (hour_ts, symbol)
+);
+CREATE INDEX IF NOT EXISTS idx_v2_shadow_quotes ON shadow_quote_stats(hour_ts, symbol);
+
 CREATE TABLE IF NOT EXISTS series_meta (
     exchange TEXT NOT NULL,
     market_type TEXT NOT NULL,
@@ -373,3 +388,47 @@ class MarketDataV2Store:
             "coverage_start": rows[0]["ts"] if rows else None,
             "note": "仅统计本地采集到的强平推送，不等于全市场清算总额",
         }
+
+
+    def record_shadow_quotes(self, symbol: str, *, hour_ts: int, compared: int,
+                             mismatched: int, sum_bps: float, max_bps: float,
+                             last_v1: Optional[float] = None,
+                             last_cryptofeed: Optional[float] = None,
+                             last_ts: Optional[int] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                """INSERT INTO shadow_quote_stats
+                   (hour_ts, symbol, compared, mismatched, sum_bps, max_bps,
+                    last_v1, last_cryptofeed, last_ts, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(hour_ts, symbol) DO UPDATE SET
+                     compared=shadow_quote_stats.compared + excluded.compared,
+                     mismatched=shadow_quote_stats.mismatched + excluded.mismatched,
+                     sum_bps=shadow_quote_stats.sum_bps + excluded.sum_bps,
+                     max_bps=MAX(shadow_quote_stats.max_bps, excluded.max_bps),
+                     last_v1=excluded.last_v1,
+                     last_cryptofeed=excluded.last_cryptofeed,
+                     last_ts=excluded.last_ts,
+                     updated_at=excluded.updated_at""",
+                (int(hour_ts), symbol, int(compared), int(mismatched), float(sum_bps),
+                 float(max_bps), last_v1, last_cryptofeed, last_ts,
+                 int(time.time() * 1000)),
+            )
+            self._conn.commit()
+
+    def shadow_quote_series(self, hours: int = 168, symbol: Optional[str] = None) -> list[dict]:
+        since = int(time.time() * 1000) - max(1, min(int(hours), 24 * 30)) * 3_600_000
+        query = ("SELECT hour_ts, symbol, compared, mismatched, sum_bps, max_bps, "
+                 "last_v1, last_cryptofeed, last_ts FROM shadow_quote_stats WHERE hour_ts>=?")
+        params: list = [since]
+        if symbol:
+            query += " AND symbol=?"
+            params.append(symbol)
+        query += " ORDER BY hour_ts ASC, symbol ASC"
+        with self._lock:
+            rows = self._conn.execute(query, params).fetchall()
+        return [{"hour_ts": r[0], "symbol": r[1], "compared": r[2],
+                 "mismatched": r[3], "sum_bps": r[4], "max_bps": r[5],
+                 "avg_bps": round(r[4] / r[2], 3) if r[2] else None,
+                 "last_v1": r[6], "last_cryptofeed": r[7], "last_ts": r[8]}
+                for r in rows]

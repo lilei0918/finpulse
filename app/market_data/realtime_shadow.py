@@ -37,6 +37,8 @@ class RealtimeShadow:
         self._symbols = {inst.ccxt_symbol: inst.native_symbol for inst in self.instruments}
         self.quote_compare = {"compared": 0, "mismatched": 0, "max_bps": 0.0,
                               "sum_bps": 0.0, "last": None}
+        self._quote_by_symbol: dict[str, dict] = {}
+        self._flush_task: Optional[asyncio.Task] = None
         self.feeds: list[Any] = []
         self.events = 0
         self.errors = 0
@@ -99,7 +101,40 @@ class RealtimeShadow:
             compare["last"] = {"native_symbol": native, "v1_price": old,
                               "cryptofeed_price": float(price), "diff_bps": round(bps, 3),
                               "v1_ts": tick.get("ts_exchange")}
+            slot = self._quote_by_symbol.setdefault(native, {
+                "compared": 0, "mismatched": 0, "sum_bps": 0.0, "max_bps": 0.0,
+                "last_v1": old, "last_cryptofeed": float(price), "last_ts": payload.get("ts")})
+            slot["compared"] += 1
+            slot["mismatched"] += 1 if bps > 5 else 0
+            slot["sum_bps"] += bps
+            slot["max_bps"] = max(slot["max_bps"], bps)
+            slot["last_v1"] = old
+            slot["last_cryptofeed"] = float(price)
+            slot["last_ts"] = payload.get("ts")
             return
+
+    async def _flush_quotes(self) -> None:
+        if self.store is None or not self._quote_by_symbol:
+            return
+        batch = self._quote_by_symbol
+        self._quote_by_symbol = {}
+        try:
+            for symbol, stats in batch.items():
+                hour_ts = int(time.time() * 1000) // 3_600_000 * 3_600_000
+                self.store.record_shadow_quotes(
+                    symbol, hour_ts=hour_ts, compared=int(stats["compared"]),
+                    mismatched=int(stats["mismatched"]), sum_bps=float(stats["sum_bps"]),
+                    max_bps=float(stats["max_bps"]), last_v1=stats.get("last_v1"),
+                    last_cryptofeed=stats.get("last_cryptofeed"),
+                    last_ts=stats.get("last_ts"))
+        except Exception as exc:  # noqa: BLE001
+            self.errors += 1
+            log.warning("Cryptofeed 影子统计落库失败: %s", exc)
+
+    async def _flush_loop(self) -> None:
+        while True:
+            await asyncio.sleep(15)
+            await self._flush_quotes()
 
     async def start(self) -> None:
         if self._task and not self._task.done():
@@ -120,6 +155,9 @@ class RealtimeShadow:
                 await asyncio.sleep(60)
 
         self._task = asyncio.create_task(run(), name="v2-realtime-shadow")
+        if self.store is not None:
+            self._flush_task = asyncio.create_task(
+                self._flush_loop(), name="v2-shadow-quote-flush")
         log.info("Cryptofeed shadow 已启动：%d 个永续标的", len(self.instruments))
 
     def _group(self):
@@ -130,6 +168,14 @@ class RealtimeShadow:
         return groups.items()
 
     async def stop(self) -> None:
+        await self._flush_quotes()
+        if self._flush_task is not None:
+            self._flush_task.cancel()
+            try:
+                await self._flush_task
+            except asyncio.CancelledError:
+                pass
+            self._flush_task = None
         if self._task is not None:
             self._task.cancel()
             try:

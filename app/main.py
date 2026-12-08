@@ -629,7 +629,7 @@ async def lifespan(app: FastAPI):
         app.state.market_data_v2_realtime = RealtimeShadow(
             shadow_instruments,
             channels=["liquidations"] if primary else ["trades"],
-            store=app.state.market_data_v2.store if primary else None,
+            store=app.state.market_data_v2.store,
             authoritative=primary,
             snapshot_provider=None if primary else app.state.store.snapshot,
             tick_keys=tick_keys,
@@ -3109,6 +3109,24 @@ async def api_market_data_v2_scheduler():
     scheduler = getattr(app.state, "market_data_v2_scheduler", None)
     return JSONResponse({"mode": v2.mode,
                          "scheduler": scheduler.snapshot() if scheduler else None})
+
+
+@app.get("/api/market-data/v2/shadow/quotes")
+async def api_market_data_v2_shadow_quotes(hours: int = 168):
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    rows = v2.store.shadow_quote_series(hours=hours)
+    compared = sum(r["compared"] for r in rows)
+    mismatched = sum(r["mismatched"] for r in rows)
+    return JSONResponse({
+        "quality": "ok" if rows else "insufficient",
+        "source": "Cryptofeed trades vs V1 tick shadow",
+        "hours": hours, "points": rows,
+        "summary": {"compared": compared, "mismatched": mismatched,
+                    "mismatch_rate": round(mismatched / compared, 6) if compared else None},
+    })
 
 
 @app.get("/api/market-data/v2/realtime")

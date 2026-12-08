@@ -41,3 +41,21 @@ def test_liquidation_store_idempotent_and_stats(tmp_path):
     assert stats["event_count"] == 1
     assert stats["long_notional"] == 6
     store.close()
+
+
+def test_shadow_quote_stats_upsert(tmp_path):
+    store = MarketDataV2Store(tmp_path / "v2.db")
+    import time
+    hour = int(time.time() * 1000) // 3_600_000 * 3_600_000
+    store.record_shadow_quotes("BTCUSDT", hour_ts=hour, compared=10,
+                               mismatched=0, sum_bps=2.0, max_bps=0.5,
+                               last_v1=100, last_cryptofeed=100.01, last_ts=hour)
+    store.record_shadow_quotes("BTCUSDT", hour_ts=hour, compared=5,
+                               mismatched=1, sum_bps=1.0, max_bps=0.6,
+                               last_v1=101, last_cryptofeed=101.01, last_ts=hour)
+    rows = store.shadow_quote_series(hours=24 * 30)
+    assert len(rows) == 1
+    assert rows[0]["compared"] == 15
+    assert rows[0]["mismatched"] == 1
+    assert rows[0]["avg_bps"] == 0.2
+    store.close()
