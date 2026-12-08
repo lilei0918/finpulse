@@ -3021,6 +3021,16 @@ async def api_trading_v1_test_credentials(account_id: str, request: Request):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
+@app.get("/api/trading/v1/risk/portfolio/{account_id}")
+async def api_trading_v1_portfolio_risk(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.portfolio_risk(account_id))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
 @app.get("/api/trading/v1/portfolio")
 async def api_trading_v1_portfolio(request: Request):
     _trading_guard(request)

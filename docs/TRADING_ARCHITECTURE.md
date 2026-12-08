@@ -587,3 +587,16 @@ OMS 顶部同时显示当前账户权益与全账户权益。
 OKX: perm=read_only,trade acctLv=2 posMode=net_mode
 Binance: enableReading=true enableFutures=false enableWithdrawals=false
 ```
+
+
+## 组合维持保证金
+
+`GET /api/trading/v1/risk/portfolio/{account_id}`：
+
+- 读取当前持仓和 mark price
+- 按 OKX position tiers 计算每个仓位的维持保证金
+- 汇总维持保证金与权益保证金率
+- 缺 tier 时 quality=partial 并列出缺失品种
+- 明确不包含手续费/资金费率
+
+无持仓时返回 0 / margin_ratio=0。

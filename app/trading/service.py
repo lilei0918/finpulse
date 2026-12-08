@@ -18,6 +18,7 @@ from .capabilities import capabilities_for
 from .credentials import CredentialManager, CredentialSet
 from .liquidation import (estimate_cross_liquidation,
                            estimate_isolated_liquidation, pick_tier)
+from .margin import aggregate_maintenance, margin_ratio
 from .events import EventBus
 from .models import (Fill, OrderIntent, OrderState, OrderStatus, OrderType, MarginMode,
                      PositionSide, Side, TimeInForce, dec)
@@ -200,6 +201,44 @@ class TradingService:
             "total_equity": str(snapshot.total_equity),
             "available_balance": str(snapshot.available_balance),
             "permissions": permissions, "warnings": warnings,
+        }
+
+    async def portfolio_risk(self, account_id: str) -> dict:
+        adapter = self._adapter(account_id)
+        snapshot = await adapter.fetch_account()
+        await adapter.load_markets()
+        positions = []
+        tiers: dict[str, list[dict]] = {}
+        marks: dict[str, Decimal] = {}
+        for pos in snapshot.positions:
+            if not pos.symbol:
+                continue
+            try:
+                market = adapter.market(pos.symbol)
+                contract = dec(market.get("contractSize") or 1)
+            except Exception:  # noqa: BLE001
+                contract = Decimal("1")
+            qty_base = pos.qty * contract
+            mark = pos.mark_price or pos.entry_price
+            marks[pos.symbol] = mark
+            positions.append({"symbol": pos.symbol, "qty": str(pos.qty),
+                              "qty_base": str(qty_base), "mark_price": str(mark)})
+            if isinstance(adapter, CcxtAdapter):
+                try:
+                    tiers[pos.symbol] = await adapter.fetch_position_tiers(
+                        pos.symbol, pos.margin_mode.value)
+                except Exception:  # noqa: BLE001
+                    tiers[pos.symbol] = []
+        aggregated = aggregate_maintenance(positions, tiers, marks)
+        ratio = margin_ratio(aggregated["maintenance_margin"], snapshot.total_equity)
+        return {
+            "quality": "ok" if aggregated["complete"] else "partial",
+            "account_id": account_id, "equity": str(snapshot.total_equity),
+            "maintenance_margin": str(aggregated["maintenance_margin"]),
+            "margin_ratio": None if ratio is None else str(ratio),
+            "positions": aggregated["positions"],
+            "missing": aggregated["missing"],
+            "note": "maintenance margin from exchange tiers; fees/funding excluded",
         }
 
     async def portfolio(self) -> dict:

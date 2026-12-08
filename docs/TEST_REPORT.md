@@ -686,3 +686,9 @@ before the cut-over was declared stable.
 - Account connectivity + exchange permissions endpoint.
 - No secrets in response; warnings for withdraw/no-futures.
 - 612 backend tests pass.
+
+
+## 71. Portfolio maintenance margin
+
+- Aggregate position mm using tiers; missing tier -> partial.
+- 614 backend tests pass.

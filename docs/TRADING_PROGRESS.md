@@ -51,6 +51,7 @@
 - 每日已实现亏损风控接入 service（UTC 当日平仓腿 PnL）；预览返回今日 PnL/限额。
 - 多账户 portfolio 聚合 API/UI；paper+OKX+Binance 实测合计正常。
 - 凭证连接测试/权限检查 API；OKX trade 权限、Binance futures 未开通/无提现权限均已识别。
+- 组合维持保证金 API：按 position tiers 汇总当前持仓 mm/保证金率，缺失 tier 标记 partial。
 - 外部成交自动导入：缺失本地订单时创建 external 占位并写入成交；OKX 历史 100 笔成交已验证。
 - 后端重复下单指纹拦截（2s 默认窗口），防止前端重复点击造成重复开仓。
 - 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。
