@@ -760,4 +760,12 @@ before the cut-over was declared stable.
 
 - win32-only keyring dependency + uv.lock; spec collect.
 - Contract size from CCXT markets patched for positions.
-- Windows package rebuild pending CI result.
+- Windows package `win-build-54` built successfully (208,150,107 bytes).
+
+
+## 82. Windows win-build-54
+
+- CI build on b2b85c0 with keyring backend + contract-size fix.
+- Packaged backend smoke passed.
+- Asset: FINPULSE-Setup-2.0.0.exe (208,150,107 bytes).
+- Binance futures permission intentionally not enabled by user; Binance remains read-only.

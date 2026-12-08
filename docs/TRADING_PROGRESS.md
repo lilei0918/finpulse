@@ -62,6 +62,7 @@
 - OMS 下单/风险预览/条件单支持全仓/逐仓选择。
 - 修复合约持仓名义敞口计算：PositionState.contract_size 参与 RiskEngine。
 - Windows 包加入 keyring 凭据后端；Linux Secret Service 保持默认。
+- 用户明确暂不开通 Binance 合约权限；Binance 账户保持只读，不执行合约下单。
 - 外部成交自动导入：缺失本地订单时创建 external 占位并写入成交；OKX 历史 100 笔成交已验证。
 - 后端重复下单指纹拦截（2s 默认窗口），防止前端重复点击造成重复开仓。
 - 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。

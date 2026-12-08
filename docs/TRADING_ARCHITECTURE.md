@@ -721,3 +721,9 @@ Windows/macOS: keyring / Windows Credential Manager
 
 `keyring` 仅 win32 依赖，PyInstaller spec 收集其 backend。当前 Linux 环境无法验证 Windows
 Credential Manager 实际写入/读取，标记为待 Windows 11 真机验证。
+
+
+## Binance 权限状态
+
+用户当前明确暂不开通 Binance 合约权限；交易模块将 Binance 保持为只读账户，
+不会发起合约下单，也不依赖该权限完成 OKX/Paper 功能。
