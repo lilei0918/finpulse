@@ -23,3 +23,15 @@ def test_pick_tier_by_contract_size():
     assert pick_tier(tiers, Decimal("5"))["mmr"] == "0.004"
     assert pick_tier(tiers, Decimal("15"))["mmr"] == "0.005"
     assert pick_tier(tiers, Decimal("25")) is None
+
+
+def test_cross_liquidation_formula():
+    from app.trading.liquidation import estimate_cross_liquidation
+    price = estimate_cross_liquidation(Decimal("100"), Decimal("1"),
+                                       Decimal("50"), "buy", Decimal("0.1"))
+    assert price == Decimal("55.55555555555555555555555556")
+    short = estimate_cross_liquidation(Decimal("100"), Decimal("1"),
+                                       Decimal("50"), "sell", Decimal("0.1"))
+    assert short == Decimal("136.3636363636363636363636364")
+    assert estimate_cross_liquidation(Decimal("100"), Decimal("1"),
+                                      Decimal("200"), "buy", Decimal("0.1")) is None

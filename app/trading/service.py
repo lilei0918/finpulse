@@ -16,7 +16,8 @@ from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
 from .adapters.paper import PaperAdapter
 from .capabilities import capabilities_for
 from .credentials import CredentialManager, CredentialSet
-from .liquidation import estimate_isolated_liquidation, pick_tier
+from .liquidation import (estimate_cross_liquidation,
+                           estimate_isolated_liquidation, pick_tier)
 from .events import EventBus
 from .models import (Fill, OrderIntent, OrderState, OrderStatus, OrderType, MarginMode,
                      PositionSide, Side, TimeInForce, dec)
@@ -292,18 +293,33 @@ class TradingService:
         liquidation_price = None
         liquidation_method = ""
         mmr_rate = None
-        if (decision.allowed and intent.margin_mode == MarginMode.ISOLATED
-                and ctx.quote_price is not None and getattr(adapter, "exchange", "") == "okx"):
+        if (decision.allowed and ctx.quote_price is not None
+                and getattr(adapter, "exchange", "") == "okx"):
             try:
-                tiers = await adapter.fetch_position_tiers(intent.symbol, "isolated")
+                contract_size = dec(intent.metadata.get("contract_size") or 1)
+                tiers = await adapter.fetch_position_tiers(
+                    intent.symbol, intent.margin_mode.value)
                 tier = pick_tier(tiers, intent.qty)
                 if tier is not None:
                     mmr_rate = dec(tier.get("mmr"))
-                    contract_size = dec(intent.metadata.get("contract_size") or 1)
-                    liquidation_price = str(estimate_isolated_liquidation(
-                        ctx.quote_price, intent.qty, contract_size, intent.leverage,
-                        intent.side.value, mmr_rate))
-                    liquidation_method = "isolated-tier-mm-estimate (fees/funding excluded)"
+                    if intent.margin_mode == MarginMode.ISOLATED:
+                        liquidation_price = str(estimate_isolated_liquidation(
+                            ctx.quote_price, intent.qty, contract_size, intent.leverage,
+                            intent.side.value, mmr_rate))
+                        liquidation_method = "isolated-tier-mm-estimate (fees/funding excluded)"
+                    elif not ctx.positions:
+                        qty_base = intent.qty * contract_size
+                        cross = estimate_cross_liquidation(
+                            ctx.quote_price, qty_base, ctx.account.total_equity,
+                            intent.side.value, mmr_rate)
+                        liquidation_price = None if cross is None else str(cross)
+                        liquidation_method = ("cross-tier-mm-estimate (one position; "
+                                              "fees/funding/other positions excluded)"
+                                              if cross is not None
+                                              else "no liquidation at this leverage")
+                    else:
+                        liquidation_method = ("unavailable: cross margin with existing "
+                                              "positions requires full portfolio model")
             except Exception as exc:  # noqa: BLE001
                 liquidation_method = f"unavailable: {type(exc).__name__}"
         if liquidation_price is None and not liquidation_method:

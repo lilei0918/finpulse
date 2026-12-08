@@ -515,10 +515,12 @@ history.state=effective
 
 - 逐仓 + OKX：读取 `position-tiers` 的 mmr，按档位估算
 - 计算方法明确标注 `isolated-tier-mm-estimate (fees/funding excluded)`
-- 全仓/缺少档位时返回 null 和 unavailable 原因
+- 全仓无其它持仓时，按账户权益做单仓估算，明确标注 fees/funding/其它仓位未计入
+- 全仓已有其它持仓/缺少档位时返回 null 和 unavailable 原因
 - 不使用简单杠杆倒数冒充真实强平价
 
 实测 10x 逐仓多单 40000：估算强平约 36,144.58，mmr=0.004。
+全仓公式已单元测试；实盘只对无其它持仓的单仓场景给估算。
 
 
 ## 外部成交同步

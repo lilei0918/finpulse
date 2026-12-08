@@ -657,3 +657,10 @@ before the cut-over was declared stable.
 - OKX position-tier mmr fetched; isolated estimate formula tested.
 - 10x long 40000 -> ~36144.58, mmr 0.004; cross/unknown unavailable.
 - 609 backend tests pass.
+
+
+## 67. Cross liquidation estimate
+
+- One-position cross-margin formula; excluded factors explicitly labeled.
+- Existing positions -> unavailable.
+- 610 backend tests pass.
