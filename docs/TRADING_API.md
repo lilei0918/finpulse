@@ -41,6 +41,11 @@ binance-testnet
 
 读取本地订单（含状态历史来源）。
 
+### `POST /api/trading/v1/reconcile?account_id=...`
+
+立即执行账户/持仓/委托对账；不传 account_id 对全部账户对账。服务启动后也会每
+30 秒自动执行。
+
 ### `POST /api/trading/v1/order`
 
 请求示例：

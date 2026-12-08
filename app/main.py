@@ -2980,6 +2980,17 @@ async def api_trading_v1_orders(account_id: str, request: Request, limit: int = 
     return JSONResponse({"orders": await service.orders(account_id, limit=max(1, min(limit, 500)))})
 
 
+@app.post("/api/trading/v1/reconcile")
+async def api_trading_v1_reconcile_all(request: Request, account_id: str = ""):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse({"quality": "ok",
+                             "result": await service.reconcile_accounts(account_id or None)})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
 @app.post("/api/trading/v1/order")
 async def api_trading_v1_order(payload: dict, request: Request):
     _trading_guard(request)

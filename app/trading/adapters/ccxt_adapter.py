@@ -32,7 +32,9 @@ class CcxtAdapter:
         creds = credentials or {}
         config: dict[str, Any] = {
             "enableRateLimit": True,
-            "options": {"defaultType": "swap", **(options or {})},
+            "options": {"defaultType": "swap",
+                        "warnOnFetchOpenOrdersWithoutSymbol": False,
+                        **(options or {})},
             "apiKey": creds.get("api_key", ""),
             "secret": creds.get("secret", ""),
         }
@@ -40,10 +42,12 @@ class CcxtAdapter:
             config["password"] = creds.get("passphrase", "")
         self.client = self._make_client(exchange, config)
         if mode in ("demo", "testnet"):
-            self.client.set_sandbox_mode(True)
-        elif mode == "live" and not allow_live:
-            # Still useful for read-only account reconciliation.
-            self.client.options["defaultType"] = "swap"
+            if exchange in ("binance", "binanceusdm"):
+                # CCXT 4.5 removed Binance futures testnet; Binance now exposes
+                # demo trading through demo-fapi.binance.com.
+                self.client.enable_demo_trading(True)
+            else:
+                self.client.set_sandbox_mode(True)
 
     @staticmethod
     def _make_client(exchange: str, config: dict) -> Any:

@@ -20,11 +20,17 @@
   - 通过 OMS 挂单，ACK -> OPEN；
   - 撤单 CANCELED；
   - `order_events` 完整记录。
+- 增加启动/30s 自动对账：
+  - 账户、持仓、当前委托同步；
+  - 外部订单导入；
+  - UNKNOWN 订单查询；
+  - OKX demo 与 Binance read-only 对账均无错误。
 
 ### 未完成
 
 - CCXT Pro 私有 WS / 实时订单事件。
-- 启动全量对账、外部订单发现、成交恢复。
+- 成交级回放、条件委托历史、启动时等待对账完成。
+- Binance demo 账户验证（需要 demo API Key，当前只读）。
 - 新 OMS 的专业交易 UI；现有 OKX/Binance 面板仍用旧链路。
 - OS 凭据存储。
 - Paper Trading 复用 OMS。

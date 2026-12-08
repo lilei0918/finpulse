@@ -27,6 +27,7 @@ FINPULSE_TRADING_V1_ENABLED=1
 | 风险引擎 | `app/trading/risk.py` | 已实现基础规则 |
 | OMS | `app/trading/oms.py` | 已实现提交/撤单/对账基础 |
 | CCXT adapter | `app/trading/adapters/ccxt_adapter.py` | OKX/Binance 只读/模拟 |
+| Reconciliation | `app/trading/reconciliation.py` | 启动/30s 对账、外部订单导入 |
 | 服务门面 | `app/trading/service.py` | 已实现 |
 | REST API | `app/main.py` `/api/trading/v1/*` | 已实现 |
 | 交易 UI | 现有 OKX 面板 + 新 OMS API | UI 尚未迁移到 OMS |
@@ -98,6 +99,27 @@ POST /api/trading/v1/orders/{account_id}/{local_id}/reconcile
 - 默认只为 OKX demo / Binance testnet 注册 adapter。
 - `live` 模式 adapter 为只读，除非显式构造 `allow_live=True`（当前服务不这样做）。
 
+## 对账
+
+`ReconciliationEngine` 在服务启动后立即运行，之后每 30 秒：
+
+- 拉取账户/持仓快照；
+- 拉取当前未成交订单；
+- 更新本地 OPEN/UNKNOWN 订单；
+- 把交易所网页/手机端创建的外部订单导入本地（`strategy_tag=external`）；
+- 查询不在 open list 中的本地订单，必要时进入 UNKNOWN；
+- 所有动作写 audit/order_events。
+
+API：
+
+```text
+POST /api/trading/v1/reconcile?account_id=...
+```
+
+- Binance 默认账本为 `binance-readonly`；CCXT 4.5 已移除 Binance futures testnet，改用
+  `enable_demo_trading`，但必须使用 Binance demo API Key，因此默认只读。
+- OKX demo 对账和订单提交已验证。
+
 ## 已验证
 
 - OMS 单元测试：幂等、状态迁移、超时 UNKNOWN、风控拒绝。
@@ -109,7 +131,8 @@ POST /api/trading/v1/orders/{account_id}/{local_id}/reconcile
 ## 已知限制（必须继续做）
 
 - 没有 CCXT Pro 私有 WebSocket；当前依赖 REST 快照/对账。
-- 没有完整的启动对账、外部订单发现、成交回放。
+- 对账已覆盖账户/持仓/当前委托/外部订单；尚无成交级回放和条件委托历史。
+- Binance 当前只读；如需 demo 交易必须配置 Binance demo API Key。
 - 没有把现有 OKX/Binance UI 迁到新 OMS；两套交易入口暂时并存。
 - 没有 OS 凭据库，当前密钥来自本机 `.env`（已 gitignore）。
 - 没有 Paper Trading 与新 OMS 的共用。

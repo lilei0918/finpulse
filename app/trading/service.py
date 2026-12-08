@@ -12,6 +12,7 @@ from .events import EventBus
 from .models import (OrderIntent, OrderStatus, OrderType, MarginMode, PositionSide,
                      Side, TimeInForce, dec)
 from .oms import OrderManager
+from .reconciliation import ReconciliationEngine
 from .repository import TradingRepository
 from .risk import RiskContext, RiskEngine, RiskLimits
 
@@ -39,6 +40,7 @@ class TradingService:
         self.risk = RiskEngine(self.limits)
         self.bus = EventBus()
         self.adapters: dict[str, CcxtAdapter] = {}
+        self.reconciler: Optional[ReconciliationEngine] = None
         self._started = False
 
     def register_adapter(self, adapter: CcxtAdapter) -> None:
@@ -58,10 +60,12 @@ class TradingService:
                              "secret": os.environ.get("OKX_API_SECRET", ""),
                              "passphrase": os.environ.get("OKX_API_PASSPHRASE", "")},
             ))
-        binance_mode = env("TRADING_BINANCE_MODE", "testnet").lower()
+        binance_mode = env("TRADING_BINANCE_MODE", "readonly").lower()
         if os.environ.get("BINANCE_API_KEY"):
+            binance_account = ("binance-testnet" if binance_mode in ("demo", "testnet")
+                               else "binance-readonly")
             svc.register_adapter(CcxtAdapter(
-                "binance-testnet", "binance", mode=binance_mode,
+                binance_account, "binance", mode=binance_mode,
                 credentials={"api_key": os.environ.get("BINANCE_API_KEY", ""),
                              "secret": os.environ.get("BINANCE_API_SECRET", "")},
             ))
@@ -71,12 +75,18 @@ class TradingService:
         if self._started:
             return
         await self.bus.start()
+        self.reconciler = ReconciliationEngine(
+            self.repo, self.adapters, self.risk, self.bus, interval_s=30)
+        await self.reconciler.start()
         self._started = True
         self.repo.record_audit("trading_service.start", detail="trading v1 started")
 
     async def stop(self) -> None:
         if not self._started:
             return
+        if self.reconciler is not None:
+            await self.reconciler.stop()
+            self.reconciler = None
         await self.bus.stop()
         for adapter in self.adapters.values():
             await adapter.close()
@@ -95,6 +105,7 @@ class TradingService:
             "risk_limits": self.limits.to_dict(),
             "repository": self.repo.health(),
             "event_bus": self.bus.stats(),
+            "reconciliation": self.reconciler.last_report if self.reconciler else None,
         }
 
     def _adapter(self, account_id: str) -> CcxtAdapter:
@@ -203,6 +214,13 @@ class TradingService:
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         order = await om.cancel(local_id)
         return {"quality": "ok", "order": self._order_dict(order)}
+
+    async def reconcile_accounts(self, account_id: Optional[str] = None) -> dict:
+        if self.reconciler is None:
+            raise TradingServiceError("reconciliation engine unavailable")
+        if account_id:
+            return await self.reconciler.reconcile_account(account_id)
+        return await self.reconciler.reconcile_all()
 
     async def reconcile(self, account_id: str, local_id: str) -> dict:
         adapter = self._adapter(account_id)

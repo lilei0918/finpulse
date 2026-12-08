@@ -121,6 +121,9 @@ class OrderManager:
         self._apply_exchange_order(order, raw, reason="submitted")
         return order
 
+    def apply_exchange_order(self, order: OrderState, raw: dict, reason: str = "") -> None:
+        self._apply_exchange_order(order, raw, reason)
+
     def _apply_exchange_order(self, order: OrderState, raw: dict, reason: str = "") -> None:
         order.exchange_order_id = str(raw.get("id") or raw.get("orderId") or order.exchange_order_id or "") or None
         order.raw = raw
