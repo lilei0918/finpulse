@@ -1,0 +1,83 @@
+# Trading V1 API
+
+默认关闭，需启动环境：
+
+```bash
+FINPULSE_TRADING_V1_ENABLED=1
+```
+
+可选本机 token：
+
+```bash
+FINPULSE_TRADING_API_TOKEN=...
+```
+
+请求头：
+
+```text
+X-Trading-Token: ...
+```
+
+## Endpoints
+
+### `GET /api/trading/v1/status`
+
+返回 adapter、风险限额、SQLite health、事件总线状态。
+
+### `GET /api/trading/v1/account/{account_id}`
+
+读取账户余额/权益/持仓。已注册账户默认：
+
+```text
+okx-demo
+binance-testnet
+```
+
+### `GET /api/trading/v1/positions/{account_id}`
+
+读取并写入持仓快照。
+
+### `GET /api/trading/v1/orders/{account_id}`
+
+读取本地订单（含状态历史来源）。
+
+### `POST /api/trading/v1/order`
+
+请求示例：
+
+```json
+{
+  "account_id": "okx-demo",
+  "symbol": "BTC/USDT:USDT",
+  "side": "buy",
+  "type": "limit",
+  "qty": "0.01",
+  "price": "40000",
+  "leverage": "10",
+  "margin_mode": "cross",
+  "reduce_only": false
+}
+```
+
+- 数量单位由 CCXT 市场决定；合约是张/合约数。
+- 请求必须经过 RiskEngine。
+- 重复 `client_order_id` 幂等返回。
+- 返回 `quality=unknown` 时绝对不能重试提交，应先 reconcile。
+
+### `POST .../{local_id}/cancel`
+
+撤单；网络结果未知时本地进入 UNKNOWN，等待对账。
+
+### `POST .../{local_id}/reconcile`
+
+查询交易所订单并推进本地状态。
+
+## 响应
+
+所有交易响应带 `quality`。错误：
+
+- `400` 参数/风控拒绝
+- `401` token 无效
+- `403` 非本机
+- `502` 交易所/网络错误
+- `503` 交易服务未启用

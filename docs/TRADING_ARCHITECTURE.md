@@ -1,0 +1,118 @@
+# FinPulse Trading V1 架构
+
+## 边界
+
+交易子系统与行情子系统故障隔离：
+
+```text
+Market Data: CCXT REST / Cryptofeed / Binance Vision / SQLite
+Trading V1:  CCXT async adapter / OMS / Risk / SQLite WAL
+```
+
+交易服务单独开关：
+
+```text
+FINPULSE_TRADING_V1_ENABLED=1
+```
+
+默认关闭；行情、资讯、指标、图表不依赖交易服务。
+
+## 模块
+
+| 模块 | 文件 | 当前状态 |
+|---|---|---|
+| Decimal 模型/状态机 | `app/trading/models.py` | 已实现 |
+| 事件总线 | `app/trading/events.py` | 已实现 |
+| SQLite 仓储 | `app/trading/repository.py` | 已实现 |
+| 风险引擎 | `app/trading/risk.py` | 已实现基础规则 |
+| OMS | `app/trading/oms.py` | 已实现提交/撤单/对账基础 |
+| CCXT adapter | `app/trading/adapters/ccxt_adapter.py` | OKX/Binance 只读/模拟 |
+| 服务门面 | `app/trading/service.py` | 已实现 |
+| REST API | `app/main.py` `/api/trading/v1/*` | 已实现 |
+| 交易 UI | 现有 OKX 面板 + 新 OMS API | UI 尚未迁移到 OMS |
+
+## 订单状态机
+
+```text
+CREATED -> VALIDATING -> SUBMITTING
+  -> ACKNOWLEDGED / OPEN / PARTIALLY_FILLED / FILLED
+  -> CANCEL_PENDING -> CANCELED
+  -> REJECTED / EXPIRED / UNKNOWN
+```
+
+- 非法迁移会被 OMS 拒绝并抛出错误。
+- `UNKNOWN` 只能通过交易所查询进入确定状态。
+- 下单超时/网络错误进入 `UNKNOWN`，**绝不自动重发**。
+- 重复 `client_order_id` 直接返回已有订单，不再次提交。
+
+## 幂等与持久化
+
+SQLite WAL 表：
+
+```text
+accounts, orders, fills, positions, order_events,
+risk_events, balances, audit_log, trading_meta
+```
+
+- `UNIQUE(account_id, client_order_id)` 防重复订单。
+- `UNIQUE(order_local_id, exchange_fill_id)` 防重复成交。
+- 所有状态变化写 `order_events`。
+- 所有资金数值存 TEXT/Decimal，不用 float 计算。
+- 本地订单状态与交易所回报分离，交易所为最终事实源。
+
+## 风险引擎
+
+当前规则：
+
+- 紧急停止
+- 数量/价格合法性
+- 杠杆上限
+- 行情时间戳过期
+- 单笔名义金额
+- 账户名义敞口
+- 最大持仓数量
+- 最大未成交委托数
+- 每日最大亏损
+- 保证金占用率
+- Reduce Only 例外
+
+前端不能绕过：新 OMS 下单 API 在后端调用 `RiskEngine`。
+
+## API
+
+```text
+GET  /api/trading/v1/status
+GET  /api/trading/v1/accounts
+GET  /api/trading/v1/account/{account_id}
+GET  /api/trading/v1/positions/{account_id}
+GET  /api/trading/v1/orders/{account_id}
+POST /api/trading/v1/order
+POST /api/trading/v1/orders/{account_id}/{local_id}/cancel
+POST /api/trading/v1/orders/{account_id}/{local_id}/reconcile
+```
+
+保护：
+
+- 只接受本机 `127.0.0.1/::1` 请求。
+- 可选 `FINPULSE_TRADING_API_TOKEN`，请求头 `X-Trading-Token`。
+- 默认只为 OKX demo / Binance testnet 注册 adapter。
+- `live` 模式 adapter 为只读，除非显式构造 `allow_live=True`（当前服务不这样做）。
+
+## 已验证
+
+- OMS 单元测试：幂等、状态迁移、超时 UNKNOWN、风控拒绝。
+- 仓储测试：订单/成交唯一约束、health。
+- CCXT OKX 模拟盘账户读取成功。
+- 通过 OMS 在 OKX 模拟盘挂出限价单，状态 ACK -> OPEN，随后 cancel -> CANCELED。
+- 全后端测试通过。
+
+## 已知限制（必须继续做）
+
+- 没有 CCXT Pro 私有 WebSocket；当前依赖 REST 快照/对账。
+- 没有完整的启动对账、外部订单发现、成交回放。
+- 没有把现有 OKX/Binance UI 迁到新 OMS；两套交易入口暂时并存。
+- 没有 OS 凭据库，当前密钥来自本机 `.env`（已 gitignore）。
+- 没有 Paper Trading 与新 OMS 的共用。
+- 风控规则是基础版，尚未有完整保证金/强平/滑点模型。
+- 没有交易统计/复盘页面。
+- 实盘交易未启用。

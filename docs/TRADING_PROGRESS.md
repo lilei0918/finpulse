@@ -1,0 +1,41 @@
+# Trading V1 开发记录
+
+> 本文件持续更新。恢复开发时先读本文件，再看 `git status`。
+
+## 2026-12-08
+
+### 完成
+
+- 建立 `app/trading` 独立包。
+- Decimal 订单/成交/仓位模型与显式订单状态机。
+- asyncio 事件总线。
+- SQLite WAL 仓储：accounts/orders/fills/positions/events/risk/audit/balances。
+- 风险引擎基础规则。
+- OMS：client_order_id 幂等、超时 UNKNOWN、不自动重发、撤单、REST 对账。
+- CCXT async adapter：OKX demo、Binance testnet；live 只读保护。
+- `/api/trading/v1/*` 本机 API，可选 token。
+- 单元测试 5 个；全后端测试通过。
+- OKX 模拟盘实测：
+  - 读取账户成功；
+  - 通过 OMS 挂单，ACK -> OPEN；
+  - 撤单 CANCELED；
+  - `order_events` 完整记录。
+
+### 未完成
+
+- CCXT Pro 私有 WS / 实时订单事件。
+- 启动全量对账、外部订单发现、成交恢复。
+- 新 OMS 的专业交易 UI；现有 OKX/Binance 面板仍用旧链路。
+- OS 凭据存储。
+- Paper Trading 复用 OMS。
+- 完整保证金/强平/滑点/风险限额模型。
+- 交易统计与复盘。
+- 实盘授权流程与安全审计。
+
+### 下一步
+
+1. 将现有 OKX 面板逐步切到 OMS API（先只读/模拟）。
+2. 增加账户/持仓/订单定时对账与 UNKNOWN 恢复。
+3. 接入 CCXT Pro 私有 WS（需评估许可/依赖）。
+4. 建立交易 UI 工作区与订单/成交/持仓表。
+5. 做故障注入测试和交易统计。
