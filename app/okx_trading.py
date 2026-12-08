@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -16,8 +17,6 @@ from typing import Any, Optional
 from urllib.parse import urlencode
 
 import httpx
-
-from .paths import env
 
 BASE = "https://www.okx.com"
 DEMO_HEADER = {"x-simulated-trading": "1"}
@@ -51,15 +50,18 @@ class OkxSettings:
 
 
 def settings() -> OkxSettings:
+    # OKX_* are deliberately not FINPULSE_-prefixed: they follow OKX's own
+    # ecosystem naming and are loaded from the local .env by config.load_config().
+    get = os.environ.get
     return OkxSettings(
-        enabled=env("OKX_TRADING_ENABLED", "0").lower() in ("1", "true", "yes", "on"),
-        environment=env("OKX_TRADING_ENV", "demo").lower(),
-        api_key=env("OKX_API_KEY", ""),
-        secret=env("OKX_API_SECRET", ""),
-        passphrase=env("OKX_API_PASSPHRASE", ""),
-        max_notional_usdt=float(env("OKX_MAX_ORDER_USDT", "100") or 100),
-        spot_inst=env("OKX_DEFAULT_SPOT", "BTC-USDT"),
-        swap_inst=env("OKX_DEFAULT_SWAP", "BTC-USDT-SWAP"),
+        enabled=str(get("OKX_TRADING_ENABLED", "0")).lower() in ("1", "true", "yes", "on"),
+        environment=str(get("OKX_TRADING_ENV", "demo")).lower(),
+        api_key=get("OKX_API_KEY", ""),
+        secret=get("OKX_API_SECRET", ""),
+        passphrase=get("OKX_API_PASSPHRASE", ""),
+        max_notional_usdt=float(get("OKX_MAX_ORDER_USDT", "100") or 100),
+        spot_inst=get("OKX_DEFAULT_SPOT", "BTC-USDT"),
+        swap_inst=get("OKX_DEFAULT_SWAP", "BTC-USDT-SWAP"),
     )
 
 
@@ -127,6 +129,54 @@ class OkxTradingClient:
     async def pending_orders(self) -> list[dict]:
         return await self._request("GET", "/api/v5/trade/orders-pending")
 
+    async def account_config(self) -> dict:
+        rows = await self._request("GET", "/api/v5/account/config")
+        return rows[0] if rows else {}
+
+    async def ticker(self, inst_id: str) -> dict:
+        rows = await self._request("GET", "/api/v5/market/ticker",
+                                   params={"instId": inst_id}, public=True)
+        if not rows:
+            raise OkxTradingError(f"无行情: {inst_id}", status=404)
+        return rows[0]
+
+    async def max_size(self, inst_id: str, *, td_mode: str, lever: int,
+                       px: Optional[float] = None) -> dict:
+        params = {"instId": inst_id, "tdMode": td_mode, "lever": str(lever)}
+        if px is not None:
+            params["px"] = f"{px:g}"
+        rows = await self._request("GET", "/api/v5/account/max-size", params=params)
+        return rows[0] if rows else {}
+
+    async def set_leverage(self, inst_id: str, *, lever: int, mgn_mode: str = "cross") -> dict:
+        rows = await self._request("POST", "/api/v5/account/set-leverage",
+                                   body={"instId": inst_id, "lever": str(lever),
+                                         "mgnMode": mgn_mode})
+        return rows[0] if rows else {}
+
+    async def best_opponent_price(self, inst_id: str, side: str) -> float:
+        row = await self.ticker(inst_id)
+        key = "askPx" if side == "buy" else "bidPx"
+        try:
+            value = float(row.get(key) or 0)
+        except (TypeError, ValueError):
+            value = 0
+        if value <= 0:
+            raise OkxTradingError(f"{inst_id} 对手价不可用", status=502)
+        return value
+
+    @staticmethod
+    def round_down(value: float, step: float) -> float:
+        if step <= 0:
+            return value
+        return round(int(value / step) * step, 12)
+
+    @staticmethod
+    def round_to(value: float, step: float) -> float:
+        if step <= 0:
+            return value
+        return round(round(value / step) * step, 12)
+
     async def instruments(self, inst_type: str) -> list[dict]:
         cached = self._instrument_cache.get(inst_type)
         if cached and time.time() - cached[0] < 300:
@@ -145,7 +195,10 @@ class OkxTradingClient:
         raise OkxTradingError(f"未知 OKX 产品: {inst_id}", status=400)
 
     async def place_limit_order(self, *, inst_id: str, side: str, size: float,
-                                price: float, td_mode: Optional[str] = None) -> dict:
+                                price: float, td_mode: Optional[str] = None,
+                                attach_algo: Optional[list[dict]] = None,
+                                pos_side: Optional[str] = None,
+                                notional_cap: Optional[float] = None) -> dict:
         inst = await self.instrument(inst_id)
         inst_type = inst.get("instType")
         if inst_type not in ("SPOT", "SWAP"):
@@ -170,9 +223,10 @@ class OkxTradingClient:
             notional = size * ct_val * price
         else:
             notional = size * price
-        if notional > self.cfg.max_notional_usdt + 1e-9:
+        cap = self.cfg.max_notional_usdt if notional_cap is None else notional_cap
+        if cap > 0 and notional > cap + 1e-9:
             raise OkxTradingError(
-                f"名义金额 {notional:.2f} USDT 超过上限 {self.cfg.max_notional_usdt:.2f}",
+                f"名义金额 {notional:.2f} USDT 超过上限 {cap:.2f}",
                 status=400)
         order = {
             "instId": inst_id,
@@ -182,6 +236,10 @@ class OkxTradingClient:
             "px": f"{price:g}",
             "sz": f"{size:g}",
         }
+        if pos_side and inst_type == "SWAP":
+            order["posSide"] = pos_side
+        if attach_algo:
+            order["attachAlgoOrds"] = attach_algo
         rows = await self._request("POST", "/api/v5/trade/order", body=order)
         if not rows:
             raise OkxTradingError("下单返回为空")
@@ -211,3 +269,103 @@ def account_summary(balance_rows: list[dict], positions: list[dict]) -> dict:
         "equity": float(balance_rows[0].get("totalEq") or 0) if balance_rows else 0,
         "positions": positions,
     }
+
+
+async def build_quick_plan(client: OkxTradingClient, *, inst_id: str, side: str,
+                           leverage: int = 30, size_pct: float = 100.0,
+                           sl_pct: float = -10.0) -> dict:
+    """Build a 30x cross / opponent-price / 100% / -10% ROE stop plan.
+
+    This never mutates the exchange; it only reads public/private state and sets
+    leverage (the one allowed account mutation) when requested.
+    """
+    if side not in ("buy", "sell"):
+        raise OkxTradingError("side 必须是 buy 或 sell", status=400)
+    if not (0 < size_pct <= 100):
+        raise OkxTradingError("size_pct 必须在 (0,100]", status=400)
+    if leverage < 1 or leverage > 100:
+        raise OkxTradingError("leverage 必须在 1..100", status=400)
+    inst = await client.instrument(inst_id)
+    if inst.get("instType") != "SWAP":
+        raise OkxTradingError("快捷计划当前仅支持永续合约", status=400)
+    config = await client.account_config()
+    account_level = int(config.get("acctLv") or 0)
+    pos_mode = str(config.get("posMode") or "net_mode")
+    blockers: list[str] = []
+    if account_level < 2:
+        blockers.append(
+            "当前模拟盘为简单模式（acctLv=1），请先在 OKX 模拟盘切换到合约/多币种保证金模式")
+    price = await client.best_opponent_price(inst_id, side)
+    max_row: dict = {}
+    if not blockers:
+        try:
+            max_row = await client.max_size(inst_id, td_mode="cross",
+                                            lever=leverage, px=price)
+        except OkxTradingError as exc:
+            blockers.append(str(exc))
+    else:
+        max_row = {}
+    raw_max = max_row.get("maxBuy" if side == "buy" else "maxSell", "0")
+    try:
+        max_size = float(raw_max or 0)
+    except (TypeError, ValueError):
+        max_size = 0.0
+    min_sz = float(inst.get("minSz") or 0)
+    lot_sz = float(inst.get("lotSz") or 0)
+    tick_sz = float(inst.get("tickSz") or 0)
+    ct_val = float(inst.get("ctVal") or 0)
+    size = OkxTradingClient.round_down(max_size * size_pct / 100.0, lot_sz)
+    if max_size <= 0:
+        blockers.append("当前账户/模式下无法取得最大可开数量")
+    if size < min_sz:
+        blockers.append(f"100% 计算数量 {size:g} 低于最小下单量 {min_sz:g}")
+    notional = size * ct_val * price
+    cap = client.cfg.max_notional_usdt
+    if cap > 0 and notional > cap + 1e-9:
+        blockers.append(f"名义金额 {notional:.2f} USDT 超过 OKX_MAX_ORDER_USDT={cap:g}")
+    move = abs(sl_pct) / 100.0 / leverage
+    trigger = price * (1 - move) if side == "buy" else price * (1 + move)
+    trigger = OkxTradingClient.round_to(trigger, tick_sz)
+    pos_side = None
+    if pos_mode == "long_short_mode":
+        pos_side = "long" if side == "buy" else "short"
+    return {
+        "ok": not blockers,
+        "blockers": blockers,
+        "instId": inst_id,
+        "side": side,
+        "tdMode": "cross",
+        "leverage": leverage,
+        "size_pct": size_pct,
+        "max_size": max_size,
+        "size": size,
+        "price": price,
+        "price_mode": "opponent1",
+        "notional_usdt": round(notional, 8),
+        "max_order_usdt": cap,
+        "sl_pct": sl_pct,
+        "sl_trigger_px": trigger,
+        "tp": None,
+        "pos_mode": pos_mode,
+        "pos_side": pos_side,
+        "account_level": account_level,
+        "attach_algo": [{
+            "slTriggerPx": f"{trigger:g}",
+            "slOrdPx": "-1",
+            "slTriggerPxType": "last",
+        }],
+    }
+
+
+async def execute_quick_plan(client: OkxTradingClient, plan: dict) -> dict:
+    if not plan.get("ok"):
+        raise OkxTradingError("；".join(plan.get("blockers") or ["计划不可执行"]),
+                              status=400)
+    await client.set_leverage(plan["instId"], lever=int(plan["leverage"]),
+                              mgn_mode="cross")
+    return await client.place_limit_order(
+        inst_id=plan["instId"], side=plan["side"], size=float(plan["size"]),
+        price=float(plan["price"]), td_mode="cross",
+        attach_algo=plan.get("attach_algo"), pos_side=plan.get("pos_side"),
+        notional_cap=float(plan.get("max_order_usdt") or 0),
+    )

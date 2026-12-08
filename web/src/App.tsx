@@ -1628,7 +1628,7 @@ export default function App() {
   const [mode, setMode] = useState<WorkspaceMode>(initialWorkspace.mode);
   const [sidebarWidth, setSidebarWidth] = useState(initialWorkspace.sidebarWidth);
   const [newsHeight, setNewsHeight] = useState(initialWorkspace.newsHeight);
-  const [newsOpen, setNewsOpen] = useState(true);
+  const [newsOpen, setNewsOpen] = useState(false);
   const [dockHeight, setDockHeight] = useState(initialWorkspace.dockHeight);
   const [heatWidth, setHeatWidth] = useState(initialWorkspace.heatWidth);
   const [heatShowAllToken, setHeatShowAllToken] = useState(0);

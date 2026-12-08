@@ -37,6 +37,26 @@ interface OkxInstrument {
   lotSz?: string;
   tickSz?: string;
 }
+interface OkxPlan {
+  ok: boolean;
+  blockers: string[];
+  instId: string;
+  side: string;
+  tdMode: string;
+  leverage: number;
+  size_pct: number;
+  max_size: number;
+  size: number;
+  price: number;
+  price_mode: string;
+  notional_usdt: number;
+  max_order_usdt: number;
+  sl_pct: number;
+  sl_trigger_px: number;
+  pos_mode: string;
+  account_level: number;
+  error?: string;
+}
 
 const money = (n: number | string | null | undefined) => {
   const value = Number(n);
@@ -57,8 +77,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
   const [instruments, setInstruments] = useState<Record<string, OkxInstrument>>({});
   const [instId, setInstId] = useState("BTC-USDT-SWAP");
   const [side, setSide] = useState<"buy" | "sell">("buy");
-  const [qty, setQty] = useState("0.01");
-  const [price, setPrice] = useState("");
+  const [plan, setPlan] = useState<OkxPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -74,7 +93,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
   });
   const isSwap = instId.split("-").length === 3;
   const ctVal = Number(inst?.ctVal ?? (isSwap ? 0 : 1));
-  const notional = Number(qty) * ctVal * (Number(price) || livePrice || 0);
+  const notional = plan?.notional_usdt ?? 0;
 
   const refresh = useCallback(async () => {
     setError("");
@@ -115,21 +134,46 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
   }, [refresh]);
 
   useEffect(() => {
-    if (!price && livePrice) setPrice(String(livePrice));
-  }, [livePrice, price]);
+    if (!status?.configured) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const params = new URLSearchParams({
+          inst_id: instId, side, leverage: "30", size_pct: "100", sl_pct: "-10",
+        });
+        const response = await fetch(`/api/okx/quick-plan?${params}`, { cache: "no-store" });
+        const body = await response.json();
+        if (!alive) return;
+        if (!response.ok) {
+          setPlan(null);
+          setError(body.error || `HTTP ${response.status}`);
+        } else {
+          setPlan(body);
+          if (body.blockers?.length) setError(body.blockers.join("；"));
+          else setError("");
+        }
+      } catch (exc) {
+        if (alive) setError(String(exc));
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 5000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [status?.configured, instId, side]);
 
   const submit = async () => {
-    if (!status?.configured) return;
-    const detail = `${side === "buy" ? "买入/做多" : "卖出/做空"} ${instId}\n数量 ${qty}${isSwap ? " 张" : ""} @ 限价 ${price}\n预估名义 ${money(notional)} USDT（上限 ${status.max_notional_usdt} USDT）`;
-    if (!window.confirm(`OKX 模拟盘限价单：\n${detail}\n\n确认提交？`)) return;
+    if (!status?.configured || !plan?.ok) return;
+    const detail = `${side === "buy" ? "买入/做多" : "卖出/做空"} ${plan.instId}\n全仓 ${plan.leverage}x · 对手价1 · 数量 100%\n限价 ${plan.price} · ${plan.size} 张 · 名义 ${money(plan.notional_usdt)} USDT\n止损 ROE -10% → ${plan.sl_trigger_px}\n无止盈`;
+    if (!window.confirm(`OKX 模拟盘快捷限价单：\n${detail}\n\n确认提交？`)) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      const response = await fetch("/api/okx/order", {
+      const response = await fetch("/api/okx/quick-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instId, side, sz: Number(qty), px: Number(price) }),
+        body: JSON.stringify({ instId, side, leverage: 30, size_pct: 100,
+                               sl_pct: -10, confirm: true }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
@@ -205,41 +249,42 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
             {tab === "trade" && (
               <div className="td-form">
                 <div className="okx-meta">
-                  <span>{instId}</span>
-                  {livePrice != null && <span>参考价 {money(livePrice)}</span>}
-                  {status && <span>上限 {status.max_notional_usdt} USDT</span>}
+                  <span>全仓 {plan?.leverage ?? 30}x</span>
+                  <span>对手价1</span>
+                  <span>数量 100%</span>
+                  <span>止损 ROE -10%</span>
+                  <span>无止盈</span>
                 </div>
                 <div className="td-row">
                   <label><span>产品</span>
                     <select value={instId} onChange={(e) => setInstId(e.target.value)}>
-                      {Object.values(instruments).map((i) => <option key={i.instId} value={i.instId}>{i.instId}</option>)}
-                      <option value="BTC-USDT">BTC-USDT (SPOT)</option>
+                      {Object.values(instruments).filter((i) => i.instType === "SWAP").map((i) => <option key={i.instId} value={i.instId}>{i.instId}</option>)}
+                      {!Object.values(instruments).some((i) => i.instType === "SWAP") && <option value="BTC-USDT-SWAP">BTC-USDT-SWAP</option>}
                     </select>
                   </label>
-                  <label><span>{isSwap ? "张数" : "数量"}</span>
-                    <input type="number" value={qty} onChange={(e) => setQty(e.target.value)} min="0" step="any" />
-                  </label>
-                </div>
-                <div className="td-row">
-                  <div className="td-toggle">
-                    <button className={side === "buy" ? "active long" : ""} onClick={() => setSide("buy")}>买入 / 做多</button>
-                    <button className={side === "sell" ? "active short" : ""} onClick={() => setSide("sell")}>卖出 / 做空</button>
+                  <div className="okx-side">
+                    <button className={side === "buy" ? "active long" : ""} onClick={() => setSide("buy")}>做多</button>
+                    <button className={side === "sell" ? "active short" : ""} onClick={() => setSide("sell")}>做空</button>
                   </div>
-                  <label className="td-limit"><span>限价</span>
-                    <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} step="any" />
-                  </label>
+                </div>
+                <div className="okx-plan">
+                  <div><span>对手价</span><b>{plan ? money(plan.price) : "—"}</b></div>
+                  <div><span>数量</span><b>{plan ? `${plan.size} 张` : "—"}</b></div>
+                  <div><span>名义</span><b>{plan ? `${money(plan.notional_usdt)} USDT` : "—"}</b></div>
+                  <div><span>止损触发</span><b>{plan ? money(plan.sl_trigger_px) : "—"}</b></div>
                 </div>
                 <div className="okx-notional">
-                  预估名义 <b>{money(notional)} USDT</b>
-                  {isSwap && <span> · 1 张 = {ctVal} {inst?.ctValCcy || ""}</span>}
-                  {status && notional > status.max_notional_usdt && <em className="down">超过上限</em>}
+                  1 张 = {ctVal} {inst?.ctValCcy || ""}
+                  {plan && plan.max_order_usdt > 0 && <span> · 单笔上限 {plan.max_order_usdt} USDT</span>}
+                  {plan && plan.max_size > 0 && <span> · 最大 {plan.max_size} 张</span>}
                 </div>
+                {livePrice != null && <div className="td-hint">参考价 {money(livePrice)}</div>}
                 {error && <div className="td-error">{error}</div>}
                 {message && <div className="td-hint">{message}</div>}
-                <button className={`td-submit ${side}`} disabled={busy || !status?.configured || !price || !qty || notional > (status?.max_notional_usdt || 0)} onClick={submit}>
-                  {busy ? "提交中…" : "提交 OKX 限价单"}
+                <button className={`td-submit ${side}`} disabled={busy || !plan?.ok} onClick={submit}>
+                  {busy ? "提交中…" : plan?.ok ? "提交 OKX 快捷限价单" : "当前账户不可下单"}
                 </button>
-                <p className="td-hint">模拟盘 · 限价单 · 后端二次校验名义金额，前端确认后才会提交。</p>
+                <p className="td-hint">模拟盘 · 全仓 30x · 对手价1 · 100% · 止损 ROE -10% · 无止盈</p>
               </div>
             )}
             {tab === "positions" && (

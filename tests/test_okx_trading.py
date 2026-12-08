@@ -89,3 +89,49 @@ def test_account_summary_reads_usdt():
     assert summary["balance"] == 100
     assert summary["equity"] == 123.4
     assert summary["positions"] == [{"instId": "BTC"}]
+
+
+@pytest.mark.asyncio
+async def test_quick_plan_blocks_simple_account_mode():
+    from app.okx_trading import build_quick_plan
+
+    class Fake(OkxTradingClient):
+        async def instrument(self, inst_id):
+            return {"instId": inst_id, "instType": "SWAP", "minSz": "0.01",
+                    "lotSz": "0.01", "tickSz": "0.1", "ctVal": "0.01"}
+        async def account_config(self):
+            return {"acctLv": "1", "posMode": "net_mode"}
+        async def best_opponent_price(self, inst_id, side):
+            return 47000.0
+
+    plan = await build_quick_plan(Fake(httpx.AsyncClient(), cfg()), inst_id="BTC-USDT-SWAP",
+                                  side="buy", leverage=30, size_pct=100, sl_pct=-10)
+    assert plan["ok"] is False
+    assert "acctLv=1" in plan["blockers"][0]
+
+
+@pytest.mark.asyncio
+async def test_quick_plan_opponent_price_and_roe_stop():
+    from app.okx_trading import build_quick_plan
+
+    class Fake(OkxTradingClient):
+        async def instrument(self, inst_id):
+            return {"instId": inst_id, "instType": "SWAP", "minSz": "0.01",
+                    "lotSz": "0.01", "tickSz": "0.1", "ctVal": "0.01"}
+        async def account_config(self):
+            return {"acctLv": "3", "posMode": "net_mode"}
+        async def best_opponent_price(self, inst_id, side):
+            return 47000.0
+        async def max_size(self, *args, **kwargs):
+            return {"maxBuy": "10", "maxSell": "10"}
+
+    plan = await build_quick_plan(Fake(httpx.AsyncClient(), cfg(max_notional_usdt=0)),
+                                  inst_id="BTC-USDT-SWAP", side="buy", leverage=30,
+                                  size_pct=100, sl_pct=-10)
+    assert plan["ok"] is True
+    assert plan["size"] == 10
+    assert plan["price"] == 47000
+    expected = round(47000 * (1 - 0.10 / 30), 1)
+    assert plan["sl_trigger_px"] == expected
+    assert plan["attach_algo"][0]["slTriggerPx"] == str(expected)
+    assert "tpTriggerPx" not in plan["attach_algo"][0]

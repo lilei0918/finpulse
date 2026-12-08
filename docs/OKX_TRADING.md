@@ -8,9 +8,14 @@
 - 品种：USDT 现货 + USDT 永续
 - 默认永续：`BTC-USDT-SWAP`
 - 保证金模式：永续 `cross`（全仓）；现货 `cash`
+- 默认杠杆：**30x 全仓**
+- 价格：**对手价1**（买入取卖一 askPx，卖出取买一 bidPx）
+- 数量：**100% 最大可开**
+- 止损：**ROE -10%**（按 30x 换算为价格触发，附在限价单上）
+- 止盈：**不设置**
 - 订单类型：**仅限价单**
-- 单笔名义金额上限：`100 USDT`
-- 不提供：提币、划转、修改杠杆、修改持仓模式、实盘下单
+- 单笔名义金额上限：`OKX_MAX_ORDER_USDT`，默认 `100`；设为 `0` 表示不限制（需谨慎）
+- 不提供：提币、划转、修改持仓模式、实盘下单
 
 实盘下单在代码层被拒绝，直到另行显式启用。
 
@@ -74,13 +79,17 @@ GET  /api/okx/status
 GET  /api/okx/instruments?inst_type=SWAP
 GET  /api/okx/account
 GET  /api/okx/orders
+GET  /api/okx/quick-plan
 POST /api/okx/order
+POST /api/okx/quick-order
 POST /api/okx/cancel
 ```
 
 - 私钥只存在于后端进程环境变量；任何 API 响应都不返回 Key/Secret/Passphrase。
 - 下单前由后端再次校验最小下单量、lot/tick 步长和 `OKX_MAX_ORDER_USDT`。
 - 永续 `sz` 的单位是**张**，名义金额 = `sz × ctVal × px`；现货名义金额 = `sz × px`。
+- `/api/okx/quick-plan` 只读生成 30x 全仓、对手价、100%、ROE -10% 止损计划。
+- `/api/okx/quick-order` 必须带 `confirm=true`；执行前才设置杠杆为 30x。
 
 ## UI
 
@@ -113,6 +122,38 @@ OKX 面板支持：
 - 不实现提币/划转/杠杆调整。
 - 不记录密钥日志。
 - 所有订单需要前端人工确认；后端只做参数与金额校验。
+
+## 当前账户状态（2026-12-08）
+
+模拟盘 API 已验证可读取：
+
+```text
+account: 5000 USDT 可用
+positions: 0
+orders: 0
+perms: read_only+trade
+```
+
+但 OKX API 返回：
+
+```text
+acctLv = 1
+posMode = net_mode
+max-size: You can't complete this request under your current account mode
+```
+
+因此当前模拟盘账户仍是**简单模式**，不能开永续合约。需要先在 OKX 模拟盘
+网页/App 切换到合约/多币种保证金模式（`acctLv >= 2`），再验证下单。
+
+另外，`100%` 数量 + 30x 全仓会按账户最大可开计算。若保持
+`OKX_MAX_ORDER_USDT=100`，计划会被名义金额上限拦截；要真正 100% 必须将
+`OKX_MAX_ORDER_USDT=0` 或设成实际可接受的上限。
+
+## 启动默认
+
+- 资讯面板默认隐藏
+- 交易面板默认打开
+- 交易面板默认 OKX 模式（可切回币安）
 
 ## 验证状态
 

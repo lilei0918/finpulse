@@ -1380,6 +1380,14 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .okx-notional em { font-style: normal; color: var(--down-green); }
 .okx-dock .td-title { min-width: 0; flex-wrap: nowrap; }
 .okx-dock .td-title b { white-space: nowrap; }
+.okx-plan { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 5px 0; font: var(--text-2xs) var(--mono); }
+.okx-plan div { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid var(--line); padding: 2px 0; }
+.okx-plan span { color: var(--muted); }
+.okx-plan b { color: var(--text); font-weight: 500; }
+.okx-side { display: inline-flex; gap: 4px; align-self: end; }
+.okx-side button { height: 26px; padding: 0 7px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font: inherit; font-size: var(--text-2xs); cursor: pointer; }
+.okx-side button.active.long { color: var(--up-red); border-color: color-mix(in srgb, var(--up-red) 50%, transparent); }
+.okx-side button.active.short { color: var(--down-green); border-color: color-mix(in srgb, var(--down-green) 50%, transparent); }
 .okx-meta { display: flex; flex-wrap: wrap; gap: 8px; color: var(--muted); font: var(--text-2xs) var(--mono); padding: 1px 0 5px; }
 .okx-dock select { height: 26px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 5px; font: inherit; }
 .td-mode-toggle { display: flex; gap: 0; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }

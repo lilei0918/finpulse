@@ -74,7 +74,7 @@ from .market_data.history import audit_kline_series, audit_many, first_repair_ga
 from .market_data.history_guard import HistoryGuard
 from .market_data.vision import validate_day
 from .market_data.vision_guard import VisionGuard
-from .okx_trading import OkxTradingClient, OkxTradingError, account_summary, settings as okx_settings
+from .okx_trading import (OkxTradingClient, OkxTradingError, account_summary, build_quick_plan, execute_quick_plan, settings as okx_settings)
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
@@ -2968,6 +2968,48 @@ async def api_okx_orders():
             "accFillSz": r.get("accFillSz"), "state": r.get("state"),
             "ordType": r.get("ordType"), "cTime": r.get("cTime"),
         } for r in rows]})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
+@app.get("/api/okx/quick-plan")
+async def api_okx_quick_plan(inst_id: str = "", side: str = "buy",
+                             leverage: int = 30, size_pct: float = 100.0,
+                             sl_pct: float = -10.0):
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    target = (inst_id or cfg.swap_inst).upper()
+    try:
+        plan = await build_quick_plan(_okx_client(), inst_id=target, side=side,
+                                      leverage=leverage, size_pct=size_pct,
+                                      sl_pct=sl_pct)
+        return JSONResponse(plan)
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
+@app.post("/api/okx/quick-order")
+async def api_okx_quick_order(payload: dict):
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    if payload.get("confirm") is not True:
+        return JSONResponse({"error": "必须显式 confirm=true 才能提交"}, status_code=400)
+    target = str(payload.get("instId") or cfg.swap_inst).upper()
+    try:
+        plan = await build_quick_plan(
+            _okx_client(), inst_id=target, side=str(payload.get("side") or "buy"),
+            leverage=int(payload.get("leverage") or 30),
+            size_pct=float(payload.get("size_pct") or 100),
+            sl_pct=float(payload.get("sl_pct") or -10),
+        )
+        result = await execute_quick_plan(_okx_client(), plan)
+        return JSONResponse({"ok": True, "demo": cfg.demo, "plan": plan, "order": result})
     except OkxTradingError as exc:
         return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
 

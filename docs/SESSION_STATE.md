@@ -63,7 +63,7 @@ curl -s http://127.0.0.1:8765/api/okx/status
 
 - health `ok`
 - market_data engine `v2`
-- OKX status：`enabled=false, configured=false`
+- OKX status：`enabled=true, configured=true, demo=true`
 
 如果服务未自动启动：
 
@@ -83,9 +83,11 @@ systemctl --user start finpulse-backend.service
 当前：
 
 ```text
-OKX_TRADING_ENABLED 未开启
-API Key/Secret/Passphrase 未配置
-未向 OKX 发出任何请求或订单
+OKX_TRADING_ENABLED=1（模拟盘）
+API Key/Secret/Passphrase 已在本机 .env
+已成功读取模拟盘账户：5000 USDT 可用，0 持仓，0 订单
+已确认账户 acctLv=1（简单模式），尚不能开永续
+未向 OKX 发出任何下单请求
 ```
 
 模拟盘默认参数已写入 `.env.example`：
@@ -101,7 +103,8 @@ OKX_DEFAULT_SPOT=BTC-USDT
 OKX_DEFAULT_SWAP=BTC-USDT-SWAP
 ```
 
-重启后由用户在本机 `.env` 填入模拟盘密钥，禁止发到聊天/提交 Git。
+密钥只在本机 `.env`（已被 .gitignore 忽略）。下一步需要在 OKX 模拟盘切换到
+合约/多币种保证金模式（acctLv>=2）后再测试下单。
 
 ## 测试状态
 

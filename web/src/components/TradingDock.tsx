@@ -103,7 +103,7 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   const load = isReal ? loadReal : loadPaper;
 
   const [collapsed, setCollapsed] = useState(false);
-  const [venue, setVenue] = useState<"binance" | "okx">("binance");
+  const [venue, setVenue] = useState<"binance" | "okx">("okx");
   const [symbol, setSymbol] = useState(activeSymbol || "");
   const [qty, setQty] = useState("");
   const [price, setPrice] = useState("");
