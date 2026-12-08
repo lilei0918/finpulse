@@ -123,6 +123,18 @@ class CcxtAdapter:
         rows = await self.client.fetch_positions()
         return positions_from_ccxt(self.account_id, self.exchange, rows)
 
+    async def fetch_position_tiers(self, symbol: str, td_mode: str = "cross") -> list[dict]:
+        if self.exchange != "okx":
+            return []
+        market = self.client.market(symbol)
+        inst_id = market["id"]
+        uly = inst_id.rsplit("-", 1)[0]
+        response = await self.client.publicGetPublicPositionTiers({
+            "instType": "SWAP", "instId": inst_id,
+            "tdMode": td_mode, "uly": uly,
+        })
+        return list((response.get("data") or []))
+
     async def fetch_my_trades(self, symbol: Optional[str] = None,
                               since: Optional[int] = None, limit: int = 100) -> list[dict]:
         return await self.client.fetch_my_trades(symbol, since, limit)

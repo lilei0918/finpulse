@@ -47,6 +47,7 @@
 - Capability 矩阵增加 native_trigger/native_trailing，只读账户自动禁用。
 - 原生移动止损实际触发成功：pending 消失后通过 algo history 同步为 TRIGGERED，持仓归零。
 - 账户/风险预览补充维持保证金、保证金率、预估手续费、止损亏损；强平价不可得时不伪造。
+- OKX 逐仓强平估算接入 position-tiers；全仓/无档位明确不可用。
 - 外部成交自动导入：缺失本地订单时创建 external 占位并写入成交；OKX 历史 100 笔成交已验证。
 - 后端重复下单指纹拦截（2s 默认窗口），防止前端重复点击造成重复开仓。
 - 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。

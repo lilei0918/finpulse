@@ -108,7 +108,8 @@ interface Preview {
   maintenance_margin: string;
   margin_ratio: string | null;
   liquidation_price: string | null;
-  liquidation_note: string;
+  liquidation_method: string;
+  maintenance_margin_rate: string | null;
 }
 
 const money = (n: string | number | null | undefined) => {
@@ -418,6 +419,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <span>预估手续费 {money(preview.estimated_taker_fee)}</span>
                 {preview.estimated_stop_loss && <span>止损亏损 {money(preview.estimated_stop_loss)}</span>}
                 <span>强平价 {preview.liquidation_price ?? "不可用"}</span>
+                {preview.liquidation_method && <span>{preview.liquidation_method}</span>}
               </div>}
               {error && <div className="td-error">{error}</div>}
               {message && <div className="td-hint">{message}</div>}

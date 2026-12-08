@@ -650,3 +650,10 @@ before the cut-over was declared stable.
 - Fingerprint same account/symbol/side/type/qty/price/reduceOnly within 2s.
 - Duplicate while original non-terminal is rejected.
 - 606 backend tests pass.
+
+
+## 66. Isolated liquidation estimate
+
+- OKX position-tier mmr fetched; isolated estimate formula tested.
+- 10x long 40000 -> ~36144.58, mmr 0.004; cross/unknown unavailable.
+- 609 backend tests pass.

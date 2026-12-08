@@ -16,6 +16,7 @@ from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
 from .adapters.paper import PaperAdapter
 from .capabilities import capabilities_for
 from .credentials import CredentialManager, CredentialSet
+from .liquidation import estimate_isolated_liquidation, pick_tier
 from .events import EventBus
 from .models import (Fill, OrderIntent, OrderState, OrderStatus, OrderType, MarginMode,
                      PositionSide, Side, TimeInForce, dec)
@@ -288,6 +289,25 @@ class TradingService:
         stop_loss_risk = None
         if intent.stop_loss is not None and ctx.quote_price is not None:
             stop_loss_risk = str(abs(ctx.quote_price - intent.stop_loss) * intent.qty)
+        liquidation_price = None
+        liquidation_method = ""
+        mmr_rate = None
+        if (decision.allowed and intent.margin_mode == MarginMode.ISOLATED
+                and ctx.quote_price is not None and getattr(adapter, "exchange", "") == "okx"):
+            try:
+                tiers = await adapter.fetch_position_tiers(intent.symbol, "isolated")
+                tier = pick_tier(tiers, intent.qty)
+                if tier is not None:
+                    mmr_rate = dec(tier.get("mmr"))
+                    contract_size = dec(intent.metadata.get("contract_size") or 1)
+                    liquidation_price = str(estimate_isolated_liquidation(
+                        ctx.quote_price, intent.qty, contract_size, intent.leverage,
+                        intent.side.value, mmr_rate))
+                    liquidation_method = "isolated-tier-mm-estimate (fees/funding excluded)"
+            except Exception as exc:  # noqa: BLE001
+                liquidation_method = f"unavailable: {type(exc).__name__}"
+        if liquidation_price is None and not liquidation_method:
+            liquidation_method = "unavailable: maintenance-margin tier/cross-margin model required"
         return {"quality": "ok", "decision": decision.to_dict(),
                 "symbol": intent.symbol, "side": intent.side.value,
                 "qty": str(intent.qty), "price": None if intent.price is None else str(intent.price),
@@ -301,8 +321,9 @@ class TradingService:
                 "maintenance_margin": str(ctx.account.maintenance_margin),
                 "margin_ratio": None if ctx.account.margin_ratio is None
                 else str(ctx.account.margin_ratio),
-                "liquidation_price": None,
-                "liquidation_note": "not estimated: maintenance-margin tiers required"}
+                "liquidation_price": liquidation_price,
+                "liquidation_method": liquidation_method,
+                "maintenance_margin_rate": None if mmr_rate is None else str(mmr_rate)}
 
     def _check_duplicate(self, intent: OrderIntent) -> None:
         try:
