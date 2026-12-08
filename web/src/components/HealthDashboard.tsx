@@ -56,6 +56,9 @@ interface V2HealthPayload {
   history_guard?: { running: boolean; runs: number; gaps_found: number;
     queued: number; last_error: string; last_series: number;
     by_series: Record<string, { gaps: number; missing: number; count: number }> } | null;
+  vision?: { guard: { runs: number; last_error: string } | null;
+    checks: Array<{ symbol: string; date: string; quality: string;
+      compared: number; mismatch_count: number }> } | null;
   error?: string;
 }
 
@@ -98,6 +101,14 @@ function V2Panel({ payload, cutover }: { payload: V2HealthPayload; cutover: V2Cu
           {payload.history_guard.last_error ? ` · ${payload.history_guard.last_error}` : ""}
         </div>
       )}
+      {payload.vision?.checks?.length ? (
+        <div className="v2-vision">
+          Vision 校验 · {payload.vision.checks[0].date} ·
+          {" "}{payload.vision.checks[0].symbol} {payload.vision.checks[0].quality}
+          · 对比 {payload.vision.checks[0].compared}
+          · 差异 {payload.vision.checks[0].mismatch_count}
+        </div>
+      ) : null}
       {payload.scheduler && (
         <div className="v2-families">
           {Object.values(payload.scheduler.families).map((family) => (

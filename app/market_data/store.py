@@ -99,6 +99,20 @@ CREATE TABLE IF NOT EXISTS health_snapshots (
 );
 CREATE INDEX IF NOT EXISTS idx_v2_health_scope ON health_snapshots(scope, ts);
 
+CREATE TABLE IF NOT EXISTS vision_checks (
+    symbol TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    day TEXT NOT NULL,
+    checked_at INTEGER NOT NULL,
+    quality TEXT NOT NULL,
+    local_count INTEGER NOT NULL DEFAULT 0,
+    vision_count INTEGER NOT NULL DEFAULT 0,
+    compared INTEGER NOT NULL DEFAULT 0,
+    mismatch_count INTEGER NOT NULL DEFAULT 0,
+    details_json TEXT,
+    PRIMARY KEY (symbol, interval, day)
+);
+
 CREATE TABLE IF NOT EXISTS shadow_quote_stats (
     hour_ts INTEGER NOT NULL,
     symbol TEXT NOT NULL,
@@ -432,3 +446,38 @@ class MarketDataV2Store:
                  "avg_bps": round(r[4] / r[2], 3) if r[2] else None,
                  "last_v1": r[6], "last_cryptofeed": r[7], "last_ts": r[8]}
                 for r in rows]
+
+
+    def record_vision_check(self, result: dict) -> None:
+        with self._lock:
+            self._conn.execute(
+                """INSERT INTO vision_checks
+                   (symbol, interval, day, checked_at, quality, local_count,
+                    vision_count, compared, mismatch_count, details_json)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(symbol, interval, day) DO UPDATE SET
+                     checked_at=excluded.checked_at, quality=excluded.quality,
+                     local_count=excluded.local_count, vision_count=excluded.vision_count,
+                     compared=excluded.compared, mismatch_count=excluded.mismatch_count,
+                     details_json=excluded.details_json""",
+                (result.get("symbol"), result.get("interval"), result.get("date"),
+                 int(time.time() * 1000), result.get("quality", "insufficient"),
+                 int(result.get("local_count") or 0), int(result.get("vision_count") or 0),
+                 int(result.get("compared") or 0),
+                 int(result.get("mismatch_count") or 0),
+                 self._json({k: result.get(k) for k in
+                             ("mismatches", "only_local", "only_vision", "reason", "url")})),
+            )
+            self._conn.commit()
+
+    def vision_checks(self, limit: int = 20) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT symbol, interval, day, checked_at, quality, local_count,
+                          vision_count, compared, mismatch_count, details_json
+                   FROM vision_checks ORDER BY checked_at DESC LIMIT ?""",
+                (int(limit),),
+            ).fetchall()
+        return [{"symbol": r[0], "interval": r[1], "date": r[2], "checked_at": r[3],
+                 "quality": r[4], "local_count": r[5], "vision_count": r[6],
+                 "compared": r[7], "mismatch_count": r[8]} for r in rows]

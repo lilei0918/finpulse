@@ -132,7 +132,8 @@ GET /api/market-data/v2/history/coverage
 POST /api/market-data/v2/history/repair
 GET /api/market-data/v2/history/guard
 POST /api/market-data/v2/history/guard/scan
-GET /api/market-data/v2/vision/validate`,
+GET /api/market-data/v2/vision/validate
+GET /api/market-data/v2/vision/status`,
   `POST /api/market-data/v2/history/download` (explicit operator action only).
 - Verified: downloaded/imported 576 BTCUSDT 5m bars for 2026-12-01..03; Feather
   contained 997 rows for a wider local test range.
@@ -267,3 +268,12 @@ never creates bars and never uses fill-up logic.  Production check on 2026-12-08
 downloads the official daily Vision ZIP, parses it in memory and compares local
 OHLCV/quote fields field-by-field.  It does not write or repair data.  Live test on
 2026-12-06 BTCUSDT 5m: 288 local vs 288 Vision rows, 288 compared, **0 mismatches**.
+
+
+## 14. Scheduled Vision validation
+
+`VisionGuard` validates the previous UTC day's Binance Vision archive for
+BTC/ETH/SOL 5m every 6 hours.  Results persist in `vision_checks` and are shown in
+the health center.  At the 2026-12-08 deployment the 2026-12-07 archive was not yet
+published, so all three returned `insufficient` rather than being treated as
+mismatches; the manual 2026-12-06 check passed 288/288 with 0 mismatches.

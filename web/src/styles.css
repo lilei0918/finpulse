@@ -1206,6 +1206,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .v2-history-guard { color: var(--muted); font: var(--text-2xs) var(--mono); padding: 2px 0 4px; }
 .v2-history-guard.up { color: var(--up-red); }
 .v2-history-guard.warn { color: var(--warn); }
+.v2-vision { color: var(--muted); font: var(--text-2xs) var(--mono); padding: 2px 0 4px; }
 .v2-list { max-height: 220px; overflow: auto; border-top: 1px solid var(--line); }
 .v2-row { display: grid; grid-template-columns: 84px minmax(110px, 1fr) 42px 58px 46px minmax(80px, 1fr); gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); font-size: var(--text-2xs); }
 .v2-symbol { color: var(--text); font-family: var(--mono); font-weight: 600; }

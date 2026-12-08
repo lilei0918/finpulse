@@ -62,6 +62,7 @@ from .market_data.health import health_center_payload
 from .market_data.history import audit_kline_series, first_repair_gap
 from .market_data.history_guard import HistoryGuard
 from .market_data.vision import validate_day
+from .market_data.vision_guard import VisionGuard
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
@@ -651,6 +652,15 @@ async def lifespan(app: FastAPI):
         )
         await app.state.market_data_v2_history_guard.start()
 
+    app.state.market_data_v2_vision_guard = None
+    if (app.state.market_data_v2 is not None
+            and env("MARKET_DATA_V2_VISION_GUARD", "1") not in ("0", "false", "no")):
+        app.state.market_data_v2_vision_guard = VisionGuard(
+            app.state.http, app.state.kline_db, app.state.market_data_v2.store,
+            sorted(allowed), interval="5m", scan_interval_s=21600,
+        )
+        await app.state.market_data_v2_vision_guard.start()
+
     app.state.market_data_v2_realtime = None
     if app.state.market_data_v2 is not None and realtime_mode in ("shadow", "primary"):
         shadow_instruments = [
@@ -765,6 +775,8 @@ async def lifespan(app: FastAPI):
             # 退出后再关闭连接，也不阻塞事件循环。
             await asyncio.to_thread(app.state.news_store.close)
         app.state.news_ready = False
+        if getattr(app.state, "market_data_v2_vision_guard", None) is not None:
+            await app.state.market_data_v2_vision_guard.stop()
         if getattr(app.state, "market_data_v2_history_guard", None) is not None:
             await app.state.market_data_v2_history_guard.stop()
         if getattr(app.state, "market_data_v2_realtime", None) is not None:
@@ -3129,6 +3141,17 @@ async def api_market_data_v2_history_guard_scan():
     return JSONResponse(await guard.scan_once())
 
 
+@app.get("/api/market-data/v2/vision/status")
+async def api_market_data_v2_vision_status():
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    guard = getattr(app.state, "market_data_v2_vision_guard", None)
+    return JSONResponse({"guard": guard.snapshot() if guard else None,
+                         "checks": v2.store.vision_checks(limit=20)})
+
+
 @app.get("/api/market-data/v2/vision/validate")
 async def api_market_data_v2_vision_validate(symbol: str, interval: str = "5m",
                                               day: str | None = None,
@@ -3377,6 +3400,9 @@ async def api_market_data_v2_health_center():
     payload["realtime"] = realtime.snapshot() if realtime else None
     guard = getattr(app.state, "market_data_v2_history_guard", None)
     payload["history_guard"] = guard.snapshot() if guard else None
+    vision_guard = getattr(app.state, "market_data_v2_vision_guard", None)
+    payload["vision"] = {"guard": vision_guard.snapshot() if vision_guard else None,
+                         "checks": v2.store.vision_checks(limit=10)}
     return JSONResponse(payload)
 
 
