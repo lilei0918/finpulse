@@ -284,3 +284,23 @@ take_profit
 - 无真实保证金/强平
 - 不模拟资金费率
 - 仅用于策略与流程验证，不代表真实成交能力
+
+
+## 交易复盘备注
+
+`trade_notes` 表按本地订单 ID 保存：
+
+- note 复盘内容
+- reason 交易理由
+- tags 策略标签
+- screenshot 截图路径/URL
+
+API：
+
+```text
+GET  /api/trading/v1/notes
+GET  /api/trading/v1/notes/{local_id}
+POST /api/trading/v1/notes/{local_id}
+```
+
+OMS 订单行提供“备注”入口。备注与订单/成交同库持久化。

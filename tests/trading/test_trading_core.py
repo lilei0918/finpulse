@@ -194,3 +194,13 @@ def test_risk_rejects_wrong_side_stop_and_take_profit():
     bad_tp = intent(take_profit=Decimal("90"))
     assert engine.check(bad_tp, ctx()).allowed is False
     assert engine.check(bad_tp, ctx()).rule == "take_profit"
+
+
+def test_trade_note_roundtrip(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    repo.save_note("o1", note="review", reason="breakout", tags=["a", "b"],
+                   screenshot="/tmp/x.png")
+    note = repo.get_note("o1")
+    assert note["note"] == "review" and note["tags"] == ["a", "b"]
+    assert repo.list_notes()[0]["local_id"] == "o1"
+    repo.close()

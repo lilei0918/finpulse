@@ -12,7 +12,7 @@ from typing import Any, Iterable, Optional
 from ..paths import data_dir
 from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _json(value: Any) -> str:
@@ -51,6 +51,19 @@ class TradingRepository:
                 if "notional" not in cols:
                     self._conn.execute("ALTER TABLE fills ADD COLUMN notional TEXT NOT NULL DEFAULT '0'")
                 self._conn.execute("PRAGMA user_version=2")
+                self._conn.commit()
+            if version < 3:
+                self._conn.execute("""
+                    CREATE TABLE IF NOT EXISTS trade_notes(
+                        local_id TEXT PRIMARY KEY,
+                        note TEXT NOT NULL DEFAULT '',
+                        reason TEXT NOT NULL DEFAULT '',
+                        tags_json TEXT NOT NULL DEFAULT '[]',
+                        screenshot TEXT NOT NULL DEFAULT '',
+                        updated_at INTEGER NOT NULL
+                    )
+                """)
+                self._conn.execute("PRAGMA user_version=3")
                 self._conn.commit()
 
     def _migrate_v1(self) -> None:
@@ -442,6 +455,42 @@ class TradingRepository:
             row = self._conn.execute(
                 "SELECT value FROM trading_meta WHERE key=?", (key,)).fetchone()
         return row[0] if row else None
+
+    def save_note(self, local_id: str, *, note: str = "", reason: str = "",
+                  tags: Optional[list[str]] = None, screenshot: str = "") -> None:
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO trade_notes(local_id, note, reason, tags_json, screenshot, updated_at)
+                VALUES(?,?,?,?,?,?)
+                ON CONFLICT(local_id) DO UPDATE SET
+                  note=excluded.note, reason=excluded.reason,
+                  tags_json=excluded.tags_json, screenshot=excluded.screenshot,
+                  updated_at=excluded.updated_at
+            """, (local_id, note, reason, _json(tags or []), screenshot,
+                  int(time.time() * 1000)))
+            self._conn.commit()
+
+    def get_note(self, local_id: str) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM trade_notes WHERE local_id=?", (local_id,)).fetchone()
+        if row is None:
+            return None
+        data = dict(row)
+        data["tags"] = json.loads(data.pop("tags_json") or "[]")
+        return data
+
+    def list_notes(self, limit: int = 100) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM trade_notes ORDER BY updated_at DESC LIMIT ?",
+                (int(limit),)).fetchall()
+        out = []
+        for row in rows:
+            data = dict(row)
+            data["tags"] = json.loads(data.pop("tags_json") or "[]")
+            out.append(data)
+        return out
 
     # ---------------------------------------------------------------- risk/audit
     def record_risk_event(self, account_id: str, symbol: str, allowed: bool,

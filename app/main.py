@@ -3038,6 +3038,30 @@ async def api_trading_v1_positions(account_id: str, request: Request):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
+@app.get("/api/trading/v1/notes")
+async def api_trading_v1_notes(request: Request, limit: int = 100):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"notes": service.notes(max(1, min(limit, 500)))})
+
+
+@app.get("/api/trading/v1/notes/{local_id}")
+async def api_trading_v1_note(local_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"note": service.note(local_id)})
+
+
+@app.post("/api/trading/v1/notes/{local_id}")
+async def api_trading_v1_save_note(local_id: str, payload: dict, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse({"quality": "ok", "note": service.save_note(local_id, payload)})
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+
+
 @app.get("/api/trading/v1/stats/{account_id}")
 async def api_trading_v1_stats(account_id: str, request: Request):
     _trading_guard(request)

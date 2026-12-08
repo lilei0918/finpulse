@@ -204,6 +204,19 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     else { setMessage("改单成功"); await load(); }
   };
 
+  const editNote = async (order: OmsOrder) => {
+    const note = window.prompt(`交易备注 ${order.symbol}`, "");
+    if (note == null) return;
+    const tags = window.prompt("策略标签（逗号分隔，可留空）", "") || "";
+    const response = await fetch(`/api/trading/v1/notes/${order.local_id}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note, tags: tags.split(",").map((x) => x.trim()).filter(Boolean) }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else setMessage("备注已保存");
+  };
+
   const cancelAll = async () => {
     if (!window.confirm("撤销当前账户全部未成交委托？")) return;
     const response = await fetch(`/api/trading/v1/cancel-all/${accountId}`, { method: "POST" });
@@ -315,6 +328,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                   <tbody>{orders.map((o) => <tr key={o.local_id}><td>{o.symbol}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.status}</td><td>{o.qty}</td><td>{o.filled_qty}</td><td>
                     {!["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini danger" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/cancel`, o, "撤单")}>撤单</button>}
                     {o.type === "limit" && !["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini" onClick={() => modifyOrder(o)}>改单</button>}
+                    <button className="tp-mini" onClick={() => editNote(o)}>备注</button>
                     <button className="tp-mini" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/reconcile`, o, "对账")}>对账</button>
                   </td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无本地订单</div>}

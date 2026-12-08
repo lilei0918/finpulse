@@ -493,6 +493,25 @@ class TradingService:
             writer.writerow(row)
         return out.getvalue(), "text/csv; charset=utf-8", f"{stem}.csv"
 
+    def notes(self, limit: int = 100) -> list[dict]:
+        return self.repo.list_notes(limit)
+
+    def note(self, local_id: str) -> Optional[dict]:
+        return self.repo.get_note(local_id)
+
+    def save_note(self, local_id: str, payload: dict) -> dict:
+        order = self.repo.get_order(local_id)
+        if order is None:
+            raise TradingServiceError("order not found")
+        tags = payload.get("tags") or []
+        if not isinstance(tags, list):
+            tags = [str(tags)]
+        self.repo.save_note(local_id, note=str(payload.get("note") or ""),
+                            reason=str(payload.get("reason") or ""),
+                            tags=[str(t) for t in tags],
+                            screenshot=str(payload.get("screenshot") or ""))
+        return self.repo.get_note(local_id) or {}
+
     def chart_snapshot(self, symbol: str) -> dict:
         positions = [p for p in self.repo.list_positions() if p["symbol"] == symbol]
         open_statuses = ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED",

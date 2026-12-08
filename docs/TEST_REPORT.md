@@ -546,3 +546,10 @@ before the cut-over was declared stable.
 - Paper account uses same OMS/RiskEngine.
 - Verified BTC/USDT market buy and close via `/api/trading/v1/close`.
 - 597 backend tests pass.
+
+
+## 52. Trade review notes
+
+- trade_notes schema v3; note/reason/tags/screenshot.
+- REST GET/POST notes; OMS order row note action.
+- Verified paper order note round-trip; 598 backend tests.

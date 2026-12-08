@@ -44,6 +44,14 @@ binance-readonly
 
 读取本地订单（含状态历史来源）。
 
+### 交易备注
+
+```text
+GET  /api/trading/v1/notes
+GET  /api/trading/v1/notes/{local_id}
+POST /api/trading/v1/notes/{local_id}
+```
+
 ### `GET /api/trading/v1/stats/{account_id}`
 
 订单/成交统计、名义、手续费、权益快照和持仓数。权益变化未做充提现金流调整。

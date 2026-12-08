@@ -35,6 +35,7 @@
 - OMS 下单支持附加止盈/止损；RiskEngine 校验方向，OKX 实测 attachAlgoOrds 生效。
 - 交易统计接口与 OMS 统计行；成交名义按 contractSize 换算，修复合约张数误算。
 - Paper Trading 复用 OMS/风控/SQLite：市价、限价、持仓、平仓、成交、统计；paper account 已注册。
+- 交易复盘备注/理由/策略标签持久化，OMS 订单行可直接编辑。
 - 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：
