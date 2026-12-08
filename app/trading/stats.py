@@ -69,3 +69,35 @@ def max_drawdown(values: Iterable[Decimal]) -> Decimal:
         if peak > 0:
             worst = min(worst, (value - peak) / peak)
     return worst
+
+
+def closed_legs(fills: Iterable[dict]) -> list[dict]:
+    """Return closing-leg PnL events (fee on the closing leg included)."""
+    by_symbol: dict[str, dict] = {}
+    events: list[dict] = []
+    for fill in sorted(fills, key=lambda f: int(f.get("ts") or 0)):
+        symbol = str(fill.get("symbol") or "")
+        qty = dec(fill.get("qty"))
+        price = dec(fill.get("price"))
+        contract = dec(fill.get("contract_size") or 1, "1")
+        base_qty = qty * contract
+        fee = abs(dec(fill.get("fee") or 0)) if fill.get("fee_currency") == "USDT" else Decimal("0")
+        slot = by_symbol.setdefault(symbol, {"qty": Decimal("0"), "avg": Decimal("0")})
+        signed = base_qty if fill.get("side") == "buy" else -base_qty
+        current = slot["qty"]
+        if current == 0 or (current > 0) == (signed > 0):
+            new_qty = current + signed
+            if new_qty != 0:
+                slot["avg"] = (abs(current) * slot["avg"] + abs(signed) * price) / abs(new_qty)
+            slot["qty"] = new_qty
+            continue
+        closing = min(abs(current), abs(signed))
+        direction = Decimal("1") if current > 0 else Decimal("-1")
+        pnl = (price - slot["avg"]) * closing * direction - fee
+        events.append({"symbol": symbol, "ts": int(fill.get("ts") or 0),
+                       "pnl": pnl, "local_id": fill.get("local_id"),
+                       "exchange_fill_id": fill.get("exchange_fill_id")})
+        slot["qty"] = current + signed
+        if slot["qty"] == 0:
+            slot["avg"] = Decimal("0")
+    return events
