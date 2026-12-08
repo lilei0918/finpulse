@@ -60,6 +60,7 @@
 - 审计日志/风控事件查询 API。
 - Windows 安装包 win-build-53（含交易 V1 模块）CI 构建+打包后端 smoke 通过；仍需 Windows 11 真机 UI 验证。
 - OMS 下单/风险预览/条件单支持全仓/逐仓选择。
+- OMS 凭证管理 UI：系统凭据保存+连接测试，不回显密钥。
 - 修复合约持仓名义敞口计算：PositionState.contract_size 参与 RiskEngine。
 - OMS 在风控通过后调用交易所 set_leverage；OKX 实测 10x 生效。
 - Windows 包加入 keyring 凭据后端；Linux Secret Service 保持默认。

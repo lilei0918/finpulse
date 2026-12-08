@@ -739,3 +739,14 @@ OMS 在风控通过后、下单前调用交易所 `set_leverage`：
 - 失败则本地订单 REJECTED，不继续下单
 
 实测 OKX demo 平仓后设置 10x，开仓后持仓 leverage=10（此前可能仍是账户默认 30x）。
+
+
+## 凭证管理 UI
+
+OMS 头部“凭证管理”：
+
+- 选择账户（okx-demo/binance-readonly/binance-testnet）
+- 输入 API Key / Secret / OKX Passphrase
+- 保存到系统凭据存储
+- 测试连接（余额/权限/warning）
+- 密钥输入不回显，不写入 localStorage，不返回浏览器

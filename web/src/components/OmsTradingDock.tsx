@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Maximize2, Minimize2, RefreshCcw, Wallet, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, KeyRound, Maximize2, Minimize2, RefreshCcw, Wallet, X } from "lucide-react";
 import { useApp } from "../store";
 
 interface TradingStatus {
@@ -179,6 +179,12 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [collapsed, setCollapsed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [orderFilter, setOrderFilter] = useState<"all" | "open" | "filled" | "canceled" | "external">("all");
+  const [credOpen, setCredOpen] = useState(false);
+  const [credAccount, setCredAccount] = useState("okx-demo");
+  const [credKey, setCredKey] = useState("");
+  const [credSecret, setCredSecret] = useState("");
+  const [credPass, setCredPass] = useState("");
+  const [credMessage, setCredMessage] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
 
   const load = useCallback(async () => {
@@ -292,6 +298,28 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   });
+
+  const saveCredentials = async () => {
+    if (!credKey || !credSecret) { setCredMessage("API Key 和 Secret 必填"); return; }
+    const response = await fetch(`/api/trading/v1/credentials/${encodeURIComponent(credAccount)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: credKey, secret: credSecret, passphrase: credPass }),
+    });
+    const body = await response.json();
+    setCredKey(""); setCredSecret(""); setCredPass("");
+    if (!response.ok) setCredMessage(body.error || `HTTP ${response.status}`);
+    else setCredMessage("已保存到系统凭据存储；重启后端后新账户生效");
+  };
+
+  const testCredentials = async () => {
+    setCredMessage("测试中…");
+    try {
+      const response = await fetch(`/api/trading/v1/credentials/${encodeURIComponent(credAccount)}/test`, { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) setCredMessage(body.error || `HTTP ${response.status}`);
+      else setCredMessage(`连接成功 · ${body.mode} · 权益 ${body.total_equity} · 权限 ${JSON.stringify(body.permissions)}${body.warnings?.length ? ` · ${body.warnings.join("; ")}` : ""}`);
+    } catch (exc) { setCredMessage(String(exc)); }
+  };
 
   const buildPreview = async () => {
     try {
@@ -442,6 +470,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <button className="active">OMS</button>
           </div>
           <button className="icon-btn" aria-label="刷新 OMS" onClick={load}><RefreshCcw size={12} /></button>
+          <button className="icon-btn" aria-label="凭证管理" title="凭证管理" onClick={() => { setCredMessage(""); setCredOpen(true); }}><KeyRound size={13} /></button>
           <button className="icon-btn" aria-label={expanded ? "恢复 OMS 停靠" : "展开 OMS 工作区"}
             title={expanded ? "恢复停靠" : "展开工作区"} onClick={() => setExpanded((v) => !v)}>
             {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
@@ -626,6 +655,32 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             </div>
           </div>
         </>
+      )}
+      {credOpen && (
+        <div className="oms-modal" role="dialog" aria-modal="true" aria-label="凭证管理">
+          <div className="oms-modal-card">
+            <div className="oms-modal-head">
+              <b>凭证管理</b>
+              <button className="icon-btn" aria-label="关闭凭证管理" onClick={() => setCredOpen(false)}><X size={13} /></button>
+            </div>
+            <p className="td-hint">密钥只发送到本机后端并写入系统凭据存储；不会显示或回传到浏览器。</p>
+            <label><span>账户</span>
+              <select value={credAccount} onChange={(e) => setCredAccount(e.target.value)}>
+                <option value="okx-demo">okx-demo</option>
+                <option value="binance-readonly">binance-readonly</option>
+                <option value="binance-testnet">binance-testnet</option>
+              </select>
+            </label>
+            <label><span>API Key</span><input type="password" autoComplete="off" value={credKey} onChange={(e) => setCredKey(e.target.value)} /></label>
+            <label><span>API Secret</span><input type="password" autoComplete="off" value={credSecret} onChange={(e) => setCredSecret(e.target.value)} /></label>
+            <label><span>Passphrase（OKX）</span><input type="password" autoComplete="off" value={credPass} onChange={(e) => setCredPass(e.target.value)} /></label>
+            {credMessage && <p className="td-hint">{credMessage}</p>}
+            <div className="oms-modal-actions">
+              <button className="tp-mini" onClick={testCredentials}>测试连接</button>
+              <button className="tp-mini" onClick={saveCredentials}>保存</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

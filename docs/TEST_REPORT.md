@@ -776,3 +776,9 @@ before the cut-over was declared stable.
 - set_leverage after risk approval, before create_order.
 - OKX demo leverage 10 verified on resulting position.
 - 617 backend tests pass.
+
+
+## 84. Credential management UI
+
+- OMS credential modal; password inputs; no secret echo.
+- 617 backend / 128 frontend tests pass.

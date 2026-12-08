@@ -1998,3 +1998,9 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-filter { display: inline-flex; gap: 2px; margin-left: 8px; }
 .oms-filter button { border: 0; background: transparent; color: var(--dim); font: inherit; cursor: pointer; padding: 0 4px; }
 .oms-filter button.on { color: var(--accent); }
+.oms-modal { position: fixed; inset: 0; z-index: 90; background: color-mix(in srgb, black 55%, transparent); display: grid; place-items: center; }
+.oms-modal-card { width: min(380px, 92vw); display: flex; flex-direction: column; gap: 8px; padding: 14px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius-md); box-shadow: var(--shadow-popover); }
+.oms-modal-head { display: flex; align-items: center; justify-content: space-between; }
+.oms-modal-card label { display: flex; flex-direction: column; gap: 3px; color: var(--text-2); font-size: var(--text-xs); }
+.oms-modal-card input, .oms-modal-card select { height: 28px; padding: 0 7px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); color: var(--text); font: inherit; }
+.oms-modal-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
