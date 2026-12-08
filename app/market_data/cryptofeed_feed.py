@@ -138,6 +138,18 @@ class CryptofeedRealtime:
                 "rate": number(attr("rate")), "mark_price": number(attr("mark_price")),
                 "source": f"cryptofeed:{self.exchange}",
             })
+        elif kind == "liquidation":
+            side = str(attr("side") or "").lower()
+            # Binance forceOrder SELL = long liquidated; Cryptofeed preserves SELL.
+            normalized_side = "long" if side == "sell" else "short" if side == "buy" else side
+            payload.update({
+                "ts": int((attr("timestamp") or time.time()) * 1000),
+                "side": normalized_side, "raw_side": side,
+                "price": number(attr("price")), "amount": number(attr("quantity")),
+                "notional": (number(attr("price")) or 0) * (number(attr("quantity")) or 0),
+                "id": attr("id"), "status": attr("status"),
+                "source": f"cryptofeed:{self.exchange}",
+            })
         else:
             payload["data"] = str(data)
         return payload
@@ -166,7 +178,7 @@ class CryptofeedRealtime:
             pass
         try:
             from cryptofeed import FeedHandler  # type: ignore
-            from cryptofeed.defines import CANDLES, FUNDING, TRADES, L2_BOOK  # type: ignore
+            from cryptofeed.defines import CANDLES, FUNDING, LIQUIDATIONS, TRADES, L2_BOOK  # type: ignore
             from cryptofeed.exchanges import Binance, BinanceFutures, OKX  # type: ignore
         except Exception as exc:  # pragma: no cover
             self.stats.errors += 1
@@ -178,9 +190,11 @@ class CryptofeedRealtime:
             self.stats.detail = f"unsupported cryptofeed exchange: {self.exchange}"
             return
         channel_map = {"trades": TRADES, "candles": CANDLES,
-                       "funding": FUNDING, "l2_book": L2_BOOK}
+                       "funding": FUNDING, "l2_book": L2_BOOK,
+                       "liquidations": LIQUIDATIONS}
         kind_map = {"trades": "trade", "candles": "candle",
-                    "funding": "funding", "l2_book": "l2_book"}
+                    "funding": "funding", "l2_book": "l2_book",
+                    "liquidations": "liquidation"}
         prepared = [self.cryptofeed_symbol(self.exchange, symbol)
                     for symbol in self.symbols]
         subs = {}

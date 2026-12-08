@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 546 passed, 3 warnings (Python 3.12)
-# 546 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 548 passed, 3 warnings (Python 3.12)
+# 548 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,7 +95,7 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 546 backend tests pass.
+  all 548 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
@@ -127,3 +127,15 @@ runtime: python=3.13.17 ccxt=4.5.50 cryptofeed=3.0.5
 ```
 
 Release: `win-build-43-1`.
+
+
+## 11. Cryptofeed primary liquidations checkpoint
+
+- Added V2 liquidation persistence and stats.
+- Added Cryptofeed `liquidations` normalization (side/quantity/price/notional/id).
+- In `FINPULSE_MARKET_DATA_V2_REALTIME=primary`, V1 forceOrder WS is disabled and
+  Cryptofeed is the sole writer; V1 `/api/derivatives/liquidation` and indicator
+  context read V2.
+- Live BTCUSDT primary test: feed connected, **a real liquidation was captured and
+  persisted**, endpoint returned `quality=ok`, `event_count=1`,
+  `authoritative=true`; V1 collector reported `liquidation_connected=false`.

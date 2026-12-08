@@ -14,6 +14,7 @@ from collections import deque
 from typing import Any, Callable, Iterable, Optional
 
 from .cryptofeed_feed import CryptofeedRealtime
+from .model import LiquidationEvent
 
 log = logging.getLogger(__name__)
 
@@ -21,10 +22,15 @@ log = logging.getLogger(__name__)
 class RealtimeShadow:
     def __init__(self, instruments: Iterable[Any], *,
                  channels: Optional[list[str]] = None,
-                 feed_factory: Optional[Callable[..., Any]] = None) -> None:
+                 feed_factory: Optional[Callable[..., Any]] = None,
+                 store: Optional[Any] = None,
+                 authoritative: bool = False) -> None:
         self.instruments = [inst for inst in instruments if inst.is_perp]
         self.channels = channels or ["trades"]
         self.feed_factory = feed_factory or CryptofeedRealtime
+        self.store = store
+        self.authoritative = authoritative
+        self._symbols = {inst.ccxt_symbol: inst.native_symbol for inst in self.instruments}
         self.feeds: list[Any] = []
         self.events = 0
         self.errors = 0
@@ -39,6 +45,24 @@ class RealtimeShadow:
         self.events_by_type[kind] = self.events_by_type.get(kind, 0) + 1
         self.last_event = payload
         self._recent.append(payload)
+        if (self.store is not None and kind == "liquidation"
+                and payload.get("price") is not None):
+            exchange = "binance" if payload.get("exchange") == "binanceusdm" else payload.get("exchange")
+            market_type = "usdm_perp" if exchange == "binance" else "okx_swap"
+            symbol = self._symbols.get(str(payload.get("symbol")), str(payload.get("symbol")))
+            event = LiquidationEvent(
+                ts=int(payload["ts"]), side=str(payload.get("side") or ""),
+                price=payload.get("price"), quantity=payload.get("amount"),
+                notional=payload.get("notional"),
+                source=str(payload.get("source") or "cryptofeed"),
+                exchange_event_id=str(payload.get("id") or ""),
+                raw=payload,
+            )
+            try:
+                self.store.write_liquidations(exchange, market_type, symbol, [event])
+            except Exception as exc:  # noqa: BLE001
+                self.errors += 1
+                log.warning("Cryptofeed 强平落库失败: %s", exc)
 
     async def start(self) -> None:
         if self._task and not self._task.done():
@@ -92,5 +116,5 @@ class RealtimeShadow:
             "last_event": self.last_event,
             "feeds": [feed.stats.to_dict() for feed in self.feeds],
             "server_ts": int(time.time() * 1000),
-            "authoritative": False,
+            "authoritative": self.authoritative,
         }

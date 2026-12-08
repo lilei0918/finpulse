@@ -31,3 +31,16 @@ def test_cryptofeed_symbol_mapping():
     assert CryptofeedRealtime.cryptofeed_symbol("binanceusdm", "BTCUSDT") == "BTC-USDT-PERP"
     assert CryptofeedRealtime.cryptofeed_symbol("binance", "ETH/USDT") == "ETH-USDT"
     assert CryptofeedRealtime.cryptofeed_symbol("okx", "BTC/USDT:USDT") == "BTC-USDT-SWAP"
+
+
+def test_liquidation_normalisation_side_and_notional():
+    from types import SimpleNamespace
+    feed = CryptofeedRealtime(exchange="binanceusdm", symbols=["BTC/USDT:USDT"])
+    payload = feed._normalise("liquidation", SimpleNamespace(
+        symbol="BTC-USDT-PERP", timestamp=1.0, side="sell", price=100,
+        quantity=2, id="liq1", status="FILLED",
+    ))
+    assert payload["type"] == "liquidation"
+    assert payload["side"] == "long"
+    assert payload["amount"] == 2
+    assert payload["notional"] == 200

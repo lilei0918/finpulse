@@ -574,6 +574,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:  # noqa: BLE001 - V1 remains usable
             log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
 
+    realtime_mode = env("MARKET_DATA_V2_REALTIME", "off").strip().lower()
     # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。
     app.state.derivative_store = DerivativeStore()
     app.state.indicator_engine = IndicatorEngine()
@@ -591,6 +592,9 @@ async def lifespan(app: FastAPI):
             # V1 keeps only its liquidation WS collector.
             collect_oi=not v2_active,
             collect_funding=not v2_active,
+            # In primary realtime mode Cryptofeed owns liquidations; V1 must not
+            # run a second forceOrder WS writer.
+            enable_liquidation=not (v2_active and realtime_mode == "primary"),
         )
         await app.state.derivatives.start()
         log.info("衍生品采集已启动：%d 个永续标的", len(perp_symbols))
@@ -611,17 +615,21 @@ async def lifespan(app: FastAPI):
         log.info("Market Data V2 后台同步标的: %s", sorted(allowed))
 
     app.state.market_data_v2_realtime = None
-    if (app.state.market_data_v2 is not None
-            and env("MARKET_DATA_V2_REALTIME", "off").lower() == "shadow"):
+    if app.state.market_data_v2 is not None and realtime_mode in ("shadow", "primary"):
         shadow_instruments = [
             inst for inst in instruments_for_items(
                 list(app.state.store.config.items.values()))
             if inst.is_perp and inst.native_symbol in allowed
         ]
-        app.state.market_data_v2_realtime = RealtimeShadow(shadow_instruments,
-                                                           channels=["trades"])
+        primary = realtime_mode == "primary"
+        app.state.market_data_v2_realtime = RealtimeShadow(
+            shadow_instruments,
+            channels=["liquidations"] if primary else ["trades"],
+            store=app.state.market_data_v2.store if primary else None,
+            authoritative=primary,
+        )
         await app.state.market_data_v2_realtime.start()
-        log.info("Cryptofeed shadow 实时流已启动（非权威）")
+        log.info("Cryptofeed 实时流已启动：%s", "primary/liquidations" if primary else "shadow/trades")
 
     app.state.binance = build_client(cfg)
     log.info("币安 API 客户端已启动: mode=%s ready=%s", app.state.binance.mode_label, app.state.binance.ready)
@@ -1696,7 +1704,12 @@ def _derivative_data(symbol: str) -> dict:
     else:
         oi_rows = store.oi_series(symbol, now - 3_600_000, 12)
         funding_rows = store.funding_series(symbol, 1)
-    liq_stats = store.liquidation_stats(symbol, now - 3_600_000, 300_000)
+    if instrument is not None:
+        liq_stats = v2.store.liquidation_stats(
+            instrument.exchange, instrument.market_type,
+            instrument.native_symbol, now - 3_600_000, 300_000)
+    else:
+        liq_stats = store.liquidation_stats(symbol, now - 3_600_000, 300_000)
     return {
         "oi_points": oi_rows,
         "funding": funding_rows[-1]["rate"] if funding_rows else None,
@@ -1964,6 +1977,19 @@ async def api_derivatives_funding(symbol: str, limit: int = 100):
 
 @app.get("/api/derivatives/liquidation")
 async def api_derivatives_liquidation(symbol: str, hours: int = 1, bucket: str = "1m"):
+    v2 = _v2_engine()
+    if v2 is not None and engine_mode() == "v2":
+        instrument = _v2_instrument(symbol)
+        if instrument is not None and instrument.is_perp:
+            bucket_ms = INTERVAL_MS.get(bucket, 60_000)
+            since = int(time.time() * 1000) - max(1, min(hours, 24 * 30)) * 3_600_000
+            stats = v2.store.liquidation_stats(
+                instrument.exchange, instrument.market_type,
+                instrument.native_symbol, since, bucket_ms)
+            if stats.get("event_count") or getattr(
+                    app.state, "market_data_v2_realtime", None) is None:
+                return JSONResponse({**stats, "source": "cryptofeed-liquidation",
+                                     "quality": "ok" if stats.get("event_count") else "insufficient"})
     store: DerivativeStore = app.state.derivative_store
     bucket_ms = INTERVAL_MS.get(bucket, 60_000)
     since = int(time.time() * 1000) - max(1, min(hours, 24 * 30)) * 3_600_000

@@ -28,3 +28,16 @@ def test_oi_series_isolated_by_market(tmp_path):
     assert store.oi_series("binance", "usdm_perp", "BTCUSDT", "5m")[0]["amount"] == 10
     assert store.oi_series("okx", "okx_swap", "BTCUSDT", "5m")[0]["amount"] == 20
     store.close()
+
+
+def test_liquidation_store_idempotent_and_stats(tmp_path):
+    from app.market_data.model import LiquidationEvent
+    store = MarketDataV2Store(tmp_path / "v2.db")
+    event = LiquidationEvent(ts=1000, side="long", price=2, quantity=3,
+                             notional=6, source="cf", exchange_event_id="e1")
+    assert store.write_liquidations("binance", "usdm_perp", "BTCUSDT", [event]) == 1
+    assert store.write_liquidations("binance", "usdm_perp", "BTCUSDT", [event]) == 1
+    stats = store.liquidation_stats("binance", "usdm_perp", "BTCUSDT", 0, 60_000)
+    assert stats["event_count"] == 1
+    assert stats["long_notional"] == 6
+    store.close()

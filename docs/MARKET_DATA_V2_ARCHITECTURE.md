@@ -70,13 +70,16 @@ app/market_data/
 - Real Binance BTC-USDT-PERP trade capture was verified from the adapter.
 - Cryptofeed `open_interest` is REST polling, **not** an exchange-native OI WS stream.
   It must be budgeted together with CCXT REST; it must not be counted as WS-native OI.
-- A **shadow capture** is available when `FINPULSE_MARKET_DATA_V2_REALTIME=shadow`
-  and V2 is enabled.  It records Cryptofeed events for the health center but does not
-  feed the V1 broadcaster and is explicitly marked `authoritative=false`.  Live
-  verification on 2026-12-08 captured 2,010 BTCUSDT-PERP trades in 20 seconds with
-  zero errors.  It is not started by default.
-- The next cut-over step is to make Cryptofeed the authoritative realtime source and
-  stop the V1 stream after the shadow window passes.
+- **shadow:** `FINPULSE_MARKET_DATA_V2_REALTIME=shadow` records trades for the health
+  center while V1 remains authoritative.  Live verification: 2,010 BTCUSDT-PERP
+  trades in 20 seconds, 0 errors.
+- **primary liquidations:** `...=primary` makes Cryptofeed the authoritative
+  forceOrder source for enabled symbols.  V1 `DerivativeCollector` runs with
+  `enable_liquidation=False`; V2 persists idempotent events; V1 liquidation API and
+  indicator context read the V2 table.  Live verification on 2026-12-08 captured and
+  persisted a real BTCUSDT liquidation with `authoritative=true`.
+- Still pending: making Cryptofeed authoritative for quote/trade/candle streams and
+  stopping the V1 market WS after the shadow window.
 
 ### Background scheduler
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from ..paths import cache_dir, env
-from .model import FundingPoint, OpenInterestPoint, RatioPoint
+from .model import FundingPoint, LiquidationEvent, OpenInterestPoint, RatioPoint
 
 log = logging.getLogger(__name__)
 
@@ -319,3 +319,57 @@ class MarketDataV2Store:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def write_liquidations(self, exchange: str, market_type: str, symbol: str,
+                           events: Iterable["LiquidationEvent"]) -> int:
+        rows = []
+        for event in events:
+            rows.append((exchange, market_type, symbol, event.exchange_event_id or f"{symbol}:{event.ts}:{event.side}",
+                         event.ts, event.side, event.price, event.quantity,
+                         event.notional, event.source, self._json(event.raw)))
+        if not rows:
+            return 0
+        with self._lock:
+            self._conn.executemany(
+                """INSERT INTO liquidation_events
+                   (exchange, market_type, symbol, event_id, ts, side, price,
+                    quantity, notional, source, raw_json)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(exchange, market_type, symbol, event_id) DO UPDATE SET
+                     ts=excluded.ts, side=excluded.side, price=excluded.price,
+                     quantity=excluded.quantity, notional=excluded.notional,
+                     source=excluded.source, raw_json=excluded.raw_json""", rows)
+            self._conn.commit()
+        return len(rows)
+
+    def liquidations(self, exchange: str, market_type: str, symbol: str,
+                     since_ms: int = 0, limit: int = 10_000) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT ts, side, price, quantity, notional, source
+                   FROM liquidation_events
+                   WHERE exchange=? AND market_type=? AND symbol=? AND ts>=?
+                   ORDER BY ts DESC LIMIT ?""",
+                (exchange, market_type, symbol, int(since_ms), int(limit)),
+            ).fetchall()
+        rows.reverse()
+        return [{"ts": r[0], "side": r[1], "price": r[2], "quantity": r[3],
+                 "notional": r[4], "source": r[5]} for r in rows]
+
+    def liquidation_stats(self, exchange: str, market_type: str, symbol: str,
+                          since_ms: int, bucket_ms: int) -> dict:
+        rows = self.liquidations(exchange, market_type, symbol, since_ms, 100_000)
+        long = sum(float(r["notional"] or 0) for r in rows if r["side"] == "long")
+        short = sum(float(r["notional"] or 0) for r in rows if r["side"] == "short")
+        buckets: dict[int, dict] = {}
+        for row in rows:
+            slot = row["ts"] // bucket_ms * bucket_ms
+            bucket = buckets.setdefault(slot, {"ts": slot, "long": 0.0, "short": 0.0})
+            bucket[row["side"]] += float(row["notional"] or 0)
+        return {
+            "long_notional": round(long, 2), "short_notional": round(short, 2),
+            "total_notional": round(long + short, 2),
+            "event_count": len(rows), "buckets": [buckets[k] for k in sorted(buckets)],
+            "coverage_start": rows[0]["ts"] if rows else None,
+            "note": "仅统计本地采集到的强平推送，不等于全市场清算总额",
+        }
