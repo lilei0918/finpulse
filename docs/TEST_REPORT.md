@@ -295,3 +295,11 @@ Release: `win-build-43-1`.
 - When `MARKET_DATA_ENGINE=v2` on Python 3.13 with Cryptofeed available, V2 now
   defaults to CryptofeedQuoteSource; shadow mode stays on V1 quotes.
 - No production change: the service continues in shadow mode.
+
+
+## 28. Latest Windows artifact
+
+- Manual Windows Actions run `47982800214` on commit `0e2bb67` succeeded.
+- Packaged runtime: `python=3.13.17 ccxt=4.5.50 cryptofeed=3.0.5`.
+- Release: `win-build-48-1`.
+- This includes the current V2 code; default service flags remain opt-in.
