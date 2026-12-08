@@ -662,6 +662,31 @@ class TradingRepository:
                   int(time.time() * 1000)))
             self._conn.commit()
 
+    def list_audit(self, limit: int = 200, action: str = "") -> list[dict]:
+        sql = "SELECT * FROM audit_log"
+        args: list[Any] = []
+        if action:
+            sql += " WHERE action LIKE ?"
+            args.append(f"{action}%")
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(int(limit))
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_risk_events(self, account_id: Optional[str] = None,
+                          limit: int = 200) -> list[dict]:
+        sql = "SELECT * FROM risk_events"
+        args: list[Any] = []
+        if account_id:
+            sql += " WHERE account_id=?"
+            args.append(account_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(int(limit))
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [dict(row) for row in rows]
+
     def health(self) -> dict:
         with self._lock:
             counts = {}

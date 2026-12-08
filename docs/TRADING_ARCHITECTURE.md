@@ -667,3 +667,15 @@ Esc 收起展开工作区/关闭面板
 ```
 
 筛选为前端展示过滤，不改变后端查询。
+
+
+## 审计与风控事件查询
+
+```text
+GET /api/trading/v1/audit?limit=...
+GET /api/trading/v1/risk-events?account_id=...&limit=...
+```
+
+- 审计日志按 action 前缀过滤
+- 风控事件可按账户过滤
+- 只返回事件/规则/详情，不返回密钥

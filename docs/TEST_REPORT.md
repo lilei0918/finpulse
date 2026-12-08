@@ -726,3 +726,9 @@ before the cut-over was declared stable.
 
 - B/S/C/Esc shortcuts; order filter all/open/filled/canceled/external.
 - 615 backend / 128 frontend tests pass.
+
+
+## 77. Audit/risk event APIs
+
+- Audit log filter/action and risk events by account.
+- 615 backend tests pass.

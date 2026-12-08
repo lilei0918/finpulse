@@ -3002,6 +3002,24 @@ async def websocket_trading(websocket: WebSocket):
         service.bus.unsubscribe(on_event)
 
 
+@app.get("/api/trading/v1/audit")
+async def api_trading_v1_audit(request: Request, limit: int = 200,
+                               action: str = ""):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"audit": service.audit_log(max(1, min(limit, 1000)),
+                                                    action)})
+
+
+@app.get("/api/trading/v1/risk-events")
+async def api_trading_v1_risk_events(request: Request, account_id: str = "",
+                                     limit: int = 200):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"events": service.risk_events(account_id or None,
+                                                       max(1, min(limit, 1000)))})
+
+
 @app.get("/api/trading/v1/status")
 async def api_trading_v1_status(request: Request):
     _trading_guard(request)

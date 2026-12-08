@@ -159,6 +159,13 @@ class TradingService:
         self.repo.close()
         self._started = False
 
+    def audit_log(self, limit: int = 200, action: str = "") -> list[dict]:
+        return self.repo.list_audit(limit, action)
+
+    def risk_events(self, account_id: Optional[str] = None,
+                    limit: int = 200) -> list[dict]:
+        return self.repo.list_risk_events(account_id, limit)
+
     def status(self) -> dict:
         return {
             "quality": "ok",
