@@ -843,3 +843,10 @@ No exchange order was placed.
 - GET /live-readiness returns ready=false with blockers (live adapter disabled, explicit flag missing).
 - Verified reconciliation/credentials checks pass.
 - 618 backend tests pass.
+
+
+## 92. Execution consistency
+
+- Read-only local vs exchange open-order diff.
+- OKX/Binance demo/read-only both consistent.
+- 618 backend tests pass.

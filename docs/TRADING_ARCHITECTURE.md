@@ -807,3 +807,15 @@ OKX demo 实测 0.01 张 BTC-USDT-SWAP：notional≈4.78 USDT，margin≈0.478 U
 - 该接口只审计，不会开启实盘，也不会提交订单
 
 当前本机输出：`ready:false`，reconciliation/credentials 检查通过。
+
+
+## 执行一致性检查
+
+`GET /api/trading/v1/consistency/{account_id}`：
+
+- 本地未完成订单交易所订单号
+- 交易所当前未完成订单
+- 差集：local_not_on_exchange / exchange_not_local
+- 只读比较，不修改订单；修复仍走 ReconciliationEngine
+
+OKX/Binance 实测均为 consistent=true。

@@ -191,6 +191,31 @@ class TradingService:
             raise TradingServiceError(f"unknown account: {account_id}")
         return adapter
 
+    async def consistency(self, account_id: str) -> dict:
+        adapter = self._adapter(account_id)
+        local = self.repo.list_orders(
+            account_id=account_id,
+            statuses=["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED", "OPEN",
+                      "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"], limit=500)
+        local_ids = {o.exchange_order_id for o in local if o.exchange_order_id}
+        try:
+            exchange = await adapter.fetch_open_orders(None)
+        except Exception as exc:  # noqa: BLE001
+            return {"quality": "error", "account_id": account_id,
+                    "error": f"{type(exc).__name__}: {exc}"}
+        exchange_ids = {str(o.get("id") or o.get("orderId") or "") for o in exchange}
+        exchange_ids.discard("")
+        unknown_local = sorted(local_ids - exchange_ids)
+        external = sorted(exchange_ids - local_ids)
+        return {
+            "quality": "ok", "account_id": account_id,
+            "local_open": len(local), "exchange_open": len(exchange_ids),
+            "local_not_on_exchange": unknown_local,
+            "exchange_not_local": external,
+            "consistent": not unknown_local and not external,
+            "note": "read-only comparison; reconciliation is the resolver",
+        }
+
     async def live_readiness(self) -> dict:
         checks = []
         blockers = []

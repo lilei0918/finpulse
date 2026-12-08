@@ -71,6 +71,7 @@
 - 修复 OMS 面板 TDZ 崩溃：filteredOrders 在 orderFilter useState 之前初始化；已调整顺序并浏览器验证。
 - 持仓增加 notional/margin/ROE，OM​S 持仓表显示名义与 ROE。
 - 实盘就绪审计 API，明确 ready=false 并列出阻塞项。
+- 执行一致性 API：本地/交易所未完成订单差集检查；OKX/Binance 实测一致。
 - 用户明确暂不开通 Binance 合约权限；Binance 账户保持只读，不执行合约下单。
 - 外部成交自动导入：缺失本地订单时创建 external 占位并写入成交；OKX 历史 100 笔成交已验证。
 - 后端重复下单指纹拦截（2s 默认窗口），防止前端重复点击造成重复开仓。

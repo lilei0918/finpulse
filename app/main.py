@@ -3029,6 +3029,16 @@ async def api_trading_v1_status(request: Request):
     return JSONResponse(service.status())
 
 
+@app.get("/api/trading/v1/consistency/{account_id}")
+async def api_trading_v1_consistency(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.consistency(account_id))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
 @app.get("/api/trading/v1/live-readiness")
 async def api_trading_v1_live_readiness(request: Request):
     _trading_guard(request)
