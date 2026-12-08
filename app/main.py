@@ -56,6 +56,7 @@ from .market_data.engine import MarketDataEngine, engine_mode
 from .market_data.model import Bar
 from .market_data.health import health_center_payload
 from .market_data.instruments import instrument_for_source, instruments_for_items
+from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
 from .live_news import EqnNews, OneMsNews
 from .market_sessions import all_sessions, session_for
@@ -609,6 +610,19 @@ async def lifespan(app: FastAPI):
         await app.state.market_data_v2_scheduler.start()
         log.info("Market Data V2 后台同步标的: %s", sorted(allowed))
 
+    app.state.market_data_v2_realtime = None
+    if (app.state.market_data_v2 is not None
+            and env("MARKET_DATA_V2_REALTIME", "off").lower() == "shadow"):
+        shadow_instruments = [
+            inst for inst in instruments_for_items(
+                list(app.state.store.config.items.values()))
+            if inst.is_perp and inst.native_symbol in allowed
+        ]
+        app.state.market_data_v2_realtime = RealtimeShadow(shadow_instruments,
+                                                           channels=["trades"])
+        await app.state.market_data_v2_realtime.start()
+        log.info("Cryptofeed shadow 实时流已启动（非权威）")
+
     app.state.binance = build_client(cfg)
     log.info("币安 API 客户端已启动: mode=%s ready=%s", app.state.binance.mode_label, app.state.binance.ready)
 
@@ -700,6 +714,8 @@ async def lifespan(app: FastAPI):
             # 退出后再关闭连接，也不阻塞事件循环。
             await asyncio.to_thread(app.state.news_store.close)
         app.state.news_ready = False
+        if getattr(app.state, "market_data_v2_realtime", None) is not None:
+            await app.state.market_data_v2_realtime.stop()
         if getattr(app.state, "market_data_v2_scheduler", None) is not None:
             await app.state.market_data_v2_scheduler.stop()
         if getattr(app.state, "market_data_v2", None) is not None:
@@ -3063,6 +3079,17 @@ async def api_market_data_v2_scheduler():
                          "scheduler": scheduler.snapshot() if scheduler else None})
 
 
+@app.get("/api/market-data/v2/realtime")
+async def api_market_data_v2_realtime():
+    v2 = _v2_engine()
+    if v2 is None:
+        return JSONResponse({"error": "Market Data V2 disabled", "mode": engine_mode()},
+                            status_code=503)
+    realtime = getattr(app.state, "market_data_v2_realtime", None)
+    return JSONResponse({"mode": v2.mode,
+                         "realtime": realtime.snapshot() if realtime else None})
+
+
 @app.get("/api/market-data/v2/health")
 async def api_market_data_v2_health():
     v2 = _v2_engine()
@@ -3087,6 +3114,8 @@ async def api_market_data_v2_health_center():
     payload["store"] = v2.store.stats()
     scheduler = getattr(app.state, "market_data_v2_scheduler", None)
     payload["scheduler"] = scheduler.snapshot() if scheduler else None
+    realtime = getattr(app.state, "market_data_v2_realtime", None)
+    payload["realtime"] = realtime.snapshot() if realtime else None
     return JSONResponse(payload)
 
 

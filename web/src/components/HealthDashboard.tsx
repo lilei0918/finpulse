@@ -43,6 +43,8 @@ interface V2HealthItem {
 interface V2HealthPayload {
   mode: string; server_ts: number; items: V2HealthItem[];
   scheduler?: { enabled: boolean; families: Record<string, V2FamilyStatus> } | null;
+  realtime?: { enabled: boolean; events: number; errors: number;
+    events_by_type: Record<string, number>; authoritative: boolean } | null;
   error?: string;
 }
 
@@ -65,6 +67,14 @@ function V2Panel({ payload }: { payload: V2HealthPayload }) {
         <div><b>{gaps}</b><span>缺口</span></div>
         <div><b>{withOi.reduce((sum, item) => sum + (item.oi_health?.count || 0), 0).toLocaleString()}</b><span>OI 样本</span></div>
       </div>
+      {payload.realtime && (
+        <div className="v2-realtime">
+          Cryptofeed 影子流 · {payload.realtime.enabled ? "运行中" : "未启动"} ·
+          {" "}{payload.realtime.events.toLocaleString()} 事件
+          {payload.realtime.errors > 0 ? ` · ${payload.realtime.errors} 错误` : ""}
+          {" · 非权威"}
+        </div>
+      )}
       {payload.scheduler && (
         <div className="v2-families">
           {Object.values(payload.scheduler.families).map((family) => (

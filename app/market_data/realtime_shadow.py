@@ -1,0 +1,96 @@
+"""Optional Cryptofeed realtime shadow capture.
+
+This is a migration/safety surface, not a second production feed.  It is only
+started when ``FINPULSE_MARKET_DATA_V2_REALTIME=shadow`` and never feeds the V1
+broadcaster.  It records event counts/last values for the health center and
+deliberately does not write raw trades into the authoritative store yet.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections import deque
+from typing import Any, Callable, Iterable, Optional
+
+from .cryptofeed_feed import CryptofeedRealtime
+
+log = logging.getLogger(__name__)
+
+
+class RealtimeShadow:
+    def __init__(self, instruments: Iterable[Any], *,
+                 channels: Optional[list[str]] = None,
+                 feed_factory: Optional[Callable[..., Any]] = None) -> None:
+        self.instruments = [inst for inst in instruments if inst.is_perp]
+        self.channels = channels or ["trades"]
+        self.feed_factory = feed_factory or CryptofeedRealtime
+        self.feeds: list[Any] = []
+        self.events = 0
+        self.errors = 0
+        self.last_event: Optional[dict] = None
+        self.events_by_type: dict[str, int] = {}
+        self._recent: deque[dict] = deque(maxlen=500)
+        self._task: Optional[asyncio.Task] = None
+
+    def _on_event(self, payload: dict) -> None:
+        self.events += 1
+        kind = str(payload.get("type") or "unknown")
+        self.events_by_type[kind] = self.events_by_type.get(kind, 0) + 1
+        self.last_event = payload
+        self._recent.append(payload)
+
+    async def start(self) -> None:
+        if self._task and not self._task.done():
+            return
+
+        async def run() -> None:
+            for exchange, symbols in self._group():
+                try:
+                    feed = self.feed_factory(
+                        exchange=exchange, symbols=symbols, channels=self.channels,
+                        loop=asyncio.get_running_loop(), on_event=self._on_event)
+                    await feed.start()
+                    self.feeds.append(feed)
+                except Exception as exc:  # noqa: BLE001
+                    self.errors += 1
+                    log.warning("Cryptofeed shadow 启动失败 %s: %s", exchange, exc)
+            while True:
+                await asyncio.sleep(60)
+
+        self._task = asyncio.create_task(run(), name="v2-realtime-shadow")
+        log.info("Cryptofeed shadow 已启动：%d 个永续标的", len(self.instruments))
+
+    def _group(self):
+        groups: dict[str, list[str]] = {}
+        for inst in self.instruments:
+            exchange = "binanceusdm" if inst.exchange == "binance" else "okx"
+            groups.setdefault(exchange, []).append(inst.ccxt_symbol)
+        return groups.items()
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+        for feed in self.feeds:
+            try:
+                await feed.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        self.feeds.clear()
+
+    def snapshot(self) -> dict:
+        return {
+            "enabled": self._task is not None and not self._task.done(),
+            "events": self.events,
+            "errors": self.errors,
+            "events_by_type": dict(self.events_by_type),
+            "last_event": self.last_event,
+            "feeds": [feed.stats.to_dict() for feed in self.feeds],
+            "server_ts": int(time.time() * 1000),
+            "authoritative": False,
+        }

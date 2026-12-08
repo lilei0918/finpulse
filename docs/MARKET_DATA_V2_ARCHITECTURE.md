@@ -70,8 +70,13 @@ app/market_data/
 - Real Binance BTC-USDT-PERP trade capture was verified from the adapter.
 - Cryptofeed `open_interest` is REST polling, **not** an exchange-native OI WS stream.
   It must be budgeted together with CCXT REST; it must not be counted as WS-native OI.
-- Disabled unless explicitly enabled in a future cut-over; it is not started alongside
-  the V1 Binance feed in this version.
+- A **shadow capture** is available when `FINPULSE_MARKET_DATA_V2_REALTIME=shadow`
+  and V2 is enabled.  It records Cryptofeed events for the health center but does not
+  feed the V1 broadcaster and is explicitly marked `authoritative=false`.  Live
+  verification on 2026-12-08 captured 2,010 BTCUSDT-PERP trades in 20 seconds with
+  zero errors.  It is not started by default.
+- The next cut-over step is to make Cryptofeed the authoritative realtime source and
+  stop the V1 stream after the shadow window passes.
 
 ### Background scheduler
 
@@ -148,6 +153,8 @@ GET /api/market-data/v2/oi?symbol=BTCUSDT&interval=5m&hours=24[&days=30][&refres
 GET /api/market-data/v2/funding?symbol=BTCUSDT[&refresh=true]
 GET /api/market-data/v2/ratios?symbol=BTCUSDT&interval=5m[&refresh=true]
 GET /api/market-data/v2/shadow?symbol=BTCUSDT&interval=5m
+GET /api/market-data/v2/realtime
+GET /api/market-data/v2/runtime
 ```
 
 `/api/klines` keeps its original array contract. In `v2` mode it forwards crypto

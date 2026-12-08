@@ -57,3 +57,5 @@ current candle is excluded and documented; it is expected to differ while formin
 - OKX per-instrument OI/ratio and Cryptofeed realtime integration are not yet accepted.
 - V1 remains the default; this report does not claim V2 is complete.
 - No Windows 11 real-device validation.
+- Cryptofeed shadow is verified on Linux/Python 3.13; it is non-authoritative and
+  must pass the 7-day shadow window before replacing V1 realtime.

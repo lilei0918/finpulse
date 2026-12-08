@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 544 passed, 3 warnings (Python 3.12)
-# 544 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 546 passed, 3 warnings (Python 3.12)
+# 546 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,10 +95,23 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 544 backend tests pass.
+  all 546 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
   `/stream` route and closes without messages.
 - Windows and test workflows now use Python 3.13; PyInstaller collects cryptofeed
   when available.
+
+
+## 9. Cryptofeed shadow live checkpoint
+
+- Live V2 server with `FINPULSE_MARKET_DATA_V2_REALTIME=shadow`:
+  - BTCUSDT-PERP BinanceFutures trades
+  - 2,010 trade events in ~20 seconds
+  - 0 shadow errors
+  - last event had exchange timestamp, normalized float price/amount and source
+  - `/api/market-data/v2/realtime` returned `authoritative=false`
+- Health dashboard shows the shadow stream as non-authoritative alongside V2
+  scheduler/OI status.
+- Backend 546 passed on Python 3.13; frontend static 128 and production build pass.
