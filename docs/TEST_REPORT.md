@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 562 passed, 3 warnings (Python 3.12)
-# 562 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 563 passed, 3 warnings (Python 3.12)
+# 563 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,7 +95,7 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 562 backend tests pass.
+  all 563 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
@@ -240,3 +240,11 @@ Release: `win-build-43-1`.
 - Added full-series audit and explicit gap repair endpoints.
 - Tests cover internal gaps and first-gap selection.
 - Backend 562 passed.
+
+
+## 21. Shadow threshold consistency fix
+
+- Persisted per-symbol shadows used a stale >5 bps threshold while in-memory used
+  >10 bps; corrected both to `MISMATCH_BPS=10` within a 1s window.
+- Reset the shadow statistics after the fix; fresh sample 750 comparisons, 0 mismatch.
+- Backend 563 passed.

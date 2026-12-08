@@ -120,7 +120,7 @@ class RealtimeShadow:
                 "compared": 0, "mismatched": 0, "sum_bps": 0.0, "max_bps": 0.0,
                 "last_v1": old, "last_cryptofeed": float(price), "last_ts": payload.get("ts")})
             slot["compared"] += 1
-            slot["mismatched"] += 1 if bps > 5 else 0
+            slot["mismatched"] += 1 if bps > MISMATCH_BPS else 0
             slot["sum_bps"] += bps
             slot["max_bps"] = max(slot["max_bps"], bps)
             slot["last_v1"] = old

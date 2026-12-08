@@ -89,3 +89,17 @@ async def test_shadow_skips_stale_v1_tick():
     compare = shadow.snapshot()["quote_compare"]
     assert compare["compared"] == 0
     assert compare["skipped_stale"] == 1
+
+
+@pytest.mark.asyncio
+async def test_shadow_mismatch_uses_ten_bps_threshold():
+    snapshot = {"ticks": {"BTC.PERP": {"price": 100.0, "ts_exchange": 1000}}}
+    shadow = RealtimeShadow([binance_instrument("BTCUSDT")], feed_factory=FakeFeed,
+                            snapshot_provider=lambda: snapshot,
+                            tick_keys={"BTCUSDT": ["BTC.PERP"]})
+    shadow._on_event({"type": "trade", "symbol": "BTC/USDT:USDT", "price": 100.05,
+                      "ts": 1000})
+    assert shadow.snapshot()["quote_compare"]["mismatched"] == 0
+    shadow._on_event({"type": "trade", "symbol": "BTC/USDT:USDT", "price": 100.2,
+                      "ts": 1000})
+    assert shadow.snapshot()["quote_compare"]["mismatched"] == 1
