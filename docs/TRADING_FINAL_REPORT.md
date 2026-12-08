@@ -95,7 +95,7 @@ app/trading/stats.py            已实现/回撤/平仓腿
 ## 6. 验证证据
 
 ```text
-pytest                    618 passed
+pytest                    620 passed
 frontend static           128 passed
 indicator node tests      35/35
 tsc --noEmit              pass
@@ -122,7 +122,25 @@ health sources connected  binance_futures/spot/us_perps/cn/global
 5. Paper 盘口不支持。
 6. 无交易所原生 Binance 条件单。
 
-## 8. 后续优先级
+## 8. 最终验收
+
+2026-12-08 最终回归：
+
+```text
+pytest 620 passed
+frontend static 128 passed
+indicator node 35/35
+tsc --noEmit / indicator tsc / vite build pass
+trading_smoke.py PASSED
+health ok
+trading enabled; emergency_stop=false
+live-readiness ready=false
+```
+
+验收结论：**Paper/OKX 模拟盘交易模块交付完成；实盘保持关闭，Binance 保持只读。**
+未执行项：Windows 11 真机 UI 验证（用户自行测试）。
+
+## 9. 后续优先级
 
 1. Windows 11 真机验证（用户执行）。
 2. 实盘就绪审计通过后，再设计显式人工授权流程。
