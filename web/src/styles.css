@@ -1981,3 +1981,4 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .chart-oms-menu { position: fixed; z-index: 80; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius-sm); box-shadow: var(--shadow-popover); padding: 3px; }
 .chart-oms-menu button { display: block; width: 100%; border: 0; background: transparent; color: var(--text); padding: 6px 10px; text-align: left; font: var(--text-xs) var(--ui); cursor: pointer; border-radius: var(--radius-sm); }
 .chart-oms-menu button:hover { background: var(--panel-2); }
+.oms-stats { color: var(--muted); font: var(--text-2xs) var(--mono); padding: 2px 2px 4px; }

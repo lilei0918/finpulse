@@ -346,6 +346,7 @@ class TradingService:
 
     async def sync_fills(self, account_id: str, limit: int = 100) -> int:
         adapter = self._adapter(account_id)
+        await adapter.client.load_markets()
         trades = await adapter.fetch_my_trades(limit=limit)
         written = 0
         for trade in trades:
@@ -356,19 +357,70 @@ class TradingService:
             if local is None:
                 continue
             fee = trade.get("fee") or {}
+            qty = dec(trade.get("amount"))
+            price = dec(trade.get("price"))
+            try:
+                market = adapter.client.market(str(trade.get("symbol") or local.symbol))
+                contract_size = dec(market.get("contractSize") or 1)
+            except Exception:  # noqa: BLE001
+                contract_size = Decimal("1")
             fill = Fill(
                 order_local_id=local.local_id,
                 exchange_fill_id=str(trade.get("id") or ""),
-                qty=dec(trade.get("amount")),
-                price=dec(trade.get("price")),
+                qty=qty, price=price,
                 fee=dec(fee.get("cost") or 0),
                 fee_currency=str(fee.get("currency") or ""),
+                contract_size=contract_size,
+                notional=qty * contract_size * price,
                 ts=int(trade.get("timestamp") or 0),
                 raw=trade,
             )
             if fill.exchange_fill_id and self.repo.add_fill(fill):
                 written += 1
         return written
+
+    def stats(self, account_id: str) -> dict:
+        orders = self.repo.list_orders(account_id=account_id, limit=5000)
+        fills = self.repo.list_account_fills(account_id, limit=5000)
+        balances = self.repo.list_balances(account_id, limit=5000)
+        by_status: dict[str, int] = {}
+        for o in orders:
+            by_status[o.status.value] = by_status.get(o.status.value, 0) + 1
+        volume = Decimal("0")
+        fees = Decimal("0")
+        buy_volume = Decimal("0")
+        sell_volume = Decimal("0")
+        for f in fills:
+            notional = dec(f.get("notional") or 0)
+            if notional <= 0:
+                notional = dec(f["qty"]) * dec(f["price"])
+            volume += notional
+            if f["fee_currency"] == "USDT":
+                fees += abs(dec(f["fee"]))
+            if f["side"] == "buy":
+                buy_volume += notional
+            else:
+                sell_volume += notional
+        first_equity = dec(balances[0]["total_equity"]) if balances else None
+        last_equity = dec(balances[-1]["total_equity"]) if balances else None
+        positions = self.repo.list_positions(account_id)
+        return {
+            "quality": "ok", "account_id": account_id,
+            "orders": len(orders), "orders_by_status": by_status,
+            "fills": len(fills),
+            "volume_usdt": str(volume),
+            "fees_usdt": str(fees),
+            "buy_volume_usdt": str(buy_volume),
+            "sell_volume_usdt": str(sell_volume),
+            "positions": len(positions),
+            "equity_first": None if first_equity is None else str(first_equity),
+            "equity_last": None if last_equity is None else str(last_equity),
+            "equity_change": None if first_equity is None or last_equity is None
+            else str(last_equity - first_equity),
+            "equity_points": len(balances),
+            "latest_balance_ts": balances[-1]["ts"] if balances else None,
+            "note": "equity_change is not cash-flow adjusted",
+        }
 
     async def fills(self, account_id: str, limit: int = 100, *,
                     symbol: Optional[str] = None, since: Optional[int] = None,

@@ -41,6 +41,10 @@ binance-testnet
 
 读取本地订单（含状态历史来源）。
 
+### `GET /api/trading/v1/stats/{account_id}`
+
+订单/成交统计、名义、手续费、权益快照和持仓数。权益变化未做充提现金流调整。
+
 ### `GET /api/trading/v1/capabilities`
 
 返回各账户、交易所支持的改单/批量撤单/订单类型等能力；只读账户的能力为 false。

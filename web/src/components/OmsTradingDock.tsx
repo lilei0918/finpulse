@@ -43,10 +43,20 @@ interface FillRow {
   price: string;
   fee: string;
   fee_currency: string;
+  contract_size: string;
+  notional: string;
   ts: number;
   symbol: string;
   side: string;
   order_type: string;
+}
+interface OmsStats {
+  orders: number;
+  fills: number;
+  volume_usdt: string;
+  fees_usdt: string;
+  positions: number;
+  equity_points: number;
 }
 interface Preview {
   decision: { allowed: boolean; rule: string; detail: string; notional: string; margin_required: string };
@@ -66,6 +76,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [orders, setOrders] = useState<OmsOrder[]>([]);
   const [fills, setFills] = useState<FillRow[]>([]);
+  const [stats, setStats] = useState<OmsStats | null>(null);
   const [symbol, setSymbol] = useState("BTC/USDT:USDT");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [type, setType] = useState<"limit" | "market">("limit");
@@ -91,14 +102,16 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       const chosen = sbody.accounts.some((a: { account_id: string }) => a.account_id === accountId)
         ? accountId : sbody.accounts[0]?.account_id;
       if (chosen !== accountId) { setAccountId(chosen); return; }
-      const [a, o, f] = await Promise.all([
+      const [a, o, f, st] = await Promise.all([
         fetch(`/api/trading/v1/account/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/orders/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/fills/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+        fetch(`/api/trading/v1/stats/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
       ]);
       if (a.error) setError(a.error); else setAccount(a);
       setOrders(o.orders || []);
       setFills(f.fills || []);
+      setStats(st && !st.error ? st : null);
     } catch (exc) { setError(String(exc)); }
   }, [accountId]);
 
@@ -227,6 +240,12 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div><b>{orders.length}</b><span>本地订单</span></div>
             {orders.length > 0 && <button className="tp-mini danger" onClick={cancelAll}>全部撤单</button>}
           </div>
+          {stats && (
+            <div className="oms-stats">
+              订单 {stats.orders} · 成交 {stats.fills} · 名义 {money(stats.volume_usdt)} USDT
+              · 手续费 {money(stats.fees_usdt)} · 权益点 {stats.equity_points}
+            </div>
+          )}
           <div className="td-tabs">
             <button className="active">下单 / 持仓 / 成交</button>
             <a className="tp-mini oms-export" href={`/api/trading/v1/export/${accountId}?kind=orders&format=csv`}>订单 CSV</a>
@@ -291,8 +310,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               ) : <div className="td-empty">暂无本地订单</div>}
               <div className="okx-table-title">成交记录</div>
               {fills.length ? (
-                <table className="td-table"><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>价格</th><th>数量</th><th>手续费</th></tr></thead>
-                  <tbody>{fills.slice(0, 50).map((f) => <tr key={f.exchange_fill_id}><td>{f.ts ? new Date(f.ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}</td><td>{f.symbol}</td><td className={f.side === "buy" ? "long" : "short"}>{f.side === "buy" ? "买" : "卖"}</td><td>{money(f.price)}</td><td>{f.qty}</td><td>{money(f.fee)} {f.fee_currency}</td></tr>)}</tbody></table>
+                <table className="td-table"><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>价格</th><th>数量</th><th>名义</th><th>手续费</th></tr></thead>
+                  <tbody>{fills.slice(0, 50).map((f) => <tr key={f.exchange_fill_id}><td>{f.ts ? new Date(f.ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}</td><td>{f.symbol}</td><td className={f.side === "buy" ? "long" : "short"}>{f.side === "buy" ? "买" : "卖"}</td><td>{money(f.price)}</td><td>{f.qty}</td><td>{money(f.notional)}</td><td>{money(f.fee)} {f.fee_currency}</td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无成交</div>}
             </div>
           </div>

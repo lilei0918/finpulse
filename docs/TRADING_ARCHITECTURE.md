@@ -246,3 +246,18 @@ take_profit
 - 实测 OKX demo 订单在交易所返回 `attachAlgoOrds`，包含 `slTriggerPx=39000`、`tpTriggerPx=41000`。
 
 注意：附加保护单的查询目前仍依赖订单字段；独立条件委托/保护单列表尚未持久化。
+
+
+## 交易统计
+
+`GET /api/trading/v1/stats/{account_id}` 返回：
+
+- 订单数/状态分布
+- 成交笔数
+- 买入/卖出/总名义
+- USDT 手续费
+- 持仓数
+- 权益快照点
+- 首/末权益和变化（明确标注未做现金流调整）
+
+成交名义使用 `qty × contractSize × price`，合约不会再误用张数直接乘价格。

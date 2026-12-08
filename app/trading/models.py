@@ -176,6 +176,8 @@ class Fill:
     price: Decimal
     fee: Decimal = Decimal("0")
     fee_currency: str = ""
+    contract_size: Decimal = Decimal("1")
+    notional: Decimal = Decimal("0")
     ts: int = field(default_factory=utc_ms)
     raw: dict[str, Any] = field(default_factory=dict)
 

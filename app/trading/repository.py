@@ -12,7 +12,7 @@ from typing import Any, Iterable, Optional
 from ..paths import data_dir
 from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _json(value: Any) -> str:
@@ -42,6 +42,19 @@ class TradingRepository:
             version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
             if version >= SCHEMA_VERSION:
                 return
+            if version < 1:
+                self._migrate_v1()
+            if version < 2:
+                cols = {row[1] for row in self._conn.execute("PRAGMA table_info(fills)")}
+                if "contract_size" not in cols:
+                    self._conn.execute("ALTER TABLE fills ADD COLUMN contract_size TEXT NOT NULL DEFAULT '1'")
+                if "notional" not in cols:
+                    self._conn.execute("ALTER TABLE fills ADD COLUMN notional TEXT NOT NULL DEFAULT '0'")
+                self._conn.execute("PRAGMA user_version=2")
+                self._conn.commit()
+
+    def _migrate_v1(self) -> None:
+        with self._lock:
             self._conn.executescript("""
             CREATE TABLE IF NOT EXISTS accounts (
                 account_id TEXT PRIMARY KEY,
@@ -312,10 +325,18 @@ class TradingRepository:
         with self._lock:
             cur = self._conn.execute("""
                 INSERT OR IGNORE INTO fills(order_local_id, exchange_fill_id, qty, price,
-                                            fee, fee_currency, ts, raw_json)
-                VALUES(?,?,?,?,?,?,?,?)
+                                            fee, fee_currency, ts, raw_json,
+                                            contract_size, notional)
+                VALUES(?,?,?,?,?,?,?,?,?,?)
             """, (fill.order_local_id, fill.exchange_fill_id, str(fill.qty), str(fill.price),
-                  str(fill.fee), fill.fee_currency, fill.ts, _json(fill.raw)))
+                  str(fill.fee), fill.fee_currency, fill.ts, _json(fill.raw),
+                  str(fill.contract_size), str(fill.notional)))
+            if cur.rowcount == 0 and fill.notional > 0:
+                self._conn.execute(
+                    "UPDATE fills SET contract_size=?, notional=? "
+                    "WHERE order_local_id=? AND exchange_fill_id=?",
+                    (str(fill.contract_size), str(fill.notional),
+                     fill.order_local_id, fill.exchange_fill_id))
             self._conn.commit()
             return cur.rowcount > 0
 
@@ -342,6 +363,7 @@ class TradingRepository:
             args.append(int(until))
         sql = """
             SELECT f.exchange_fill_id, f.qty, f.price, f.fee, f.fee_currency, f.ts,
+                   f.contract_size, f.notional,
                    o.local_id, o.account_id, o.exchange, o.symbol, o.side, o.order_type
             FROM fills f JOIN orders o ON o.local_id = f.order_local_id
             WHERE """ + " AND ".join(clauses) + " ORDER BY f.ts DESC LIMIT ?"
@@ -400,6 +422,13 @@ class TradingRepository:
                 "SELECT * FROM balances WHERE account_id=? ORDER BY ts DESC LIMIT 1",
                 (account_id,)).fetchone()
         return dict(row) if row else None
+
+    def list_balances(self, account_id: str, limit: int = 500) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM balances WHERE account_id=? ORDER BY ts ASC LIMIT ?",
+                (account_id, int(limit))).fetchall()
+        return [dict(row) for row in rows]
 
     # ---------------------------------------------------------------- risk/audit
     def record_risk_event(self, account_id: str, symbol: str, allowed: bool,

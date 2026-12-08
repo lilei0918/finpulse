@@ -523,3 +523,11 @@ before the cut-over was declared stable.
 - RiskEngine validates SL/TP direction.
 - OMS form supports attached SL/TP; OKX returns attachAlgoOrds.
 - Edit-order and cancel-all capability registry; 592 backend passed.
+
+
+## 49. Trading stats and contract notional
+
+- Added `/api/trading/v1/stats/{account}`.
+- Fill notional = qty × contractSize × price; schema v2 adds contract_size/notional.
+- Existing OKX fills backfilled to 4.79 USDT each; stats volume corrected.
+- 592 backend tests pass.

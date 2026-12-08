@@ -3025,6 +3025,20 @@ async def api_trading_v1_positions(account_id: str, request: Request):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
+@app.get("/api/trading/v1/stats/{account_id}")
+async def api_trading_v1_stats(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        try:
+            await service.fills(account_id, limit=200)
+        except Exception:  # noqa: BLE001 - local stats remain available
+            pass
+        return JSONResponse(service.stats(account_id))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
 @app.get("/api/trading/v1/capabilities")
 async def api_trading_v1_capabilities(request: Request):
     _trading_guard(request)
