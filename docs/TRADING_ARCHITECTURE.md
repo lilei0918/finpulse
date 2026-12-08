@@ -708,3 +708,16 @@ PositionState 增加 `contract_size`：
 - 避免把 OKX 合约张数直接当作币数量，导致敞口放大 100 倍
 
 示例：100 张 BTC-USDT-SWAP（contractSize=0.01）在 100 USDT 时名义为 100 USDT，而非 10,000 USDT。
+
+
+## Windows 凭据后端
+
+Windows 构建包含 `keyring`，CredentialManager 优先使用：
+
+```text
+Linux: Secret Service (secret-tool)
+Windows/macOS: keyring / Windows Credential Manager
+```
+
+`keyring` 仅 win32 依赖，PyInstaller spec 收集其 backend。当前 Linux 环境无法验证 Windows
+Credential Manager 实际写入/读取，标记为待 Windows 11 真机验证。

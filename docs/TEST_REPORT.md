@@ -754,3 +754,10 @@ before the cut-over was declared stable.
 - RiskEngine position notional uses contract_size * mark/entry.
 - Prevents 100x overstatement on OKX contracts.
 - 616 backend tests pass.
+
+
+## 81. Windows keyring backend
+
+- win32-only keyring dependency + uv.lock; spec collect.
+- Contract size from CCXT markets patched for positions.
+- Windows package rebuild pending CI result.
