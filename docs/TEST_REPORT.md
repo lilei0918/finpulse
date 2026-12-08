@@ -538,3 +538,11 @@ before the cut-over was declared stable.
 - Average-cost realized PnL, fees, win rate, profit factor, max drawdown.
 - OMS stats panel shows realized PnL/closed trades/win rate/PF/drawdown.
 - 595 backend tests pass.
+
+
+## 51. Paper trading on OMS
+
+- Added PaperAdapter: market fills, limit matching, positions, fees, persistence.
+- Paper account uses same OMS/RiskEngine.
+- Verified BTC/USDT market buy and close via `/api/trading/v1/close`.
+- 597 backend tests pass.

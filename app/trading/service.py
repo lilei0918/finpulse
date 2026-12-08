@@ -1,6 +1,7 @@
 """Trading service facade: adapters + OMS + risk + repository."""
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import logging
@@ -10,6 +11,7 @@ from typing import Any, Optional
 
 from ..paths import data_dir, env
 from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
+from .adapters.paper import PaperAdapter
 from .capabilities import capabilities_for
 from .events import EventBus
 from .models import (Fill, OrderIntent, OrderStatus, OrderType, MarginMode,
@@ -47,6 +49,7 @@ class TradingService:
         self.adapters: dict[str, CcxtAdapter] = {}
         self.reconciler: Optional[ReconciliationEngine] = None
         self.streams: dict[str, PrivateOrderStream] = {}
+        self._paper_task: Optional[asyncio.Task] = None
         self._started = False
 
     def register_adapter(self, adapter: CcxtAdapter) -> None:
@@ -55,8 +58,14 @@ class TradingService:
                                label=adapter.account_id, mode=adapter.mode)
 
     @classmethod
-    def from_env(cls) -> "TradingService":
+    def from_env(cls, price_provider=None) -> "TradingService":
         svc = cls()
+        if (price_provider is not None
+                and env("TRADING_PAPER", "1").lower() not in ("0", "false", "no", "off")):
+            svc.register_adapter(PaperAdapter(
+                svc.repo, price_provider,
+                initial_balance=Decimal(env("TRADING_PAPER_BALANCE", "100000")),
+            ))
         # Only demo/testnet adapters are created by default.
         okx_mode = env("TRADING_OKX_MODE", "demo").lower()
         if os.environ.get("OKX_API_KEY"):
@@ -86,6 +95,8 @@ class TradingService:
         await self.reconciler.start()
         if env("TRADING_PRIVATE_WS", "1").lower() not in ("0", "false", "no", "off"):
             for adapter in self.adapters.values():
+                if not isinstance(adapter, CcxtAdapter):
+                    continue
                 try:
                     stream = PrivateOrderStream(adapter, self._on_private_order,
                                                 self._on_private_positions)
@@ -93,6 +104,8 @@ class TradingService:
                     self.streams[adapter.account_id] = stream
                 except Exception as exc:  # noqa: BLE001
                     log.warning("private stream %s 启动失败: %s", adapter.account_id, exc)
+        if any(isinstance(a, PaperAdapter) for a in self.adapters.values()):
+            self._paper_task = asyncio.create_task(self._paper_loop(), name="paper-matching")
         self._started = True
         self.repo.record_audit("trading_service.start", detail="trading v1 started")
 
@@ -102,6 +115,10 @@ class TradingService:
         for stream in self.streams.values():
             await stream.stop()
         self.streams.clear()
+        if self._paper_task is not None:
+            self._paper_task.cancel()
+            await asyncio.gather(self._paper_task, return_exceptions=True)
+            self._paper_task = None
         if self.reconciler is not None:
             await self.reconciler.stop()
             self.reconciler = None
@@ -217,8 +234,8 @@ class TradingService:
         return adapter, intent
 
     async def _risk_context(self, adapter: CcxtAdapter, intent: OrderIntent) -> RiskContext:
-        await adapter.client.load_markets()
-        market = adapter.client.market(intent.symbol)
+        await adapter.load_markets()
+        market = adapter.market(intent.symbol)
         intent.metadata["contract_size"] = str(market.get("contractSize") or 1)
         account = await adapter.fetch_account()
         positions = await adapter.fetch_positions()
@@ -226,7 +243,7 @@ class TradingService:
         quote_price = intent.price
         quote_ts = None
         if quote_price is None:
-            ticker = await adapter.client.fetch_ticker(intent.symbol)
+            ticker = await adapter.fetch_ticker(intent.symbol)
             quote_price = dec(ticker.get("last"))
             quote_ts = ticker.get("timestamp")
         return RiskContext(account=account, quote_price=quote_price,
@@ -305,7 +322,7 @@ class TradingService:
         account_id = str(payload.get("account_id") or "okx-demo")
         symbol = str(payload.get("symbol") or "")
         adapter = self._adapter(account_id)
-        await adapter.client.load_markets()
+        await adapter.load_markets()
         positions = await adapter.fetch_positions()
         pos = next((p for p in positions if p.symbol == symbol), None)
         if pos is None or pos.qty == 0:
@@ -347,7 +364,7 @@ class TradingService:
 
     async def sync_fills(self, account_id: str, limit: int = 100) -> int:
         adapter = self._adapter(account_id)
-        await adapter.client.load_markets()
+        await adapter.load_markets()
         trades = await adapter.fetch_my_trades(limit=limit)
         written = 0
         for trade in trades:
@@ -361,7 +378,7 @@ class TradingService:
             qty = dec(trade.get("amount"))
             price = dec(trade.get("price"))
             try:
-                market = adapter.client.market(str(trade.get("symbol") or local.symbol))
+                market = adapter.market(str(trade.get("symbol") or local.symbol))
                 contract_size = dec(market.get("contractSize") or 1)
             except Exception:  # noqa: BLE001
                 contract_size = Decimal("1")
@@ -488,6 +505,16 @@ class TradingService:
                                "liquidation_price": p["liquidation_price"],
                                "leverage": p["leverage"]} for p in positions],
                 "orders": [self._order_dict(o) for o in orders]}
+
+    async def _paper_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            for adapter in self.adapters.values():
+                if isinstance(adapter, PaperAdapter):
+                    try:
+                        await adapter.poll_fills()
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("paper matching failed: %s", exc)
 
     async def reconcile_accounts(self, account_id: Optional[str] = None) -> dict:
         if self.reconciler is None:

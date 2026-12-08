@@ -430,6 +430,19 @@ class TradingRepository:
                 (account_id, int(limit))).fetchall()
         return [dict(row) for row in rows]
 
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO trading_meta(key, value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+            self._conn.commit()
+
+    def get_meta(self, key: str) -> Optional[str]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM trading_meta WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
     # ---------------------------------------------------------------- risk/audit
     def record_risk_event(self, account_id: str, symbol: str, allowed: bool,
                           rule: str, detail: str = "", payload: Optional[dict] = None) -> None:

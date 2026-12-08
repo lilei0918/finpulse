@@ -29,9 +29,12 @@ X-Trading-Token: ...
 读取账户余额/权益/持仓。已注册账户默认：
 
 ```text
+paper
 okx-demo
-binance-testnet
+binance-readonly
 ```
+
+`paper` 使用本地行情和本地撮合，不发送到交易所。
 
 ### `GET /api/trading/v1/positions/{account_id}`
 

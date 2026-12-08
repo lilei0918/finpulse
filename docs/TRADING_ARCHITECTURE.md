@@ -29,6 +29,7 @@ FINPULSE_TRADING_V1_ENABLED=1
 | CCXT adapter | `app/trading/adapters/ccxt_adapter.py` | OKX/Binance 只读/模拟 |
 | Reconciliation | `app/trading/reconciliation.py` | 启动/30s 对账、外部订单导入 |
 | Private WS | `app/trading/streams.py` | CCXT Pro 私有订单/持仓流 |
+| Paper Trading | `app/trading/adapters/paper.py` | 复用 OMS/风控/SQLite |
 | 服务门面 | `app/trading/service.py` | 已实现 |
 | REST API | `app/main.py` `/api/trading/v1/*` | 已实现 |
 | 交易 UI | 现有 OKX 面板 + 新 OMS API | UI 尚未迁移到 OMS |
@@ -264,3 +265,22 @@ take_profit
 - 权益最大回撤
 
 成交名义使用 `qty × contractSize × price`，合约不会再误用张数直接乘价格。
+
+
+## Paper Trading
+
+`PaperAdapter` 与真实 adapter 使用同一套 OMS、RiskEngine 和 SQLite：
+
+- 初始资金默认 100,000 USDT（`FINPULSE_TRADING_PAPER_BALANCE`）
+- 市价单立即按当前行情成交
+- 限价单等待行情触及后由 paper matching task 成交
+- 手续费固定 0.0005（可配置）
+- 持仓/余额/成交持久化在 `trading_meta`
+- OMS 状态机、风控、成交统计完全复用
+
+局限：
+
+- 无订单簿/部分成交/真实滑点
+- 无真实保证金/强平
+- 不模拟资金费率
+- 仅用于策略与流程验证，不代表真实成交能力

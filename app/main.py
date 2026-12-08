@@ -782,7 +782,20 @@ async def lifespan(app: FastAPI):
     app.state.trading_service = None
     if env("TRADING_V1_ENABLED", "0").lower() in ("1", "true", "yes", "on"):
         try:
-            app.state.trading_service = TradingService.from_env()
+            def _paper_price(symbol: str):
+                base = str(symbol).split("/", 1)[0]
+                quote = str(symbol).split("/", 1)[1].split(":", 1)[0]
+                target = f"{base}{quote}".upper()
+                item = next((it for it in store.config.items.values()
+                             if it.symbol.upper() == target), None)
+                if item is None:
+                    raise RuntimeError(f"paper price symbol not found: {symbol}")
+                tick = (store.snapshot().get("ticks") or {}).get(item.key) or {}
+                price = tick.get("price")
+                if price is None:
+                    raise RuntimeError(f"paper price unavailable: {symbol}")
+                return price, tick.get("ts_exchange") or tick.get("ts_recv")
+            app.state.trading_service = TradingService.from_env(price_provider=_paper_price)
             await app.state.trading_service.start()
             log.info("Trading V1 service 已启动")
         except Exception as exc:  # noqa: BLE001 - trading failure must not stop market data

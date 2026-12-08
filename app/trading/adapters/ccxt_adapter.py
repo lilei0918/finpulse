@@ -84,6 +84,15 @@ class CcxtAdapter:
     def read_only(self) -> bool:
         return self.mode not in ("demo", "testnet") and not self.allow_live
 
+    async def load_markets(self) -> dict:
+        return await self.client.load_markets()
+
+    def market(self, symbol: str) -> dict:
+        return self.client.market(symbol)
+
+    async def fetch_ticker(self, symbol: str) -> dict:
+        return await self.client.fetch_ticker(symbol)
+
     async def fetch_account(self) -> AccountSnapshot:
         balance = await self.client.fetch_balance()
         positions = await self.fetch_positions()
