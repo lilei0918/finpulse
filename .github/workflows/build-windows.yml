@@ -74,8 +74,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:FINPULSE_DATA_DIR | Out-Null
           New-Item -ItemType Directory -Force -Path $env:FINPULSE_CACHE_DIR | Out-Null
 
+          $script:backendOut = Join-Path $env:RUNNER_TEMP "backend-out.log"
+          $script:backendErr = Join-Path $env:RUNNER_TEMP "backend-err.log"
+          function Show-BackendLogs {
+            foreach ($file in @($script:backendOut, $script:backendErr)) {
+              if (Test-Path $file) {
+                Write-Host "----- $file -----"
+                Get-Content $file -Tail 120 | ForEach-Object { Write-Host $_ }
+              }
+            }
+          }
           function Start-Backend {
-            return Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+            return Start-Process -FilePath $exe -PassThru -WindowStyle Hidden `
+              -RedirectStandardOutput $script:backendOut -RedirectStandardError $script:backendErr
           }
           function Stop-Backend($proc) {
             if ($proc -and -not $proc.HasExited) {
@@ -87,6 +98,7 @@ jobs:
             for ($i = 0; $i -lt 90; $i++) {
               Start-Sleep -Seconds 1
               if ($proc.HasExited) {
+                Show-BackendLogs
                 throw "backend exited early with code $($proc.ExitCode)"
               }
               try {
@@ -94,6 +106,7 @@ jobs:
                 if ($r.StatusCode -eq 200) { return }
               } catch { }
             }
+            Show-BackendLogs
             throw "backend health check timed out"
           }
 
