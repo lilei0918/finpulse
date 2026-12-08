@@ -569,3 +569,21 @@ total   105394.65
 ```
 
 OMS 顶部同时显示当前账户权益与全账户权益。
+
+
+## 凭证连接测试与权限检查
+
+`POST /api/trading/v1/credentials/{account_id}/test`：
+
+- 实际读取账户余额/权益
+- OKX 返回 `perm/acctLv/posMode`
+- Binance 返回 read/futures/withdraw 权限
+- 不返回任何 Secret/Passphrase
+- 发现提现权限、无合约权限等会返回 warning
+
+实测：
+
+```text
+OKX: perm=read_only,trade acctLv=2 posMode=net_mode
+Binance: enableReading=true enableFutures=false enableWithdrawals=false
+```

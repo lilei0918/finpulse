@@ -679,3 +679,10 @@ before the cut-over was declared stable.
 - Parallel account snapshots with per-account error isolation.
 - Totals and raw account fields preserved.
 - 612 backend tests pass.
+
+
+## 70. Credential test/permissions
+
+- Account connectivity + exchange permissions endpoint.
+- No secrets in response; warnings for withdraw/no-futures.
+- 612 backend tests pass.

@@ -84,6 +84,26 @@ class CcxtAdapter:
     def read_only(self) -> bool:
         return self.mode not in ("demo", "testnet") and not self.allow_live
 
+    async def fetch_permissions(self) -> dict:
+        try:
+            if self.exchange == "okx":
+                response = await self.client.privateGetAccountConfig()
+                data = (response.get("data") or [{}])[0]
+                return {"perm": data.get("perm", ""), "acctLv": data.get("acctLv", ""),
+                        "posMode": data.get("posMode", "")}
+            if self.exchange in ("binance", "binanceusdm"):
+                try:
+                    response = await self.client.sapiGetAccountApiRestrictions()
+                    data = response or {}
+                    return {"enableReading": data.get("enableReading"),
+                            "enableFutures": data.get("enableFutures"),
+                            "enableWithdrawals": data.get("enableWithdrawals")}
+                except Exception:  # noqa: BLE001
+                    return {}
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"{type(exc).__name__}: {exc}"}
+        return {}
+
     async def load_markets(self) -> dict:
         return await self.client.load_markets()
 

@@ -44,6 +44,14 @@ binance-readonly
 
 读取本地订单（含状态历史来源）。
 
+### 凭证连接测试
+
+```text
+POST /api/trading/v1/credentials/{account_id}/test
+```
+
+读取账户/权限并返回 warning，不返回任何密钥。
+
 ### 凭证管理
 
 ```text

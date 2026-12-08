@@ -179,6 +179,29 @@ class TradingService:
             raise TradingServiceError(f"unknown account: {account_id}")
         return adapter
 
+    async def test_credentials(self, account_id: str) -> dict:
+        adapter = self._adapter(account_id)
+        snapshot = await adapter.fetch_account()
+        permissions = await adapter.fetch_permissions() if hasattr(adapter, "fetch_permissions") else {}
+        warnings = []
+        perm = str(permissions.get("perm") or "")
+        if "withdraw" in perm:
+            warnings.append("API key has withdraw permission; remove it")
+        if permissions.get("enableWithdrawals"):
+            warnings.append("API key has withdrawal permission; remove it")
+        if permissions.get("enableFutures") is False:
+            warnings.append("Binance API key has no futures trading permission")
+        if self.credentials is None:
+            warnings.append("OS credential backend unavailable; using env fallback")
+        return {
+            "quality": "ok", "account_id": account_id,
+            "exchange": adapter.exchange, "mode": adapter.mode,
+            "read_only": adapter.read_only,
+            "total_equity": str(snapshot.total_equity),
+            "available_balance": str(snapshot.available_balance),
+            "permissions": permissions, "warnings": warnings,
+        }
+
     async def portfolio(self) -> dict:
         rows = []
         total_equity = Decimal("0")
