@@ -633,11 +633,11 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <div className="oms-depth">
                   <table className="td-table">
                     <thead><tr><th>卖价</th><th>数量</th></tr></thead>
-                    <tbody>{[...depth.asks].slice(-5).reverse().map(([p, q], i) => <tr key={`a${i}`}><td className="down">{money(p)}</td><td>{q}</td></tr>)}</tbody>
+                    <tbody>{[...depth.asks].slice(-5).reverse().map(([p, q], i) => <tr key={`a${i}`} className="depth-row" onClick={() => { setType("limit"); setPrice(p); }} title="点击填入限价"><td className="down">{money(p)}</td><td>{q}</td></tr>)}</tbody>
                   </table>
                   <table className="td-table">
                     <thead><tr><th>买价</th><th>数量</th></tr></thead>
-                    <tbody>{depth.bids.slice(0, 5).map(([p, q], i) => <tr key={`b${i}`}><td className="up">{money(p)}</td><td>{q}</td></tr>)}</tbody>
+                    <tbody>{depth.bids.slice(0, 5).map(([p, q], i) => <tr key={`b${i}`} className="depth-row" onClick={() => { setType("limit"); setPrice(p); }} title="点击填入限价"><td className="up">{money(p)}</td><td>{q}</td></tr>)}</tbody>
                   </table>
                   <div className="okx-table-title">最新成交</div>
                   <table className="td-table"><thead><tr><th>价格</th><th>数量</th><th>方向</th></tr></thead>

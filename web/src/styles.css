@@ -2004,3 +2004,5 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-modal-card label { display: flex; flex-direction: column; gap: 3px; color: var(--text-2); font-size: var(--text-xs); }
 .oms-modal-card input, .oms-modal-card select { height: 28px; padding: 0 7px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); color: var(--text); font: inherit; }
 .oms-modal-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.depth-row { cursor: pointer; }
+.depth-row:hover td { background: color-mix(in srgb, var(--accent) 8%, transparent); }

@@ -857,3 +857,9 @@ No exchange order was placed.
 - One-symbol shock with other positions held constant; labeled, fees/funding excluded.
 - Unit formulas + live position response verified (null when equity covers shock).
 - 620 backend tests pass.
+
+
+## 94. Click depth row to limit price
+
+- Depth bid/ask click sets limit type + price.
+- 620 backend / 128 frontend tests pass.
