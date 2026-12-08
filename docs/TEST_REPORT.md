@@ -790,3 +790,21 @@ before the cut-over was declared stable.
 - Packaged backend smoke passed.
 - Asset: FINPULSE-Setup-2.0.0.exe (208,152,650 bytes).
 - Real Windows 11 UI validation still not executed; see `docs/TRADING_WINDOWS_VALIDATION.md`.
+
+
+## 86. Trading API smoke
+
+`scripts/trading_smoke.py` verified against the running local service:
+
+```text
+accounts paper/okx-demo/binance-readonly
+portfolio totals
+risk preview
+local conditional create/cancel
+OKX depth
+chart snapshot
+audit API
+TRADING SMOKE PASSED
+```
+
+No exchange order was placed.

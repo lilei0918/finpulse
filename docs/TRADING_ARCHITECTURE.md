@@ -753,3 +753,12 @@ OMS 头部“凭证管理”：
 
 
 杠杆必须为整数；非整数在 RiskEngine 阶段拒绝，避免 UI 输入 10.5 但交易所只接受整数。
+
+
+## 冒烟检查
+
+```bash
+.venv313/bin/python scripts/trading_smoke.py
+```
+
+不提交交易所订单；只创建/撤销一笔本地 paper 条件单。
