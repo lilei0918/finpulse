@@ -593,6 +593,9 @@ async def lifespan(app: FastAPI):
     app.state.paper = PaperTradingEngine(store)
     log.info("模拟交易引擎已启动: %s", app.state.paper.state_path)
 
+    allowed = {part.strip().upper() for part in
+               env("MARKET_DATA_V2_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT").split(",")
+               if part.strip()}
     realtime_mode = env("MARKET_DATA_V2_REALTIME", "off").strip().lower()
     # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。
     app.state.derivative_store = DerivativeStore()
@@ -603,7 +606,8 @@ async def lifespan(app: FastAPI):
         perp_symbols = sorted({
             it.symbol for it in store.config.items.values() if it.source == "binance_futures"
         })
-        v2_active = app.state.market_data_v2 is not None
+        v2_active = (app.state.market_data_v2 is not None
+                     and engine_mode() == "v2")
         app.state.derivatives = DerivativeCollector(
             app.state.derivative_store, app.state.http, perp_symbols,
             gateway=app.state.binance_gateway,
@@ -618,11 +622,9 @@ async def lifespan(app: FastAPI):
         await app.state.derivatives.start()
         log.info("衍生品采集已启动：%d 个永续标的", len(perp_symbols))
 
-    if app.state.market_data_v2 is not None and env("MARKET_DATA_V2_SYNC", "1") not in ("0", "false", "no"):
-        allowed = {part.strip().upper() for part in
-                   env("MARKET_DATA_V2_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT").split(",")
-                   if part.strip()}
-
+    if (app.state.market_data_v2 is not None
+            and engine_mode() == "v2"
+            and env("MARKET_DATA_V2_SYNC", "1") not in ("0", "false", "no")):
         def _v2_perp_instruments():
             items = list(app.state.store.config.items.values())
             return [inst for inst in instruments_for_items(items)
