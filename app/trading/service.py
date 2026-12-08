@@ -1229,6 +1229,19 @@ class TradingService:
                                                              "native", "kind")})
         return row
 
+    async def cancel_all_conditionals(self, account_id: str) -> dict:
+        rows = [c for c in self.repo.list_conditionals(account_id=account_id,
+                                                       statuses=["ARMED", "TRIGGERING"])]
+        canceled, errors = 0, []
+        for row in rows:
+            try:
+                await self.cancel_conditional(row["id"])
+                canceled += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append({"id": row["id"], "error": str(exc)})
+        return {"quality": "ok" if not errors else "partial",
+                "canceled": canceled, "errors": errors}
+
     def conditionals(self, account_id: Optional[str] = None) -> list[dict]:
         return self.repo.list_conditionals(account_id=account_id)
 

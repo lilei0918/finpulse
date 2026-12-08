@@ -863,3 +863,9 @@ No exchange order was placed.
 
 - Depth bid/ask click sets limit type + price.
 - 620 backend / 128 frontend tests pass.
+
+
+## 95. Cancel all conditionals
+
+- Endpoint cancels ARMED/TRIGGERING local/native conditionals.
+- Paper verified canceled=1; 620 backend/128 frontend tests.

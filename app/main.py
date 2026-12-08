@@ -3214,6 +3214,13 @@ async def api_trading_v1_conditionals(request: Request, account_id: str = ""):
     return JSONResponse({"orders": service.conditionals(account_id or None)})
 
 
+@app.post("/api/trading/v1/conditional/cancel-all/{account_id}")
+async def api_trading_v1_cancel_all_conditionals(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse(await service.cancel_all_conditionals(account_id))
+
+
 @app.post("/api/trading/v1/conditional")
 async def api_trading_v1_create_conditional(payload: dict, request: Request):
     _trading_guard(request)

@@ -455,6 +455,14 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     else { setMessage(`已撤销 ${body.canceled ?? 0} 笔`); await load(); }
   };
 
+  const cancelAllConditionals = async () => {
+    if (!window.confirm("撤销当前账户全部 ARMED 条件单？")) return;
+    const response = await fetch(`/api/trading/v1/conditional/cancel-all/${encodeURIComponent(accountId)}`, { method: "POST" });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage(`已撤销 ${body.canceled ?? 0} 笔条件单`); await load(); }
+  };
+
   const act = async (path: string, order: OmsOrder, label: string) => {
     if (!window.confirm(`${label} ${order.symbol} 订单？`)) return;
     const response = await fetch(path, { method: "POST" });
@@ -494,6 +502,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div><b>{account?.margin_ratio == null ? "—" : `${(Number(account.margin_ratio) * 100).toFixed(1)}%`}</b><span>保证金率</span></div>
             <div><b>{orders.length}</b><span>本地订单</span></div>
             {orders.length > 0 && <button className="tp-mini danger" onClick={cancelAll}>全部撤单</button>}
+            {conditionals.some((c) => c.status === "ARMED") && <button className="tp-mini danger" onClick={cancelAllConditionals}>撤销条件单</button>}
             <button className={`tp-mini ${emergencyStop ? "danger" : ""}`} onClick={toggleEmergencyStop}>
               {emergencyStop ? "已停止开仓" : "紧急停止"}
             </button>

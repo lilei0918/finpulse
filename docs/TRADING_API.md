@@ -63,6 +63,12 @@ DELETE /api/trading/v1/credentials/{account_id}
 只返回 backend/available；不接受/不返回列表化密钥。写入后需重启交易服务重新加载
 adapter。
 
+### 批量撤销条件单
+
+```text
+POST /api/trading/v1/conditional/cancel-all/{account_id}
+```
+
 ### 本地条件委托
 
 ```text

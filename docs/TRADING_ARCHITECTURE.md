@@ -839,3 +839,17 @@ OKX/Binance 实测均为 consistent=true。
 
 
 OMS 盘口行支持点击，自动切换为限价单并填入该档价格，减少手动输入错误。
+
+
+## 批量撤销条件单
+
+```text
+POST /api/trading/v1/conditional/cancel-all/{account_id}
+```
+
+- 撤销该账户所有 ARMED/TRIGGERING 条件单
+- 原生条件单调用交易所撤单
+- 本地条件单标记 CANCELED
+- OMS 面板显示“撤销条件单”按钮
+
+实测 paper：canceled=1，本地条件单状态 CANCELED。
