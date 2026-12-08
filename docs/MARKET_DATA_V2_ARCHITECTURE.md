@@ -217,7 +217,8 @@ service currently runs `shadow` mode, so V1 remains the authoritative bar path.
 `/api/market-data/v2/cutover-check` reads `shadow_quote_stats` and refuses to
 recommend cut-over until:
 
-- at least 168 hourly buckets exist;
+- at least 168 contiguous expected hourly buckets exist;
+- no hour buckets are missing in the window and the latest sample is <2h old;
 - at least 10,000 real trade/tick comparisons exist;
 - mismatch rate is <= 0.01% (mismatches defined as >10 bps within a 1s timestamp window).
 

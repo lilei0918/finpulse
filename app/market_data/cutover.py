@@ -22,7 +22,13 @@ def evaluate_quote_cutover(store: MarketDataV2Store, *,
     rows = store.shadow_quote_series(hours=hours)
     compared = sum(int(r["compared"]) for r in rows)
     mismatched = sum(int(r["mismatched"]) for r in rows)
-    hours_seen = len({r["hour_ts"] for r in rows})
+    now_hour = int(time.time() * 1000) // 3_600_000 * 3_600_000
+    expected_hours = {now_hour - i * 3_600_000 for i in range(hours)}
+    seen_hours = {int(r["hour_ts"]) for r in rows}
+    hours_seen = len(seen_hours & expected_hours)
+    missing_hours = len(expected_hours - seen_hours)
+    latest_hour = max(seen_hours) if seen_hours else None
+    latest_age_ms = (now_hour - latest_hour) if latest_hour is not None else None
     symbols = sorted({r["symbol"] for r in rows})
     avg_bps = (sum(float(r["sum_bps"]) for r in rows) / compared) if compared else None
     max_bps = max((float(r["max_bps"]) for r in rows), default=None)
@@ -30,6 +36,10 @@ def evaluate_quote_cutover(store: MarketDataV2Store, *,
     blockers: list[str] = []
     if hours_seen < hours:
         blockers.append(f"shadow coverage {hours_seen}h < required {hours}h")
+    if missing_hours:
+        blockers.append(f"shadow has {missing_hours} missing hourly buckets")
+    if latest_age_ms is None or latest_age_ms > 2 * 3_600_000:
+        blockers.append("shadow latest sample is older than 2h")
     if compared < min_compared:
         blockers.append(f"comparisons {compared} < required {min_compared}")
     if mismatch_rate is None or mismatch_rate > max_mismatch_rate:
@@ -39,6 +49,8 @@ def evaluate_quote_cutover(store: MarketDataV2Store, *,
         "evaluated_at": int(time.time() * 1000),
         "window_hours": hours,
         "shadow_hours": hours_seen,
+        "missing_hours": missing_hours,
+        "latest_age_ms": latest_age_ms,
         "symbols": symbols,
         "compared": compared,
         "mismatched": mismatched,

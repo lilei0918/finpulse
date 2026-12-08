@@ -281,3 +281,10 @@ Release: `win-build-43-1`.
   `insufficient` for BTC/ETH/SOL without misclassifying it as corruption.
 - Manual 2026-12-06 validation still passes 288/288.
 - Backend 570 passed.
+
+
+## 26. Shadow continuity gate
+
+- Cut-over gate now checks contiguity and latest-sample freshness as well as total
+  hours/comparisons/mismatch rate.
+- Tests cover ready and blocked cases; backend 570 passed.
