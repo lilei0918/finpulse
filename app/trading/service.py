@@ -278,9 +278,17 @@ class TradingService:
             ticker = await adapter.fetch_ticker(intent.symbol)
             quote_price = dec(ticker.get("last"))
             quote_ts = ticker.get("timestamp")
+        today_start = int((time.time() // 86400) * 86400 * 1000)
+        try:
+            today_fills = [f for f in self.repo.list_account_fills(
+                intent.account_id, limit=5000) if int(f.get("ts") or 0) >= today_start]
+            realized_today = sum((leg["pnl"] for leg in closed_legs(today_fills)),
+                                 Decimal("0"))
+        except Exception:  # noqa: BLE001
+            realized_today = Decimal("0")
         return RiskContext(account=account, quote_price=quote_price,
                            quote_ts=quote_ts, open_orders=len(open_orders),
-                           positions=positions)
+                           positions=positions, realized_pnl_today=realized_today)
 
     async def preview(self, payload: dict) -> dict:
         adapter, intent = self._parse_intent(payload)
@@ -339,7 +347,9 @@ class TradingService:
                 else str(ctx.account.margin_ratio),
                 "liquidation_price": liquidation_price,
                 "liquidation_method": liquidation_method,
-                "maintenance_margin_rate": None if mmr_rate is None else str(mmr_rate)}
+                "maintenance_margin_rate": None if mmr_rate is None else str(mmr_rate),
+                "realized_pnl_today": str(ctx.realized_pnl_today),
+                "max_daily_loss": str(self.limits.max_daily_loss)}
 
     def _check_duplicate(self, intent: OrderIntent) -> None:
         try:

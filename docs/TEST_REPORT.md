@@ -664,3 +664,11 @@ before the cut-over was declared stable.
 - One-position cross-margin formula; excluded factors explicitly labeled.
 - Existing positions -> unavailable.
 - 610 backend tests pass.
+
+
+## 68. Daily loss risk
+
+- Service computes UTC-day realized PnL from closed fills.
+- RiskEngine blocks new orders at max daily loss.
+- Preview exposes realized_pnl_today/max_daily_loss.
+- 611 backend tests pass.

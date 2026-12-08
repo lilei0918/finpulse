@@ -251,3 +251,46 @@ def test_fill_note_roundtrip_and_tag_attribution(tmp_path):
     assert "order-tag" not in tags
     assert Decimal(tags["fill-tag"]["realized_pnl"]) > 0
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_external_fill_creates_local_order(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    from app.trading.service import TradingService
+    svc = TradingService(repo=repo)
+
+    class FakeAdapter:
+        account_id = "a1"
+        exchange = "okx"
+        mode = "demo"
+        read_only = False
+
+        async def load_markets(self):
+            return {}
+
+        def market(self, symbol):
+            return {"contractSize": "1"}
+
+        async def fetch_my_trades(self, limit=100):
+            return [{"id": "tf1", "order": "ex-fill-1", "symbol": "BTC/USDT:USDT",
+                     "side": "buy", "amount": "1", "price": "100",
+                     "fee": {"cost": "0.1", "currency": "USDT"}, "timestamp": 1234}]
+
+    svc.register_adapter(FakeAdapter())
+    written = await svc.sync_fills("a1")
+    assert written == 1
+    order = repo.get_by_exchange_id("a1", "ex-fill-1")
+    assert order is not None and order.strategy_tag == "external"
+    assert order.status == OrderStatus.FILLED
+    assert repo.list_account_fills("a1")[0]["exchange_fill_id"] == "tf1"
+    repo.close()
+
+
+def test_risk_daily_loss_blocks_new_orders():
+    engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000"),
+                                   max_daily_loss=Decimal("500")))
+    context = ctx()
+    context.realized_pnl_today = Decimal("-600")
+    decision = engine.check(intent(), context)
+    assert decision.allowed is False
+    assert decision.rule == "daily_loss"

@@ -110,6 +110,8 @@ interface Preview {
   liquidation_price: string | null;
   liquidation_method: string;
   maintenance_margin_rate: string | null;
+  realized_pnl_today: string;
+  max_daily_loss: string;
 }
 
 const money = (n: string | number | null | undefined) => {
@@ -419,6 +421,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <span>预估手续费 {money(preview.estimated_taker_fee)}</span>
                 {preview.estimated_stop_loss && <span>止损亏损 {money(preview.estimated_stop_loss)}</span>}
                 <span>强平价 {preview.liquidation_price ?? "不可用"}</span>
+                <span>今日已实现 {money(preview.realized_pnl_today)} / 限额 {money(preview.max_daily_loss)}</span>
                 {preview.liquidation_method && <span>{preview.liquidation_method}</span>}
               </div>}
               {error && <div className="td-error">{error}</div>}

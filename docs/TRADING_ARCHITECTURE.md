@@ -82,7 +82,7 @@ risk_events, balances, audit_log, trading_meta
 - 账户名义敞口
 - 最大持仓数量
 - 最大未成交委托数
-- 每日最大亏损
+- 每日最大亏损（UTC 当日已实现 PnL，按平仓腿汇总）
 - 保证金占用率
 - Reduce Only 例外
 
@@ -539,3 +539,12 @@ exchange_order_id=<交易所订单号>
 - UI 订单表标记“外部”
 
 实测 OKX 历史成交导入 100 笔成交，并生成外部订单占位。
+
+
+## 每日亏损风控
+
+`_risk_context` 会从当日 fills 计算已实现盈亏，并交给 RiskEngine：
+
+- 已实现亏损 <= -max_daily_loss 时拒绝新开仓
+- 风控预览返回 `realized_pnl_today` 和 `max_daily_loss`
+- 仅统计已平仓腿，不含未实现盈亏
