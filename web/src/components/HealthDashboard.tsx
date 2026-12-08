@@ -53,6 +53,9 @@ interface V2HealthPayload {
     events_by_type: Record<string, number>; authoritative: boolean;
     quote_compare?: { compared: number; mismatched: number; avg_bps: number | null;
       max_bps: number } | null } | null;
+  history_guard?: { running: boolean; runs: number; gaps_found: number;
+    queued: number; last_error: string; last_series: number;
+    by_series: Record<string, { gaps: number; missing: number; count: number }> } | null;
   error?: string;
 }
 
@@ -86,6 +89,13 @@ function V2Panel({ payload, cutover }: { payload: V2HealthPayload; cutover: V2Cu
               · 超差 {payload.realtime.quote_compare.mismatched}
               · 均值 {payload.realtime.quote_compare.avg_bps}b</>
           ) : null}
+        </div>
+      )}
+      {payload.history_guard && (
+        <div className={`v2-history-guard ${payload.history_guard.gaps_found ? "warn" : "up"}`}>
+          历史巡检 · 扫描 {payload.history_guard.last_series} 条 · 运行 {payload.history_guard.runs} 次
+          · 缺口 {payload.history_guard.gaps_found} · 入队 {payload.history_guard.queued}
+          {payload.history_guard.last_error ? ` · ${payload.history_guard.last_error}` : ""}
         </div>
       )}
       {payload.scheduler && (

@@ -3349,6 +3349,8 @@ async def api_market_data_v2_health_center():
     payload["scheduler"] = scheduler.snapshot() if scheduler else None
     realtime = getattr(app.state, "market_data_v2_realtime", None)
     payload["realtime"] = realtime.snapshot() if realtime else None
+    guard = getattr(app.state, "market_data_v2_history_guard", None)
+    payload["history_guard"] = guard.snapshot() if guard else None
     return JSONResponse(payload)
 
 

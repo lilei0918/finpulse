@@ -255,3 +255,11 @@ Release: `win-build-43-1`.
 - Added `HistoryGuard` for BTC/ETH/SOL 5m/15m/1h; enqueues internal gaps only.
 - Production scan: 7 series, 0 gaps, 0 errors; service active.
 - Backend 565 passed.
+
+
+## 23. History guard health UI
+
+- `/api/market-data/v2/health-center` now includes history guard status.
+- Health panel shows series scanned, runs, gaps, queued repairs and last error.
+- Production guard: 7 series, 0 gaps; service active.
+- Frontend static 128/build pass; backend 565.
