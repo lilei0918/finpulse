@@ -18,6 +18,8 @@ dependencies = [
     # Cryptofeed 3.x provides the current Binance WS routes and a Windows wheel,
     # but requires Python >=3.13; Python 3.12 falls back to V1 realtime.
     "cryptofeed==3.0.5; python_version >= '3.13'",
+    # Windows Credential Manager backend for trading credential storage.
+    "keyring>=25; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

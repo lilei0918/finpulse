@@ -37,6 +37,15 @@ for package in ("yfinance", "curl_cffi", "edge_tts", "ccxt", "aiohttp"):
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
 
+# Windows Credential Manager backend (installed only on Windows).
+try:
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all("keyring")
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+except Exception:
+    pass
+
 # Cryptofeed 3.x is installed only on Python >=3.13 (Windows package / new Linux
 # runtime).  Keep the spec buildable on older 3.12 test machines.
 try:

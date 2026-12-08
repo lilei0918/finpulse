@@ -142,7 +142,15 @@ class CcxtAdapter:
 
     async def fetch_positions(self) -> list[PositionState]:
         rows = await self.client.fetch_positions()
-        return positions_from_ccxt(self.account_id, self.exchange, rows)
+        positions = positions_from_ccxt(self.account_id, self.exchange, rows)
+        for pos in positions:
+            try:
+                size = self.client.market(pos.symbol).get("contractSize")
+                if size:
+                    pos.contract_size = dec(size)
+            except Exception:  # noqa: BLE001
+                pass
+        return positions
 
     async def fetch_position_tiers(self, symbol: str, td_mode: str = "cross") -> list[dict]:
         if self.exchange != "okx":
