@@ -361,3 +361,20 @@ symbols BTCUSDT.
 
 This is the full V2 composition that will become default after the 168h shadow
 window passes.  Production remains in shadow mode for rollback safety.
+
+
+## 35. Latest Windows package with full V2 code
+
+Manual Actions run `47984323836` on commit `82cba64` succeeded:
+
+```text
+win-build-49-1
+python=3.13.17
+ccxt=4.5.50
+cryptofeed=3.0.5
+installer=207,540,863 bytes
+```
+
+This package includes V2 Spot/Futures quotes, feed supervisor, history guard,
+Vision guard, primary liquidation composition and the cutover gate.  Production
+service remains in shadow mode until coverage reaches 168h.
