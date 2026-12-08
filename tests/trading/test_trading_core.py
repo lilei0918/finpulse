@@ -363,3 +363,29 @@ async def test_leverage_set_after_risk_allowed(tmp_path):
     assert adapter.leverage_calls
     assert adapter.created == 1
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_consistency_detects_exchange_only_order(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    from app.trading.service import TradingService
+
+    class Fake:
+        account_id = "a1"
+        exchange = "okx"
+        mode = "demo"
+        read_only = False
+        allow_live = False
+
+        async def fetch_open_orders(self, symbol=None):
+            return [{"id": "ex-only"}]
+
+    svc = TradingService(repo=repo)
+    svc.register_adapter(Fake())
+    out = await svc.consistency("a1")
+    assert out["consistent"] is False
+    assert out["exchange_not_local"] == ["ex-only"]
+    ready = await svc.live_readiness()
+    assert ready["ready"] is False
+    assert "live adapter not enabled" in ready["blockers"]
+    repo.close()
