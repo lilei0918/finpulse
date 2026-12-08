@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 573 passed, 3 warnings (Python 3.12)
-# 573 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 574 passed, 3 warnings (Python 3.12)
+# 574 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,7 +95,7 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 573 backend tests pass.
+  all 574 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
@@ -401,3 +401,10 @@ Result: **PASS for all 36 configured Binance futures symbols.**
 - Applied: 47 symbols, 96,502 OI, 1,344 funding, 60,213 liquidation rows.
 - Units/provenance preserved (`v1-migrated`, contracts, native sampling); no fill.
 - Backend 573 passed.
+
+
+## 38. All-symbol history audit
+
+- Added `/api/market-data/v2/history/coverage/all`.
+- Live: 46 series, 0 missing bars; partial/insufficient separated.
+- Backend 574 passed.

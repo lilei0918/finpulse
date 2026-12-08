@@ -140,6 +140,7 @@ contract stays unchanged.
 - API:
   `GET /api/market-data/v2/history/status
 GET /api/market-data/v2/history/coverage
+GET /api/market-data/v2/history/coverage/all
 POST /api/market-data/v2/history/repair
 GET /api/market-data/v2/history/guard
 POST /api/market-data/v2/history/guard/scan
@@ -289,3 +290,12 @@ BTC/ETH/SOL 5m every 6 hours.  Results persist in `vision_checks` and are shown 
 the health center.  At the 2026-12-08 deployment the 2026-12-07 archive was not yet
 published, so all three returned `insufficient` rather than being treated as
 mismatches; the manual 2026-12-06 check passed 288/288 with 0 mismatches.
+
+
+## 15. All-symbol history audit
+
+`GET /api/market-data/v2/history/coverage/all?interval=5m` scans every configured
+Binance futures symbol or an explicit comma-separated list.  It distinguishes
+`partial` (has gaps) from `insufficient` (no local rows) and reports total missing
+bars.  Live 2026-12-08: 46 series, 0 missing bars, 20 series with insufficient
+local history.

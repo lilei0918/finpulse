@@ -70,7 +70,7 @@ from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
 from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
-from .market_data.history import audit_kline_series, first_repair_gap
+from .market_data.history import audit_kline_series, audit_many, first_repair_gap
 from .market_data.history_guard import HistoryGuard
 from .market_data.vision import validate_day
 from .market_data.vision_guard import VisionGuard
@@ -3219,6 +3219,28 @@ async def api_market_data_v2_history_coverage(symbol: str, interval: str = "5m",
                              "quality": "insufficient", "count": 0, "gaps": []})
     return JSONResponse(await asyncio.to_thread(
         audit_kline_series, symbol, interval, rows, market=market))
+
+
+@app.get("/api/market-data/v2/history/coverage/all")
+async def api_market_data_v2_history_coverage_all(interval: str = "5m",
+                                                  market: str = "futures",
+                                                  symbols: str = ""):
+    db = getattr(app.state, "kline_db", None)
+    store = getattr(app.state, "store", None)
+    if db is None or store is None:
+        return JSONResponse({"error": "Kline database unavailable"}, status_code=503)
+    if interval not in ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"):
+        return JSONResponse({"error": "invalid interval"}, status_code=400)
+    if market not in ("futures", "spot"):
+        return JSONResponse({"error": "invalid market"}, status_code=400)
+    if symbols.strip():
+        selected = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    else:
+        selected = sorted({it.symbol for it in store.config.items.values()
+                           if it.source == "binance_futures"})
+    payload = await asyncio.to_thread(audit_many, db, selected, interval,
+                                      market=market)
+    return JSONResponse(payload)
 
 
 @app.post("/api/market-data/v2/history/repair")

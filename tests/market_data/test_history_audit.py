@@ -22,3 +22,19 @@ def test_repair_gap_returns_first_interval():
     data = rows(0, STEP, 6 * STEP, 7 * STEP)
     assert first_repair_gap(data, "5m") == [2 * STEP, 6 * STEP]
     assert first_repair_gap(rows(0, STEP, 2 * STEP), "5m") is None
+
+
+def test_audit_many_reports_partial_and_missing():
+    from app.market_data.history import audit_many
+
+    class DB:
+        def load_bars(self, symbol, interval, market="futures"):
+            if symbol == "EMPTY":
+                return {}
+            return rows(0, STEP, 6 * STEP)
+
+    report = audit_many(DB(), ["BTCUSDT", "EMPTY"], "5m")
+    assert report["series"] == 2
+    assert report["partial"] == 1
+    assert report["insufficient"] == 1
+    assert report["total_missing"] == 4
