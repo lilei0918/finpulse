@@ -76,3 +76,16 @@ async def test_shadow_quote_stats_persist(tmp_path):
     rows = store.shadow_quote_series(hours=24 * 30)
     assert rows and rows[0]["compared"] == 1
     store.close()
+
+
+@pytest.mark.asyncio
+async def test_shadow_skips_stale_v1_tick():
+    snapshot = {"ticks": {"BTC.PERP": {"price": 100.0, "ts_exchange": 1000}}}
+    shadow = RealtimeShadow([binance_instrument("BTCUSDT")], feed_factory=FakeFeed,
+                            snapshot_provider=lambda: snapshot,
+                            tick_keys={"BTCUSDT": ["BTC.PERP"]})
+    shadow._on_event({"type": "trade", "symbol": "BTC/USDT:USDT", "price": 100.5,
+                      "ts": 9000})
+    compare = shadow.snapshot()["quote_compare"]
+    assert compare["compared"] == 0
+    assert compare["skipped_stale"] == 1

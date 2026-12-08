@@ -36,7 +36,7 @@ class RealtimeShadow:
         self.tick_keys = tick_keys or {}
         self._symbols = {inst.ccxt_symbol: inst.native_symbol for inst in self.instruments}
         self.quote_compare = {"compared": 0, "mismatched": 0, "max_bps": 0.0,
-                              "sum_bps": 0.0, "last": None}
+                              "sum_bps": 0.0, "skipped_stale": 0, "last": None}
         self._quote_by_symbol: dict[str, dict] = {}
         self._flush_task: Optional[asyncio.Task] = None
         self.feeds: list[Any] = []
@@ -92,6 +92,15 @@ class RealtimeShadow:
             old = tick.get("price")
             if old in (None, 0):
                 continue
+            tick_ts = tick.get("ts_exchange")
+            event_ts = payload.get("ts")
+            # Compare only ticks generated at (approximately) the same instant.
+            # V1 is a 1s broadcaster; a 2s window avoids counting normal
+            # REST/trade propagation lag as a data mismatch.
+            if tick_ts is not None and event_ts is not None:
+                if abs(int(event_ts) - int(tick_ts)) > 2_000:
+                    compare["skipped_stale"] = compare.get("skipped_stale", 0) + 1
+                    return
             bps = abs(float(price) - float(old)) / abs(float(old)) * 10_000
             compare["compared"] += 1
             compare["max_bps"] = max(compare["max_bps"], bps)

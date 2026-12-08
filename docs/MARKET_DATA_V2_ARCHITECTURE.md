@@ -206,3 +206,22 @@ recommend cut-over until:
 
 It is read-only and never flips `MARKET_DATA_ENGINE` or
 `MARKET_DATA_V2_QUOTES`.
+
+
+## 10. Current local deployment (2026-12-08)
+
+The NixOS user service is now running the **shadow migration window**:
+
+```text
+ExecStart=.venv313/bin/uvicorn app.main:app ...
+FINPULSE_MARKET_DATA_ENGINE=shadow
+FINPULSE_MARKET_DATA_V2_REALTIME=shadow
+FINPULSE_MARKET_DATA_V2_SYMBOLS=BTCUSDT,ETHUSDT,SOLUSDT
+```
+
+V1 quotes/klines remain authoritative; V2 runs REST metrics/shadow and Cryptofeed
+quote comparison.  The service drop-in is
+`~/.config/systemd/user/finpulse-backend.service.d/zz-market-data-v2-shadow.conf`.
+Shadow comparisons are timestamp-aligned to a 2s window; after resetting test rows,
+the live sample was 1,492 comparisons with 0 >5bps mismatches (avg 0.46 bps).
+The 7-day cut-over gate (`/api/market-data/v2/cutover-check`) is accumulating now.

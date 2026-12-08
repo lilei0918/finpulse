@@ -5,6 +5,24 @@
 `FINPULSE_MARKET_DATA_ENGINE` is unset -> **v1**.  The desktop service continues to
 use the legacy path.  V2 is only active when an operator explicitly sets it.
 
+## Shadow service rollback
+
+The current migration service is configured by:
+
+```text
+~/.config/systemd/user/finpulse-backend.service.d/zz-market-data-v2-shadow.conf
+```
+
+To return to the original V1 Python 3.12 service:
+
+```bash
+rm ~/.config/systemd/user/finpulse-backend.service.d/zz-market-data-v2-shadow.conf
+systemctl --user daemon-reload
+systemctl --user restart finpulse-backend.service
+```
+
+This is safe: the V2 shadow does not write V1 authoritative rows.
+
 ## Immediate rollback (V2 -> V1)
 
 1. Remove/override the environment flag:
