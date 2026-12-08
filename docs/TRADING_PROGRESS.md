@@ -61,6 +61,7 @@
 - Windows 安装包 win-build-53（含交易 V1 模块）CI 构建+打包后端 smoke 通过；仍需 Windows 11 真机 UI 验证。
 - OMS 下单/风险预览/条件单支持全仓/逐仓选择。
 - 修复合约持仓名义敞口计算：PositionState.contract_size 参与 RiskEngine。
+- OMS 在风控通过后调用交易所 set_leverage；OKX 实测 10x 生效。
 - Windows 包加入 keyring 凭据后端；Linux Secret Service 保持默认。
 - 用户明确暂不开通 Binance 合约权限；Binance 账户保持只读，不执行合约下单。
 - 外部成交自动导入：缺失本地订单时创建 external 占位并写入成交；OKX 历史 100 笔成交已验证。

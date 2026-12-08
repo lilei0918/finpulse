@@ -769,3 +769,10 @@ before the cut-over was declared stable.
 - Packaged backend smoke passed.
 - Asset: FINPULSE-Setup-2.0.0.exe (208,150,107 bytes).
 - Binance futures permission intentionally not enabled by user; Binance remains read-only.
+
+
+## 83. Exchange leverage setting
+
+- set_leverage after risk approval, before create_order.
+- OKX demo leverage 10 verified on resulting position.
+- 617 backend tests pass.

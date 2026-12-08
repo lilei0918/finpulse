@@ -85,6 +85,17 @@ class CcxtAdapter:
     def read_only(self) -> bool:
         return self.mode not in ("demo", "testnet") and not self.allow_live
 
+    async def set_leverage(self, symbol: str, leverage: Decimal,
+                           margin_mode: str = "cross") -> dict:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止修改杠杆")
+        if self.exchange == "okx":
+            return await self.client.set_leverage(int(leverage), symbol,
+                                                  {"marginMode": margin_mode})
+        if self.exchange in ("binance", "binanceusdm"):
+            return await self.client.set_leverage(int(leverage), symbol)
+        return {}
+
     async def fetch_permissions(self) -> dict:
         try:
             if self.exchange == "okx":

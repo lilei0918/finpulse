@@ -727,3 +727,15 @@ Credential Manager 实际写入/读取，标记为待 Windows 11 真机验证。
 
 用户当前明确暂不开通 Binance 合约权限；交易模块将 Binance 保持为只读账户，
 不会发起合约下单，也不依赖该权限完成 OKX/Paper 功能。
+
+
+## 杠杆设置
+
+OMS 在风控通过后、下单前调用交易所 `set_leverage`：
+
+- 先风控，避免被拒订单仍修改杠杆
+- OKX 传 `marginMode`
+- Binance 只读账户不会调用
+- 失败则本地订单 REJECTED，不继续下单
+
+实测 OKX demo 平仓后设置 10x，开仓后持仓 leverage=10（此前可能仍是账户默认 30x）。

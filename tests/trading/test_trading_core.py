@@ -341,3 +341,25 @@ def test_risk_position_notional_uses_contract_size():
     decision = engine.check(intent(qty=Decimal("10"), price=Decimal("100")), context)
     assert decision.allowed is False
     assert decision.rule == "position_notional"
+
+
+@pytest.mark.asyncio
+async def test_leverage_set_after_risk_allowed(tmp_path):
+    class LevAdapter(FakeAdapter):
+        def __init__(self):
+            super().__init__("ok")
+            self.leverage_calls = []
+            self.created = 0
+        async def set_leverage(self, symbol, leverage, margin_mode="cross"):
+            self.leverage_calls.append((symbol, leverage, margin_mode))
+        async def create_order(self, intent):
+            self.created += 1
+            return {"id": "x1", "status": "open", "filled": "0"}
+    repo = TradingRepository(tmp_path / "t.db")
+    adapter = LevAdapter()
+    om = OrderManager(repo, adapter, RiskEngine(RiskLimits(max_order_notional=Decimal("1000"))))
+    order = await om.submit(intent(), ctx())
+    assert order.status != OrderStatus.REJECTED
+    assert adapter.leverage_calls
+    assert adapter.created == 1
+    repo.close()

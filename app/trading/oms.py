@@ -100,6 +100,15 @@ class OrderManager:
                              decision.to_dict())
             return order
 
+        if not intent.reduce_only and hasattr(self.adapter, "set_leverage"):
+            try:
+                await self.adapter.set_leverage(intent.symbol, intent.leverage,
+                                                intent.margin_mode.value)
+            except Exception as exc:  # noqa: BLE001
+                self._transition(order, OrderStatus.REJECTED,
+                                 f"set leverage failed: {type(exc).__name__}: {exc}")
+                return order
+
         self._transition(order, OrderStatus.SUBMITTING)
         try:
             raw = await asyncio.wait_for(self.adapter.create_order(intent), timeout=20)
