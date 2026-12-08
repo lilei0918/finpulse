@@ -720,3 +720,9 @@ before the cut-over was declared stable.
 - Toggle expanded fixed workspace; two-column form/list layout.
 - Browser verified expand and no console errors.
 - 615 backend / 128 frontend pass.
+
+
+## 76. OMS shortcuts/filters
+
+- B/S/C/Esc shortcuts; order filter all/open/filled/canceled/external.
+- 615 backend / 128 frontend tests pass.

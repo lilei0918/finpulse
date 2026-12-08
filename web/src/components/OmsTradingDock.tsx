@@ -150,6 +150,13 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const accountCap = capabilities.find((c) => c.exchange === selectedAccount?.exchange
     && c.mode === selectedAccount?.mode);
   const canNativeConditional = Boolean(accountCap?.native_trigger || accountCap?.native_trailing);
+  const filteredOrders = orders.filter((o) => {
+    if (orderFilter === "open") return ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED", "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"].includes(o.status);
+    if (orderFilter === "filled") return o.status === "FILLED";
+    if (orderFilter === "canceled") return ["CANCELED", "REJECTED", "EXPIRED"].includes(o.status);
+    if (orderFilter === "external") return o.strategy_tag === "external";
+    return true;
+  });
   const [triggerPrice, setTriggerPrice] = useState("");
   const [triggerDirection, setTriggerDirection] = useState<"above" | "below">("below");
   const [nativeConditional, setNativeConditional] = useState(false);
@@ -170,6 +177,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [orderFilter, setOrderFilter] = useState<"all" | "open" | "filled" | "canceled" | "external">("all");
   const wsRef = useRef<WebSocket | null>(null);
 
   const load = useCallback(async () => {
@@ -263,6 +271,26 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     const timer = window.setInterval(loadDepth, 2000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [accountId, symbol]);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "b") { event.preventDefault(); setSide("buy"); }
+      else if (key === "s") { event.preventDefault(); setSide("sell"); }
+      else if (key === "c") {
+        event.preventDefault();
+        if (account?.positions?.[0]) void closePosition(account.positions[0]);
+      } else if (key === "escape") {
+        if (expanded) setExpanded(false);
+        else onClose();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  });
 
   const buildPreview = async () => {
     try {
@@ -525,6 +553,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 )}
                 <button className="tp-mini" onClick={createConditional}>创建</button>
               </div>
+              <p className="okx-shortcuts">快捷键：B 做多 · S 做空 · C 平首仓 · Esc 收起工作区</p>
             </div>
             <div className="td-list">
               <div className="okx-table-title">持仓</div>
@@ -532,16 +561,24 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <table className="td-table"><thead><tr><th>品种</th><th>数量</th><th>均价</th><th>标记</th><th>盈亏</th><th></th></tr></thead>
                   <tbody>{account.positions.map((p) => <tr key={p.symbol}><td>{p.symbol}</td><td>{p.qty}</td><td>{money(p.entry_price)}</td><td>{money(p.mark_price)}</td><td className={Number(p.unrealized_pnl) >= 0 ? "up" : "down"}>{money(p.unrealized_pnl)}</td><td><button className="tp-mini danger" onClick={() => closePosition(p)}>平仓</button></td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无持仓</div>}
-              <div className="okx-table-title">本地订单</div>
-              {orders.length ? (
+              <div className="okx-table-title">本地订单
+                <span className="oms-filter">
+                  {(["all", "open", "filled", "canceled", "external"] as const).map((f) => (
+                    <button key={f} className={orderFilter === f ? "on" : ""} onClick={() => setOrderFilter(f)}>
+                      {f === "all" ? "全部" : f === "open" ? "未完成" : f === "filled" ? "已成交" : f === "canceled" ? "已撤销" : "外部"}
+                    </button>
+                  ))}
+                </span>
+              </div>
+              {filteredOrders.length ? (
                 <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>状态</th><th>数量</th><th>成交</th><th></th></tr></thead>
-                  <tbody>{orders.map((o) => <tr key={o.local_id}><td>{o.symbol}{o.strategy_tag === "external" ? " · 外部" : ""}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.status}</td><td>{o.qty}</td><td>{o.filled_qty}</td><td>
+                  <tbody>{filteredOrders.map((o) => <tr key={o.local_id}><td>{o.symbol}{o.strategy_tag === "external" ? " · 外部" : ""}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.status}</td><td>{o.qty}</td><td>{o.filled_qty}</td><td>
                     {!["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini danger" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/cancel`, o, "撤单")}>撤单</button>}
                     {o.type === "limit" && !["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini" onClick={() => modifyOrder(o)}>改单</button>}
                     <button className="tp-mini" onClick={() => editNote(o)}>备注</button>
                     <button className="tp-mini" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/reconcile`, o, "对账")}>对账</button>
                   </td></tr>)}</tbody></table>
-              ) : <div className="td-empty">暂无本地订单</div>}
+              ) : <div className="td-empty">当前筛选无订单</div>}
               <div className="okx-table-title">本地条件单</div>
               {conditionals.length > 0 ? (
                 <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>触发</th><th>数量</th><th>状态</th><th></th></tr></thead>

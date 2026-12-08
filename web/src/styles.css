@@ -1995,3 +1995,6 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-dock.expanded .td-summary { grid-template-columns: repeat(5, 1fr); }
 .oms-dock.expanded .td-list { min-width: 0; }
 .oms-dock.expanded .oms-depth { max-width: 520px; }
+.oms-filter { display: inline-flex; gap: 2px; margin-left: 8px; }
+.oms-filter button { border: 0; background: transparent; color: var(--dim); font: inherit; cursor: pointer; padding: 0 4px; }
+.oms-filter button.on { color: var(--accent); }
