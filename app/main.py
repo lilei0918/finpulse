@@ -2962,12 +2962,24 @@ async def api_okx_orders():
         return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
     try:
         rows = await _okx_client().pending_orders()
+        algo = []
+        try:
+            algo_rows = await _okx_client().algo_orders()
+            algo = [{
+                "algoId": r.get("algoId"), "instId": r.get("instId"),
+                "side": r.get("side"), "sz": r.get("sz"),
+                "slTriggerPx": r.get("slTriggerPx"),
+                "slOrdPx": r.get("slOrdPx"), "state": r.get("state"),
+                "posSide": r.get("posSide"),
+            } for r in algo_rows]
+        except OkxTradingError:
+            algo = []
         return JSONResponse({"orders": [{
             "ordId": r.get("ordId"), "instId": r.get("instId"),
             "side": r.get("side"), "px": r.get("px"), "sz": r.get("sz"),
             "accFillSz": r.get("accFillSz"), "state": r.get("state"),
             "ordType": r.get("ordType"), "cTime": r.get("cTime"),
-        } for r in rows]})
+        } for r in rows], "algo_orders": algo})
     except OkxTradingError as exc:
         return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
 

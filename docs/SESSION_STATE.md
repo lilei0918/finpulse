@@ -85,9 +85,13 @@ systemctl --user start finpulse-backend.service
 ```text
 OKX_TRADING_ENABLED=1（模拟盘）
 API Key/Secret/Passphrase 已在本机 .env
-已成功读取模拟盘账户：5000 USDT 可用，0 持仓，0 订单
-已确认账户 acctLv=1（简单模式），尚不能开永续
-未向 OKX 发出任何下单请求
+已成功读取模拟盘账户；账户已切换 acctLv=2
+OKX_MAX_ORDER_USDT=0（100% 不设名义上限）
+已实际提交并成交一笔 BTC-USDT-SWAP 模拟多单：
+  311.29 张 / 30x cross / 名义约 147,524 USDT
+  止损保护 live @ 47,233.3（ROE -10%）
+  无止盈
+无真实资金参与
 ```
 
 模拟盘默认参数已写入 `.env.example`：

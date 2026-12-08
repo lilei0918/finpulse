@@ -460,3 +460,13 @@ before the cut-over was declared stable.
   connected, 3 scheduler families, authoritative realtime, 7 history series;
   no console errors.
 - Backend 574 passed; frontend static 128 passed.
+
+
+## 42. OKX demo live order verification
+
+- Account switched to contract mode: `acctLv=2`, `posMode=net_mode`.
+- `OKX_MAX_ORDER_USDT=0`; 100% size no longer capped.
+- Submitted one demo BTC-USDT-SWAP buy: 311.29 contracts, 30x cross,
+  opponent ask price, notional ~147,524 USDT.
+- Position filled; attached conditional SL live at 47,233.3 (ROE -10%), no TP.
+- Startup defaults verified: news hidden, trading dock open, OKX venue.

@@ -112,8 +112,19 @@ class OkxTradingClient:
         except ValueError as exc:
             raise OkxTradingError(f"OKX 返回非 JSON ({response.status_code})") from exc
         if response.status_code >= 400 or payload.get("code") != "0":
+            detail = ""
+            rows = payload.get("data") or []
+            if rows:
+                first = rows[0] or {}
+                if first.get("sMsg"):
+                    detail = str(first["sMsg"])
+                if first.get("sCode") and str(first["sCode"]) != "0":
+                    detail = f"[{first['sCode']}] {detail}"
+            message = str(payload.get("msg") or f"HTTP {response.status_code}")
+            if detail:
+                message = f"{message}: {detail}"
             raise OkxTradingError(
-                str(payload.get("msg") or f"HTTP {response.status_code}"),
+                message,
                 code=str(payload.get("code") or response.status_code),
                 status=502,
             )
@@ -176,6 +187,10 @@ class OkxTradingClient:
         if step <= 0:
             return value
         return round(round(value / step) * step, 12)
+
+    async def algo_orders(self) -> list[dict]:
+        return await self._request("GET", "/api/v5/trade/orders-algo-pending",
+                                   params={"instType": "SWAP", "ordType": "conditional"})
 
     async def instruments(self, inst_type: str) -> list[dict]:
         cached = self._instrument_cache.get(inst_type)
@@ -299,6 +314,9 @@ async def build_quick_plan(client: OkxTradingClient, *, inst_id: str, side: str,
     max_row: dict = {}
     if not blockers:
         try:
+            # max-size is based on the account's current leverage, so set it
+            # before asking for the 100% size.  This call is idempotent.
+            await client.set_leverage(inst_id, lever=leverage, mgn_mode="cross")
             max_row = await client.max_size(inst_id, td_mode="cross",
                                             lever=leverage, px=price)
         except OkxTradingError as exc:

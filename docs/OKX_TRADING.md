@@ -134,20 +134,38 @@ orders: 0
 perms: read_only+trade
 ```
 
-但 OKX API 返回：
+账户已切换为合约模式：`acctLv=2`，`posMode=net_mode`。
+
+`OKX_MAX_ORDER_USDT=0` 已设置，因此 100% 不再受名义金额上限拦截。
+
+## 模拟盘实测（2026-12-08）
+
+第一笔快捷计划已提交到 OKX 模拟盘并成交：
 
 ```text
-acctLv = 1
-posMode = net_mode
-max-size: You can't complete this request under your current account mode
+产品：BTC-USDT-SWAP
+方向：买入/做多
+保证金模式：cross
+杠杆：30x
+价格模式：对手价1（askPx）
+数量：100% 最大可开 = 311.29 张
+名义金额：约 147,524 USDT
+成交均价：约 47,391.3
+止损触发：47,233.3（ROE -10%）
+止盈：未设置
 ```
 
-因此当前模拟盘账户仍是**简单模式**，不能开永续合约。需要先在 OKX 模拟盘
-网页/App 切换到合约/多币种保证金模式（`acctLv >= 2`），再验证下单。
+保护委托已在 OKX 查询到：
 
-另外，`100%` 数量 + 30x 全仓会按账户最大可开计算。若保持
-`OKX_MAX_ORDER_USDT=100`，计划会被名义金额上限拦截；要真正 100% 必须将
-`OKX_MAX_ORDER_USDT=0` 或设成实际可接受的上限。
+```text
+ordType: conditional
+side: sell
+slTriggerPx: 47233.3
+slOrdPx: -1（触发后市价平仓）
+state: live
+```
+
+账户查询显示该持仓杠杆 `30`、`mgnMode=cross`。这是**模拟盘**，不涉及真实资金。
 
 ## 启动默认
 
@@ -158,8 +176,6 @@ max-size: You can't complete this request under your current account mode
 ## 验证状态
 
 - 客户端签名、模拟盘 header、100 USDT 上限、ctVal 名义金额、实盘拒绝等单元测试通过。
-- 当前尚未填入真实模拟盘 API Key，因此**尚未对 OKX 模拟服务器发出真实下单请求**。
-- 填入 Key 后第一步应验证：
-  1. `/api/okx/account` 返回模拟盘余额；
-  2. `/api/okx/orders` 返回空列表；
-  3. 小额限价单（例如 0.01 张 BTC-USDT-SWAP），确认后立即撤单。
+- API Key 已配置在本地 `.env`，`.env` 已被 `.gitignore` 忽略。
+- 已实际发出并通过 OKX 模拟盘完成一笔 100% 快捷限价单，止损保护 live。
+- 验证顺序已完成：账户余额 → 快速计划 → 下单 → 持仓 → 止损保护查询。

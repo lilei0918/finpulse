@@ -37,6 +37,14 @@ interface OkxInstrument {
   lotSz?: string;
   tickSz?: string;
 }
+interface OkxAlgoOrder {
+  algoId: string;
+  instId: string;
+  side: string;
+  sz: string;
+  slTriggerPx: string;
+  state: string;
+}
 interface OkxPlan {
   ok: boolean;
   blockers: string[];
@@ -74,6 +82,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
   const [status, setStatus] = useState<OkxStatus | null>(null);
   const [account, setAccount] = useState<OkxAccount | null>(null);
   const [orders, setOrders] = useState<OkxOrder[]>([]);
+  const [algoOrders, setAlgoOrders] = useState<OkxAlgoOrder[]>([]);
   const [instruments, setInstruments] = useState<Record<string, OkxInstrument>>({});
   const [instId, setInstId] = useState("BTC-USDT-SWAP");
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -110,6 +119,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
       if (abody.error) setError(abody.error);
       else setAccount(abody);
       setOrders(obody.orders || []);
+      setAlgoOrders(obody.algo_orders || []);
       const map: Record<string, OkxInstrument> = {};
       for (const i of ibody.instruments || []) map[i.instId] = i;
       if (sbody.default_swap) map[sbody.default_swap] ||= { instId: sbody.default_swap, instType: "SWAP" };
@@ -127,7 +137,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
         if (!body.error) setAccount(body);
       }).catch(() => {});
       fetch("/api/okx/orders", { cache: "no-store" }).then((r) => r.json()).then((body) => {
-        if (!body.error) setOrders(body.orders || []);
+        if (!body.error) { setOrders(body.orders || []); setAlgoOrders(body.algo_orders || []); }
       }).catch(() => {});
     }, 5000);
     return () => window.clearInterval(timer);
@@ -230,18 +240,19 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
           )}
           {status?.configured && (
             <div className="td-warning">
-              <span>模拟盘虚拟资金 · 仅限价单 · 单笔名义上限 {status.max_notional_usdt} USDT · 不会触发真实资金。</span>
+              <span>模拟盘虚拟资金 · 仅限价单 · {status.max_notional_usdt > 0 ? `单笔名义上限 ${status.max_notional_usdt} USDT` : "不设名义上限"} · 不会触发真实资金。</span>
             </div>
           )}
           <div className="td-summary">
             <div><Wallet size={11} /><b>{money(account?.balance)}</b><span>USDT 可用</span></div>
             <div><b>{money(account?.equity)}</b><span>权益</span></div>
             <div><b>{account?.positions?.length ?? 0}</b><span>持仓</span></div>
+            <div><b>{algoOrders.length}</b><span>止损保护</span></div>
           </div>
           <div className="td-tabs">
             {(["trade", "positions", "orders"] as const).map((t) => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
-                {t === "trade" ? "下单" : t === "positions" ? `持仓 (${account?.positions?.length ?? 0})` : `订单 (${orders.length})`}
+                {t === "trade" ? "下单" : t === "positions" ? `持仓 (${account?.positions?.length ?? 0})` : `订单 (${orders.length + algoOrders.length})`}
               </button>
             ))}
           </div>
@@ -299,11 +310,21 @@ export function OkxTradingDock({ onSwitchVenue, onClose }: {
             )}
             {tab === "orders" && (
               <div className="td-list">
-                {orders.length === 0 ? <div className="td-empty">暂无未成交订单</div> : (
-                  <table className="td-table"><thead><tr><th>产品</th><th>方向</th><th>价格</th><th>数量</th><th>已成交</th><th>状态</th><th></th></tr></thead>
-                    <tbody>{orders.map((o) => (
-                      <tr key={o.ordId}><td>{o.instId}</td><td className={o.side === "buy" ? "long" : "short"}>{o.side === "buy" ? "买" : "卖"}</td><td>{o.px}</td><td>{o.sz}</td><td>{o.accFillSz}</td><td>{o.state}</td><td><button className="tp-mini danger" onClick={() => cancel(o)}>撤单</button></td></tr>
-                    ))}</tbody></table>
+                {orders.length === 0 && algoOrders.length === 0 ? <div className="td-empty">暂无未成交订单</div> : (
+                  <>
+                    {orders.length > 0 && (
+                      <table className="td-table"><thead><tr><th>产品</th><th>方向</th><th>价格</th><th>数量</th><th>已成交</th><th>状态</th><th></th></tr></thead>
+                        <tbody>{orders.map((o) => (
+                          <tr key={o.ordId}><td>{o.instId}</td><td className={o.side === "buy" ? "long" : "short"}>{o.side === "buy" ? "买" : "卖"}</td><td>{o.px}</td><td>{o.sz}</td><td>{o.accFillSz}</td><td>{o.state}</td><td><button className="tp-mini danger" onClick={() => cancel(o)}>撤单</button></td></tr>
+                        ))}</tbody></table>
+                    )}
+                    {algoOrders.length > 0 && (
+                      <table className="td-table"><thead><tr><th>保护单</th><th>方向</th><th>止损触发</th><th>数量</th><th>状态</th></tr></thead>
+                        <tbody>{algoOrders.map((o) => (
+                          <tr key={o.algoId}><td>{o.instId}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.slTriggerPx}</td><td>{o.sz}</td><td>{o.state}</td></tr>
+                        ))}</tbody></table>
+                    )}
+                  </>
                 )}
               </div>
             )}
