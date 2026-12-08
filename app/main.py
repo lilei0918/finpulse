@@ -59,6 +59,7 @@ from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
 from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
+from .market_data.history import audit_kline_series, first_repair_gap
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
@@ -3097,6 +3098,68 @@ def _health_payload() -> dict:
         "kline_cache": cache.stats() if cache is not None else {"entries": 0, "bars": 0, "hits": 0, "misses": 0, "hit_rate": 0},
         "websocket_clients": len(manager.active),
     }
+
+
+@app.get("/api/market-data/v2/history/coverage")
+async def api_market_data_v2_history_coverage(symbol: str, interval: str = "5m",
+                                               market: str = "futures"):
+    db = getattr(app.state, "kline_db", None)
+    if db is None:
+        return JSONResponse({"error": "Kline database unavailable"}, status_code=503)
+    if interval not in ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"):
+        return JSONResponse({"error": "invalid interval"}, status_code=400)
+    if market not in ("futures", "spot"):
+        return JSONResponse({"error": "invalid market"}, status_code=400)
+    rows = await asyncio.to_thread(db.load_bars, symbol, interval, market=market)
+    if not rows:
+        return JSONResponse({"symbol": symbol, "interval": interval, "market": market,
+                             "quality": "insufficient", "count": 0, "gaps": []})
+    return JSONResponse(await asyncio.to_thread(
+        audit_kline_series, symbol, interval, rows, market=market))
+
+
+@app.post("/api/market-data/v2/history/repair")
+async def api_market_data_v2_history_repair(payload: dict):
+    symbol = str(payload.get("symbol") or "").upper()
+    interval = str(payload.get("interval") or "5m")
+    market = str(payload.get("market") or "futures")
+    if not symbol:
+        return JSONResponse({"error": "symbol required"}, status_code=400)
+    if interval not in ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"):
+        return JSONResponse({"error": "invalid interval"}, status_code=400)
+    if market not in ("futures", "spot"):
+        return JSONResponse({"error": "invalid market"}, status_code=400)
+    engine = getattr(app.state, "contract_klines", None)
+    db = getattr(app.state, "kline_db", None)
+    if engine is None or db is None:
+        return JSONResponse({"error": "Kline repair engine unavailable"}, status_code=503)
+    rows = await asyncio.to_thread(db.load_bars, symbol, interval, market=market)
+    start = payload.get("start_ts")
+    end = payload.get("end_ts")
+    if start is None or end is None:
+        gap = await asyncio.to_thread(first_repair_gap, rows, interval) if rows else None
+        if gap is None:
+            return JSONResponse({"quality": "ok", "repaired": False,
+                                 "reason": "no internal gap", "symbol": symbol,
+                                 "interval": interval, "market": market})
+        start, end = gap
+    try:
+        start, end = int(start), int(end)
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "start_ts/end_ts must be milliseconds"}, status_code=400)
+    if start >= end:
+        return JSONResponse({"error": "start_ts must be before end_ts"}, status_code=400)
+    if end - start > 90 * 86_400_000:
+        return JSONResponse({"error": "repair range too large (max 90d)"}, status_code=400)
+    ok = await engine.fetch_repair_range(symbol, interval, start, end, market=market)
+    after = await asyncio.to_thread(db.load_bars, symbol, interval, market=market)
+    report = await asyncio.to_thread(audit_kline_series, symbol, interval, after,
+                                     market=market)
+    return JSONResponse({"quality": "ok" if ok else "error", "repaired": bool(ok),
+                         "symbol": symbol, "interval": interval, "market": market,
+                         "range": [start, end],
+                         "remaining_gaps": report.get("gaps", []),
+                         "remaining_missing": report.get("missing_count")})
 
 
 @app.get("/api/market-data/v2/history/status")

@@ -127,7 +127,9 @@ contract stays unchanged.
   futures OHLCV, reads Feather through pyarrow, and imports into `KlineStore` with
   source `freqtrade`.  No `fill_up_missing` helper is used.
 - API:
-  `GET /api/market-data/v2/history/status`,
+  `GET /api/market-data/v2/history/status
+GET /api/market-data/v2/history/coverage
+POST /api/market-data/v2/history/repair`,
   `POST /api/market-data/v2/history/download` (explicit operator action only).
 - Verified: downloaded/imported 576 BTCUSDT 5m bars for 2026-12-01..03; Feather
   contained 997 rows for a wider local test range.
@@ -236,3 +238,12 @@ quote comparison.  The service drop-in is
 Shadow comparisons are timestamp-aligned to a 1s window and flag only >10 bps
 differences; normal propagation lag remains visible in `max_bps`.
 The 7-day cut-over gate (`/api/market-data/v2/cutover-check`) is accumulating now.
+
+
+## 11. History audit and repair
+
+`GET /api/market-data/v2/history/coverage` scans the full local series (not only the
+last timestamp), returning the first 200 internal gaps, missing count, completeness
+and coverage.  `POST .../history/repair` explicitly repairs a range (or the first
+internal gap) through `FuturesKlines.fetch_repair_range` and re-audits the result.
+Repair is an explicit operator action; no automatic destructive migration runs.
