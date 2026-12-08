@@ -29,7 +29,9 @@ hiddenimports = (
 # 直接导致盘前/盘后扩展行情拿不到。必须把 tzdata 的 zoneinfo 数据一起打包。
 datas += collect_data_files("tzdata")
 
-for package in ("yfinance", "curl_cffi", "edge_tts", "ccxt"):
+# ccxt.pro / aiohttp are imported by the trading private streams module.
+hiddenimports += collect_submodules("ccxt.pro")
+for package in ("yfinance", "curl_cffi", "edge_tts", "ccxt", "aiohttp"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
     datas += pkg_datas
     binaries += pkg_binaries
