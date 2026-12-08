@@ -165,6 +165,27 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     else { setMessage(`平仓订单 ${body.order?.local_id}`); await load(); }
   };
 
+  const modifyOrder = async (order: OmsOrder) => {
+    const next = window.prompt(`修改 ${order.symbol} 限价（当前 ${order.price}）`, order.price || "");
+    if (!next) return;
+    if (!window.confirm(`改单为 ${next}？`)) return;
+    const response = await fetch(`/api/trading/v1/orders/${accountId}/${order.local_id}/modify`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ price: next, qty: order.qty }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage("改单成功"); await load(); }
+  };
+
+  const cancelAll = async () => {
+    if (!window.confirm("撤销当前账户全部未成交委托？")) return;
+    const response = await fetch(`/api/trading/v1/cancel-all/${accountId}`, { method: "POST" });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage(`已撤销 ${body.canceled ?? 0} 笔`); await load(); }
+  };
+
   const act = async (path: string, order: OmsOrder, label: string) => {
     if (!window.confirm(`${label} ${order.symbol} 订单？`)) return;
     const response = await fetch(path, { method: "POST" });
@@ -196,6 +217,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <div><b>{money(account?.total_equity)}</b><span>权益</span></div>
             <div><b>{account?.positions?.length ?? 0}</b><span>持仓</span></div>
             <div><b>{orders.length}</b><span>本地订单</span></div>
+            {orders.length > 0 && <button className="tp-mini danger" onClick={cancelAll}>全部撤单</button>}
           </div>
           <div className="td-tabs">
             <button className="active">下单 / 持仓 / 成交</button>
@@ -251,6 +273,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>状态</th><th>数量</th><th>成交</th><th></th></tr></thead>
                   <tbody>{orders.map((o) => <tr key={o.local_id}><td>{o.symbol}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.status}</td><td>{o.qty}</td><td>{o.filled_qty}</td><td>
                     {!["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini danger" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/cancel`, o, "撤单")}>撤单</button>}
+                    {o.type === "limit" && !["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini" onClick={() => modifyOrder(o)}>改单</button>}
                     <button className="tp-mini" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/reconcile`, o, "对账")}>对账</button>
                   </td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无本地订单</div>}

@@ -153,6 +153,30 @@ class CcxtAdapter:
             raise SubmitUnknown(str(exc)) from exc
         return order
 
+    async def edit_order(self, order: OrderState, *, price: Decimal,
+                        qty: Decimal) -> dict:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止改单")
+        try:
+            return await self.client.edit_order(
+                order.exchange_order_id or "", order.symbol,
+                order.order_type.value, order.side.value,
+                float(qty), float(price),
+                {"marginMode": order.margin_mode.value},
+            )
+        except (ccxt.InvalidOrder, ccxt.BadRequest) as exc:
+            raise SubmitRejected(str(exc)) from exc
+        except ccxt.NetworkError as exc:
+            raise SubmitUnknown(str(exc)) from exc
+
+    async def cancel_all_orders(self, symbol: Optional[str] = None) -> list[dict]:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止批量撤单")
+        try:
+            return await self.client.cancel_all_orders(symbol)
+        except ccxt.NotSupported:
+            return []
+
     async def cancel_order(self, exchange_order_id: str, symbol: Optional[str] = None) -> dict:
         if self.read_only:
             raise SubmitRejected("只读/未授权模式禁止撤单")

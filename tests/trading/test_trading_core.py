@@ -162,3 +162,23 @@ def test_repository_filters_and_export(tmp_path):
     json_text, _, _ = svc.export("a1", kind="orders", fmt="json")
     assert "o1" in json_text
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_oms_modify_updates_local_limit_price(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    adapter = FakeAdapter("open")
+    async def edit_order(order, *, price, qty):
+        return {"id": order.exchange_order_id, "status": "open", "price": str(price),
+                "amount": str(qty), "filled": "0"}
+    adapter.edit_order = edit_order
+    om = OrderManager(repo, adapter, RiskEngine(RiskLimits(max_order_notional=Decimal("10000"))))
+    created = await om.submit(intent(client_order_id="mod-1"), ctx())
+    # bring the acknowledged order to OPEN before modifying
+    created.status = OrderStatus.OPEN
+    repo.save_order(created)
+    updated = await om.modify(created.local_id, price=Decimal("90"), qty=Decimal("1"))
+    assert updated.price == Decimal("90")
+    assert repo.get_order(created.local_id).price == Decimal("90")
+    events = repo.list_events(created.local_id)
+    assert any(e["reason"] == "modified" for e in events)

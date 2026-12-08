@@ -138,6 +138,33 @@ class OrderManager:
             nxt = OrderStatus.ACKNOWLEDGED if nxt in (OrderStatus.OPEN, OrderStatus.ACKNOWLEDGED) else nxt
         self._transition(order, nxt, reason, {"raw": raw})
 
+    async def modify(self, local_id: str, *, price: Decimal,
+                     qty: Decimal) -> OrderState:
+        order = self.repo.get_order(local_id)
+        if order is None:
+            raise OrderManagerError("order not found")
+        if order.is_terminal:
+            raise OrderManagerError("terminal order cannot be modified")
+        if order.order_type != OrderType.LIMIT:
+            raise OrderManagerError("only limit orders can be modified")
+        try:
+            raw = await self.adapter.edit_order(order, price=price, qty=qty)
+        except SubmitUnknown as exc:
+            self._transition(order, OrderStatus.UNKNOWN, f"modify unknown: {exc}")
+            return order
+        except Exception as exc:  # noqa: BLE001
+            raise OrderManagerError(f"modify rejected: {exc}") from exc
+        order.price = price
+        order.qty = qty
+        order.raw = raw or order.raw
+        order.updated_at = utc_ms()
+        self.repo.save_order(order)
+        self.repo.add_event(order.local_id, order.status.value, order.status.value,
+                            reason="modified", data={"price": str(price), "qty": str(qty)})
+        self._emit("order.modified", {"local_id": order.local_id,
+                                      "price": str(price), "qty": str(qty)})
+        return order
+
     async def reconcile(self, local_id: str) -> OrderState:
         order = self.repo.get_order(local_id)
         if order is None:

@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from ..paths import data_dir, env
 from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
+from .capabilities import capabilities_for
 from .events import EventBus
 from .models import (Fill, OrderIntent, OrderStatus, OrderType, MarginMode,
                      PositionSide, Side, TimeInForce, dec)
@@ -249,6 +250,55 @@ class TradingService:
         order = await om.submit(intent, ctx)
         return {"quality": "ok" if order.status != OrderStatus.UNKNOWN else "unknown",
                 "order": self._order_dict(order)}
+
+    def capabilities(self) -> list[dict]:
+        return [capabilities_for(a.exchange, a.mode) for a in self.adapters.values()]
+
+    async def modify_order(self, account_id: str, local_id: str, payload: dict) -> dict:
+        adapter = self._adapter(account_id)
+        order = self.repo.get_order(local_id)
+        if order is None:
+            raise TradingServiceError("order not found")
+        try:
+            price = dec(payload.get("price") or order.price)
+            qty = dec(payload.get("qty") or order.qty)
+        except ValueError as exc:
+            raise TradingServiceError("price/qty must be numeric") from exc
+        intent = OrderIntent(
+            account_id=account_id, exchange=adapter.exchange, symbol=order.symbol,
+            side=order.side, order_type=order.order_type, qty=qty, price=price,
+            leverage=order.leverage, margin_mode=order.margin_mode,
+            reduce_only=order.reduce_only, time_in_force=order.time_in_force,
+            client_order_id=f"modify-{order.local_id}", reason="modify",
+        )
+        ctx = await self._risk_context(adapter, intent)
+        decision = self.risk.check(intent, ctx)
+        self.repo.record_risk_event(account_id, order.symbol, decision.allowed,
+                                    decision.rule, decision.detail, decision.to_dict())
+        if not decision.allowed:
+            raise TradingServiceError(f"risk rejected: {decision.detail}")
+        om = OrderManager(self.repo, adapter, self.risk, self.bus)
+        updated = await om.modify(local_id, price=price, qty=qty)
+        return {"quality": "ok", "order": self._order_dict(updated)}
+
+    async def cancel_all(self, account_id: str, symbol: Optional[str] = None) -> dict:
+        adapter = self._adapter(account_id)
+        rows = []
+        try:
+            rows = await adapter.cancel_all_orders(symbol)
+        except Exception as exc:  # noqa: BLE001 - fall back to per-order cancel
+            log.info("exchange cancel_all unsupported, using per-order: %s", exc)
+        local_orders = self.repo.list_orders(
+            account_id=account_id,
+            statuses=["ACKNOWLEDGED", "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING"])
+        om = OrderManager(self.repo, adapter, self.risk, self.bus)
+        for order in local_orders:
+            if order.exchange_order_id:
+                try:
+                    await om.cancel(order.local_id)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("cancel all local %s: %s", order.local_id, exc)
+        return {"quality": "ok", "canceled": len(rows or [])}
 
     async def close_position(self, payload: dict) -> dict:
         account_id = str(payload.get("account_id") or "okx-demo")

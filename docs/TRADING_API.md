@@ -41,6 +41,18 @@ binance-testnet
 
 读取本地订单（含状态历史来源）。
 
+### `GET /api/trading/v1/capabilities`
+
+返回各账户、交易所支持的改单/批量撤单/订单类型等能力；只读账户的能力为 false。
+
+### `POST /api/trading/v1/orders/{account_id}/{local_id}/modify`
+
+限价单改价/改量，后端重新风控后调用交易所 `edit_order`。
+
+### `POST /api/trading/v1/cancel-all/{account_id}`
+
+批量撤单；交易所不支持时逐笔撤单。
+
 ### `POST /api/trading/v1/reconcile?account_id=...`
 
 立即执行账户/持仓/委托对账；不传 account_id 对全部账户对账。服务启动后也会每

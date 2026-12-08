@@ -213,3 +213,19 @@ OMS 面板：
 - `GET /api/trading/v1/fills/{account}` 支持同样筛选
 - `GET /api/trading/v1/export/{account}?kind=orders|fills&format=csv|json`
 - OMS 面板提供“订单 CSV / 成交 CSV”下载
+
+
+## 改单/批量撤单能力
+
+`app/trading/capabilities.py` 明确记录交易所能力；只有能力为 true 才允许 UI 操作。
+
+- `POST /api/trading/v1/orders/{account}/{local_id}/modify`
+  - 仅限价单
+  - 后端重新跑风控
+  - OKX/Binance CCXT `edit_order`（Binance 只读时禁用）
+- `POST /api/trading/v1/cancel-all/{account}`
+  - 优先交易所批量撤单
+  - 不支持时逐笔撤本地未完成订单
+- `GET /api/trading/v1/capabilities`
+
+实测 OKX demo：限价单改价成功，撤销全部后本地/交易所均无挂单。

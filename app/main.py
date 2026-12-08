@@ -3025,6 +3025,37 @@ async def api_trading_v1_positions(account_id: str, request: Request):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
+@app.get("/api/trading/v1/capabilities")
+async def api_trading_v1_capabilities(request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"capabilities": service.capabilities()})
+
+
+@app.post("/api/trading/v1/orders/{account_id}/{local_id}/modify")
+async def api_trading_v1_modify(account_id: str, local_id: str, payload: dict,
+                                request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.modify_order(account_id, local_id, payload))
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
+@app.post("/api/trading/v1/cancel-all/{account_id}")
+async def api_trading_v1_cancel_all(account_id: str, request: Request,
+                                    symbol: str = ""):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.cancel_all(account_id, symbol or None))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
 @app.get("/api/trading/v1/orders/{account_id}")
 async def api_trading_v1_orders(account_id: str, request: Request, limit: int = 100,
                                 symbol: str = "", since: int = 0, until: int = 0):

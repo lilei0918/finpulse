@@ -31,6 +31,7 @@
 - 成交记录同步：CCXT fetch_my_trades -> fills，OMS 面板显示；实测开/平仓成交与手续费。
 - 订单/成交按 symbol/时间筛选与 CSV/JSON 导出；OMS 面板提供下载链接。
 - K 线 OMS 线右键菜单：撤单/市价平仓（二次确认）。
+- 改单能力矩阵、OMS 改单、批量撤单；OKX demo 实测改价成功。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：
   - 账户、持仓、当前委托同步；
