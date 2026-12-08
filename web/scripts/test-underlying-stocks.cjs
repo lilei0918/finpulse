@@ -77,7 +77,9 @@ test("盘前/盘后涨跌幅展示", () => {
   assert.match(line, /axisLabelTextColor: p\.extLabelText/, "扩展时段标签用白字");
   assert.match(line, /title: ""/, "画布上不得出现「盘前/盘后」文字");
   assert.doesNotMatch(line, /extendedLabel/, "价线不得再引用时段名");
-  assert.match(chart, /priceLineVisible: true[\s\S]{0,80}lastValueVisible: true/, "收盘价必须保留价格线与最后值标签");
+  assert.match(chart, /priceLineVisible: false[\s\S]{0,80}lastValueVisible: false/, "默认滞后价格线应关闭");
+  assert.match(chart, /livePriceLineRef/, "实时现价线应存在");
+  assert.match(chart, /title: "现价"/, "实时价格线必须有现价标签");
 });
 
 test("全部页：动态正股市场兜底、正股优先排序、删除入口可见", () => {

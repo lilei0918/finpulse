@@ -1,0 +1,401 @@
+"""SQLite WAL persistence for orders, fills, positions and audit events."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+from ..paths import data_dir
+from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
+
+SCHEMA_VERSION = 1
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+class TradingRepository:
+    def __init__(self, path: Optional[Path | str] = None) -> None:
+        self.path = Path(path) if path is not None else (data_dir() / "trading.db")
+        if str(self.path) != ":memory:":
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._configure()
+        self._migrate()
+
+    def _configure(self) -> None:
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            self._conn.execute("PRAGMA busy_timeout=5000")
+
+    def _migrate(self) -> None:
+        with self._lock:
+            version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
+            if version >= SCHEMA_VERSION:
+                return
+            self._conn.executescript("""
+            CREATE TABLE IF NOT EXISTS accounts (
+                account_id TEXT PRIMARY KEY,
+                exchange TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '',
+                mode TEXT NOT NULL DEFAULT 'readonly',
+                metadata_json TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS orders (
+                local_id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                exchange TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                client_order_id TEXT NOT NULL,
+                exchange_order_id TEXT,
+                side TEXT NOT NULL,
+                order_type TEXT NOT NULL,
+                status TEXT NOT NULL,
+                qty TEXT NOT NULL,
+                price TEXT,
+                filled_qty TEXT NOT NULL DEFAULT '0',
+                avg_price TEXT,
+                leverage TEXT NOT NULL DEFAULT '1',
+                margin_mode TEXT NOT NULL DEFAULT 'cross',
+                reduce_only INTEGER NOT NULL DEFAULT 0,
+                time_in_force TEXT NOT NULL DEFAULT 'GTC',
+                stop_loss TEXT,
+                take_profit TEXT,
+                strategy_tag TEXT NOT NULL DEFAULT '',
+                reason TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                raw_json TEXT,
+                UNIQUE(account_id, client_order_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_orders_account_status
+                ON orders(account_id, status, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_orders_symbol
+                ON orders(symbol, updated_at DESC);
+            CREATE TABLE IF NOT EXISTS fills (
+                local_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_local_id TEXT NOT NULL REFERENCES orders(local_id),
+                exchange_fill_id TEXT NOT NULL,
+                qty TEXT NOT NULL,
+                price TEXT NOT NULL,
+                fee TEXT NOT NULL DEFAULT '0',
+                fee_currency TEXT NOT NULL DEFAULT '',
+                ts INTEGER NOT NULL,
+                raw_json TEXT,
+                UNIQUE(order_local_id, exchange_fill_id)
+            );
+            CREATE TABLE IF NOT EXISTS positions (
+                account_id TEXT NOT NULL,
+                exchange TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                qty TEXT NOT NULL,
+                entry_price TEXT NOT NULL,
+                mark_price TEXT,
+                leverage TEXT NOT NULL DEFAULT '1',
+                margin_mode TEXT NOT NULL DEFAULT 'cross',
+                unrealized_pnl TEXT,
+                liquidation_price TEXT,
+                raw_json TEXT,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(account_id, symbol)
+            );
+            CREATE TABLE IF NOT EXISTS order_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                local_id TEXT NOT NULL,
+                from_status TEXT,
+                to_status TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                data_json TEXT,
+                ts INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_order_events_local ON order_events(local_id, id);
+            CREATE TABLE IF NOT EXISTS risk_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                allowed INTEGER NOT NULL,
+                rule TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                payload_json TEXT,
+                ts INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS balances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id TEXT NOT NULL,
+                exchange TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                total_equity TEXT NOT NULL,
+                wallet_balance TEXT NOT NULL,
+                available_balance TEXT NOT NULL,
+                used_margin TEXT NOT NULL,
+                unrealized_pnl TEXT NOT NULL,
+                raw_json TEXT,
+                ts INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_balances_account ON balances(account_id, ts DESC);
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor TEXT NOT NULL DEFAULT 'system',
+                action TEXT NOT NULL,
+                target TEXT NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT '',
+                payload_json TEXT,
+                ts INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS trading_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            PRAGMA user_version=1;
+            """)
+            self._conn.commit()
+
+    # ---------------------------------------------------------------- accounts
+    def save_account(self, account_id: str, exchange: str, *, label: str = "",
+                     mode: str = "readonly", metadata: Optional[dict] = None) -> None:
+        now = int(time.time() * 1000)
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO accounts(account_id, exchange, label, mode, metadata_json,
+                                     created_at, updated_at)
+                VALUES(?,?,?,?,?,?,?)
+                ON CONFLICT(account_id) DO UPDATE SET
+                  exchange=excluded.exchange, label=excluded.label,
+                  mode=excluded.mode, metadata_json=excluded.metadata_json,
+                  updated_at=excluded.updated_at
+            """, (account_id, exchange, label, mode, _json(metadata or {}), now, now))
+            self._conn.commit()
+
+    def list_accounts(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM accounts ORDER BY updated_at DESC").fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------------------------------------------------------------- orders
+    def save_order(self, order: OrderState) -> None:
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO orders(
+                  local_id, account_id, exchange, symbol, client_order_id,
+                  exchange_order_id, side, order_type, status, qty, price,
+                  filled_qty, avg_price, leverage, margin_mode, reduce_only,
+                  time_in_force, stop_loss, take_profit, strategy_tag, reason,
+                  created_at, updated_at, raw_json)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(local_id) DO UPDATE SET
+                  exchange_order_id=excluded.exchange_order_id,
+                  status=excluded.status, qty=excluded.qty, price=excluded.price,
+                  filled_qty=excluded.filled_qty, avg_price=excluded.avg_price,
+                  leverage=excluded.leverage, margin_mode=excluded.margin_mode,
+                  reduce_only=excluded.reduce_only,
+                  time_in_force=excluded.time_in_force,
+                  stop_loss=excluded.stop_loss, take_profit=excluded.take_profit,
+                  strategy_tag=excluded.strategy_tag, reason=excluded.reason,
+                  updated_at=excluded.updated_at, raw_json=excluded.raw_json
+            """, (
+                order.local_id, order.account_id, order.exchange, order.symbol,
+                order.client_order_id, order.exchange_order_id, order.side.value,
+                order.order_type.value, order.status.value, str(order.qty),
+                None if order.price is None else str(order.price),
+                str(order.filled_qty),
+                None if order.avg_price is None else str(order.avg_price),
+                str(order.leverage), order.margin_mode.value,
+                int(order.reduce_only), order.time_in_force.value,
+                None if order.stop_loss is None else str(order.stop_loss),
+                None if order.take_profit is None else str(order.take_profit),
+                order.strategy_tag, order.reason, order.created_at,
+                order.updated_at, _json(order.raw),
+            ))
+            self._conn.commit()
+
+    @staticmethod
+    def _row_to_order(row: sqlite3.Row) -> OrderState:
+        from .models import (MarginMode, OrderStatus, OrderType, Side, TimeInForce)
+        raw = json.loads(row["raw_json"] or "{}")
+        return OrderState(
+            local_id=row["local_id"], account_id=row["account_id"],
+            exchange=row["exchange"], symbol=row["symbol"],
+            client_order_id=row["client_order_id"], exchange_order_id=row["exchange_order_id"],
+            side=Side(row["side"]), order_type=OrderType(row["order_type"]),
+            status=OrderStatus(row["status"]), qty=dec(row["qty"]),
+            price=None if row["price"] is None else dec(row["price"]),
+            filled_qty=dec(row["filled_qty"]),
+            avg_price=None if row["avg_price"] is None else dec(row["avg_price"]),
+            leverage=dec(row["leverage"]), margin_mode=MarginMode(row["margin_mode"]),
+            reduce_only=bool(row["reduce_only"]), time_in_force=TimeInForce(row["time_in_force"]),
+            stop_loss=None if row["stop_loss"] is None else dec(row["stop_loss"]),
+            take_profit=None if row["take_profit"] is None else dec(row["take_profit"]),
+            strategy_tag=row["strategy_tag"], reason=row["reason"],
+            created_at=row["created_at"], updated_at=row["updated_at"], raw=raw,
+        )
+
+    def get_order(self, local_id: str) -> Optional[OrderState]:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM orders WHERE local_id=?", (local_id,)).fetchone()
+        return self._row_to_order(row) if row else None
+
+    def get_by_client_id(self, account_id: str, client_order_id: str) -> Optional[OrderState]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM orders WHERE account_id=? AND client_order_id=?",
+                (account_id, client_order_id)).fetchone()
+        return self._row_to_order(row) if row else None
+
+    def get_by_exchange_id(self, account_id: str, exchange_order_id: str) -> Optional[OrderState]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM orders WHERE account_id=? AND exchange_order_id=?",
+                (account_id, exchange_order_id)).fetchone()
+        return self._row_to_order(row) if row else None
+
+    def list_orders(self, *, account_id: Optional[str] = None,
+                    statuses: Optional[Iterable[str]] = None,
+                    limit: int = 100) -> list[OrderState]:
+        sql = "SELECT * FROM orders"
+        clauses, args = [], []
+        if account_id:
+            clauses.append("account_id=?")
+            args.append(account_id)
+        if statuses:
+            vals = list(statuses)
+            clauses.append("status IN (" + ",".join("?" for _ in vals) + ")")
+            args.extend(vals)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY updated_at DESC LIMIT ?"
+        args.append(int(limit))
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [self._row_to_order(row) for row in rows]
+
+    def add_event(self, local_id: str, from_status: Optional[str], to_status: str,
+                  *, reason: str = "", data: Optional[dict] = None) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO order_events(local_id, from_status, to_status, reason, data_json, ts) "
+                "VALUES(?,?,?,?,?,?)",
+                (local_id, from_status, to_status, reason, _json(data or {}),
+                 int(time.time() * 1000)))
+            self._conn.commit()
+
+    def list_events(self, local_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM order_events WHERE local_id=? ORDER BY id", (local_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------------------------------------------------------------- fills
+    def add_fill(self, fill: Fill) -> bool:
+        with self._lock:
+            cur = self._conn.execute("""
+                INSERT OR IGNORE INTO fills(order_local_id, exchange_fill_id, qty, price,
+                                            fee, fee_currency, ts, raw_json)
+                VALUES(?,?,?,?,?,?,?,?)
+            """, (fill.order_local_id, fill.exchange_fill_id, str(fill.qty), str(fill.price),
+                  str(fill.fee), fill.fee_currency, fill.ts, _json(fill.raw)))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def list_fills(self, order_local_id: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM fills WHERE order_local_id=? ORDER BY ts", (order_local_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------------------------------------------------------------- positions
+    def save_positions(self, account_id: str, exchange: str,
+                       positions: Iterable[PositionState]) -> None:
+        now = int(time.time() * 1000)
+        with self._lock:
+            self._conn.execute("DELETE FROM positions WHERE account_id=?", (account_id,))
+            for p in positions:
+                self._conn.execute("""
+                    INSERT INTO positions(account_id, exchange, symbol, qty, entry_price,
+                                           mark_price, leverage, margin_mode, unrealized_pnl,
+                                           liquidation_price, raw_json, updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                """, (account_id, exchange, p.symbol, str(p.qty), str(p.entry_price),
+                      None if p.mark_price is None else str(p.mark_price), str(p.leverage),
+                      p.margin_mode.value,
+                      None if p.unrealized_pnl is None else str(p.unrealized_pnl),
+                      None if p.liquidation_price is None else str(p.liquidation_price),
+                      _json(p.raw), now))
+            self._conn.commit()
+
+    def list_positions(self, account_id: Optional[str] = None) -> list[dict]:
+        sql = "SELECT * FROM positions"
+        args: list[Any] = []
+        if account_id:
+            sql += " WHERE account_id=?"
+            args.append(account_id)
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------------------------------------------------------------- account snapshots
+    def record_balance(self, snapshot: AccountSnapshot) -> None:
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO balances(account_id, exchange, mode, total_equity,
+                                     wallet_balance, available_balance, used_margin,
+                                     unrealized_pnl, raw_json, ts)
+                VALUES(?,?,?,?,?,?,?,?,?,?)
+            """, (snapshot.account_id, snapshot.exchange, snapshot.mode,
+                  str(snapshot.total_equity), str(snapshot.wallet_balance),
+                  str(snapshot.available_balance), str(snapshot.used_margin),
+                  str(snapshot.unrealized_pnl), _json(snapshot.raw), snapshot.ts))
+            self._conn.commit()
+
+    def latest_balance(self, account_id: str) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM balances WHERE account_id=? ORDER BY ts DESC LIMIT 1",
+                (account_id,)).fetchone()
+        return dict(row) if row else None
+
+    # ---------------------------------------------------------------- risk/audit
+    def record_risk_event(self, account_id: str, symbol: str, allowed: bool,
+                          rule: str, detail: str = "", payload: Optional[dict] = None) -> None:
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO risk_events(account_id, symbol, allowed, rule, detail,
+                                        payload_json, ts)
+                VALUES(?,?,?,?,?,?,?)
+            """, (account_id, symbol, int(allowed), rule, detail, _json(payload or {}),
+                  int(time.time() * 1000)))
+            self._conn.commit()
+
+    def record_audit(self, action: str, *, target: str = "", detail: str = "",
+                     actor: str = "system", payload: Optional[dict] = None) -> None:
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO audit_log(actor, action, target, detail, payload_json, ts)
+                VALUES(?,?,?,?,?,?)
+            """, (actor, action, target, detail, _json(payload or {}),
+                  int(time.time() * 1000)))
+            self._conn.commit()
+
+    def health(self) -> dict:
+        with self._lock:
+            counts = {}
+            for table in ("accounts", "orders", "fills", "positions",
+                          "order_events", "risk_events", "balances", "audit_log"):
+                counts[table] = self._conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
+        return {"path": str(self.path), "schema_version": version,
+                "counts": counts, "ok": True}
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()

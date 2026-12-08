@@ -1,0 +1,211 @@
+"""Trading service facade: adapters + OMS + risk + repository."""
+from __future__ import annotations
+
+import logging
+import os
+from decimal import Decimal
+from typing import Any, Optional
+
+from ..paths import data_dir, env
+from .adapters.ccxt_adapter import CcxtAdapter
+from .events import EventBus
+from .models import (OrderIntent, OrderStatus, OrderType, MarginMode, PositionSide,
+                     Side, TimeInForce, dec)
+from .oms import OrderManager
+from .repository import TradingRepository
+from .risk import RiskContext, RiskEngine, RiskLimits
+
+log = logging.getLogger(__name__)
+
+
+class TradingServiceError(RuntimeError):
+    pass
+
+
+class TradingService:
+    def __init__(self, repo: Optional[TradingRepository] = None,
+                 limits: Optional[RiskLimits] = None) -> None:
+        self.repo = repo or TradingRepository(data_dir() / "trading.db")
+        self.limits = limits or RiskLimits(
+            max_order_notional=Decimal(env("TRADING_MAX_ORDER_NOTIONAL", "1000")),
+            max_position_notional=Decimal(env("TRADING_MAX_POSITION_NOTIONAL", "5000")),
+            max_leverage=Decimal(env("TRADING_MAX_LEVERAGE", "30")),
+            max_open_orders=int(env("TRADING_MAX_OPEN_ORDERS", "20")),
+            max_positions=int(env("TRADING_MAX_POSITIONS", "5")),
+            max_daily_loss=Decimal(env("TRADING_MAX_DAILY_LOSS", "500")),
+            max_margin_usage=Decimal(env("TRADING_MAX_MARGIN_USAGE", "0.8")),
+            emergency_stop=env("TRADING_EMERGENCY_STOP", "0") in ("1", "true", "yes"),
+        )
+        self.risk = RiskEngine(self.limits)
+        self.bus = EventBus()
+        self.adapters: dict[str, CcxtAdapter] = {}
+        self._started = False
+
+    def register_adapter(self, adapter: CcxtAdapter) -> None:
+        self.adapters[adapter.account_id] = adapter
+        self.repo.save_account(adapter.account_id, adapter.exchange,
+                               label=adapter.account_id, mode=adapter.mode)
+
+    @classmethod
+    def from_env(cls) -> "TradingService":
+        svc = cls()
+        # Only demo/testnet adapters are created by default.
+        okx_mode = env("TRADING_OKX_MODE", "demo").lower()
+        if os.environ.get("OKX_API_KEY"):
+            svc.register_adapter(CcxtAdapter(
+                "okx-demo", "okx", mode=okx_mode,
+                credentials={"api_key": os.environ.get("OKX_API_KEY", ""),
+                             "secret": os.environ.get("OKX_API_SECRET", ""),
+                             "passphrase": os.environ.get("OKX_API_PASSPHRASE", "")},
+            ))
+        binance_mode = env("TRADING_BINANCE_MODE", "testnet").lower()
+        if os.environ.get("BINANCE_API_KEY"):
+            svc.register_adapter(CcxtAdapter(
+                "binance-testnet", "binance", mode=binance_mode,
+                credentials={"api_key": os.environ.get("BINANCE_API_KEY", ""),
+                             "secret": os.environ.get("BINANCE_API_SECRET", "")},
+            ))
+        return svc
+
+    async def start(self) -> None:
+        if self._started:
+            return
+        await self.bus.start()
+        self._started = True
+        self.repo.record_audit("trading_service.start", detail="trading v1 started")
+
+    async def stop(self) -> None:
+        if not self._started:
+            return
+        await self.bus.stop()
+        for adapter in self.adapters.values():
+            await adapter.close()
+        self.repo.close()
+        self._started = False
+
+    def status(self) -> dict:
+        return {
+            "quality": "ok",
+            "enabled": bool(self.adapters),
+            "accounts": [
+                {"account_id": a.account_id, "exchange": a.exchange,
+                 "mode": a.mode, "read_only": a.read_only}
+                for a in self.adapters.values()
+            ],
+            "risk_limits": self.limits.to_dict(),
+            "repository": self.repo.health(),
+            "event_bus": self.bus.stats(),
+        }
+
+    def _adapter(self, account_id: str) -> CcxtAdapter:
+        adapter = self.adapters.get(account_id)
+        if adapter is None:
+            raise TradingServiceError(f"unknown account: {account_id}")
+        return adapter
+
+    async def account(self, account_id: str) -> dict:
+        adapter = self._adapter(account_id)
+        snap = await adapter.fetch_account()
+        self.repo.record_balance(snap)
+        self.repo.save_positions(account_id, adapter.exchange, snap.positions)
+        return {"quality": "ok", "account_id": account_id,
+                "exchange": adapter.exchange, "mode": adapter.mode,
+                "total_equity": str(snap.total_equity),
+                "available_balance": str(snap.available_balance),
+                "used_margin": str(snap.used_margin),
+                "unrealized_pnl": str(snap.unrealized_pnl),
+                "positions": [self._position_dict(p) for p in snap.positions]}
+
+    @staticmethod
+    def _position_dict(p) -> dict:
+        return {"symbol": p.symbol, "qty": str(p.qty), "entry_price": str(p.entry_price),
+                "mark_price": None if p.mark_price is None else str(p.mark_price),
+                "leverage": str(p.leverage), "margin_mode": p.margin_mode.value,
+                "unrealized_pnl": None if p.unrealized_pnl is None else str(p.unrealized_pnl),
+                "liquidation_price": None if p.liquidation_price is None else str(p.liquidation_price)}
+
+    async def positions(self, account_id: str) -> list[dict]:
+        adapter = self._adapter(account_id)
+        rows = await adapter.fetch_positions()
+        self.repo.save_positions(account_id, adapter.exchange, rows)
+        return [self._position_dict(p) for p in rows]
+
+    async def orders(self, account_id: str, limit: int = 100) -> list[dict]:
+        return [self._order_dict(o) for o in self.repo.list_orders(account_id=account_id, limit=limit)]
+
+    @staticmethod
+    def _order_dict(order) -> dict:
+        return {
+            "local_id": order.local_id, "account_id": order.account_id,
+            "exchange": order.exchange, "symbol": order.symbol,
+            "client_order_id": order.client_order_id,
+            "exchange_order_id": order.exchange_order_id,
+            "side": order.side.value, "type": order.order_type.value,
+            "status": order.status.value, "qty": str(order.qty),
+            "price": None if order.price is None else str(order.price),
+            "filled_qty": str(order.filled_qty),
+            "avg_price": None if order.avg_price is None else str(order.avg_price),
+            "leverage": str(order.leverage), "margin_mode": order.margin_mode.value,
+            "reduce_only": order.reduce_only,
+            "created_at": order.created_at, "updated_at": order.updated_at,
+        }
+
+    async def submit(self, payload: dict) -> dict:
+        account_id = str(payload.get("account_id") or "okx-demo")
+        adapter = self._adapter(account_id)
+        try:
+            side = Side(str(payload.get("side") or "").lower())
+            order_type = OrderType(str(payload.get("type") or "limit").lower())
+            qty = dec(payload.get("qty"))
+            price = dec(payload.get("price")) if payload.get("price") not in (None, "") else None
+            leverage = dec(payload.get("leverage") or 1)
+            margin_mode = MarginMode(str(payload.get("margin_mode") or "cross"))
+            stop_loss = dec(payload.get("stop_loss")) if payload.get("stop_loss") not in (None, "") else None
+            take_profit = dec(payload.get("take_profit")) if payload.get("take_profit") not in (None, "") else None
+        except ValueError as exc:
+            raise TradingServiceError(f"invalid order parameter: {exc}") from exc
+        if not payload.get("symbol"):
+            raise TradingServiceError("symbol required")
+        intent = OrderIntent(
+            account_id=account_id, exchange=adapter.exchange,
+            symbol=str(payload["symbol"]), side=side, order_type=order_type,
+            qty=qty, price=price, leverage=leverage, margin_mode=margin_mode,
+            position_side=PositionSide.BOTH,
+            reduce_only=bool(payload.get("reduce_only", False)),
+            time_in_force=TimeInForce(str(payload.get("time_in_force") or "GTC")),
+            stop_loss=stop_loss, take_profit=take_profit,
+            client_order_id=str(payload.get("client_order_id") or ""),
+            strategy_tag=str(payload.get("strategy_tag") or ""),
+            reason=str(payload.get("reason") or ""),
+        )
+        await adapter.client.load_markets()
+        market = adapter.client.market(intent.symbol)
+        intent.metadata["contract_size"] = str(market.get("contractSize") or 1)
+        account = await adapter.fetch_account()
+        positions = await adapter.fetch_positions()
+        open_orders = await adapter.fetch_open_orders(intent.symbol)
+        quote_price = price
+        quote_ts = None
+        if quote_price is None:
+            ticker = await adapter.client.fetch_ticker(intent.symbol)
+            quote_price = dec(ticker.get("last"))
+            quote_ts = ticker.get("timestamp")
+        ctx = RiskContext(account=account, quote_price=quote_price,
+                          quote_ts=quote_ts, open_orders=len(open_orders),
+                          positions=positions)
+        om = OrderManager(self.repo, adapter, self.risk, self.bus)
+        order = await om.submit(intent, ctx)
+        return {"quality": "ok" if order.status != OrderStatus.UNKNOWN else "unknown",
+                "order": self._order_dict(order)}
+
+    async def cancel(self, account_id: str, local_id: str) -> dict:
+        adapter = self._adapter(account_id)
+        om = OrderManager(self.repo, adapter, self.risk, self.bus)
+        order = await om.cancel(local_id)
+        return {"quality": "ok", "order": self._order_dict(order)}
+
+    async def reconcile(self, account_id: str, local_id: str) -> dict:
+        adapter = self._adapter(account_id)
+        om = OrderManager(self.repo, adapter, self.risk, self.bus)
+        order = await om.reconcile(local_id)
+        return {"quality": "ok", "order": self._order_dict(order)}

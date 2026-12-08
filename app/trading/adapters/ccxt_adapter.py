@@ -1,0 +1,167 @@
+"""Unified CCXT execution adapter.
+
+Default modes are demo/testnet or read-only.  Live order submission is refused
+unless explicitly constructed with allow_live=True; the service never does so
+until the user has completed the separate live-trading authorization flow.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from decimal import Decimal
+from typing import Any, Optional
+
+import ccxt.async_support as ccxt
+
+from ..models import (AccountSnapshot, MarginMode, OrderIntent, OrderState,
+                      OrderStatus, OrderType, PositionState, Side, TimeInForce, dec)
+from .base import AdapterError, SubmitRejected, SubmitUnknown
+
+log = logging.getLogger(__name__)
+
+
+class CcxtAdapter:
+    def __init__(self, account_id: str, exchange: str, *, mode: str = "demo",
+                 credentials: Optional[dict] = None, allow_live: bool = False,
+                 options: Optional[dict] = None) -> None:
+        self.account_id = account_id
+        self.exchange = exchange
+        self.mode = mode
+        self.allow_live = allow_live
+        self._closed = False
+        creds = credentials or {}
+        config: dict[str, Any] = {
+            "enableRateLimit": True,
+            "options": {"defaultType": "swap", **(options or {})},
+            "apiKey": creds.get("api_key", ""),
+            "secret": creds.get("secret", ""),
+        }
+        if exchange == "okx":
+            config["password"] = creds.get("passphrase", "")
+        self.client = self._make_client(exchange, config)
+        if mode in ("demo", "testnet"):
+            self.client.set_sandbox_mode(True)
+        elif mode == "live" and not allow_live:
+            # Still useful for read-only account reconciliation.
+            self.client.options["defaultType"] = "swap"
+
+    @staticmethod
+    def _make_client(exchange: str, config: dict) -> Any:
+        if exchange == "okx":
+            return ccxt.okx(config)
+        if exchange in ("binance", "binanceusdm"):
+            return ccxt.binanceusdm(config)
+        raise AdapterError(f"unsupported exchange: {exchange}")
+
+    @property
+    def read_only(self) -> bool:
+        return self.mode not in ("demo", "testnet") and not self.allow_live
+
+    async def fetch_account(self) -> AccountSnapshot:
+        balance = await self.client.fetch_balance()
+        positions = await self.fetch_positions()
+        raw = balance.get("info") or {}
+        total = dec(balance.get("total", {}).get("USDT", 0))
+        free = dec(balance.get("free", {}).get("USDT", 0))
+        used = dec(balance.get("used", {}).get("USDT", 0))
+        return AccountSnapshot(
+            account_id=self.account_id, exchange=self.exchange, mode=self.mode,
+            total_equity=total, wallet_balance=total, available_balance=free,
+            used_margin=used,
+            unrealized_pnl=sum((p.unrealized_pnl or Decimal("0") for p in positions),
+                               Decimal("0")),
+            positions=positions, raw=raw,
+        )
+
+    async def fetch_positions(self) -> list[PositionState]:
+        rows = await self.client.fetch_positions()
+        out: list[PositionState] = []
+        for row in rows:
+            qty = dec(row.get("contracts") or row.get("amount") or 0)
+            if qty == 0:
+                continue
+            side = str(row.get("side") or "long").lower()
+            signed = -qty if side == "short" else qty
+            out.append(PositionState(
+                account_id=self.account_id, exchange=self.exchange,
+                symbol=str(row.get("symbol") or ""), qty=signed,
+                entry_price=dec(row.get("entryPrice") or 0),
+                mark_price=dec(row.get("markPrice") or 0) or None,
+                leverage=dec(row.get("leverage") or 1),
+                margin_mode=MarginMode.CROSS if str(row.get("marginMode") or "cross") == "cross" else MarginMode.ISOLATED,
+                unrealized_pnl=dec(row.get("unrealizedPnl") or 0),
+                liquidation_price=dec(row.get("liquidationPrice") or 0) or None,
+                raw=row,
+            ))
+        return out
+
+    async def fetch_open_orders(self, symbol: Optional[str] = None) -> list[dict]:
+        return await self.client.fetch_open_orders(symbol)
+
+    async def fetch_order(self, exchange_order_id: str, symbol: Optional[str] = None) -> dict:
+        try:
+            return await self.client.fetch_order(exchange_order_id, symbol)
+        except ccxt.OrderNotFound as exc:
+            raise AdapterError(str(exc)) from exc
+
+    async def create_order(self, intent: OrderIntent) -> dict:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止下单")
+        if not getattr(self.client, "apiKey", ""):
+            raise SubmitRejected("交易所 API Key 未配置")
+        params: dict[str, Any] = {
+            "marginMode": intent.margin_mode.value,
+            "reduceOnly": intent.reduce_only,
+        }
+        if intent.time_in_force != TimeInForce.GTC:
+            params["timeInForce"] = intent.time_in_force.value
+        if intent.stop_loss is not None:
+            params["stopLoss"] = {"triggerPrice": float(intent.stop_loss), "type": "market"}
+        if intent.take_profit is not None:
+            params["takeProfit"] = {"triggerPrice": float(intent.take_profit), "type": "market"}
+        try:
+            market = self.client.market(intent.symbol)
+            if market.get("swap") or market.get("future"):
+                await self.client.set_leverage(float(intent.leverage), intent.symbol,
+                                               {"marginMode": intent.margin_mode.value})
+            order = await self.client.create_order(
+                intent.symbol, intent.order_type.value, intent.side.value,
+                float(intent.qty), float(intent.price) if intent.price is not None else None,
+                params)
+        except ccxt.RequestTimeout as exc:
+            raise SubmitUnknown(str(exc)) from exc
+        except ccxt.NetworkError as exc:
+            # Network errors after send are ambiguous; never retry blindly.
+            raise SubmitUnknown(str(exc)) from exc
+        except (ccxt.InsufficientFunds, ccxt.InvalidOrder, ccxt.BadRequest,
+                ccxt.AuthenticationError, ccxt.PermissionDenied) as exc:
+            raise SubmitRejected(str(exc)) from exc
+        except ccxt.BaseError as exc:
+            raise SubmitUnknown(str(exc)) from exc
+        return order
+
+    async def cancel_order(self, exchange_order_id: str, symbol: Optional[str] = None) -> dict:
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止撤单")
+        return await self.client.cancel_order(exchange_order_id, symbol)
+
+    async def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            await self.client.close()
+
+
+def adapter_from_env(account_id: str = "okx-demo", exchange: str = "okx",
+                     mode: str = "demo") -> CcxtAdapter:
+    if exchange == "okx":
+        creds = {
+            "api_key": os.environ.get("OKX_API_KEY", ""),
+            "secret": os.environ.get("OKX_API_SECRET", ""),
+            "passphrase": os.environ.get("OKX_API_PASSPHRASE", ""),
+        }
+    else:
+        creds = {
+            "api_key": os.environ.get("BINANCE_API_KEY", ""),
+            "secret": os.environ.get("BINANCE_API_SECRET", ""),
+        }
+    return CcxtAdapter(account_id, exchange, mode=mode, credentials=creds)

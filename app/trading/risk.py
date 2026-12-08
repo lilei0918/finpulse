@@ -1,0 +1,103 @@
+"""Backend risk engine.  No order may bypass this check."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Optional
+
+from .models import AccountSnapshot, Decimal, OrderIntent, PositionState, Side, dec
+
+
+@dataclass
+class RiskLimits:
+    max_order_notional: Decimal = Decimal("1000")
+    max_position_notional: Decimal = Decimal("5000")
+    max_leverage: Decimal = Decimal("30")
+    max_open_orders: int = 20
+    max_positions: int = 5
+    max_daily_loss: Decimal = Decimal("500")
+    max_margin_usage: Decimal = Decimal("0.8")  # fraction of equity
+    max_price_age_ms: int = 30_000
+    emergency_stop: bool = False
+
+    def to_dict(self) -> dict:
+        return {k: str(v) if isinstance(v, Decimal) else v for k, v in self.__dict__.items()}
+
+
+@dataclass
+class RiskContext:
+    account: AccountSnapshot
+    quote_price: Optional[Decimal] = None
+    quote_ts: Optional[int] = None
+    open_orders: int = 0
+    positions: list[PositionState] = field(default_factory=list)
+    realized_pnl_today: Decimal = Decimal("0")
+
+
+@dataclass
+class RiskDecision:
+    allowed: bool
+    rule: str = ""
+    detail: str = ""
+    notional: Decimal = Decimal("0")
+    margin_required: Decimal = Decimal("0")
+
+    def to_dict(self) -> dict:
+        return {"allowed": self.allowed, "rule": self.rule, "detail": self.detail,
+                "notional": str(self.notional), "margin_required": str(self.margin_required)}
+
+
+class RiskEngine:
+    def __init__(self, limits: RiskLimits) -> None:
+        self.limits = limits
+
+    def check(self, intent: OrderIntent, ctx: RiskContext) -> RiskDecision:
+        L = self.limits
+        if L.emergency_stop:
+            return RiskDecision(False, "emergency_stop", "紧急停止开仓已开启")
+        if intent.qty <= 0:
+            return RiskDecision(False, "qty", "数量必须大于 0")
+        if intent.order_type.value == "limit" and (intent.price is None or intent.price <= 0):
+            return RiskDecision(False, "price", "限价单必须提供正价格")
+        if intent.leverage < 1 or intent.leverage > L.max_leverage:
+            return RiskDecision(False, "leverage", f"杠杆必须在 1..{L.max_leverage}")
+        price = intent.price or ctx.quote_price or intent.reference_price
+        if price is None or price <= 0:
+            return RiskDecision(False, "price", "没有可用参考价")
+        if ctx.quote_ts is not None:
+            age = int(time.time() * 1000) - int(ctx.quote_ts)
+            if age > L.max_price_age_ms:
+                return RiskDecision(False, "stale_quote", f"行情已过期 {age}ms")
+        contract_size = dec(intent.metadata.get("contract_size", "1"), "1")
+        notional = intent.qty * contract_size * price
+        margin = notional / max(Decimal("1"), intent.leverage)
+        if notional > L.max_order_notional:
+            return RiskDecision(False, "order_notional",
+                                f"单笔名义 {notional} 超过上限 {L.max_order_notional}",
+                                notional, margin)
+        if ctx.open_orders >= L.max_open_orders:
+            return RiskDecision(False, "open_orders",
+                                f"未完成订单数 {ctx.open_orders} 已达上限",
+                                notional, margin)
+        position_notional = sum(
+            abs(p.qty) * (p.mark_price or p.entry_price) for p in ctx.positions)
+        if not intent.reduce_only and position_notional + notional > L.max_position_notional:
+            return RiskDecision(False, "position_notional",
+                                f"账户名义敞口将超过 {L.max_position_notional}",
+                                notional, margin)
+        if not intent.reduce_only and len(ctx.positions) >= L.max_positions:
+            existing = {p.symbol for p in ctx.positions}
+            if intent.symbol not in existing:
+                return RiskDecision(False, "positions",
+                                    f"持仓数已达上限 {L.max_positions}", notional, margin)
+        if L.max_daily_loss > 0 and ctx.realized_pnl_today <= -L.max_daily_loss:
+            return RiskDecision(False, "daily_loss", "当日亏损达到上限", notional, margin)
+        equity = ctx.account.total_equity
+        if equity > 0:
+            used = ctx.account.used_margin + margin
+            if used / equity > L.max_margin_usage and not intent.reduce_only:
+                return RiskDecision(False, "margin_usage",
+                                    f"保证金占用将超过 {L.max_margin_usage:.0%}",
+                                    notional, margin)
+        return RiskDecision(True, "ok", "通过", notional, margin)

@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import asyncio
+from decimal import Decimal
+
+import pytest
+
+from app.trading.adapters.base import SubmitRejected, SubmitUnknown
+from app.trading.models import (AccountSnapshot, Fill, MarginMode, OrderIntent,
+                                OrderState, OrderStatus, OrderType, PositionSide,
+                                Side, TimeInForce, can_transition, dec)
+from app.trading.oms import OrderManager
+from app.trading.repository import TradingRepository
+from app.trading.risk import RiskContext, RiskEngine, RiskLimits
+
+
+def ctx(equity="1000"):
+    acct = AccountSnapshot(account_id="a1", exchange="okx", mode="demo",
+                           total_equity=dec(equity), available_balance=dec(equity))
+    return RiskContext(account=acct, quote_price=Decimal("100"), quote_ts=None,
+                       positions=[])
+
+
+def intent(**overrides):
+    base = dict(account_id="a1", exchange="okx", symbol="BTC/USDT:USDT",
+                side=Side.BUY, order_type=OrderType.LIMIT, qty=Decimal("1"),
+                price=Decimal("100"), leverage=Decimal("10"),
+                margin_mode=MarginMode.CROSS, position_side=PositionSide.BOTH,
+                time_in_force=TimeInForce.GTC)
+    base.update(overrides)
+    return OrderIntent(**base)
+
+
+class FakeAdapter:
+    account_id = "a1"
+    exchange = "okx"
+    mode = "demo"
+
+    def __init__(self, behavior="open"):
+        self.behavior = behavior
+        self.calls = []
+
+    async def create_order(self, order_intent):
+        self.calls.append(order_intent)
+        if self.behavior == "timeout":
+            await asyncio.sleep(3600)
+        if self.behavior == "reject":
+            raise SubmitRejected("bad order")
+        if self.behavior == "unknown":
+            raise SubmitUnknown("network ambiguous")
+        return {"id": "ex-1", "status": "open", "filled": "0",
+                "average": None, "symbol": order_intent.symbol}
+
+    async def fetch_order(self, exchange_order_id, symbol=None):
+        return {"id": exchange_order_id, "status": "closed", "filled": "1",
+                "average": "100", "symbol": symbol}
+
+    async def cancel_order(self, exchange_order_id, symbol=None):
+        return {"id": exchange_order_id, "status": "canceled", "filled": "0"}
+
+    async def fetch_account(self):
+        return ctx().account
+
+    async def fetch_positions(self):
+        return []
+
+    async def fetch_open_orders(self, symbol=None):
+        return []
+
+    async def close(self):
+        pass
+
+
+def test_state_machine_rejects_illegal_edges():
+    assert can_transition(OrderStatus.CREATED, OrderStatus.VALIDATING)
+    assert can_transition(OrderStatus.UNKNOWN, OrderStatus.FILLED)
+    assert not can_transition(OrderStatus.FILLED, OrderStatus.OPEN)
+    assert not can_transition(OrderStatus.REJECTED, OrderStatus.SUBMITTING)
+
+
+def test_repository_order_fill_idempotency_and_health(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    order = OrderState(local_id="o1", account_id="a1", exchange="okx",
+                       symbol="BTC/USDT:USDT", client_order_id="c1",
+                       side=Side.BUY, order_type=OrderType.LIMIT,
+                       qty=Decimal("1"), price=Decimal("100"))
+    repo.save_order(order)
+    assert repo.get_by_client_id("a1", "c1").local_id == "o1"
+    fill = Fill(order_local_id="o1", exchange_fill_id="f1", qty=Decimal("0.5"),
+                price=Decimal("100"))
+    assert repo.add_fill(fill) is True
+    assert repo.add_fill(fill) is False  # duplicate exchange fill
+    assert len(repo.list_fills("o1")) == 1
+    assert repo.health()["counts"]["orders"] == 1
+    repo.close()
+
+
+@pytest.mark.asyncio
+async def test_oms_idempotent_submit_does_not_send_twice(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    adapter = FakeAdapter("open")
+    om = OrderManager(repo, adapter, RiskEngine(RiskLimits(max_order_notional=Decimal("10000"))))
+    req = intent(client_order_id="same-id")
+    first = await om.submit(req, ctx())
+    second = await om.submit(req, ctx())
+    assert first.local_id == second.local_id
+    assert len(adapter.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_oms_timeout_is_unknown_and_not_retried(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    adapter = FakeAdapter("timeout")
+    om = OrderManager(repo, adapter, RiskEngine(RiskLimits(max_order_notional=Decimal("10000"))))
+    req = intent(client_order_id="unknown-1")
+    # Make the OMS timeout short for the test.
+    import app.trading.oms as oms_mod
+    old = oms_mod.asyncio.wait_for
+    async def fast_wait(coro, timeout):
+        return await old(coro, timeout=0.01)
+    oms_mod.asyncio.wait_for = fast_wait
+    try:
+        order = await om.submit(req, ctx())
+    finally:
+        oms_mod.asyncio.wait_for = old
+    assert order.status == OrderStatus.UNKNOWN
+    assert len(adapter.calls) == 1
+    again = await om.submit(intent(client_order_id="unknown-1"), ctx())
+    assert again.status == OrderStatus.UNKNOWN
+    assert len(adapter.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_oms_rejects_when_risk_denies(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    adapter = FakeAdapter("open")
+    om = OrderManager(repo, adapter, RiskEngine(RiskLimits(max_order_notional=Decimal("10"))))
+    order = await om.submit(intent(), ctx())
+    assert order.status == OrderStatus.REJECTED
+    assert adapter.calls == []

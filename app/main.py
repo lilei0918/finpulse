@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -75,6 +75,7 @@ from .market_data.history_guard import HistoryGuard
 from .market_data.vision import validate_day
 from .market_data.vision_guard import VisionGuard
 from .okx_trading import (OkxTradingClient, OkxTradingError, account_summary, build_quick_plan, execute_quick_plan, settings as okx_settings)
+from .trading.service import TradingService, TradingServiceError
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
@@ -767,6 +768,16 @@ async def lifespan(app: FastAPI):
             if isinstance(result, Exception) and not isinstance(result, asyncio.CancelledError):
                 log.warning("资讯子任务 %s 初始化异常: %s", name, result)
 
+    app.state.trading_service = None
+    if env("TRADING_V1_ENABLED", "0").lower() in ("1", "true", "yes", "on"):
+        try:
+            app.state.trading_service = TradingService.from_env()
+            await app.state.trading_service.start()
+            log.info("Trading V1 service 已启动")
+        except Exception as exc:  # noqa: BLE001 - trading failure must not stop market data
+            log.exception("Trading V1 启动失败（行情不受影响）: %s", exc)
+            app.state.trading_service = None
+
     news_task = asyncio.create_task(init_news(), name="news-init")
     try:
         yield
@@ -822,6 +833,11 @@ async def lifespan(app: FastAPI):
             await app.state.derivatives.stop()
         if getattr(app.state, "derivative_store", None) is not None:
             await asyncio.to_thread(app.state.derivative_store.close)
+        if getattr(app.state, "trading_service", None) is not None:
+            try:
+                await app.state.trading_service.stop()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Trading V1 停止失败: %s", exc)
         await app.state.http.aclose()
         if getattr(app.state, "binance", None) is not None:
             await app.state.binance.close()
@@ -2903,6 +2919,100 @@ async def api_real_positions():
     except BinanceAPIError as e:
         log.warning("币安持仓查询失败: %s", e)
         return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
+def _trading_guard(request: Request) -> None:
+    client = request.client
+    if client is not None and client.host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403, detail="trading API is local-only")
+    token = env("TRADING_API_TOKEN", "")
+    if token and request.headers.get("x-trading-token", "") != token:
+        raise HTTPException(status_code=401, detail="invalid trading token")
+
+
+def _trading_service():
+    service = getattr(app.state, "trading_service", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail="trading v1 disabled")
+    return service
+
+
+@app.get("/api/trading/v1/status")
+async def api_trading_v1_status(request: Request):
+    _trading_guard(request)
+    service = getattr(app.state, "trading_service", None)
+    if service is None:
+        return JSONResponse({"quality": "unsupported", "enabled": False})
+    return JSONResponse(service.status())
+
+
+@app.get("/api/trading/v1/accounts")
+async def api_trading_v1_accounts(request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"accounts": service.status()["accounts"]})
+
+
+@app.get("/api/trading/v1/account/{account_id}")
+async def api_trading_v1_account(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.account(account_id))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
+@app.get("/api/trading/v1/positions/{account_id}")
+async def api_trading_v1_positions(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse({"positions": await service.positions(account_id)})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
+@app.get("/api/trading/v1/orders/{account_id}")
+async def api_trading_v1_orders(account_id: str, request: Request, limit: int = 100):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"orders": await service.orders(account_id, limit=max(1, min(limit, 500)))})
+
+
+@app.post("/api/trading/v1/order")
+async def api_trading_v1_order(payload: dict, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        result = await service.submit(payload)
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("trading v1 submit failed")
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+    status_code = 202 if result["quality"] == "unknown" else 200
+    return JSONResponse(result, status_code=status_code)
+
+
+@app.post("/api/trading/v1/orders/{account_id}/{local_id}/cancel")
+async def api_trading_v1_cancel(account_id: str, local_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.cancel(account_id, local_id))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
+@app.post("/api/trading/v1/orders/{account_id}/{local_id}/reconcile")
+async def api_trading_v1_reconcile(account_id: str, local_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.reconcile(account_id, local_id))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
 @app.get("/api/okx/status")
