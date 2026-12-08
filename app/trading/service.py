@@ -191,6 +191,39 @@ class TradingService:
             raise TradingServiceError(f"unknown account: {account_id}")
         return adapter
 
+    async def live_readiness(self) -> dict:
+        checks = []
+        blockers = []
+        checks.append({"name": "live_adapter", "ok": False,
+                       "detail": "no live adapter is constructed by TradingService"})
+        blockers.append("live adapter not enabled")
+        authorized = env("TRADING_LIVE_AUTHORIZED", "0").lower() in (
+            "1", "true", "yes", "on")
+        checks.append({"name": "explicit_authorization", "ok": authorized,
+                       "detail": "TRADING_LIVE_AUTHORIZED"})
+        if not authorized:
+            blockers.append("explicit live authorization flag missing")
+        checks.append({"name": "emergency_stop_off", "ok": not self.limits.emergency_stop,
+                       "detail": "emergency stop must be off only after review"})
+        if self.limits.emergency_stop:
+            blockers.append("emergency stop is on")
+        checks.append({"name": "reconciliation", "ok": self.reconciler is not None,
+                       "detail": "reconciliation engine"})
+        if self.reconciler is None:
+            blockers.append("reconciliation not started")
+        checks.append({"name": "credentials", "ok": bool(self.credentials),
+                       "detail": "OS credential backend"})
+        if self.credentials is None:
+            blockers.append("credential backend unavailable")
+        # Permissions are advisory: live readiness must not be inferred from a key alone.
+        for account_id, adapter in self.adapters.items():
+            if getattr(adapter, "allow_live", False):
+                blockers.append(f"live adapter present: {account_id}")
+        return {"quality": "ok", "ready": False, "blockers": blockers,
+                "checks": checks,
+                "note": "Live order submission is intentionally not implemented; "
+                        "this endpoint never enables trading."}
+
     async def test_credentials(self, account_id: str) -> dict:
         adapter = self._adapter(account_id)
         snapshot = await adapter.fetch_account()

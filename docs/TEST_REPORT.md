@@ -836,3 +836,10 @@ No exchange order was placed.
 - Position API notional/margin/ROE; OKX demo verified then closed flat.
 - Full frontend regression: tsc --noEmit, indicator tsc, indicator node tests 35/35, vite build.
 - Backend 618 passed; static 128 passed.
+
+
+## 91. Live readiness audit
+
+- GET /live-readiness returns ready=false with blockers (live adapter disabled, explicit flag missing).
+- Verified reconciliation/credentials checks pass.
+- 618 backend tests pass.

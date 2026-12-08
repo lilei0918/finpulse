@@ -3029,6 +3029,13 @@ async def api_trading_v1_status(request: Request):
     return JSONResponse(service.status())
 
 
+@app.get("/api/trading/v1/live-readiness")
+async def api_trading_v1_live_readiness(request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse(await service.live_readiness())
+
+
 @app.post("/api/trading/v1/credentials/{account_id}/test")
 async def api_trading_v1_test_credentials(account_id: str, request: Request):
     _trading_guard(request)

@@ -795,3 +795,15 @@ useState 之前，生产构建后表现为 opening OMS 时 ReferenceError（TDZ�
 - roe = unrealized_pnl / margin
 
 OKX demo 实测 0.01 张 BTC-USDT-SWAP：notional≈4.78 USDT，margin≈0.478 USDT，ROE 正常。
+
+
+## 实盘就绪审计
+
+`GET /api/trading/v1/live-readiness`：
+
+- 明确返回 `ready: false`
+- 列出 live adapter、显式授权 flag、紧急停止、对账、凭据等检查
+- 当前阻塞：未构造 live adapter、未设置 `TRADING_LIVE_AUTHORIZED`
+- 该接口只审计，不会开启实盘，也不会提交订单
+
+当前本机输出：`ready:false`，reconciliation/credentials 检查通过。
