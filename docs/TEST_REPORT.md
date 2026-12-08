@@ -327,3 +327,11 @@ Release: `win-build-43-1`.
   started.
 - Live test: both sources connected (`cryptofeed+ticker`), 325 ticks.
 - Backend 572 passed.
+
+
+## 32. V2 default realtime composition
+
+- V2 mode defaults to Cryptofeed futures+spot quotes and primary liquidations.
+- Verified startup: V1 OI/funding/liquidation collection disabled, V2 scheduler
+  active, realtime `authoritative=true` with the liquidations channel.
+- V1 remains authority in shadow mode. Backend 572 passed.

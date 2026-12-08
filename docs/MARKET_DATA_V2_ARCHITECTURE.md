@@ -91,7 +91,9 @@ app/market_data/
 
 In `v2` engine mode, `CryptofeedQuoteSource` is the default quote source on
 Python >=3.13 with Cryptofeed installed (override with
-`FINPULSE_MARKET_DATA_V2_QUOTES=v1`).  It replaces the V1 `BinanceFuturesSource`
+`FINPULSE_MARKET_DATA_V2_QUOTES=v1`).  When V2 quotes are active, realtime defaults
+to `primary` liquidations: Cryptofeed owns liquidations and V1's forceOrder WS is
+disabled.  `shadow` mode stays V1-authoritative.  It replaces the V1 `BinanceFuturesSource`
 quote role:
 
 - Cryptofeed: trades, funding/mark, open interest, book ticker.

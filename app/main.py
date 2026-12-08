@@ -548,9 +548,13 @@ async def lifespan(app: FastAPI):
         except Exception as exc:  # noqa: BLE001 - V1 remains usable
             log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
 
+    quotes_mode = env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower()
+    realtime_mode = env(
+        "MARKET_DATA_V2_REALTIME",
+        "primary" if quotes_mode == "v2" else "off",
+    ).strip().lower()
     app.state.market_data_v2_quote_source = None
     app.state.market_data_v2_spot_source = None
-    quotes_mode = env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower()
     if (app.state.market_data_v2 is not None and quotes_mode == "v2"):
         from .market_data.quote_source import CryptofeedQuoteSource
         all_items = list(app.state.store.config.items.values())
@@ -627,7 +631,6 @@ async def lifespan(app: FastAPI):
     allowed = {part.strip().upper() for part in
                env("MARKET_DATA_V2_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT").split(",")
                if part.strip()}
-    realtime_mode = env("MARKET_DATA_V2_REALTIME", "off").strip().lower()
     # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。
     app.state.derivative_store = DerivativeStore()
     app.state.indicator_engine = IndicatorEngine()
