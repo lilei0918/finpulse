@@ -8,7 +8,7 @@ import pytest
 from app.trading.adapters.base import SubmitRejected, SubmitUnknown
 from app.trading.models import (AccountSnapshot, Fill, MarginMode, OrderIntent,
                                 OrderState, OrderStatus, OrderType, PositionSide,
-                                Side, TimeInForce, can_transition, dec)
+                                PositionState, Side, TimeInForce, can_transition, dec)
 from app.trading.oms import OrderManager
 from app.trading.repository import TradingRepository
 from app.trading.risk import RiskContext, RiskEngine, RiskLimits
@@ -327,3 +327,17 @@ def test_emergency_stop_allows_reduce_only():
     assert engine.check(intent(), ctx()).rule == "emergency_stop"
     reduce_only = intent(reduce_only=True)
     assert engine.check(reduce_only, ctx()).allowed is True
+
+
+def test_risk_position_notional_uses_contract_size():
+    engine = RiskEngine(RiskLimits(max_order_notional=Decimal("1000"),
+                                   max_position_notional=Decimal("150")))
+    context = ctx()
+    context.positions = [PositionState(account_id="a", exchange="okx",
+                                       symbol="BTC/USDT:USDT", qty=Decimal("100"),
+                                       entry_price=Decimal("100"),
+                                       mark_price=Decimal("100"),
+                                       contract_size=Decimal("0.01"))]
+    decision = engine.check(intent(qty=Decimal("10"), price=Decimal("100")), context)
+    assert decision.allowed is False
+    assert decision.rule == "position_notional"

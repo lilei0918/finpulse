@@ -95,6 +95,7 @@ class PaperAdapter:
             out.append(PositionState(
                 account_id=self.account_id, exchange=self.exchange, symbol=symbol,
                 qty=qty, entry_price=entry, mark_price=mark,
+                contract_size=Decimal("1"),
                 leverage=dec(row.get("leverage") or 1),
                 margin_mode=MarginMode.CROSS,
                 unrealized_pnl=(mark - entry) * qty,

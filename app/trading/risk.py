@@ -95,7 +95,8 @@ class RiskEngine:
                                 f"未完成订单数 {ctx.open_orders} 已达上限",
                                 notional, margin)
         position_notional = sum(
-            abs(p.qty) * (p.mark_price or p.entry_price) for p in ctx.positions)
+            abs(p.qty) * (p.contract_size or Decimal("1"))
+            * (p.mark_price or p.entry_price) for p in ctx.positions)
         if not intent.reduce_only and position_notional + notional > L.max_position_notional:
             return RiskDecision(False, "position_notional",
                                 f"账户名义敞口将超过 {L.max_position_notional}",

@@ -33,6 +33,7 @@ def positions_from_ccxt(account_id: str, exchange: str, rows: list[dict]) -> lis
             symbol=str(row.get("symbol") or ""), qty=signed,
             entry_price=dec(row.get("entryPrice") or 0),
             mark_price=dec(row.get("markPrice") or 0) or None,
+            contract_size=dec(row.get("contractSize") or 1),
             leverage=dec(row.get("leverage") or 1),
             margin_mode=MarginMode.CROSS if str(row.get("marginMode") or "cross") == "cross" else MarginMode.ISOLATED,
             unrealized_pnl=dec(row.get("unrealizedPnl") or 0),

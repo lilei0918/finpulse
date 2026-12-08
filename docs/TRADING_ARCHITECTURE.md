@@ -696,3 +696,15 @@ OMS 下单支持：
 
 下单与风险预览都传入 `margin_mode`；逐仓时风险预览走 OKX position-tier 强平估算。
 条件单创建也携带杠杆/保证金模式。
+
+
+## 合约持仓名义敞口
+
+PositionState 增加 `contract_size`：
+
+- CCXT 持仓读取 `contractSize`
+- Paper 为 1
+- RiskEngine 计算持仓名义敞口时使用 `abs(qty) * contract_size * mark/entry`
+- 避免把 OKX 合约张数直接当作币数量，导致敞口放大 100 倍
+
+示例：100 张 BTC-USDT-SWAP（contractSize=0.01）在 100 USDT 时名义为 100 USDT，而非 10,000 USDT。

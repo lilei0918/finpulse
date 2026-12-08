@@ -747,3 +747,10 @@ before the cut-over was declared stable.
 
 - OMS/conditional payload margin_mode; preview isolated liquidation verified.
 - 615 backend / 128 frontend tests pass.
+
+
+## 80. Contract-size position notional fix
+
+- RiskEngine position notional uses contract_size * mark/entry.
+- Prevents 100x overstatement on OKX contracts.
+- 616 backend tests pass.

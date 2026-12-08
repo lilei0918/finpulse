@@ -190,6 +190,7 @@ class PositionState:
     qty: Decimal
     entry_price: Decimal
     mark_price: Optional[Decimal] = None
+    contract_size: Decimal = Decimal("1")
     leverage: Decimal = Decimal("1")
     margin_mode: MarginMode = MarginMode.CROSS
     unrealized_pnl: Optional[Decimal] = None

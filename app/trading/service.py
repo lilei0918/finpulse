@@ -314,6 +314,7 @@ class TradingService:
     def _position_dict(p) -> dict:
         return {"symbol": p.symbol, "qty": str(p.qty), "entry_price": str(p.entry_price),
                 "mark_price": None if p.mark_price is None else str(p.mark_price),
+                "contract_size": str(p.contract_size),
                 "leverage": str(p.leverage), "margin_mode": p.margin_mode.value,
                 "unrealized_pnl": None if p.unrealized_pnl is None else str(p.unrealized_pnl),
                 "liquidation_price": None if p.liquidation_price is None else str(p.liquidation_price)}
