@@ -56,9 +56,9 @@ test("存储键保持不变，缺省值包含两个布局布尔字段", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(api.readWorkspace())), {
     version: 1,
     mode: "monitor",
-    sidebarWidth: 400,
+    sidebarWidth: 440,
     newsHeight: 260,
-    dockHeight: 220,
+    dockHeight: 480,
     heatWidth: 240,
     singleChart: false,
     focusMode: false,

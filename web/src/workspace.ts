@@ -34,9 +34,9 @@ export function readWorkspace(): Workspace {
   const fallback: Workspace = {
     version: 1,
     mode: "monitor",
-    sidebarWidth: 400,
+    sidebarWidth: 440,
     newsHeight: 260,
-    dockHeight: 220,
+    dockHeight: 480,
     heatWidth: 240,
     singleChart: false,
     focusMode: false,
@@ -62,4 +62,4 @@ export function writeWorkspace(workspace: Workspace): void {
 }
 
 export const DOCK_MIN = 140;
-export const DOCK_MAX = 520;
+export const DOCK_MAX = 720;

@@ -77,6 +77,7 @@
 - 批量撤销条件单 API/UI；paper 实测 canceled=1。
 - OMS 快捷下单默认：全仓30x、对手价1、100%数量；止损改为本金的 -10%（非价格 -10%）。
 - 快捷单预留 2% 手续费/维持保证金，避免 OKX `Insufficient USDT margin`；订单 reason 显示交易所拒单原因。
+- 交易工作区改为左自选+OMS、右 K 线；OMS 默认；左栏宽度拖动方向修正；1920/2560/1440 截图验证。
 - 修复 stats Decimal 序列化 502 与 OKX fills limit 参数错误。
 - 修复风险预览异步状态导致提交使用旧决策的问题。
 - 用户明确暂不开通 Binance 合约权限；Binance 账户保持只读，不执行合约下单。

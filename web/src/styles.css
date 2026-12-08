@@ -214,6 +214,9 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 /* workspace */
 .split { flex: 1; min-height: 0; display: flex; gap: 8px; }
 .terminal-layout { flex: 1; min-height: 0; min-width: 0; display: flex; gap: 8px; }
+/* 交易终端：左侧自选+OMS，右侧 K 线。 */
+.terminal-layout > .watch-side { order: -2; }
+.terminal-layout > .side-resizer { order: -1; }
 .chart-grid { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 .chart-grid .chart-slot { min-width: 0; min-height: 0; }
 
@@ -1268,7 +1271,7 @@ html[data-motion=off] .kline-health-pop { animation: none; }
 .trading-dock {
   flex: 0 0 var(--dock-height, 220px);
   min-height: 140px;
-  max-height: 520px;
+  max-height: 720px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2012,3 +2015,8 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-quick { margin-top: 2px; }
 .oms-quick .td-submit { height: 28px; font-size: var(--text-xs); white-space: nowrap; min-width: 0; padding: 0 4px; }
 .oms-quick { grid-template-columns: 1fr 1fr; }
+.td-row.td-three { grid-template-columns: 1.4fr 1fr 1fr; }
+.td-form input:disabled { opacity: .65; }
+.oms-cond-toggle { align-self: flex-start; }
+/* 左侧交易工作区：OMS 需要比旧停靠面板更高的默认高度 */
+.watch-side .oms-dock { flex-basis: max(var(--dock-height, 220px), 560px); min-height: 560px; }

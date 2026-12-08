@@ -183,6 +183,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [credSecret, setCredSecret] = useState("");
   const [credPass, setCredPass] = useState("");
   const [credMessage, setCredMessage] = useState("");
+  const [conditionalOpen, setConditionalOpen] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
 
   const selectedAccount = status?.accounts?.find((a) => a.account_id === accountId);
@@ -643,20 +644,21 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                   <button className={type === "market" ? "active" : ""} onClick={() => setType("market")}>市价</button>
                 </div>
               </div>
-              {type === "limit" && <label className="td-limit"><span>委托价 · 对手价1</span>
-                <input value={priceMode === "counterparty" ? String(counterpartyPrice || "") : price}
-                  onChange={(e) => { setPriceMode("manual"); setPrice(e.target.value); }} />
-              </label>}
-              <div className="td-row">
-                <label><span>止损 (本金 %)</span><input type="number" step="1" value={stopLossPct} onChange={(e) => setStopLossPct(e.target.value)} /></label>
-                <label><span>止盈价</span><input value={takeProfit} onChange={(e) => setTakeProfit(e.target.value)} placeholder="可选" /></label>
-              </div>
-              <label className="oms-check"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} /> Reduce Only</label>
               <div className="td-row oms-quick">
                 <button className="td-submit long" disabled={busy || !status?.enabled} onClick={() => void quickOrder("buy")}>快捷买入/做多</button>
                 <button className="td-submit short" disabled={busy || !status?.enabled} onClick={() => void quickOrder("sell")}>快捷卖出/做空</button>
               </div>
               <div className="td-hint">默认：全仓 30x · 数量 100% · 对手价1 · 止损本金 -10%</div>
+              <div className="td-row td-three">
+                <label><span>{type === "limit" ? "委托价 · 对手价1" : "委托价 · 市价"}</span>
+                  <input disabled={type === "market"}
+                    value={type === "market" ? "市价" : priceMode === "counterparty" ? String(counterpartyPrice || "") : price}
+                    onChange={(e) => { setPriceMode("manual"); setPrice(e.target.value); }} />
+                </label>
+                <label><span>止损 (本金 %)</span><input type="number" step="1" value={stopLossPct} onChange={(e) => setStopLossPct(e.target.value)} /></label>
+                <label><span>止盈价</span><input value={takeProfit} onChange={(e) => setTakeProfit(e.target.value)} placeholder="可选" /></label>
+              </div>
+              <label className="oms-check"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} /> Reduce Only</label>
               <button className="tp-mini" onClick={() => void buildPreview()}>风险预览</button>
               {preview && <div className={`oms-preview ${preview.decision.allowed ? "ok" : "bad"}`}>
                 <span>{preview.decision.allowed ? "风控通过" : preview.decision.detail}</span>
@@ -673,6 +675,10 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               <button className={`td-submit ${side}`} disabled={busy || !status?.enabled} onClick={() => void submit()}>
                 {busy ? "提交中…" : "提交到 OMS"}
               </button>
+              <button className="tp-mini oms-cond-toggle" onClick={() => setConditionalOpen((v) => !v)}>
+                {conditionalOpen ? "收起条件单" : "条件单 / 移动止损"}
+              </button>
+              {conditionalOpen && (
               <div className="oms-conditional">
                 <span>{nativeConditional ? "OKX 交易所原生条件单" : "本地条件单（服务在线触发）"}
                   {!canNativeConditional ? " · 当前账户不支持原生条件单" : ""}</span>
@@ -702,6 +708,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 )}
                 <button className="tp-mini" onClick={createConditional}>创建</button>
               </div>
+              )}
               <p className="okx-shortcuts">快捷键：B 做多 · S 做空 · C 平首仓 · Esc 收起工作区</p>
             </div>
             <div className="td-list">

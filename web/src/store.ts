@@ -327,7 +327,7 @@ export const useApp = create<AppState>((set, get) => ({
   healthOpen: false,
   healthPayload: null,
   tradingDockOpen: true,
-  tradingVenue: "okx",
+  tradingVenue: "oms",
   tradingDockSymbol: null,
   tradingDockSide: null,
   paperAccount: null,
@@ -614,7 +614,7 @@ export const useApp = create<AppState>((set, get) => ({
   setTradingDockOpen: (tradingDockOpen) => set({ tradingDockOpen }),
   setTradingVenue: (tradingVenue) => set({ tradingVenue }),
   openTradingDock: (symbol, side) => set({
-    tradingDockOpen: true, tradingVenue: "okx",
+    tradingDockOpen: true, tradingVenue: "oms",
     tradingDockSymbol: symbol ?? null, tradingDockSide: side ?? null,
   }),
   closeTradingDock: () => set({ tradingDockOpen: false, tradingDockSymbol: null, tradingDockSide: null }),

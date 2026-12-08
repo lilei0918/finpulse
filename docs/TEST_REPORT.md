@@ -892,3 +892,11 @@ No exchange order was placed.
 - Added 2% quick-size buffer; rejection reason now persisted/exposed in order.
 - Fixed stats Decimal JSON 502; OKX fills sync limit clamped to 100.
 - 620 backend / 128 frontend tests pass.
+
+
+## 99. Left watchlist + OMS layout
+
+- `.watch-side` moved visually left (CSS order), charts right.
+- Default venue OMS; workspace defaults 440px sidebar / 480px dock; sidebar drag direction fixed.
+- Browser verified at 1920x1080, 2560x1600, 1440x900; no console errors.
+- Screenshots: docs/trading-ui/after-left-layout-*.png.

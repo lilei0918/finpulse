@@ -1815,7 +1815,7 @@ export default function App() {
     const startDock = dockHeight;
     const move = (e: PointerEvent) => {
       if (kind === "sidebar") {
-        setSidebarWidth(Math.max(320, Math.min(600, startSidebar - (e.clientX - startX))));
+        setSidebarWidth(Math.max(320, Math.min(600, startSidebar + (e.clientX - startX))));
       } else if (kind === "news") {
         setNewsHeight(Math.max(140, Math.min(620, startNews - (e.clientY - startY))));
       } else {
