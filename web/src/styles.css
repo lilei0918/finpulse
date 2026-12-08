@@ -1989,3 +1989,9 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .oms-inline { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font: var(--text-2xs) var(--mono); }
 .oms-depth { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .oms-depth > .okx-table-title, .oms-depth > table:last-of-type { grid-column: 1 / -1; }
+.oms-dock.expanded { position: fixed; inset: 44px 24px 20px; z-index: 70; width: auto; height: auto; max-height: none; flex: none; border: 1px solid var(--line-2); border-radius: var(--radius-md); box-shadow: var(--shadow-popover); }
+.oms-dock.expanded .td-body { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 12px; align-items: start; }
+.oms-dock.expanded .td-form { position: sticky; top: 0; }
+.oms-dock.expanded .td-summary { grid-template-columns: repeat(5, 1fr); }
+.oms-dock.expanded .td-list { min-width: 0; }
+.oms-dock.expanded .oms-depth { max-width: 520px; }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, RefreshCcw, Wallet, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Maximize2, Minimize2, RefreshCcw, Wallet, X } from "lucide-react";
 import { useApp } from "../store";
 
 interface TradingStatus {
@@ -169,6 +169,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
 
   const load = useCallback(async () => {
@@ -400,7 +401,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="trading-dock oms-dock">
+    <div className={`trading-dock oms-dock ${expanded ? "expanded" : ""}`}>
       <div className="td-head">
         <div className="td-title"><Wallet size={13} /><b>交易 OMS</b><span className="td-mode testnet">v1</span></div>
         <div className="td-actions">
@@ -410,6 +411,10 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
             <button className="active">OMS</button>
           </div>
           <button className="icon-btn" aria-label="刷新 OMS" onClick={load}><RefreshCcw size={12} /></button>
+          <button className="icon-btn" aria-label={expanded ? "恢复 OMS 停靠" : "展开 OMS 工作区"}
+            title={expanded ? "恢复停靠" : "展开工作区"} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+          </button>
           <button className="icon-btn" aria-label="收起 OMS" onClick={() => setCollapsed((v) => !v)}><ChevronDown size={13} /></button>
           <button className="icon-btn" aria-label="关闭交易面板" onClick={onClose}><X size={13} /></button>
         </div>

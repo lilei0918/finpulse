@@ -635,3 +635,15 @@ POST /api/trading/v1/risk/emergency-stop  {"enabled": true}
 
 `/api/trading/v1/chart` 也返回当前 symbol 的 ARMED 条件单，图表绘制触发线。
 实测本地条件单 trigger_price=100000 显示在图表，撤销后移除。
+
+
+## 可展开交易工作区
+
+OMS 面板头部提供展开/恢复按钮：
+
+- 展开为固定全屏工作区
+- 左侧下单表单，右侧订单/持仓/条件单/成交/标签/盘口
+- 保留账户、全账户权益、紧急停止、全部撤单
+- 不重建页面，仅切换布局
+
+浏览器实测展开/恢复无 console 错误。

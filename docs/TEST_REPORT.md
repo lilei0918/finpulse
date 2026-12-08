@@ -713,3 +713,10 @@ before the cut-over was declared stable.
 - chart snapshot includes ARMED conditionals; chart draws trigger lines.
 - Verified local conditional line and cancellation.
 - 615 backend / 128 frontend pass.
+
+
+## 75. Expanded OMS workspace
+
+- Toggle expanded fixed workspace; two-column form/list layout.
+- Browser verified expand and no console errors.
+- 615 backend / 128 frontend pass.
