@@ -74,6 +74,7 @@ from .market_data.history import audit_kline_series, audit_many, first_repair_ga
 from .market_data.history_guard import HistoryGuard
 from .market_data.vision import validate_day
 from .market_data.vision_guard import VisionGuard
+from .okx_trading import OkxTradingClient, OkxTradingError, account_summary, settings as okx_settings
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
@@ -2798,6 +2799,11 @@ async def api_paper_reset(payload: dict | None = None):
 # 真实币安 USD-M 合约账户只读查询（正式网禁止下单）
 # ---------------------------------------------------------------------------
 
+def _okx_client() -> OkxTradingClient:
+    cfg = okx_settings()
+    return OkxTradingClient(app.state.http, cfg)
+
+
 def _binance_client() -> BinanceClient:
     client = getattr(app.state, "binance", None)
     if client is None:
@@ -2897,6 +2903,115 @@ async def api_real_positions():
     except BinanceAPIError as e:
         log.warning("币安持仓查询失败: %s", e)
         return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
+
+
+@app.get("/api/okx/status")
+async def api_okx_status():
+    cfg = okx_settings()
+    return JSONResponse({
+        "enabled": cfg.enabled,
+        "configured": cfg.configured,
+        "environment": cfg.environment,
+        "demo": cfg.demo,
+        "max_notional_usdt": cfg.max_notional_usdt,
+        "default_spot": cfg.spot_inst,
+        "default_swap": cfg.swap_inst,
+        "limit_only": True,
+    })
+
+
+@app.get("/api/okx/instruments")
+async def api_okx_instruments(inst_type: str = "SWAP"):
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if inst_type.upper() not in ("SPOT", "SWAP"):
+        return JSONResponse({"error": "inst_type 必须是 SPOT 或 SWAP"}, status_code=400)
+    try:
+        rows = await _okx_client().instruments(inst_type.upper())
+        wanted = [r for r in rows if r.get("instId") in (cfg.spot_inst, cfg.swap_inst)]
+        return JSONResponse({"instruments": wanted})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
+@app.get("/api/okx/account")
+async def api_okx_account():
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    try:
+        client = _okx_client()
+        balance = await client.balance()
+        positions = await client.positions()
+        summary = account_summary(balance, positions)
+        return JSONResponse({"quality": "ok", "demo": cfg.demo,
+                             "environment": cfg.environment, **summary})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
+@app.get("/api/okx/orders")
+async def api_okx_orders():
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    try:
+        rows = await _okx_client().pending_orders()
+        return JSONResponse({"orders": [{
+            "ordId": r.get("ordId"), "instId": r.get("instId"),
+            "side": r.get("side"), "px": r.get("px"), "sz": r.get("sz"),
+            "accFillSz": r.get("accFillSz"), "state": r.get("state"),
+            "ordType": r.get("ordType"), "cTime": r.get("cTime"),
+        } for r in rows]})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
+@app.post("/api/okx/order")
+async def api_okx_order(payload: dict):
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    inst_id = str(payload.get("instId") or cfg.swap_inst).upper()
+    side = str(payload.get("side") or "").lower()
+    try:
+        size = float(payload.get("sz"))
+        price = float(payload.get("px"))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "sz/px 必须是数字"}, status_code=400)
+    try:
+        result = await _okx_client().place_limit_order(
+            inst_id=inst_id, side=side, size=size, price=price,
+            td_mode="cash" if inst_id.count("-") == 1 else "cross",
+        )
+        return JSONResponse({"ok": True, "demo": cfg.demo, "order": result})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
+
+
+@app.post("/api/okx/cancel")
+async def api_okx_cancel(payload: dict):
+    cfg = okx_settings()
+    if not cfg.enabled:
+        return JSONResponse({"error": "OKX trading 未启用"}, status_code=503)
+    if not cfg.configured:
+        return JSONResponse({"error": "OKX API Key/Secret/Passphrase 未配置"}, status_code=503)
+    inst_id = str(payload.get("instId") or "").upper()
+    ord_id = str(payload.get("ordId") or "")
+    if not inst_id or not ord_id:
+        return JSONResponse({"error": "instId 和 ordId 必填"}, status_code=400)
+    try:
+        result = await _okx_client().cancel_order(inst_id=inst_id, ord_id=ord_id)
+        return JSONResponse({"ok": True, "order": result})
+    except OkxTradingError as exc:
+        return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
 
 
 @app.get("/api/real/orders")

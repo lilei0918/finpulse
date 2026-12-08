@@ -1,0 +1,270 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ChevronDown, RefreshCcw, Wallet, X } from "lucide-react";
+import { useApp } from "../store";
+
+interface OkxStatus {
+  enabled: boolean;
+  configured: boolean;
+  environment: string;
+  demo: boolean;
+  max_notional_usdt: number;
+  default_spot: string;
+  default_swap: string;
+  limit_only: boolean;
+}
+interface OkxAccount {
+  balance: number;
+  equity: number;
+  positions: Array<Record<string, string>>;
+  error?: string;
+}
+interface OkxOrder {
+  ordId: string;
+  instId: string;
+  side: string;
+  px: string;
+  sz: string;
+  accFillSz: string;
+  state: string;
+  ordType: string;
+}
+interface OkxInstrument {
+  instId: string;
+  instType: string;
+  ctVal?: string;
+  ctValCcy?: string;
+  minSz?: string;
+  lotSz?: string;
+  tickSz?: string;
+}
+
+const money = (n: number | string | null | undefined) => {
+  const value = Number(n);
+  return Number.isFinite(value)
+    ? value.toLocaleString("en-US", { maximumFractionDigits: 4 })
+    : "—";
+};
+
+/** OKX V5 模拟盘手工限价单面板。密钥只在后端，前端不接触。 */
+export function OkxTradingDock({ onSwitchVenue, onClose }: {
+  onSwitchVenue: () => void;
+  onClose: () => void;
+}) {
+  const meta = useApp((s) => s.meta);
+  const [status, setStatus] = useState<OkxStatus | null>(null);
+  const [account, setAccount] = useState<OkxAccount | null>(null);
+  const [orders, setOrders] = useState<OkxOrder[]>([]);
+  const [instruments, setInstruments] = useState<Record<string, OkxInstrument>>({});
+  const [instId, setInstId] = useState("BTC-USDT-SWAP");
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [qty, setQty] = useState("0.01");
+  const [price, setPrice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [tab, setTab] = useState<"trade" | "positions" | "orders">("trade");
+  const [collapsed, setCollapsed] = useState(false);
+
+  const inst = instruments[instId];
+  const symbol = instId.split("-")[0] + "USDT";
+  const livePrice = useApp((s) => {
+    const item = s.meta && Object.values(s.meta.items).find(
+      (it) => it.symbol === symbol || it.key.startsWith(symbol));
+    return item ? Number(s.ticks[item.key]?.price ?? 0) || null : null;
+  });
+  const isSwap = instId.split("-").length === 3;
+  const ctVal = Number(inst?.ctVal ?? (isSwap ? 0 : 1));
+  const notional = Number(qty) * ctVal * (Number(price) || livePrice || 0);
+
+  const refresh = useCallback(async () => {
+    setError("");
+    try {
+      const sres = await fetch("/api/okx/status", { cache: "no-store" });
+      const sbody = await sres.json();
+      setStatus(sbody);
+      if (!sbody.enabled || !sbody.configured) return;
+      const [abody, obody, ibody] = await Promise.all([
+        fetch("/api/okx/account", { cache: "no-store" }).then((r) => r.json()),
+        fetch("/api/okx/orders", { cache: "no-store" }).then((r) => r.json()),
+        fetch("/api/okx/instruments?inst_type=SWAP", { cache: "no-store" }).then((r) => r.json()),
+      ]);
+      if (abody.error) setError(abody.error);
+      else setAccount(abody);
+      setOrders(obody.orders || []);
+      const map: Record<string, OkxInstrument> = {};
+      for (const i of ibody.instruments || []) map[i.instId] = i;
+      if (sbody.default_swap) map[sbody.default_swap] ||= { instId: sbody.default_swap, instType: "SWAP" };
+      setInstruments(map);
+      if (!instId) setInstId(sbody.default_swap || "BTC-USDT-SWAP");
+    } catch (exc) {
+      setError(String(exc));
+    }
+  }, [instId]);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => {
+      fetch("/api/okx/account", { cache: "no-store" }).then((r) => r.json()).then((body) => {
+        if (!body.error) setAccount(body);
+      }).catch(() => {});
+      fetch("/api/okx/orders", { cache: "no-store" }).then((r) => r.json()).then((body) => {
+        if (!body.error) setOrders(body.orders || []);
+      }).catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!price && livePrice) setPrice(String(livePrice));
+  }, [livePrice, price]);
+
+  const submit = async () => {
+    if (!status?.configured) return;
+    const detail = `${side === "buy" ? "买入/做多" : "卖出/做空"} ${instId}\n数量 ${qty}${isSwap ? " 张" : ""} @ 限价 ${price}\n预估名义 ${money(notional)} USDT（上限 ${status.max_notional_usdt} USDT）`;
+    if (!window.confirm(`OKX 模拟盘限价单：\n${detail}\n\n确认提交？`)) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch("/api/okx/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instId, side, sz: Number(qty), px: Number(price) }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+      setMessage(`已提交：${body.order?.ordId || "OK"}`);
+      setTab("orders");
+      await refresh();
+    } catch (exc) {
+      setError(String(exc));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async (o: OkxOrder) => {
+    if (!window.confirm(`撤销 ${o.instId} 订单 ${o.ordId}？`)) return;
+    const response = await fetch("/api/okx/cancel", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instId: o.instId, ordId: o.ordId }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else await refresh();
+  };
+
+  return (
+    <div className="trading-dock okx-dock">
+      <div className="td-head">
+        <div className="td-title">
+          <Wallet size={13} />
+          <b>OKX 模拟</b>
+          <span className="td-mode testnet">demo</span>
+        </div>
+        <div className="td-actions">
+          <div className="td-venue-toggle">
+            <button onClick={onSwitchVenue}>币安</button>
+            <button className="active">OKX</button>
+          </div>
+          <button className="icon-btn" aria-label="刷新 OKX 面板" onClick={refresh}><RefreshCcw size={12} /></button>
+          <button className="icon-btn" aria-label="收起 OKX 面板" onClick={() => setCollapsed((v) => !v)}><ChevronDown size={13} /></button>
+          <button className="icon-btn" aria-label="关闭交易面板" onClick={onClose}><X size={13} /></button>
+        </div>
+      </div>
+      {!collapsed && (
+        <>
+          {status && (!status.enabled || !status.configured) && (
+            <div className="td-warning">
+              <AlertTriangle size={12} />
+              <span>
+                {!status.enabled
+                  ? "OKX 交易未启用：设置 OKX_TRADING_ENABLED=1。"
+                  : "OKX API 未配置：在本机 .env 填入模拟盘 Key/Secret/Passphrase；不要发到聊天。"}
+              </span>
+            </div>
+          )}
+          {status?.configured && (
+            <div className="td-warning">
+              <span>模拟盘虚拟资金 · 仅限价单 · 单笔名义上限 {status.max_notional_usdt} USDT · 不会触发真实资金。</span>
+            </div>
+          )}
+          <div className="td-summary">
+            <div><Wallet size={11} /><b>{money(account?.balance)}</b><span>USDT 可用</span></div>
+            <div><b>{money(account?.equity)}</b><span>权益</span></div>
+            <div><b>{account?.positions?.length ?? 0}</b><span>持仓</span></div>
+          </div>
+          <div className="td-tabs">
+            {(["trade", "positions", "orders"] as const).map((t) => (
+              <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
+                {t === "trade" ? "下单" : t === "positions" ? `持仓 (${account?.positions?.length ?? 0})` : `订单 (${orders.length})`}
+              </button>
+            ))}
+          </div>
+          <div className="td-body">
+            {tab === "trade" && (
+              <div className="td-form">
+                <div className="okx-meta">
+                  <span>{instId}</span>
+                  {livePrice != null && <span>参考价 {money(livePrice)}</span>}
+                  {status && <span>上限 {status.max_notional_usdt} USDT</span>}
+                </div>
+                <div className="td-row">
+                  <label><span>产品</span>
+                    <select value={instId} onChange={(e) => setInstId(e.target.value)}>
+                      {Object.values(instruments).map((i) => <option key={i.instId} value={i.instId}>{i.instId}</option>)}
+                      <option value="BTC-USDT">BTC-USDT (SPOT)</option>
+                    </select>
+                  </label>
+                  <label><span>{isSwap ? "张数" : "数量"}</span>
+                    <input type="number" value={qty} onChange={(e) => setQty(e.target.value)} min="0" step="any" />
+                  </label>
+                </div>
+                <div className="td-row">
+                  <div className="td-toggle">
+                    <button className={side === "buy" ? "active long" : ""} onClick={() => setSide("buy")}>买入 / 做多</button>
+                    <button className={side === "sell" ? "active short" : ""} onClick={() => setSide("sell")}>卖出 / 做空</button>
+                  </div>
+                  <label className="td-limit"><span>限价</span>
+                    <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} step="any" />
+                  </label>
+                </div>
+                <div className="okx-notional">
+                  预估名义 <b>{money(notional)} USDT</b>
+                  {isSwap && <span> · 1 张 = {ctVal} {inst?.ctValCcy || ""}</span>}
+                  {status && notional > status.max_notional_usdt && <em className="down">超过上限</em>}
+                </div>
+                {error && <div className="td-error">{error}</div>}
+                {message && <div className="td-hint">{message}</div>}
+                <button className={`td-submit ${side}`} disabled={busy || !status?.configured || !price || !qty || notional > (status?.max_notional_usdt || 0)} onClick={submit}>
+                  {busy ? "提交中…" : "提交 OKX 限价单"}
+                </button>
+                <p className="td-hint">模拟盘 · 限价单 · 后端二次校验名义金额，前端确认后才会提交。</p>
+              </div>
+            )}
+            {tab === "positions" && (
+              <div className="td-list">
+                {(account?.positions?.length ?? 0) === 0 ? <div className="td-empty">暂无持仓</div> : (
+                  <table className="td-table"><thead><tr><th>产品</th><th>方向</th><th>数量</th><th>均价</th><th>标记价</th><th>盈亏</th></tr></thead>
+                    <tbody>{account?.positions?.map((p) => (
+                      <tr key={p.instId}><td>{p.instId}</td><td className={p.posSide === "short" ? "short" : "long"}>{p.posSide || p.side || "—"}</td><td>{p.pos}</td><td>{p.avgPx}</td><td>{p.markPx}</td><td className={Number(p.upl) >= 0 ? "up" : "down"}>{money(p.upl)}</td></tr>
+                    ))}</tbody></table>
+                )}
+              </div>
+            )}
+            {tab === "orders" && (
+              <div className="td-list">
+                {orders.length === 0 ? <div className="td-empty">暂无未成交订单</div> : (
+                  <table className="td-table"><thead><tr><th>产品</th><th>方向</th><th>价格</th><th>数量</th><th>已成交</th><th>状态</th><th></th></tr></thead>
+                    <tbody>{orders.map((o) => (
+                      <tr key={o.ordId}><td>{o.instId}</td><td className={o.side === "buy" ? "long" : "short"}>{o.side === "buy" ? "买" : "卖"}</td><td>{o.px}</td><td>{o.sz}</td><td>{o.accFillSz}</td><td>{o.state}</td><td><button className="tp-mini danger" onClick={() => cancel(o)}>撤单</button></td></tr>
+                    ))}</tbody></table>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

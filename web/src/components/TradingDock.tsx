@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp, displaySymbol } from "../store";
+import { OkxTradingDock } from "./OkxTradingDock";
 import type { MetaItem, PaperOrder, PaperPosition, RealOrder, RealPosition } from "../types";
 
 function fmtMoney(n: number | null | undefined): string {
@@ -102,6 +103,7 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   const load = isReal ? loadReal : loadPaper;
 
   const [collapsed, setCollapsed] = useState(false);
+  const [venue, setVenue] = useState<"binance" | "okx">("binance");
   const [symbol, setSymbol] = useState(activeSymbol || "");
   const [qty, setQty] = useState("");
   const [price, setPrice] = useState("");
@@ -120,13 +122,13 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   }, [dockSymbol, dockSide, activeSymbol]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || venue === "okx") return;
     load();
     timer.current = window.setInterval(() => load(), 3000);
     return () => {
       if (timer.current) window.clearInterval(timer.current);
     };
-  }, [open, load, mode]);
+  }, [open, load, mode, venue]);
 
   // 只订阅当前标的的价格，不订阅整张 ticks；任何其它标的跳动都不应重渲染交易面板。
   const currentPrice = useApp((s) => findPriceForSymbol(s, symbol.trim().toUpperCase()));
@@ -233,6 +235,10 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   const displaySym = symbolItem ? displaySymbol(symbolItem) : symbol.trim().toUpperCase();
 
   if (!open) return null;
+  if (venue === "okx") {
+    return <OkxTradingDock onSwitchVenue={() => setVenue("binance")}
+                           onClose={() => setOpen(false)} />;
+  }
 
   return (
     <div className={`trading-dock ${isReal ? "real" : ""}`} onKeyDown={onKeyDown}>
@@ -249,6 +255,10 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
           {currentPrice != null && <span className="td-price">@{fmtMoney(currentPrice)}</span>}
         </div>
         <div className="td-actions">
+          <div className="td-venue-toggle">
+            <button className="active">币安</button>
+            <button onClick={() => setVenue("okx")}>OKX</button>
+          </div>
           <div className="td-mode-toggle">
             <button className={!isReal ? "active" : ""} onClick={() => setMode("paper")}>模拟</button>
             <button className={isReal ? "active" : ""} onClick={() => setMode("real")}>真实</button>
