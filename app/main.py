@@ -522,7 +522,8 @@ async def lifespan(app: FastAPI):
     app.state.market_data_v2 = None
     if engine_mode() != "v1":
         try:
-            app.state.market_data_v2 = MarketDataEngine()
+            app.state.market_data_v2 = MarketDataEngine(
+                kline_db=getattr(app.state, "kline_db", None))
             app.state.market_data_v2_scheduler = None
             log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
         except Exception as exc:  # noqa: BLE001 - V1 remains usable
@@ -1336,7 +1337,7 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         try:
             v2_instrument = _v2_instrument(symbol, spot=spot)
             if v2_instrument is not None:
-                v2_bars = await v2.fetch_bars(v2_instrument, interval, limit=limit)
+                v2_bars = await v2.bars(v2_instrument, interval, limit=limit)
                 if v2_bars:
                     rows = [_bar_to_kline(bar, interval) for bar in v2_bars]
                     cache.put((symbol, interval, limit, spot), (now, rows, "binance-v2"))

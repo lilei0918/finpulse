@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 557 passed, 3 warnings (Python 3.12)
-# 557 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 559 passed, 3 warnings (Python 3.12)
+# 559 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,7 +95,7 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 557 backend tests pass.
+  all 559 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
@@ -207,3 +207,12 @@ Release: `win-build-43-1`.
   avg 0.46 bps.
 - The 168-hour cut-over gate is now accumulating.
 - Backend 557 passed.
+
+
+## 17. V2 local-first Kline cache
+
+- `MarketDataEngine.bars()` now reads the shared `KlineStore` first, returns fresh
+  non-gapped windows, and only fetches CCXT when stale/gapped.
+- CCXT bars are written back with source `ccxt` and rank 20; no duplicate store.
+- Added tests for local cache use and missing-window fetch/cache.
+- Backend 559 passed.

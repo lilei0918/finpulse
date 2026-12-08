@@ -183,9 +183,11 @@ GET /api/market-data/v2/runtime
 GET /api/market-data/v2/cutover-check
 ```
 
-`/api/klines` keeps its original array contract. In `v2` mode it forwards crypto
-identities to CCXT and converts bars back to the existing 12-column array shape; on
-failure it explicitly falls back to V1 rather than returning an untagged mix.
+`/api/klines` keeps its original array contract. In `v2` mode it first uses the
+shared `KlineStore` (local-first); only stale/gapped windows are fetched from CCXT and
+written back with source `ccxt`. It converts bars to the existing 12-column array and
+falls back to V1 on failure rather than returning an untagged mix. The production
+service currently runs `shadow` mode, so V1 remains the authoritative bar path.
 
 ## 8. Non-goals and safety
 

@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 DB_FILE = "kline.db"
 
 # 来源权重：归档与 REST 的已收盘根优先级高于实时流。
-SOURCE_RANK = {"archive": 30, "rest": 20, "ws": 10, "local": 0}
+SOURCE_RANK = {"archive": 30, "ccxt": 20, "rest": 20, "ws": 10, "local": 0}
 
 # 可配置的分周期保留策略（单位：天）。默认不自动执行；
 # 必须显式 `apply_retention(confirm=True)` 才会删除，且只删已收盘根。

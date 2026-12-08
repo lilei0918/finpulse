@@ -85,9 +85,11 @@ def compare_bars(v1: Iterable[Bar], v2: Iterable[Bar], *, symbol: str,
 
 class MarketDataEngine:
     def __init__(self, *, adapter: Optional[CcxtAdapter] = None,
-                 store: Optional[MarketDataV2Store] = None) -> None:
+                 store: Optional[MarketDataV2Store] = None,
+                 kline_db: Optional[Any] = None) -> None:
         self.adapter = adapter or CcxtAdapter()
         self.store = store or MarketDataV2Store()
+        self.kline_db = kline_db
         self.mode = engine_mode()
         self.last_error = ""
         self._lock = asyncio.Lock()
@@ -102,6 +104,65 @@ class MarketDataEngine:
 
     async def fetch_bars(self, instrument, interval: str, limit: int = 500) -> list[Bar]:
         return await self.adapter.fetch_bars(instrument, interval, limit=limit)
+
+    async def bars(self, instrument, interval: str, limit: int = 500) -> list[Bar]:
+        """Local KlineStore-first bars for V2; refresh only when stale/gapped.
+
+        The shared KlineStore remains the single bar store.  V2 writes CCXT bars
+        with source ``ccxt``; it never writes V1's local/archive rows.
+        """
+        limit = max(1, min(int(limit), 20_000))
+        market = "spot" if instrument.market_type == "spot" else "futures"
+        if self.kline_db is not None:
+            try:
+                local = await asyncio.to_thread(
+                    self.kline_db.load_recent, instrument.native_symbol, interval,
+                    limit, market=market)
+            except Exception:  # noqa: BLE001 - corrupt/missing local is a miss
+                local = {}
+            if local:
+                rows = [local[ts] for ts in sorted(local)]
+                step = INTERVAL_MS.get(interval, 60_000)
+                now_ms = int(time.time() * 1000)
+                fresh = max(local) + step + 30_000 >= now_ms
+                gap = False
+                stamps = sorted(local)
+                for prev, current in zip(stamps, stamps[1:]):
+                    if current - prev > step * 1.5:
+                        gap = True
+                        break
+                if fresh and not gap:
+                    return [self._bar_from_row(row, interval, "kline-local")
+                            for row in rows[-limit:]]
+        fetched = await self.adapter.fetch_bars(instrument, interval, limit=limit)
+        if fetched and self.kline_db is not None:
+            try:
+                rows = [self._row_from_bar(bar, interval) for bar in fetched]
+                await asyncio.to_thread(
+                    self.kline_db.stage_bars, instrument.native_symbol, interval,
+                    rows, source="ccxt", closed=None, market=market)
+                await asyncio.to_thread(self.kline_db.flush)
+            except Exception as exc:  # noqa: BLE001 - cache write must not break reads
+                log.debug("V2 bar cache write failed: %s", exc)
+        return fetched
+
+    @staticmethod
+    def _bar_from_row(row: list, interval: str, source: str) -> Bar:
+        return Bar(
+            ts=int(row[0]), open=row[1], high=row[2], low=row[3], close=row[4],
+            volume=row[5], quote_volume=row[7] if len(row) > 7 else None,
+            trades=int(row[8]) if len(row) > 8 and row[8] is not None else None,
+            taker_buy_base=row[9] if len(row) > 9 else None,
+            taker_buy_quote=row[10] if len(row) > 10 else None,
+            closed=True, source=source, raw=list(row),
+        )
+
+    @staticmethod
+    def _row_from_bar(bar: Bar, interval: str) -> list:
+        step = INTERVAL_MS.get(interval, 60_000)
+        return [bar.ts, bar.open, bar.high, bar.low, bar.close, bar.volume,
+                bar.ts + step - 1, bar.quote_volume, bar.trades,
+                bar.taker_buy_base, bar.taker_buy_quote, None]
 
     async def sync_oi(self, instrument, interval: str = "5m", limit: int = 500) -> dict:
         """Persist native OI samples; never aggregate or fill them."""
