@@ -70,9 +70,9 @@ checkpoint.
 
 - Backend: 543 passed.
 - Frontend static: 128 passed (includes existing UI changes, not V2-specific).
-- Windows GitHub Actions run `47948995760`: **success**, including CCXT-containing
+- Windows GitHub Actions run `47954495361`: **success**, including CCXT-containing
   PyInstaller backend, backend smoke test, NSIS installer and Release
-  `win-build-40-1`.
+  `win-build-43-1` (Python 3.13, ccxt 4.5.50, cryptofeed 3.0.5).
 - The Windows package contains CCXT. Cryptofeed 2.4.1 is not in that package because
   it is an optional extra and has no Windows wheel; this is documented as unverified.
 
@@ -115,3 +115,15 @@ checkpoint.
 - Health dashboard shows the shadow stream as non-authoritative alongside V2
   scheduler/OI status.
 - Backend 546 passed on Python 3.13; frontend static 128 and production build pass.
+
+
+## 10. Latest packaged runtime
+
+Windows Actions run `47954495361` (commit `c971327`) smoke-tested the packaged
+backend and reported:
+
+```text
+runtime: python=3.13.17 ccxt=4.5.50 cryptofeed=3.0.5
+```
+
+Release: `win-build-43-1`.
