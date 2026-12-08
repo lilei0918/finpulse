@@ -522,7 +522,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               </div>
               <div className="td-row">
                 <label><span>数量</span><input value={qty} onChange={(e) => setQty(e.target.value)} /></label>
-                <label><span>杠杆</span><input value={leverage} onChange={(e) => setLeverage(e.target.value)} /></label>
+                <label><span>杠杆</span><input type="number" min="1" step="1" value={leverage} onChange={(e) => setLeverage(e.target.value)} /></label>
                 <div className="td-toggle oms-margin">
                   <button className={marginMode === "cross" ? "active" : ""} onClick={() => setMarginMode("cross")}>全仓</button>
                   <button className={marginMode === "isolated" ? "active" : ""} onClick={() => setMarginMode("isolated")}>逐仓</button>

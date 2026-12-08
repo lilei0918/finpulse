@@ -62,6 +62,8 @@ class RiskEngine:
             return RiskDecision(False, "price", "限价单必须提供正价格")
         if intent.leverage < 1 or intent.leverage > L.max_leverage:
             return RiskDecision(False, "leverage", f"杠杆必须在 1..{L.max_leverage}")
+        if intent.leverage != intent.leverage.to_integral_value():
+            return RiskDecision(False, "leverage", "杠杆必须为整数")
         price = intent.price or ctx.quote_price or intent.reference_price
         if price is None or price <= 0:
             return RiskDecision(False, "price", "没有可用参考价")
