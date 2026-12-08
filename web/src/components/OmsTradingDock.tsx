@@ -204,14 +204,19 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       ? counterpartyPrice : Number(price);
   const contractSize = Math.max(0.00000001, Number(depth?.contract_size || 1));
   const available = Number(account?.available_balance || 0);
+  const principal = Number(account?.total_equity || available || 0);
   const levNum = Math.max(1, Number(leverage) || 1);
   const resolvedQty = sizePercent > 0 && effectivePrice > 0 && available > 0
     ? Math.floor((available * levNum * (sizePercent / 100)) / (effectivePrice * contractSize))
     : Number(qty);
-  const stopLossPrice = effectivePrice > 0 && Number(stopLossPct) !== 0
-    ? Number((effectivePrice * (1 + (side === "buy" ? Number(stopLossPct) / 100
-        : -Number(stopLossPct) / 100))).toFixed(6))
-    : null;
+  const stopLossPrice = (() => {
+    if (effectivePrice <= 0 || Number(stopLossPct) === 0 || resolvedQty <= 0
+        || contractSize <= 0 || principal <= 0) return null;
+    const loss = principal * Math.abs(Number(stopLossPct)) / 100;
+    const distance = loss / (resolvedQty * contractSize);
+    const price = side === "buy" ? effectivePrice - distance : effectivePrice + distance;
+    return price > 0 ? Number(price.toFixed(6)) : null;
+  })();
 
   const load = useCallback(async () => {
     try {
@@ -360,9 +365,14 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     const qtyVal = sizeValue > 0 && entry > 0 && available > 0
       ? Math.floor((available * levValue * (sizeValue / 100)) / (entry * contractSize))
       : Number(qty);
-    const stopVal = entry > 0 && pctValue !== 0
-      ? Number((entry * (1 + (sideVal === "buy" ? pctValue / 100
-          : -pctValue / 100))).toFixed(6)) : null;
+    const stopVal = (() => {
+      if (entry <= 0 || pctValue === 0 || qtyVal <= 0 || contractSize <= 0 || principal <= 0)
+        return null;
+      const loss = principal * Math.abs(pctValue) / 100;
+      const distance = loss / (qtyVal * contractSize);
+      const price = sideVal === "buy" ? entry - distance : entry + distance;
+      return price > 0 ? Number(price.toFixed(6)) : null;
+    })();
     try {
       const response = await fetch("/api/trading/v1/risk-preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -395,9 +405,14 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     const qtyVal = sizeValue > 0 && entry > 0 && available > 0
       ? Math.floor((available * levValue * (sizeValue / 100)) / (entry * contractSize))
       : Number(qty);
-    const stopVal = entry > 0 && pctValue !== 0
-      ? Number((entry * (1 + (sideVal === "buy" ? pctValue / 100
-          : -pctValue / 100))).toFixed(6)) : null;
+    const stopVal = (() => {
+      if (entry <= 0 || pctValue === 0 || qtyVal <= 0 || contractSize <= 0 || principal <= 0)
+        return null;
+      const loss = principal * Math.abs(pctValue) / 100;
+      const distance = loss / (qtyVal * contractSize);
+      const price = sideVal === "buy" ? entry - distance : entry + distance;
+      return price > 0 ? Number(price.toFixed(6)) : null;
+    })();
     const decision = await buildPreview(sideVal, quick);
     if (!decision?.allowed) return;
     const detail = `${sideVal === "buy" ? "买/多" : "卖/空"} ${symbol}\n${type === "limit" ? `限价 ${entry}` : "市价"} · ${qtyVal}\n名义 ${decision.notional} USDT · 保证金 ${decision.margin_required} USDT\n止损 ${stopVal ?? "无"}\n${reduceOnly ? "Reduce Only\n" : ""}确认提交？`;
@@ -631,7 +646,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                   onChange={(e) => { setPriceMode("manual"); setPrice(e.target.value); }} />
               </label>}
               <div className="td-row">
-                <label><span>止损 (%)</span><input type="number" step="1" value={stopLossPct} onChange={(e) => setStopLossPct(e.target.value)} /></label>
+                <label><span>止损 (本金 %)</span><input type="number" step="1" value={stopLossPct} onChange={(e) => setStopLossPct(e.target.value)} /></label>
                 <label><span>止盈价</span><input value={takeProfit} onChange={(e) => setTakeProfit(e.target.value)} placeholder="可选" /></label>
               </div>
               <label className="oms-check"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} /> Reduce Only</label>
@@ -639,7 +654,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 <button className="td-submit long" disabled={busy || !status?.enabled} onClick={() => void quickOrder("buy")}>快捷买入/做多</button>
                 <button className="td-submit short" disabled={busy || !status?.enabled} onClick={() => void quickOrder("sell")}>快捷卖出/做空</button>
               </div>
-              <div className="td-hint">默认：全仓 30x · 数量 100% · 对手价1 · 止损 -10%</div>
+              <div className="td-hint">默认：全仓 30x · 数量 100% · 对手价1 · 止损本金 -10%</div>
               <button className="tp-mini" onClick={() => void buildPreview()}>风险预览</button>
               {preview && <div className={`oms-preview ${preview.decision.allowed ? "ok" : "bad"}`}>
                 <span>{preview.decision.allowed ? "风控通过" : preview.decision.detail}</span>

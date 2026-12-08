@@ -877,3 +877,10 @@ No exchange order was placed.
 - Quick buttons force defaults; submit now uses preview decision returned from the request (no stale React state).
 - Risk caps for local OKX demo raised via systemd env to allow 100% size.
 - 620 backend / 128 frontend tests pass.
+
+
+## 97. Principal-based stop loss
+
+- Quick order -10% stop is 10% of account equity, converted via qty*contractSize.
+- 30x 100% example: stop ~0.33% price move; preview estimated_stop_loss = 538.01 on 5380 equity.
+- 620 backend/128 frontend tests pass.
