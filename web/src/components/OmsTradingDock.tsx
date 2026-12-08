@@ -146,17 +146,6 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [depth, setDepth] = useState<Depth | null>(null);
   const [conditionals, setConditionals] = useState<ConditionalOrder[]>([]);
-  const selectedAccount = status?.accounts?.find((a) => a.account_id === accountId);
-  const accountCap = capabilities.find((c) => c.exchange === selectedAccount?.exchange
-    && c.mode === selectedAccount?.mode);
-  const canNativeConditional = Boolean(accountCap?.native_trigger || accountCap?.native_trailing);
-  const filteredOrders = orders.filter((o) => {
-    if (orderFilter === "open") return ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED", "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"].includes(o.status);
-    if (orderFilter === "filled") return o.status === "FILLED";
-    if (orderFilter === "canceled") return ["CANCELED", "REJECTED", "EXPIRED"].includes(o.status);
-    if (orderFilter === "external") return o.strategy_tag === "external";
-    return true;
-  });
   const [triggerPrice, setTriggerPrice] = useState("");
   const [triggerDirection, setTriggerDirection] = useState<"above" | "below">("below");
   const [nativeConditional, setNativeConditional] = useState(false);
@@ -186,6 +175,18 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [credPass, setCredPass] = useState("");
   const [credMessage, setCredMessage] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
+
+  const selectedAccount = status?.accounts?.find((a) => a.account_id === accountId);
+  const accountCap = capabilities.find((c) => c.exchange === selectedAccount?.exchange
+    && c.mode === selectedAccount?.mode);
+  const canNativeConditional = Boolean(accountCap?.native_trigger || accountCap?.native_trailing);
+  const filteredOrders = orders.filter((o) => {
+    if (orderFilter === "open") return ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED", "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"].includes(o.status);
+    if (orderFilter === "filled") return o.status === "FILLED";
+    if (orderFilter === "canceled") return ["CANCELED", "REJECTED", "EXPIRED"].includes(o.status);
+    if (orderFilter === "external") return o.strategy_tag === "external";
+    return true;
+  });
 
   const load = useCallback(async () => {
     try {
