@@ -432,3 +432,18 @@ watch rows, no console errors.
 
 A `cache`-unbound regression in the V2 kline branch was found immediately and fixed
 before the cut-over was declared stable.
+
+
+## 40. Final V2 cut-over package
+
+- Production service: `.venv313` + `ENGINE=v2`, `QUOTES=v2`, `REALTIME=primary`.
+- V1 Binance market/derivative writers are disabled; V2 scheduler, Cryptofeed
+  futures/spot quotes and primary liquidations are active.
+- Local gate: 574 backend passed, 128 frontend static passed.
+- Windows Actions run `47986595609` (commit `2aaf4b3`) succeeded:
+  `win-build-50-1`, installer `FINPULSE-Setup-2.0.0.exe`, 207,541,965 bytes.
+- Installer copied locally to `~/Downloads/FINPULSE-Setup-2.0.0-20261208-v2.exe`
+  and `DATATB/FinPulse-Setup-2.0.0-20261208-v2.exe`; SHA256
+  `23fd1bf0be44e3a3185602d44af4d978885a19afabaa7cf67a8c9e854f8d812f`.
+- Windows runtime smoke: `python=3.13.17 ccxt=4.5.50 cryptofeed=3.0.5`.
+- Remaining external validation: real Windows 11 desktop install.
