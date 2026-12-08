@@ -566,4 +566,5 @@ before the cut-over was declared stable.
 ## 54. Tag performance
 
 - Tag attribution API/UI from trade notes.
+- PnL attributed to the closing order's tags; win rate by closing leg.
 - 601 backend tests pass.

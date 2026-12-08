@@ -22,7 +22,7 @@ from .reconciliation import ReconciliationEngine
 from .streams import PrivateOrderStream
 from .repository import TradingRepository
 from .risk import RiskContext, RiskEngine, RiskLimits
-from .stats import max_drawdown, realized_pnl
+from .stats import closed_legs, max_drawdown, realized_pnl
 
 log = logging.getLogger(__name__)
 
@@ -415,6 +415,7 @@ class TradingService:
 
     def tag_performance(self, account_id: Optional[str] = None) -> dict:
         notes = self.repo.list_notes(limit=2000)
+        notes_by_order = {n["local_id"]: n for n in notes}
         orders = self.repo.list_orders(account_id=account_id, limit=5000)
         by_id = {o.local_id: o for o in orders}
         tags: dict[str, dict] = {}
@@ -432,6 +433,7 @@ class TradingService:
                 slot = tags.setdefault(str(tag), {
                     "tag": str(tag), "orders": 0, "fills": 0,
                     "volume_usdt": Decimal("0"), "fees_usdt": Decimal("0"),
+                    "realized_pnl": Decimal("0"), "wins": 0, "losses": 0,
                     "symbols": set(),
                 })
                 slot["orders"] += 1
@@ -439,15 +441,36 @@ class TradingService:
                 slot["volume_usdt"] += volume
                 slot["fees_usdt"] += fees
                 slot["symbols"].add(order.symbol)
+
+        if account_id:
+            all_fills = self.repo.list_account_fills(account_id, limit=5000)
+            for leg in closed_legs(all_fills):
+                note = notes_by_order.get(leg.get("local_id") or "")
+                if note is None:
+                    continue
+                pnl = leg["pnl"]
+                for tag in note.get("tags") or []:
+                    slot = tags.get(str(tag))
+                    if slot is None:
+                        continue
+                    slot["realized_pnl"] += pnl
+                    if pnl > 0:
+                        slot["wins"] += 1
+                    elif pnl < 0:
+                        slot["losses"] += 1
+
         rows = []
         for slot in tags.values():
             slot["symbols"] = sorted(slot["symbols"])
             slot["volume_usdt"] = str(slot["volume_usdt"])
             slot["fees_usdt"] = str(slot["fees_usdt"])
+            slot["realized_pnl"] = str(slot["realized_pnl"])
+            closed = slot["wins"] + slot["losses"]
+            slot["win_rate"] = (slot["wins"] / closed) if closed else None
             rows.append(slot)
         rows.sort(key=lambda r: (r["fills"], r["orders"]), reverse=True)
         return {"quality": "ok", "tags": rows, "count": len(rows),
-                "note": "tag stats are volume/fee attribution; PnL attribution needs leg-level tagging"}
+                "note": "PnL is attributed to the tag on the closing order"}
 
     def stats(self, account_id: str) -> dict:
         orders = self.repo.list_orders(account_id=account_id, limit=5000)

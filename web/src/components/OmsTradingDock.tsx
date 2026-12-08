@@ -56,6 +56,10 @@ interface TagStat {
   fills: number;
   volume_usdt: string;
   fees_usdt: string;
+  realized_pnl: string;
+  wins: number;
+  losses: number;
+  win_rate: number | null;
 }
 interface OmsStats {
   orders: number;
@@ -345,8 +349,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               {tagStats.length > 0 && (
                 <>
                   <div className="okx-table-title">策略标签</div>
-                  <table className="td-table"><thead><tr><th>标签</th><th>订单</th><th>成交</th><th>名义</th><th>手续费</th></tr></thead>
-                    <tbody>{tagStats.map((t) => <tr key={t.tag}><td>{t.tag}</td><td>{t.orders}</td><td>{t.fills}</td><td>{money(t.volume_usdt)}</td><td>{money(t.fees_usdt)}</td></tr>)}</tbody></table>
+                  <table className="td-table"><thead><tr><th>标签</th><th>订单</th><th>成交</th><th>名义</th><th>已实现</th><th>胜率</th></tr></thead>
+                    <tbody>{tagStats.map((t) => <tr key={t.tag}><td>{t.tag}</td><td>{t.orders}</td><td>{t.fills}</td><td>{money(t.volume_usdt)}</td><td className={Number(t.realized_pnl) >= 0 ? "up" : "down"}>{money(t.realized_pnl)}</td><td>{t.win_rate == null ? "—" : `${(t.win_rate * 100).toFixed(1)}%`}</td></tr>)}</tbody></table>
                 </>
               )}
               <div className="okx-table-title">成交记录</div>
