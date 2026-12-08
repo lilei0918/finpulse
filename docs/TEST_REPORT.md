@@ -856,16 +856,16 @@ No exchange order was placed.
 
 - One-symbol shock with other positions held constant; labeled, fees/funding excluded.
 - Unit formulas + live position response verified (null when equity covers shock).
-- 620 backend tests pass.
+- 619 backend tests pass, 1 skipped（可选 extra `history` 未安装）.
 
 
 ## 94. Click depth row to limit price
 
 - Depth bid/ask click sets limit type + price.
-- 620 backend / 128 frontend tests pass.
+- 619 backend (1 skipped) / 128 frontend tests pass.
 
 
 ## 95. Cancel all conditionals
 
 - Endpoint cancels ARMED/TRIGGERING local/native conditionals.
-- Paper verified canceled=1; 620 backend/128 frontend tests.
+- Paper verified canceled=1; 619 backend (1 skipped)/128 frontend tests.
