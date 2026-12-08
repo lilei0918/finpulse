@@ -89,8 +89,10 @@ app/market_data/
 
 ### Cryptofeed quote source (cut-over candidate)
 
-`FINPULSE_MARKET_DATA_V2_QUOTES=v2` replaces the V1 `BinanceFuturesSource` quote
-role with `CryptofeedQuoteSource`:
+In `v2` engine mode, `CryptofeedQuoteSource` is the default quote source on
+Python >=3.13 with Cryptofeed installed (override with
+`FINPULSE_MARKET_DATA_V2_QUOTES=v1`).  It replaces the V1 `BinanceFuturesSource`
+quote role:
 
 - Cryptofeed: trades, funding/mark, open interest, book ticker.
 - CCXT REST: 24h percentage/volume/quote volume refresh every 20s.

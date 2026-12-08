@@ -55,6 +55,17 @@ from .binance_gateway import BinanceRequestGateway
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .market_data.engine import MarketDataEngine, engine_mode
+def _default_v2_quotes_mode() -> str:
+    """V2 mode uses Cryptofeed quotes by default when the runtime supports it."""
+    if engine_mode() != "v2":
+        return "v1"
+    import sys
+    if sys.version_info < (3, 13):
+        return "v1"
+    import importlib.util
+    return "v2" if importlib.util.find_spec("cryptofeed") is not None else "v1"
+
+
 from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
 from .market_data.cutover import evaluate_quote_cutover
@@ -537,8 +548,8 @@ async def lifespan(app: FastAPI):
             log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
 
     app.state.market_data_v2_quote_source = None
-    if (app.state.market_data_v2 is not None
-            and env("MARKET_DATA_V2_QUOTES", "v1").lower() == "v2"):
+    quotes_mode = env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower()
+    if (app.state.market_data_v2 is not None and quotes_mode == "v2"):
         from .market_data.quote_source import CryptofeedQuoteSource
         app.state.market_data_v2_quote_source = CryptofeedQuoteSource(
             list(app.state.store.config.items.values()), store.update_status,
@@ -3447,7 +3458,7 @@ async def api_market_data_v2_bars(symbol: str, interval: str = "5m", limit: int 
     if instrument is None:
         return JSONResponse({"error": "no crypto V2 instrument for symbol"}, status_code=404)
     try:
-        bars = await v2.fetch_bars(instrument, interval, limit=max(1, min(int(limit), 1500)))
+        bars = await v2.bars(instrument, interval, limit=max(1, min(int(limit), 1500)))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"quality": "error", "error": f"{type(exc).__name__}: {exc}"},
                             status_code=502)

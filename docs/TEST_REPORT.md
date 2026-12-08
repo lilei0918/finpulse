@@ -288,3 +288,10 @@ Release: `win-build-43-1`.
 - Cut-over gate now checks contiguity and latest-sample freshness as well as total
   hours/comparisons/mismatch rate.
 - Tests cover ready and blocked cases; backend 570 passed.
+
+
+## 27. V2 quote default
+
+- When `MARKET_DATA_ENGINE=v2` on Python 3.13 with Cryptofeed available, V2 now
+  defaults to CryptofeedQuoteSource; shadow mode stays on V1 quotes.
+- No production change: the service continues in shadow mode.
