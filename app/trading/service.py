@@ -921,12 +921,19 @@ class TradingService:
                          "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"]
         orders = [o for o in self.repo.list_orders(statuses=open_statuses, limit=500)
                   if o.symbol == symbol]
+        conditionals = [c for c in self.repo.list_conditionals(statuses=["ARMED", "TRIGGERING"])
+                        if c["symbol"] == symbol]
         return {"quality": "ok", "symbol": symbol,
                 "positions": [{"account_id": p["account_id"], "qty": p["qty"],
                                "entry_price": p["entry_price"], "mark_price": p["mark_price"],
                                "liquidation_price": p["liquidation_price"],
                                "leverage": p["leverage"]} for p in positions],
-                "orders": [self._order_dict(o) for o in orders]}
+                "orders": [self._order_dict(o) for o in orders],
+                "conditionals": [{"id": c["id"], "account_id": c["account_id"],
+                                  "side": c["side"], "trigger_price": c["trigger_price"],
+                                  "direction": c["trigger_direction"],
+                                  "kind": c["kind"], "native": c["native"]}
+                                 for c in conditionals]}
 
     async def _paper_loop(self) -> None:
         while True:

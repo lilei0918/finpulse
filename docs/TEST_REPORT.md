@@ -706,3 +706,10 @@ before the cut-over was declared stable.
 - Order book + recent trades endpoint per account adapter.
 - OMS depth panel 2s refresh; unsupported accounts handled.
 - 615 backend tests pass.
+
+
+## 74. Conditional lines on chart
+
+- chart snapshot includes ARMED conditionals; chart draws trigger lines.
+- Verified local conditional line and cancellation.
+- 615 backend / 128 frontend pass.

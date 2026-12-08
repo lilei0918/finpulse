@@ -326,6 +326,8 @@ interface OmsChartSnapshot {
   positions: Array<{ account_id: string; qty: string; entry_price: string; liquidation_price: string | null }>;
   orders: Array<{ local_id: string; account_id: string; side: string; price: string | null;
     qty: string; stop_loss?: string | null; take_profit?: string | null }>;
+  conditionals: Array<{ id: string; account_id: string; side: string;
+    trigger_price: string; direction: string; kind: string; native: number }>;
 }
 interface OmsMenuState {
   x: number; y: number; kind: "order" | "position";
@@ -464,7 +466,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const extendedLineRef = useRef<IPriceLine | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
   const omsLinesRef = useRef<IPriceLine[]>([]);
-  const omsSnapshotRef = useRef<OmsChartSnapshot>({ positions: [], orders: [] });
+  const omsSnapshotRef = useRef<OmsChartSnapshot>({ positions: [], orders: [], conditionals: [] });
   const [omsMenu, setOmsMenu] = useState<OmsMenuState | null>(null);
   const dragOrderRef = useRef<{ localId: string; accountId: string; symbol: string;
     startPrice: number; price: number } | null>(null);
@@ -1058,12 +1060,15 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           orders?: Array<{ local_id: string; account_id: string; side: string; price: string | null;
             qty: string; status: string; stop_loss?: string | null;
             take_profit?: string | null }>;
+          conditionals?: Array<{ id: string; account_id: string; side: string;
+            trigger_price: string; direction: string; kind: string; native: number }>;
         };
         const series = candleRef.current;
         if (!alive || !series) return;
         omsSnapshotRef.current = {
           positions: data.positions || [],
           orders: data.orders || [],
+          conditionals: data.conditionals || [],
         };
         for (const line of omsLinesRef.current) {
           try { series.removePriceLine(line); } catch { /* ignore */ }
@@ -1108,6 +1113,15 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               axisLabelVisible: true, title: "止盈",
             }));
           }
+        }
+        for (const cond of data.conditionals || []) {
+          const price = Number(cond.trigger_price);
+          if (!Number.isFinite(price) || price <= 0) continue;
+          omsLinesRef.current.push(series.createPriceLine({
+            price, color: p.accent, lineWidth: 1, lineStyle: LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: `${cond.native ? "原生" : "本地"}条件${cond.kind === "trailing" ? "移动" : "触发"}`,
+          }));
         }
       } catch { /* trading V1 disabled or stale; chart must keep working */ }
     };
