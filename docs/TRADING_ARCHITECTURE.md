@@ -229,3 +229,20 @@ OMS 面板：
 - `GET /api/trading/v1/capabilities`
 
 实测 OKX demo：限价单改价成功，撤销全部后本地/交易所均无挂单。
+
+
+## 附加止盈止损
+
+OMS 下单支持可选：
+
+```text
+stop_loss
+take_profit
+```
+
+- 后端 RiskEngine 校验方向：多单止损 < 入场 < 止盈，空单相反。
+- CCXT OKX 映射为 `attachAlgoOrds`，触发类型 `last`，市价执行。
+- 图表从 OMS 订单字段绘制“止损 / 止盈”虚线。
+- 实测 OKX demo 订单在交易所返回 `attachAlgoOrds`，包含 `slTriggerPx=39000`、`tpTriggerPx=41000`。
+
+注意：附加保护单的查询目前仍依赖订单字段；独立条件委托/保护单列表尚未持久化。

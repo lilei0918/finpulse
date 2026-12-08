@@ -182,3 +182,15 @@ async def test_oms_modify_updates_local_limit_price(tmp_path):
     assert repo.get_order(created.local_id).price == Decimal("90")
     events = repo.list_events(created.local_id)
     assert any(e["reason"] == "modified" for e in events)
+
+
+def test_risk_rejects_wrong_side_stop_and_take_profit():
+    engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000")))
+    bad_stop = intent(stop_loss=Decimal("110"))
+    assert engine.check(bad_stop, ctx()).allowed is False
+    assert engine.check(bad_stop, ctx()).rule == "stop_loss"
+    good_stop = intent(stop_loss=Decimal("90"), take_profit=Decimal("120"))
+    assert engine.check(good_stop, ctx()).allowed is True
+    bad_tp = intent(take_profit=Decimal("90"))
+    assert engine.check(bad_tp, ctx()).allowed is False
+    assert engine.check(bad_tp, ctx()).rule == "take_profit"

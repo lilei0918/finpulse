@@ -34,6 +34,8 @@ interface OmsOrder {
   price: string | null;
   filled_qty: string;
   avg_price: string | null;
+  stop_loss: string | null;
+  take_profit: string | null;
 }
 interface FillRow {
   exchange_fill_id: string;
@@ -71,6 +73,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [price, setPrice] = useState("");
   const [leverage, setLeverage] = useState("10");
   const [reduceOnly, setReduceOnly] = useState(false);
+  const [stopLoss, setStopLoss] = useState("");
+  const [takeProfit, setTakeProfit] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -125,7 +129,9 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
                                price: type === "limit" ? price : undefined,
-                               leverage, reduce_only: reduceOnly }),
+                               leverage, reduce_only: reduceOnly,
+                               stop_loss: stopLoss || undefined,
+                               take_profit: takeProfit || undefined }),
       });
       const body = await response.json();
       if (!response.ok) { setPreview(null); setError(body.error || `HTTP ${response.status}`); }
@@ -145,7 +151,9 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
                                price: type === "limit" ? price : undefined,
-                               leverage, reduce_only: reduceOnly }),
+                               leverage, reduce_only: reduceOnly,
+                               stop_loss: stopLoss || undefined,
+                               take_profit: takeProfit || undefined }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
@@ -249,6 +257,10 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
               {type === "limit" && <label className="td-limit"><span>限价</span><input value={price} onChange={(e) => setPrice(e.target.value)} /></label>}
+              <div className="td-row">
+                <label><span>止损价</span><input value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} placeholder="可选" /></label>
+                <label><span>止盈价</span><input value={takeProfit} onChange={(e) => setTakeProfit(e.target.value)} placeholder="可选" /></label>
+              </div>
               <label className="oms-check"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} /> Reduce Only</label>
               <button className="tp-mini" onClick={buildPreview}>风险预览</button>
               {preview && <div className={`oms-preview ${preview.decision.allowed ? "ok" : "bad"}`}>

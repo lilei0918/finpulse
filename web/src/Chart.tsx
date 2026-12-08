@@ -324,7 +324,8 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
 
 interface OmsChartSnapshot {
   positions: Array<{ account_id: string; qty: string; entry_price: string; liquidation_price: string | null }>;
-  orders: Array<{ local_id: string; account_id: string; side: string; price: string | null; qty: string }>;
+  orders: Array<{ local_id: string; account_id: string; side: string; price: string | null;
+    qty: string; stop_loss?: string | null; take_profit?: string | null }>;
 }
 interface OmsMenuState {
   x: number; y: number; kind: "order" | "position";
@@ -970,7 +971,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         if (!response.ok) return;
         const data = await response.json() as {
           positions?: Array<{ account_id: string; qty: string; entry_price: string; liquidation_price: string | null }>;
-          orders?: Array<{ local_id: string; account_id: string; side: string; price: string | null; qty: string; status: string }>;
+          orders?: Array<{ local_id: string; account_id: string; side: string; price: string | null;
+            qty: string; status: string; stop_loss?: string | null;
+            take_profit?: string | null }>;
         };
         const series = candleRef.current;
         if (!alive || !series) return;
@@ -1007,6 +1010,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true,
             title: `委托${order.side === "buy" ? "买" : "卖"} ${order.qty}`,
           }));
+          const stop = Number(order.stop_loss);
+          if (Number.isFinite(stop) && stop > 0) {
+            omsLinesRef.current.push(series.createPriceLine({
+              price: stop, color: p.error, lineWidth: 1, lineStyle: LineStyle.Dashed,
+              axisLabelVisible: true, title: "止损",
+            }));
+          }
+          const tp = Number(order.take_profit);
+          if (Number.isFinite(tp) && tp > 0) {
+            omsLinesRef.current.push(series.createPriceLine({
+              price: tp, color: p.info, lineWidth: 1, lineStyle: LineStyle.Dashed,
+              axisLabelVisible: true, title: "止盈",
+            }));
+          }
         }
       } catch { /* trading V1 disabled or stale; chart must keep working */ }
     };

@@ -516,3 +516,10 @@ before the cut-over was declared stable.
 - Right-click near an OMS line opens cancel/close action with confirmation.
 - OMS fills/history filters and CSV/JSON export.
 - 590 backend passed, 128 frontend static passed.
+
+
+## 48. Trading SL/TP and edit
+
+- RiskEngine validates SL/TP direction.
+- OMS form supports attached SL/TP; OKX returns attachAlgoOrds.
+- Edit-order and cancel-all capability registry; 592 backend passed.

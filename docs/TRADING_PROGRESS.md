@@ -32,6 +32,7 @@
 - 订单/成交按 symbol/时间筛选与 CSV/JSON 导出；OMS 面板提供下载链接。
 - K 线 OMS 线右键菜单：撤单/市价平仓（二次确认）。
 - 改单能力矩阵、OMS 改单、批量撤单；OKX demo 实测改价成功。
+- OMS 下单支持附加止盈/止损；RiskEngine 校验方向，OKX 实测 attachAlgoOrds 生效。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：
   - 账户、持仓、当前委托同步；

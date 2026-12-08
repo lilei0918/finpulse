@@ -72,6 +72,20 @@ class RiskEngine:
         contract_size = dec(intent.metadata.get("contract_size", "1"), "1")
         notional = intent.qty * contract_size * price
         margin = notional / max(Decimal("1"), intent.leverage)
+        if intent.stop_loss is not None:
+            if intent.stop_loss <= 0:
+                return RiskDecision(False, "stop_loss", "止损价必须为正", notional, margin)
+            if intent.side.value == "buy" and intent.stop_loss >= price:
+                return RiskDecision(False, "stop_loss", "多单止损价必须低于入场价", notional, margin)
+            if intent.side.value == "sell" and intent.stop_loss <= price:
+                return RiskDecision(False, "stop_loss", "空单止损价必须高于入场价", notional, margin)
+        if intent.take_profit is not None:
+            if intent.take_profit <= 0:
+                return RiskDecision(False, "take_profit", "止盈价必须为正", notional, margin)
+            if intent.side.value == "buy" and intent.take_profit <= price:
+                return RiskDecision(False, "take_profit", "多单止盈价必须高于入场价", notional, margin)
+            if intent.side.value == "sell" and intent.take_profit >= price:
+                return RiskDecision(False, "take_profit", "空单止盈价必须低于入场价", notional, margin)
         if notional > L.max_order_notional:
             return RiskDecision(False, "order_notional",
                                 f"单笔名义 {notional} 超过上限 {L.max_order_notional}",
