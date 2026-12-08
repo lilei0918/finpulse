@@ -104,6 +104,10 @@ class CcxtAdapter:
         rows = await self.client.fetch_positions()
         return positions_from_ccxt(self.account_id, self.exchange, rows)
 
+    async def fetch_my_trades(self, symbol: Optional[str] = None,
+                              since: Optional[int] = None, limit: int = 100) -> list[dict]:
+        return await self.client.fetch_my_trades(symbol, since, limit)
+
     async def fetch_open_orders(self, symbol: Optional[str] = None) -> list[dict]:
         return await self.client.fetch_open_orders(symbol)
 

@@ -3032,6 +3032,17 @@ async def api_trading_v1_orders(account_id: str, request: Request, limit: int = 
     return JSONResponse({"orders": await service.orders(account_id, limit=max(1, min(limit, 500)))})
 
 
+@app.get("/api/trading/v1/fills/{account_id}")
+async def api_trading_v1_fills(account_id: str, request: Request, limit: int = 100):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse({"quality": "ok",
+                             "fills": await service.fills(account_id, max(1, min(limit, 500)))})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
 @app.get("/api/trading/v1/chart")
 async def api_trading_v1_chart(symbol: str, request: Request):
     _trading_guard(request)

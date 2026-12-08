@@ -9,8 +9,8 @@ from typing import Any, Optional
 from ..paths import data_dir, env
 from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
 from .events import EventBus
-from .models import (OrderIntent, OrderStatus, OrderType, MarginMode, PositionSide,
-                     Side, TimeInForce, dec)
+from .models import (Fill, OrderIntent, OrderStatus, OrderType, MarginMode,
+                     PositionSide, Side, TimeInForce, dec)
 from .oms import OrderManager
 from .reconciliation import ReconciliationEngine
 from .streams import PrivateOrderStream
@@ -287,6 +287,39 @@ class TradingService:
         adapter = self._adapter(account_id)
         positions = positions_from_ccxt(account_id, adapter.exchange, rows)
         self.repo.save_positions(account_id, adapter.exchange, positions)
+
+    async def sync_fills(self, account_id: str, limit: int = 100) -> int:
+        adapter = self._adapter(account_id)
+        trades = await adapter.fetch_my_trades(limit=limit)
+        written = 0
+        for trade in trades:
+            order_id = str(trade.get("order") or "")
+            if not order_id:
+                continue
+            local = self.repo.get_by_exchange_id(account_id, order_id)
+            if local is None:
+                continue
+            fee = trade.get("fee") or {}
+            fill = Fill(
+                order_local_id=local.local_id,
+                exchange_fill_id=str(trade.get("id") or ""),
+                qty=dec(trade.get("amount")),
+                price=dec(trade.get("price")),
+                fee=dec(fee.get("cost") or 0),
+                fee_currency=str(fee.get("currency") or ""),
+                ts=int(trade.get("timestamp") or 0),
+                raw=trade,
+            )
+            if fill.exchange_fill_id and self.repo.add_fill(fill):
+                written += 1
+        return written
+
+    async def fills(self, account_id: str, limit: int = 100) -> list[dict]:
+        try:
+            await self.sync_fills(account_id, limit=max(limit, 100))
+        except Exception as exc:  # noqa: BLE001 - local fills remain readable
+            log.warning("sync fills %s failed: %s", account_id, exc)
+        return self.repo.list_account_fills(account_id, limit=limit)
 
     def chart_snapshot(self, symbol: str) -> dict:
         positions = [p for p in self.repo.list_positions() if p["symbol"] == symbol]

@@ -35,6 +35,17 @@ interface OmsOrder {
   filled_qty: string;
   avg_price: string | null;
 }
+interface FillRow {
+  exchange_fill_id: string;
+  qty: string;
+  price: string;
+  fee: string;
+  fee_currency: string;
+  ts: number;
+  symbol: string;
+  side: string;
+  order_type: string;
+}
 interface Preview {
   decision: { allowed: boolean; rule: string; detail: string; notional: string; margin_required: string };
   quote_price: string | null;
@@ -52,6 +63,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [accountId, setAccountId] = useState("okx-demo");
   const [account, setAccount] = useState<Account | null>(null);
   const [orders, setOrders] = useState<OmsOrder[]>([]);
+  const [fills, setFills] = useState<FillRow[]>([]);
   const [symbol, setSymbol] = useState("BTC/USDT:USDT");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [type, setType] = useState<"limit" | "market">("limit");
@@ -75,12 +87,14 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       const chosen = sbody.accounts.some((a: { account_id: string }) => a.account_id === accountId)
         ? accountId : sbody.accounts[0]?.account_id;
       if (chosen !== accountId) { setAccountId(chosen); return; }
-      const [a, o] = await Promise.all([
+      const [a, o, f] = await Promise.all([
         fetch(`/api/trading/v1/account/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/orders/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
+        fetch(`/api/trading/v1/fills/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
       ]);
       if (a.error) setError(a.error); else setAccount(a);
       setOrders(o.orders || []);
+      setFills(f.fills || []);
     } catch (exc) { setError(String(exc)); }
   }, [accountId]);
 
@@ -238,6 +252,11 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                     <button className="tp-mini" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/reconcile`, o, "对账")}>对账</button>
                   </td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无本地订单</div>}
+              <div className="okx-table-title">成交记录</div>
+              {fills.length ? (
+                <table className="td-table"><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>价格</th><th>数量</th><th>手续费</th></tr></thead>
+                  <tbody>{fills.slice(0, 50).map((f) => <tr key={f.exchange_fill_id}><td>{f.ts ? new Date(f.ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}</td><td>{f.symbol}</td><td className={f.side === "buy" ? "long" : "short"}>{f.side === "buy" ? "买" : "卖"}</td><td>{money(f.price)}</td><td>{f.qty}</td><td>{money(f.fee)} {f.fee_currency}</td></tr>)}</tbody></table>
+              ) : <div className="td-empty">暂无成交</div>}
             </div>
           </div>
         </>

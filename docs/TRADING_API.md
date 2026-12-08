@@ -46,6 +46,10 @@ binance-testnet
 立即执行账户/持仓/委托对账；不传 account_id 对全部账户对账。服务启动后也会每
 30 秒自动执行。
 
+### `GET /api/trading/v1/fills/{account_id}`
+
+同步并返回账户成交记录（交易所成交 ID 去重）。
+
 ### `GET /api/trading/v1/chart?symbol=...`
 
 返回本地 OMS 中该 symbol 的持仓和未成交订单，供 K 线绘制交易线。

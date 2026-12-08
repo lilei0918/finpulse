@@ -313,6 +313,16 @@ class TradingRepository:
                 "SELECT * FROM fills WHERE order_local_id=? ORDER BY ts", (order_local_id,)).fetchall()
         return [dict(row) for row in rows]
 
+    def list_account_fills(self, account_id: str, limit: int = 100) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute("""
+                SELECT f.exchange_fill_id, f.qty, f.price, f.fee, f.fee_currency, f.ts,
+                       o.local_id, o.account_id, o.exchange, o.symbol, o.side, o.order_type
+                FROM fills f JOIN orders o ON o.local_id = f.order_local_id
+                WHERE o.account_id=? ORDER BY f.ts DESC LIMIT ?
+            """, (account_id, int(limit))).fetchall()
+        return [dict(row) for row in rows]
+
     # ---------------------------------------------------------------- positions
     def save_positions(self, account_id: str, exchange: str,
                        positions: Iterable[PositionState]) -> None:
