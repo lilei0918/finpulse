@@ -111,6 +111,17 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
   });
   const isSwap = instId.split("-").length === 3;
   const ctVal = Number(inst?.ctVal ?? (isSwap ? 0 : 1));
+  const cryptoBases = new Set(
+    Object.values(meta?.items ?? {})
+      .filter((it) => it.source === "binance_futures" || it.source === "binance_spot")
+      .map((it) => it.symbol.replace(/USDT$/, "")),
+  );
+  const swapOptions = Object.values(instruments).filter((i) =>
+    i.instType === "SWAP" && i.instId.endsWith("-USDT-SWAP")
+    && cryptoBases.has(i.instId.replace("-USDT-SWAP", "")));
+  if (!swapOptions.some((i) => i.instId === instId) && instId.endsWith("-USDT-SWAP")) {
+    swapOptions.unshift({ instId, instType: "SWAP" });
+  }
   const notional = plan?.notional_usdt ?? 0;
 
   const refresh = useCallback(async () => {
@@ -344,8 +355,8 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
                 <div className="td-row">
                   <label><span>产品</span>
                     <select value={instId} onChange={(e) => setInstId(e.target.value)}>
-                      {Object.values(instruments).filter((i) => i.instType === "SWAP").map((i) => <option key={i.instId} value={i.instId}>{i.instId}</option>)}
-                      {!Object.values(instruments).some((i) => i.instType === "SWAP") && <option value="BTC-USDT-SWAP">BTC-USDT-SWAP</option>}
+                      {swapOptions.map((i) => <option key={i.instId} value={i.instId}>{i.instId}</option>)}
+                      {swapOptions.length === 0 && <option value="BTC-USDT-SWAP">BTC-USDT-SWAP</option>}
                     </select>
                   </label>
                   <div className="okx-side">

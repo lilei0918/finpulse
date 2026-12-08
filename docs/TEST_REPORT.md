@@ -488,3 +488,14 @@ before the cut-over was declared stable.
 - Clarified that a `sell` stop is the protection side for a long position.
 - Live demo close verified: 311.29 contracts closed, position/protection cleared.
 - Backend 583 passed; frontend static 128 passed.
+
+
+## 45. Trading panel cleanup
+
+- Fixed confusing `sell` label: it is the long position's stop-loss side.
+- Added close position/close all/cancel stop and B/S/C/Esc shortcuts to OKX.
+- Added the same B/S/C/Esc shortcut layer to the Binance dock.
+- Filter OKX product dropdown to crypto `-USDT-SWAP` instruments present in
+  FinPulse's Binance universe; removes coin-margined and tokenized-stock IDs.
+- Verified current quick-plan: BTC-USDT-SWAP, 30x, 100%, ok.
+- Backend 583, frontend static 128.

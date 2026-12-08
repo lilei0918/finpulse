@@ -292,3 +292,42 @@ Esc  关闭面板
 - 杠杆和保证金模式切换 UI
 - 订单簿/成交明细
 - 与 Binance 交易面板统一的快捷键层
+
+
+## 交易面板产品过滤与快捷键
+
+### 产品列表
+
+OKX 下拉只展示：
+
+- `-USDT-SWAP` 永续
+- 且基础币存在于 FinPulse Binance 加密自选/合约列表中
+
+已过滤掉：
+
+- `-USD-SWAP` 币本位
+- 代币化股票/盘前永续（例如 AAPL-USDT-SWAP、ANTHROPIC-USDT-SWAP）
+- 现货产品（快捷计划只支持永续）
+
+这样可避免选择到当前账户/模式不支持的 Instrument ID，出现：
+
+```text
+Instrument ID, Instrument ID code, or Spread ID doesn't exist
+```
+
+### 快捷键（OKX 与币安面板一致）
+
+```text
+B      买入 / 做多
+S      卖出 / 做空
+C      市价平掉第一笔持仓
+Esc    关闭交易面板
+```
+
+输入框聚焦时快捷键不会触发。
+
+### 平仓
+
+- OKX：持仓行“平仓”、顶部“全部平仓”
+- 撤销止损保护：保护单行“撤销”
+- 平仓后自动刷新持仓与保护单

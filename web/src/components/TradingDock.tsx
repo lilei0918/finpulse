@@ -211,6 +211,25 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
     [isReal, cancelRealOrder, cancelPaperOrder],
   );
 
+  useEffect(() => {
+    if (!open || venue !== "binance") return;
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "b") { event.preventDefault(); setSide("buy"); }
+      else if (key === "s") { event.preventDefault(); setSide("sell"); }
+      else if (key === "c") {
+        event.preventDefault();
+        const first = positions[0];
+        if (first) void closeOne(first);
+      } else if (key === "escape") setOpen(false);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [open, venue, positions, closeOne, setOpen]);
+
   const setQtyByPct = (pct: number) => {
     if (!currentPrice || currentPrice <= 0 || !account?.balance) return;
     const notional = account.balance * pct;
@@ -381,6 +400,7 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
                 >
                   {busy ? "处理中…" : isReadonlyReal ? "只读模式不可下单" : side === "buy" ? "买入下单" : "卖出下单"}
                 </button>
+                <p className="td-hint">快捷键：B 买入 · S 卖出 · C 平首仓 · Esc 关闭面板</p>
                 <p className="td-hint">
                   {isTestnet
                     ? "Ctrl+Enter 快速下单 · 测试网虚拟资金，不产生真实资金往来。"
