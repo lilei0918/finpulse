@@ -1,0 +1,390 @@
+{
+  "dry_run": false,
+  "path": "/home/lilei/.local/share/finpulse/derivatives.db",
+  "symbols": {
+    "0GUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 183,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 183
+    },
+    "1000PEPEUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 2046,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 2046
+    },
+    "ACTUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 535,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 535
+    },
+    "AIXBTUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 145,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 145
+    },
+    "AKTUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 119,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 119
+    },
+    "ALGOUSDT": {
+      "oi": 1428,
+      "funding": 12,
+      "liquidations": 1119,
+      "oi_written": 1428,
+      "funding_written": 12,
+      "liquidations_written": 1119
+    },
+    "ARPAUSDT": {
+      "oi": 1428,
+      "funding": 12,
+      "liquidations": 69,
+      "oi_written": 1428,
+      "funding_written": 12,
+      "liquidations_written": 69
+    },
+    "ARUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 258,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 258
+    },
+    "ATHUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 163,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 163
+    },
+    "BNBUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 1959,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 1959
+    },
+    "BRETTUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 115,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 115
+    },
+    "BTCUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 12482,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 12482
+    },
+    "CKBUSDT": {
+      "oi": 1428,
+      "funding": 12,
+      "liquidations": 2555,
+      "oi_written": 1428,
+      "funding_written": 12,
+      "liquidations_written": 2555
+    },
+    "COOKIEUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 135,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 135
+    },
+    "DOGEUSDT": {
+      "oi": 874,
+      "funding": 6,
+      "liquidations": 142,
+      "oi_written": 874,
+      "funding_written": 6,
+      "liquidations_written": 142
+    },
+    "EIGENUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 409,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 409
+    },
+    "ETHUSDT": {
+      "oi": 2297,
+      "funding": 21,
+      "liquidations": 7829,
+      "oi_written": 2297,
+      "funding_written": 21,
+      "liquidations_written": 7829
+    },
+    "EVAAUSDT": {
+      "oi": 1660,
+      "funding": 26,
+      "liquidations": 3842,
+      "oi_written": 1660,
+      "funding_written": 26,
+      "liquidations_written": 3842
+    },
+    "FETUSDT": {
+      "oi": 2297,
+      "funding": 21,
+      "liquidations": 563,
+      "oi_written": 2297,
+      "funding_written": 21,
+      "liquidations_written": 563
+    },
+    "FHEUSDT": {
+      "oi": 1429,
+      "funding": 22,
+      "liquidations": 89,
+      "oi_written": 1429,
+      "funding_written": 22,
+      "liquidations_written": 89
+    },
+    "FILUSDT": {
+      "oi": 2297,
+      "funding": 21,
+      "liquidations": 769,
+      "oi_written": 2297,
+      "funding_written": 21,
+      "liquidations_written": 769
+    },
+    "GOATUSDT": {
+      "oi": 2297,
+      "funding": 40,
+      "liquidations": 100,
+      "oi_written": 2297,
+      "funding_written": 40,
+      "liquidations_written": 100
+    },
+    "GRASSUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 207,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 207
+    },
+    "GRTUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 174,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 174
+    },
+    "HYPEUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 1505,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 1505
+    },
+    "ICPUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 534,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 534
+    },
+    "IOUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 215,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 215
+    },
+    "KAITOUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 234,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 234
+    },
+    "LINKUSDT": {
+      "oi": 2297,
+      "funding": 21,
+      "liquidations": 808,
+      "oi_written": 2297,
+      "funding_written": 21,
+      "liquidations_written": 808
+    },
+    "MINAUSDT": {
+      "oi": 1429,
+      "funding": 12,
+      "liquidations": 57,
+      "oi_written": 1429,
+      "funding_written": 12,
+      "liquidations_written": 57
+    },
+    "NAORISUSDT": {
+      "oi": 1428,
+      "funding": 22,
+      "liquidations": 110,
+      "oi_written": 1428,
+      "funding_written": 22,
+      "liquidations_written": 110
+    },
+    "NEARUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 1579,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 1579
+    },
+    "NILUSDT": {
+      "oi": 1428,
+      "funding": 22,
+      "liquidations": 81,
+      "oi_written": 1428,
+      "funding_written": 22,
+      "liquidations_written": 81
+    },
+    "RENDERUSDT": {
+      "oi": 2297,
+      "funding": 40,
+      "liquidations": 273,
+      "oi_written": 2297,
+      "funding_written": 40,
+      "liquidations_written": 273
+    },
+    "SOLUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 3981,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 3981
+    },
+    "SPXUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 166,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 166
+    },
+    "STRKUSDT": {
+      "oi": 1428,
+      "funding": 22,
+      "liquidations": 4895,
+      "oi_written": 1428,
+      "funding_written": 22,
+      "liquidations_written": 4895
+    },
+    "TAOUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 681,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 681
+    },
+    "VANAUSDT": {
+      "oi": 2298,
+      "funding": 65,
+      "liquidations": 693,
+      "oi_written": 2298,
+      "funding_written": 65,
+      "liquidations_written": 693
+    },
+    "VIRTUALUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 272,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 272
+    },
+    "VVVUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 341,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 341
+    },
+    "WLDUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 800,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 800
+    },
+    "XRPUSDT": {
+      "oi": 2298,
+      "funding": 21,
+      "liquidations": 3097,
+      "oi_written": 2298,
+      "funding_written": 21,
+      "liquidations_written": 3097
+    },
+    "ZAMAUSDT": {
+      "oi": 1428,
+      "funding": 22,
+      "liquidations": 102,
+      "oi_written": 1428,
+      "funding_written": 22,
+      "liquidations_written": 102
+    },
+    "ZECUSDT": {
+      "oi": 1560,
+      "funding": 13,
+      "liquidations": 3264,
+      "oi_written": 1560,
+      "funding_written": 13,
+      "liquidations_written": 3264
+    },
+    "ZEREBROUSDT": {
+      "oi": 2298,
+      "funding": 40,
+      "liquidations": 272,
+      "oi_written": 2298,
+      "funding_written": 40,
+      "liquidations_written": 272
+    },
+    "ZKUSDT": {
+      "oi": 1428,
+      "funding": 22,
+      "liquidations": 246,
+      "oi_written": 1428,
+      "funding_written": 22,
+      "liquidations_written": 246
+    }
+  },
+  "totals": {
+    "oi": 96502,
+    "funding": 1344,
+    "liquidations": 60213,
+    "oi_written": 96502,
+    "funding_written": 1344,
+    "liquidations_written": 60213
+  }
+}

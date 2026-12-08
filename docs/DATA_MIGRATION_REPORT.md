@@ -32,7 +32,27 @@ at this point in time.
 
 ## 3. What was migrated
 
-Nothing was destructively moved.  The V2 module reads/writes only its own tables and
+### Legacy derivative observations -> V2
+
+`scripts/market_data_v2_migrate.py --apply` copied the accumulated V1 derivative
+observations into V2 with explicit provenance:
+
+```text
+47 symbols
+OI rows:        96,502
+Funding rows:   1,344
+Liquidation rows: 60,213
+```
+
+V1 OI is copied as `source=v1-migrated`, `amount_unit=contracts`,
+`native_sampling=true`, interval `5m`.  V1 did not persist contract size, so
+`base_quantity` is `None`; no interpolation or fill was performed.  Re-running the
+migration is idempotent.  Report:
+`docs/market_data/derivatives_migration_report.json`.
+
+V2 total after migration: ~102.9k OI, 2.8k funding, 60.2k liquidations.
+
+Nothing was destructively removed.  The V2 module reads/writes only its own tables and
 endpoints.  `/api/klines` switches to CCXT only when `FINPULSE_MARKET_DATA_ENGINE=v2`.
 The existing V1 rows remain untouched, so the V1 endpoint remains a rollback path.
 

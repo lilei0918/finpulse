@@ -71,3 +71,11 @@ All 36 configured Binance USD-M futures symbols passed the CCXT-vs-official REST
 contract: 5,364 OHLCV rows and 720 native OI samples, 0 mismatches
 (`docs/market_data/contract_report_all.json`).  Vision archive remains the independent
 cross-check for BTC/ETH/SOL; it was intentionally skipped in this full REST sweep.
+
+
+## Legacy derivative migration (2026-12-08)
+
+V1 accumulated derivative observations were copied into V2: 96,502 OI, 1,344
+funding and 60,213 liquidation rows across 47 symbols.  OI is marked as native 5m
+sampling with contract units and `v1-migrated` provenance; no values were
+interpolated or zero-filled.
