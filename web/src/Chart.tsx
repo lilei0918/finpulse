@@ -466,6 +466,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const omsLinesRef = useRef<IPriceLine[]>([]);
   const omsSnapshotRef = useRef<OmsChartSnapshot>({ positions: [], orders: [] });
   const [omsMenu, setOmsMenu] = useState<OmsMenuState | null>(null);
+  const dragOrderRef = useRef<{ localId: string; accountId: string; symbol: string;
+    startPrice: number; price: number } | null>(null);
   const locatePendingRef = useRef(0);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
@@ -653,6 +655,88 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     chart.subscribeCrosshairMove(handler);
     return () => chart.unsubscribeCrosshairMove(handler);
   }, [item.key, interval]);
+
+  // 拖动 OMS 委托线：本地预览 -> 松手确认 -> 调用 modify API。
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let preview: IPriceLine | null = null;
+    const cleanup = () => {
+      if (preview) {
+        try { candleRef.current?.removePriceLine(preview); } catch { /* ignore */ }
+        preview = null;
+      }
+      el.style.cursor = "";
+      chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+      dragOrderRef.current = null;
+    };
+    const onMove = (event: PointerEvent) => {
+      const drag = dragOrderRef.current;
+      const candles = candleRef.current;
+      if (!drag || !candles) return;
+      const rect = el.getBoundingClientRect();
+      const price = candles.coordinateToPrice(event.clientY - rect.top);
+      if (price == null || !Number.isFinite(Number(price))) return;
+      drag.price = Number(price);
+      preview?.applyOptions({ price: drag.price });
+    };
+    const onUp = async () => {
+      const drag = dragOrderRef.current;
+      cleanup();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (!drag) return;
+      if (Math.abs(drag.price - drag.startPrice) < 1e-9) return;
+      if (!window.confirm(`改单 ${drag.symbol}\n${drag.startPrice} -> ${drag.price}？`)) return;
+      try {
+        const response = await fetch(
+          `/api/trading/v1/orders/${encodeURIComponent(drag.accountId)}/${encodeURIComponent(drag.localId)}/modify`,
+          { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ price: String(drag.price) }) });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          window.alert(body.error || `HTTP ${response.status}`);
+        }
+      } catch (exc) { window.alert(String(exc)); }
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const candles = candleRef.current;
+      if (!candles) return;
+      const rect = el.getBoundingClientRect();
+      const y = event.clientY - rect.top;
+      const order = (omsSnapshotRef.current.orders || []).find((o) => {
+        const price = Number(o.price);
+        if (!Number.isFinite(price) || price <= 0) return false;
+        const py = candles.priceToCoordinate(price);
+        return py != null && Math.abs(Number(py) - y) <= 6;
+      });
+      if (!order) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const startPrice = Number(order.price);
+      const base = item.symbol.endsWith("USDT")
+        ? `${item.symbol.slice(0, -4)}/USDT:USDT` : `${item.symbol}/USDT:USDT`;
+      dragOrderRef.current = { localId: order.local_id, accountId: order.account_id,
+                               symbol: base, startPrice, price: startPrice };
+      el.style.cursor = "ns-resize";
+      chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
+      const p = palette(useApp.getState().theme);
+      preview = candles.createPriceLine({
+        price: startPrice, color: p.accent, lineWidth: 2,
+        lineStyle: LineStyle.Solid, axisLabelVisible: true, title: "改单预览",
+      });
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    };
+    el.addEventListener("pointerdown", onDown, true);
+    return () => {
+      el.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      cleanup();
+    };
+  }, [item.key, item.symbol]);
 
   useEffect(() => {
     const el = host.current;

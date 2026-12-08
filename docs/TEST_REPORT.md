@@ -584,3 +584,10 @@ before the cut-over was declared stable.
 - PnL/win-rate attribution by closing fill tags.
 - REST API and OMS fill-row tag edit.
 - 602 backend tests pass.
+
+
+## 57. Chart drag-to-modify order
+
+- Dragging an OMS order line shows a local preview and calls modify only after confirmation.
+- Capture-phase pointerdown prevents chart pan while dragging.
+- 602 backend / 128 frontend static pass.
