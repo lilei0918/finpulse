@@ -95,9 +95,10 @@ function swapInstrument(symbol?: string): string {
   return "BTC-USDT-SWAP";
 }
 
-export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
+export function OkxTradingDock({ onSwitchVenue, onOpenOms, onClose, initialSymbol,
                                 initialSide }: {
   onSwitchVenue: () => void;
+  onOpenOms: () => void;
   onClose: () => void;
   initialSymbol?: string;
   initialSide?: "buy" | "sell";
@@ -324,6 +325,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
           <div className="td-venue-toggle">
             <button onClick={onSwitchVenue}>币安</button>
             <button className="active">OKX</button>
+            <button onClick={onOpenOms}>OMS</button>
           </div>
           <button className="icon-btn" aria-label="刷新 OKX 面板" onClick={refresh}><RefreshCcw size={12} /></button>
           <button className="icon-btn" aria-label="收起 OKX 面板" onClick={() => setCollapsed((v) => !v)}><ChevronDown size={13} /></button>

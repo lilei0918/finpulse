@@ -176,7 +176,7 @@ class TradingService:
             "created_at": order.created_at, "updated_at": order.updated_at,
         }
 
-    async def submit(self, payload: dict) -> dict:
+    def _parse_intent(self, payload: dict) -> tuple[CcxtAdapter, OrderIntent]:
         account_id = str(payload.get("account_id") or "okx-demo")
         adapter = self._adapter(account_id)
         try:
@@ -204,25 +204,62 @@ class TradingService:
             strategy_tag=str(payload.get("strategy_tag") or ""),
             reason=str(payload.get("reason") or ""),
         )
+        return adapter, intent
+
+    async def _risk_context(self, adapter: CcxtAdapter, intent: OrderIntent) -> RiskContext:
         await adapter.client.load_markets()
         market = adapter.client.market(intent.symbol)
         intent.metadata["contract_size"] = str(market.get("contractSize") or 1)
         account = await adapter.fetch_account()
         positions = await adapter.fetch_positions()
         open_orders = await adapter.fetch_open_orders(intent.symbol)
-        quote_price = price
+        quote_price = intent.price
         quote_ts = None
         if quote_price is None:
             ticker = await adapter.client.fetch_ticker(intent.symbol)
             quote_price = dec(ticker.get("last"))
             quote_ts = ticker.get("timestamp")
-        ctx = RiskContext(account=account, quote_price=quote_price,
-                          quote_ts=quote_ts, open_orders=len(open_orders),
-                          positions=positions)
+        return RiskContext(account=account, quote_price=quote_price,
+                           quote_ts=quote_ts, open_orders=len(open_orders),
+                           positions=positions)
+
+    async def preview(self, payload: dict) -> dict:
+        adapter, intent = self._parse_intent(payload)
+        ctx = await self._risk_context(adapter, intent)
+        decision = self.risk.check(intent, ctx)
+        return {"quality": "ok", "decision": decision.to_dict(),
+                "symbol": intent.symbol, "side": intent.side.value,
+                "qty": str(intent.qty), "price": None if intent.price is None else str(intent.price),
+                "quote_price": None if ctx.quote_price is None else str(ctx.quote_price),
+                "open_orders": ctx.open_orders,
+                "positions": len(ctx.positions)}
+
+    async def submit(self, payload: dict) -> dict:
+        adapter, intent = self._parse_intent(payload)
+        ctx = await self._risk_context(adapter, intent)
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         order = await om.submit(intent, ctx)
         return {"quality": "ok" if order.status != OrderStatus.UNKNOWN else "unknown",
                 "order": self._order_dict(order)}
+
+    async def close_position(self, payload: dict) -> dict:
+        account_id = str(payload.get("account_id") or "okx-demo")
+        symbol = str(payload.get("symbol") or "")
+        adapter = self._adapter(account_id)
+        await adapter.client.load_markets()
+        positions = await adapter.fetch_positions()
+        pos = next((p for p in positions if p.symbol == symbol), None)
+        if pos is None or pos.qty == 0:
+            raise TradingServiceError(f"no open position: {symbol}")
+        side = Side.SELL if pos.qty > 0 else Side.BUY
+        close_intent = {
+            "account_id": account_id, "symbol": symbol, "side": side.value,
+            "type": "market", "qty": str(abs(pos.qty)), "leverage": str(pos.leverage),
+            "margin_mode": pos.margin_mode.value, "reduce_only": True,
+            "client_order_id": str(payload.get("client_order_id") or ""),
+            "reason": "close_position",
+        }
+        return await self.submit(close_intent)
 
     async def cancel(self, account_id: str, local_id: str) -> dict:
         adapter = self._adapter(account_id)

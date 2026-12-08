@@ -140,6 +140,23 @@ ws://127.0.0.1:8765/ws/trading
 
 连接后先收到 snapshot，随后接收 `order.*`、`order.external` 等事件和 20s 心跳。
 
+## 新 OMS 交易面板
+
+交易面板顶部增加：
+
+```text
+币安 / OKX / OMS
+```
+
+OMS 面板：
+
+- 账户选择（okx-demo / binance-readonly）
+- 权益/可用/持仓/本地订单
+- 限价/市价、买卖、杠杆、Reduce Only
+- 后端风险预览
+- 下单、撤单、对账、平仓
+- `/ws/trading` 订单事件触发自动刷新
+
 ## 已验证
 
 - OMS 单元测试：幂等、状态迁移、超时 UNKNOWN、风控拒绝。

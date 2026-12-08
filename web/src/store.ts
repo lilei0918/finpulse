@@ -130,7 +130,7 @@ interface AppState {
   healthOpen: boolean;
   healthPayload: HealthPayload | null;
   tradingDockOpen: boolean;
-  tradingVenue: "binance" | "okx";
+  tradingVenue: "binance" | "okx" | "oms";
   tradingDockSymbol: string | null;
   tradingDockSide: "buy" | "sell" | null;
   paperAccount: PaperAccount | null;
@@ -162,7 +162,7 @@ interface AppState {
   setHealthOpen: (open: boolean) => void;
   setHealthPayload: (payload: HealthPayload | null) => void;
   setTradingDockOpen: (open: boolean) => void;
-  setTradingVenue: (venue: "binance" | "okx") => void;
+  setTradingVenue: (venue: "binance" | "okx" | "oms") => void;
   openTradingDock: (symbol?: string | null, side?: "buy" | "sell") => void;
   closeTradingDock: () => void;
   loadPaper: () => Promise<void>;

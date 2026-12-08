@@ -3032,6 +3032,30 @@ async def api_trading_v1_reconcile_all(request: Request, account_id: str = ""):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
+@app.post("/api/trading/v1/risk-preview")
+async def api_trading_v1_risk_preview(payload: dict, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.preview(payload))
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
+@app.post("/api/trading/v1/close")
+async def api_trading_v1_close(payload: dict, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse(await service.close_position(payload))
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
 @app.post("/api/trading/v1/order")
 async def api_trading_v1_order(payload: dict, request: Request):
     _trading_guard(request)

@@ -46,6 +46,14 @@ binance-testnet
 立即执行账户/持仓/委托对账；不传 account_id 对全部账户对账。服务启动后也会每
 30 秒自动执行。
 
+### `POST /api/trading/v1/risk-preview`
+
+只做风控预览，不下单。返回 `decision.allowed/notional/margin_required`。
+
+### `POST /api/trading/v1/close`
+
+按 `account_id + symbol` 市价 Reduce Only 平掉现有仓位。
+
 ### `POST /api/trading/v1/order`
 
 请求示例：

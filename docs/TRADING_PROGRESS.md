@@ -26,6 +26,8 @@
   - watch_orders / watch_positions；
   - 自动重连和状态。
 - 新增 `/ws/trading` 事件 WebSocket（snapshot + heartbeat + order 事件）。
+- 新增 OMS 面板：账户/持仓/本地订单/风险预览/下单/撤单/对账/平仓。
+- 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：
   - 账户、持仓、当前委托同步；
   - 外部订单导入；

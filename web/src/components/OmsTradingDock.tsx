@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, RefreshCcw, Wallet, X } from "lucide-react";
+import { useApp } from "../store";
+
+interface TradingStatus {
+  quality: string;
+  enabled: boolean;
+  accounts: Array<{ account_id: string; exchange: string; mode: string; read_only: boolean }>;
+  risk_limits: Record<string, string | number>;
+  reconciliation?: { runs: number; last_error: string } | null;
+}
+interface Position {
+  symbol: string;
+  qty: string;
+  entry_price: string;
+  mark_price: string | null;
+  leverage: string;
+  unrealized_pnl: string | null;
+}
+interface Account {
+  total_equity: string;
+  available_balance: string;
+  used_margin: string;
+  positions: Position[];
+}
+interface OmsOrder {
+  local_id: string;
+  account_id: string;
+  symbol: string;
+  side: string;
+  type: string;
+  status: string;
+  qty: string;
+  price: string | null;
+  filled_qty: string;
+  avg_price: string | null;
+}
+interface Preview {
+  decision: { allowed: boolean; rule: string; detail: string; notional: string; margin_required: string };
+  quote_price: string | null;
+}
+
+const money = (n: string | number | null | undefined) => {
+  const v = Number(n);
+  return Number.isFinite(v) ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : "—";
+};
+
+/** New OMS trading dock.  All state comes from /api/trading/v1 and /ws/trading. */
+export function OmsTradingDock({ onClose }: { onClose: () => void }) {
+  const setVenue = useApp((s) => s.setTradingVenue);
+  const [status, setStatus] = useState<TradingStatus | null>(null);
+  const [accountId, setAccountId] = useState("okx-demo");
+  const [account, setAccount] = useState<Account | null>(null);
+  const [orders, setOrders] = useState<OmsOrder[]>([]);
+  const [symbol, setSymbol] = useState("BTC/USDT:USDT");
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [type, setType] = useState<"limit" | "market">("limit");
+  const [qty, setQty] = useState("0.01");
+  const [price, setPrice] = useState("");
+  const [leverage, setLeverage] = useState("10");
+  const [reduceOnly, setReduceOnly] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const sres = await fetch("/api/trading/v1/status", { cache: "no-store" });
+      const sbody = await sres.json();
+      setStatus(sbody);
+      if (!sbody.enabled) { setAccount(null); setOrders([]); return; }
+      const chosen = sbody.accounts.some((a: { account_id: string }) => a.account_id === accountId)
+        ? accountId : sbody.accounts[0]?.account_id;
+      if (chosen !== accountId) { setAccountId(chosen); return; }
+      const [a, o] = await Promise.all([
+        fetch(`/api/trading/v1/account/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
+        fetch(`/api/trading/v1/orders/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
+      ]);
+      if (a.error) setError(a.error); else setAccount(a);
+      setOrders(o.orders || []);
+    } catch (exc) { setError(String(exc)); }
+  }, [accountId]);
+
+  useEffect(() => { void load(); const t = window.setInterval(load, 4000); return () => window.clearInterval(t); }, [load]);
+
+  useEffect(() => {
+    let alive = true;
+    const connect = () => {
+      if (!alive) return;
+      const ws = new WebSocket(`ws://${location.host}/ws/trading`);
+      wsRef.current = ws;
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type?.startsWith("order.")) void load();
+        } catch { /* ignore */ }
+      };
+      ws.onclose = () => { if (alive) window.setTimeout(connect, 3000); };
+      ws.onerror = () => ws.close();
+    };
+    connect();
+    return () => { alive = false; wsRef.current?.close(); };
+  }, [load]);
+
+  const buildPreview = async () => {
+    try {
+      const response = await fetch("/api/trading/v1/risk-preview", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
+                               price: type === "limit" ? price : undefined,
+                               leverage, reduce_only: reduceOnly }),
+      });
+      const body = await response.json();
+      if (!response.ok) { setPreview(null); setError(body.error || `HTTP ${response.status}`); }
+      else { setPreview(body); setError(body.decision?.allowed ? "" : body.decision.detail); }
+    } catch (exc) { setError(String(exc)); }
+  };
+
+  const submit = async () => {
+    await buildPreview();
+    const decision = preview?.decision;
+    if (!decision?.allowed) return;
+    const detail = `${side === "buy" ? "买/多" : "卖/空"} ${symbol}\n${type === "limit" ? `限价 ${price}` : "市价"} · ${qty}\n名义 ${decision.notional} USDT · 保证金 ${decision.margin_required} USDT\n${reduceOnly ? "Reduce Only\n" : ""}确认提交？`;
+    if (!window.confirm(`交易 OMS：\n${detail}`)) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/trading/v1/order", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
+                               price: type === "limit" ? price : undefined,
+                               leverage, reduce_only: reduceOnly }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+      setMessage(`订单 ${body.order?.local_id} ${body.order?.status}`);
+      await load();
+    } catch (exc) { setError(String(exc)); } finally { setBusy(false); }
+  };
+
+  const closePosition = async (p: Position) => {
+    if (!window.confirm(`市价平仓 ${p.symbol} ${p.qty}？`)) return;
+    const response = await fetch("/api/trading/v1/close", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account_id: accountId, symbol: p.symbol }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage(`平仓订单 ${body.order?.local_id}`); await load(); }
+  };
+
+  const act = async (path: string, order: OmsOrder, label: string) => {
+    if (!window.confirm(`${label} ${order.symbol} 订单？`)) return;
+    const response = await fetch(path, { method: "POST" });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage(`${label}：${body.order?.status}`); await load(); }
+  };
+
+  return (
+    <div className="trading-dock oms-dock">
+      <div className="td-head">
+        <div className="td-title"><Wallet size={13} /><b>交易 OMS</b><span className="td-mode testnet">v1</span></div>
+        <div className="td-actions">
+          <div className="td-venue-toggle">
+            <button onClick={() => setVenue("binance")}>币安</button>
+            <button onClick={() => setVenue("okx")}>OKX</button>
+            <button className="active">OMS</button>
+          </div>
+          <button className="icon-btn" aria-label="刷新 OMS" onClick={load}><RefreshCcw size={12} /></button>
+          <button className="icon-btn" aria-label="收起 OMS" onClick={() => setCollapsed((v) => !v)}><ChevronDown size={13} /></button>
+          <button className="icon-btn" aria-label="关闭交易面板" onClick={onClose}><X size={13} /></button>
+        </div>
+      </div>
+      {!collapsed && (
+        <>
+          {!status?.enabled && <div className="td-warning"><AlertTriangle size={12} /><span>交易 OMS 未启用：设置 FINPULSE_TRADING_V1_ENABLED=1。</span></div>}
+          <div className="td-summary">
+            <div><Wallet size={11} /><b>{money(account?.available_balance)}</b><span>可用</span></div>
+            <div><b>{money(account?.total_equity)}</b><span>权益</span></div>
+            <div><b>{account?.positions?.length ?? 0}</b><span>持仓</span></div>
+            <div><b>{orders.length}</b><span>本地订单</span></div>
+          </div>
+          <div className="td-tabs">
+            <button className="active">下单 / 持仓 / 委托</button>
+          </div>
+          <div className="td-body">
+            <div className="td-form">
+              <div className="td-row">
+                <label><span>账户</span>
+                  <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                    {status?.accounts?.map((a) => <option key={a.account_id} value={a.account_id}>{a.account_id} ({a.mode})</option>)}
+                  </select>
+                </label>
+                <label><span>品种</span><input value={symbol} onChange={(e) => setSymbol(e.target.value)} /></label>
+              </div>
+              <div className="td-row">
+                <label><span>数量</span><input value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+                <label><span>杠杆</span><input value={leverage} onChange={(e) => setLeverage(e.target.value)} /></label>
+              </div>
+              <div className="td-row">
+                <div className="td-toggle">
+                  <button className={side === "buy" ? "active long" : ""} onClick={() => setSide("buy")}>买入/做多</button>
+                  <button className={side === "sell" ? "active short" : ""} onClick={() => setSide("sell")}>卖出/做空</button>
+                </div>
+                <div className="td-toggle">
+                  <button className={type === "limit" ? "active" : ""} onClick={() => setType("limit")}>限价</button>
+                  <button className={type === "market" ? "active" : ""} onClick={() => setType("market")}>市价</button>
+                </div>
+              </div>
+              {type === "limit" && <label className="td-limit"><span>限价</span><input value={price} onChange={(e) => setPrice(e.target.value)} /></label>}
+              <label className="oms-check"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} /> Reduce Only</label>
+              <button className="tp-mini" onClick={buildPreview}>风险预览</button>
+              {preview && <div className={`oms-preview ${preview.decision.allowed ? "ok" : "bad"}`}>
+                <span>{preview.decision.allowed ? "风控通过" : preview.decision.detail}</span>
+                <span>名义 {money(preview.decision.notional)}</span>
+                <span>保证金 {money(preview.decision.margin_required)}</span>
+              </div>}
+              {error && <div className="td-error">{error}</div>}
+              {message && <div className="td-hint">{message}</div>}
+              <button className={`td-submit ${side}`} disabled={busy || !status?.enabled} onClick={submit}>
+                {busy ? "提交中…" : "提交到 OMS"}
+              </button>
+            </div>
+            <div className="td-list">
+              <div className="okx-table-title">持仓</div>
+              {account?.positions?.length ? (
+                <table className="td-table"><thead><tr><th>品种</th><th>数量</th><th>均价</th><th>标记</th><th>盈亏</th><th></th></tr></thead>
+                  <tbody>{account.positions.map((p) => <tr key={p.symbol}><td>{p.symbol}</td><td>{p.qty}</td><td>{money(p.entry_price)}</td><td>{money(p.mark_price)}</td><td className={Number(p.unrealized_pnl) >= 0 ? "up" : "down"}>{money(p.unrealized_pnl)}</td><td><button className="tp-mini danger" onClick={() => closePosition(p)}>平仓</button></td></tr>)}</tbody></table>
+              ) : <div className="td-empty">暂无持仓</div>}
+              <div className="okx-table-title">本地订单</div>
+              {orders.length ? (
+                <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>状态</th><th>数量</th><th>成交</th><th></th></tr></thead>
+                  <tbody>{orders.map((o) => <tr key={o.local_id}><td>{o.symbol}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.status}</td><td>{o.qty}</td><td>{o.filled_qty}</td><td>
+                    {!["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini danger" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/cancel`, o, "撤单")}>撤单</button>}
+                    <button className="tp-mini" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/reconcile`, o, "对账")}>对账</button>
+                  </td></tr>)}</tbody></table>
+              ) : <div className="td-empty">暂无本地订单</div>}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

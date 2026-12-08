@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useApp, displaySymbol } from "../store";
 import { OkxTradingDock } from "./OkxTradingDock";
+import { OmsTradingDock } from "./OmsTradingDock";
 import type { MetaItem, PaperOrder, PaperPosition, RealOrder, RealPosition } from "../types";
 
 function fmtMoney(n: number | null | undefined): string {
@@ -255,8 +256,12 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
   const displaySym = symbolItem ? displaySymbol(symbolItem) : symbol.trim().toUpperCase();
 
   if (!open) return null;
+  if (venue === "oms") {
+    return <OmsTradingDock onClose={() => setOpen(false)} />;
+  }
   if (venue === "okx") {
     return <OkxTradingDock onSwitchVenue={() => setVenue("binance")}
+                           onOpenOms={() => setVenue("oms")}
                            onClose={() => setOpen(false)}
                            initialSymbol={dockSymbol || activeSymbol || undefined}
                            initialSide={dockSide || undefined} />;
@@ -280,6 +285,7 @@ export function TradingDock({ activeSymbol }: { activeSymbol?: string }) {
           <div className="td-venue-toggle">
             <button className="active">币安</button>
             <button onClick={() => setVenue("okx")}>OKX</button>
+            <button onClick={() => setVenue("oms")}>OMS</button>
           </div>
           <div className="td-mode-toggle">
             <button className={!isReal ? "active" : ""} onClick={() => setMode("paper")}>模拟</button>
