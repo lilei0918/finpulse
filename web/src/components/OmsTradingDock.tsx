@@ -130,6 +130,8 @@ interface Preview {
   max_daily_loss: string;
 }
 
+const SIZE_BUFFER = 0.98; // reserve 2% for taker fee / maintenance margin
+
 const money = (n: string | number | null | undefined) => {
   const v = Number(n);
   return Number.isFinite(v) ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : "—";
@@ -207,7 +209,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const principal = Number(account?.total_equity || available || 0);
   const levNum = Math.max(1, Number(leverage) || 1);
   const resolvedQty = sizePercent > 0 && effectivePrice > 0 && available > 0
-    ? Math.floor((available * levNum * (sizePercent / 100)) / (effectivePrice * contractSize))
+    ? Math.floor((available * levNum * SIZE_BUFFER * (sizePercent / 100)) / (effectivePrice * contractSize))
     : Number(qty);
   const stopLossPrice = (() => {
     if (effectivePrice <= 0 || Number(stopLossPct) === 0 || resolvedQty <= 0
@@ -363,7 +365,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       : (quick || priceMode === "counterparty") && Number.isFinite(counterpartyPrice) && counterpartyPrice > 0
         ? counterpartyPrice : Number(price);
     const qtyVal = sizeValue > 0 && entry > 0 && available > 0
-      ? Math.floor((available * levValue * (sizeValue / 100)) / (entry * contractSize))
+      ? Math.floor((available * levValue * SIZE_BUFFER * (sizeValue / 100)) / (entry * contractSize))
       : Number(qty);
     const stopVal = (() => {
       if (entry <= 0 || pctValue === 0 || qtyVal <= 0 || contractSize <= 0 || principal <= 0)
@@ -403,7 +405,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       : (quick || priceMode === "counterparty") && Number.isFinite(counterpartyPrice) && counterpartyPrice > 0
         ? counterpartyPrice : Number(price);
     const qtyVal = sizeValue > 0 && entry > 0 && available > 0
-      ? Math.floor((available * levValue * (sizeValue / 100)) / (entry * contractSize))
+      ? Math.floor((available * levValue * SIZE_BUFFER * (sizeValue / 100)) / (entry * contractSize))
       : Number(qty);
     const stopVal = (() => {
       if (entry <= 0 || pctValue === 0 || qtyVal <= 0 || contractSize <= 0 || principal <= 0)
@@ -629,7 +631,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               </div>
               <div className="td-pct oms-sizepct">
                 {[25, 50, 75, 100].map((pct) => <button key={pct} className={sizePercent === pct ? "active" : ""} onClick={() => setSizePercent(pct)}>{pct}%</button>)}
-                <span className="td-hint">可用 {money(account?.available_balance)} · 约 {resolvedQty} 张</span>
+                <span className="td-hint">可用 {money(account?.available_balance)} · 约 {resolvedQty} 张（预留2%手续费）</span>
               </div>
               <div className="td-row">
                 <div className="td-toggle">

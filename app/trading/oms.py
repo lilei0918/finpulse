@@ -62,6 +62,8 @@ class OrderManager:
                 f"非法订单状态迁移 {order.status.value} -> {nxt.value}")
         previous = order.status
         order.status = nxt
+        if reason:
+            order.reason = reason
         order.updated_at = utc_ms()
         self.repo.save_order(order)
         self.repo.add_event(order.local_id, previous.value, nxt.value,

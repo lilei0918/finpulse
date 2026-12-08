@@ -435,6 +435,7 @@ class TradingService:
             "leverage": str(order.leverage), "margin_mode": order.margin_mode.value,
             "reduce_only": order.reduce_only,
             "strategy_tag": order.strategy_tag,
+            "reason": order.reason,
             "stop_loss": None if order.stop_loss is None else str(order.stop_loss),
             "take_profit": None if order.take_profit is None else str(order.take_profit),
             "created_at": order.created_at, "updated_at": order.updated_at,
@@ -746,7 +747,8 @@ class TradingService:
     async def sync_fills(self, account_id: str, limit: int = 100) -> int:
         adapter = self._adapter(account_id)
         await adapter.load_markets()
-        trades = await adapter.fetch_my_trades(limit=limit)
+        # OKX accepts limit <= 100; callers may ask for more local fills.
+        trades = await adapter.fetch_my_trades(limit=max(1, min(int(limit), 100)))
         written = 0
         for trade in trades:
             order_id = str(trade.get("order") or "")
@@ -915,12 +917,13 @@ class TradingService:
             else str(last_equity - first_equity),
             "equity_points": len(balances),
             "latest_balance_ts": balances[-1]["ts"] if balances else None,
-            "realized_pnl": pnl["realized_pnl"],
+            "realized_pnl": str(pnl["realized_pnl"]),
             "closed_trades": pnl["closed_trades"],
             "wins": pnl["wins"], "losses": pnl["losses"],
             "win_rate": pnl["win_rate"],
-            "profit_factor": pnl["profit_factor"],
-            "avg_win": pnl["avg_win"], "avg_loss": pnl["avg_loss"],
+            "profit_factor": None if pnl["profit_factor"] is None else str(pnl["profit_factor"]),
+            "avg_win": None if pnl["avg_win"] is None else str(pnl["avg_win"]),
+            "avg_loss": None if pnl["avg_loss"] is None else str(pnl["avg_loss"]),
             "equity_max_drawdown": str(dd),
             "note": "equity_change is not cash-flow adjusted; PnL uses average-cost fills",
         }

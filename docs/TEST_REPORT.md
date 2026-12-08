@@ -884,3 +884,11 @@ No exchange order was placed.
 - Quick order -10% stop is 10% of account equity, converted via qty*contractSize.
 - 30x 100% example: stop ~0.33% price move; preview estimated_stop_loss = 538.01 on 5380 equity.
 - 620 backend/128 frontend tests pass.
+
+
+## 98. Rejected order diagnostics
+
+- OKX rejected 100% order: `sCode 51008 Insufficient USDT margin`.
+- Added 2% quick-size buffer; rejection reason now persisted/exposed in order.
+- Fixed stats Decimal JSON 502; OKX fills sync limit clamped to 100.
+- 620 backend / 128 frontend tests pass.
