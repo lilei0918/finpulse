@@ -134,7 +134,10 @@ function V2Panel({ payload, cutover }: { payload: V2HealthPayload; cutover: V2Cu
         {withOi.length === 0 && <div className="health-empty">V2 原生 OI 尚未入库</div>}
       </div>
       {withOi.length > 12 && <div className="v2-more">仅显示前 12 个标的</div>}
-      {cutover && (
+      {payload.mode === "v2" && (
+        <div className="v2-cutover ready"><b>V2 已默认运行</b><span>V1 保留回滚路径</span></div>
+      )}
+      {cutover && payload.mode !== "v2" && (
         <div className={`v2-cutover ${cutover.ready ? "ready" : "blocked"}`}>
           <b>切换门禁 · {cutover.ready ? "就绪" : "未就绪"}</b>
           <span>覆盖 {cutover.shadow_hours}/{cutover.window_hours}h</span>

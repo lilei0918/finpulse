@@ -408,3 +408,27 @@ Result: **PASS for all 36 configured Binance futures symbols.**
 - Added `/api/market-data/v2/history/coverage/all`.
 - Live: 46 series, 0 missing bars; partial/insufficient separated.
 - Backend 574 passed.
+
+
+## 39. Early V2 production cut-over
+
+At 2026-12-08 the service was switched to V2 default:
+
+```text
+ENGINE=v2
+V2_QUOTES=v2
+V2_REALTIME=primary
+```
+
+Evidence at switch: 59,175 shadow comparisons / 22 >10bps (0.037%); 36/36 symbol
+REST+OI contract pass; full V2 end-to-end smoke; BTC/ETH/SOL Vision archive pass.
+The 168h shadow target was not fully elapsed.  V1 configuration is preserved at
+`zz-market-data-v2-shadow.conf.bak` for rollback.
+
+Live checks after cut-over: health ok, 422 ticks, futures+spot
+`cryptofeed+ticker`, V2 scheduler active, V1 OI/funding/liquidation writers off,
+V2 realtime authoritative, V2 klines array working, UI renders 4 charts and 17
+watch rows, no console errors.
+
+A `cache`-unbound regression in the V2 kline branch was found immediately and fixed
+before the cut-over was declared stable.

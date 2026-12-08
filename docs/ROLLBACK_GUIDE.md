@@ -7,21 +7,27 @@ use the legacy path.  V2 is only active when an operator explicitly sets it.
 
 ## Shadow service rollback
 
-The current migration service is configured by:
+The current V2 service is configured by:
 
 ```text
-~/.config/systemd/user/finpulse-backend.service.d/zz-market-data-v2-shadow.conf
+~/.config/systemd/user/finpulse-backend.service.d/zz-market-data-v2-live.conf
 ```
 
-To return to the original V1 Python 3.12 service:
+The previous shadow configuration is preserved as
+`zz-market-data-v2-shadow.conf.bak`.
+
+To immediately restore the V1-authoritative Python 3.13 shadow service:
 
 ```bash
-rm ~/.config/systemd/user/finpulse-backend.service.d/zz-market-data-v2-shadow.conf
+D=~/.config/systemd/user/finpulse-backend.service.d
+rm "$D/zz-market-data-v2-live.conf"
+mv "$D/zz-market-data-v2-shadow.conf.bak" "$D/zz-market-data-v2-shadow.conf"
 systemctl --user daemon-reload
 systemctl --user restart finpulse-backend.service
 ```
 
-This is safe: the V2 shadow does not write V1 authoritative rows.
+To restore the original V1-only Python 3.12 service, remove both V2 drop-ins. V1
+databases were not rewritten by the early cut-over; V2 lives in its own DB.
 
 ## Immediate rollback (V2 -> V1)
 

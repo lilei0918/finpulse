@@ -1389,9 +1389,10 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
     limit = max(10, min(int(limit), 20000))
     item = next((it for it in store.config.items.values() if it.symbol == symbol), None)
 
-    # Market Data V2 cut-over path.  Only Binance/OKX crypto identities are
-    # served here; TradFi perps and non-crypto symbols keep the V1 path.
+    # Market Data V2 cut-over path.  Only Binance crypto identities are served
+    # here; TradFi perps and non-crypto symbols keep the V1 path.
     now = time.time()
+    cache = app.state.kline_cache
     v2 = _v2_engine()
     if v2 is not None and engine_mode() == "v2" and limit <= 20000:
         try:
@@ -1405,8 +1406,6 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
         except Exception as exc:  # noqa: BLE001 - preserve V1 availability
             log.warning("Market Data V2 K 线失败，回退 V1 %s %s: %s", symbol, interval, exc)
 
-    now = time.time()
-    cache = app.state.kline_cache
     # 陈旧条目即使命中也会被判 stale，顺手回收，避免长跑累积。
     cache.drop_stale(now, KLINE_STALE_TTL)
     key = (symbol, interval, limit, spot)

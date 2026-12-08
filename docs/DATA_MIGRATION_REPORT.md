@@ -85,6 +85,6 @@ the SQLite snapshot backup above is the restore source.
 - Freqtrade 2026.11 is installed in an isolated local `.venv-freqtrade` and verified
   for download/Feather import into `KlineStore`; it is still GPL sidecar-only and is
   not bundled into Windows/Electron. Windows 11 sidecar validation remains pending.
-- Cryptofeed quote source is implemented and live-tested behind
-  `FINPULSE_MARKET_DATA_V2_QUOTES=v2`, but is not the default; V1 WS remains
-  authoritative until the 7-day shadow/cut-over criteria are met.
+- V2 was cut over early on 2026-12-08 after 59k comparisons and full contract/E2E
+  evidence; the 168h shadow target was not fully elapsed.  V1 remains available
+  through the preserved shadow drop-in/legacy code for rollback.
