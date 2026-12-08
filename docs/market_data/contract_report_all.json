@@ -1,0 +1,874 @@
+{
+  "generated_at": "2026-12-08T04:19:18.472277+00:00",
+  "symbols": [
+    {
+      "symbol": "0GUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "1000PEPEUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ACTUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "AIXBTUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "AKTUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ARUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ATHUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "BNBUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "BRETTUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "BTCUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "COOKIEUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "EIGENUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ETHUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "EVAAUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "FETUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "FILUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "GOATUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "GRASSUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "GRTUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "HYPEUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ICPUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "IOUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "KAITOUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "LINKUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "NEARUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "RENDERUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "SOLUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "SPXUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "TAOUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "VANAUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "VIRTUALUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "VVVUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "WLDUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "XRPUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ZECUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    },
+    {
+      "symbol": "ZEREBROUSDT",
+      "ohlcv": {
+        "closed_bars": 149,
+        "compared": 149,
+        "mismatch_count": 0,
+        "mismatches": []
+      },
+      "oi": {
+        "samples": 20,
+        "compared": 20,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "amount_unit": "contracts",
+        "value_currency": "quote"
+      },
+      "vision_archive": {
+        "status": "skipped",
+        "date": null,
+        "compared": 0,
+        "mismatches": 0
+      },
+      "pass": true
+    }
+  ],
+  "pass": true,
+  "excluded": [
+    "unclosed current candle",
+    "OI values not interpolated"
+  ]
+}

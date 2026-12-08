@@ -63,3 +63,11 @@ current candle is excluded and documented; it is expected to differ while formin
   0.303 bps, max 1.836 bps.  A second 20s run persisted 393 comparisons per hour
   with 0 mismatches, avg 0.503 bps, max 2.234 bps.  The durable
   `shadow_quote_stats` table now supplies the 7-day window; it is not yet complete.
+
+
+## All-symbol REST/OI audit (2026-12-08)
+
+All 36 configured Binance USD-M futures symbols passed the CCXT-vs-official REST
+contract: 5,364 OHLCV rows and 720 native OI samples, 0 mismatches
+(`docs/market_data/contract_report_all.json`).  Vision archive remains the independent
+cross-check for BTC/ETH/SOL; it was intentionally skipped in this full REST sweep.

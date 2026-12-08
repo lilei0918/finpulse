@@ -378,3 +378,18 @@ installer=207,540,863 bytes
 This package includes V2 Spot/Futures quotes, feed supervisor, history guard,
 Vision guard, primary liquidation composition and the cutover gate.  Production
 service remains in shadow mode until coverage reaches 168h.
+
+
+## 36. All configured Binance futures contract audit
+
+Command:
+
+```bash
+PYTHONPATH=. .venv313/bin/python scripts/market_data_v2_contract.py   --all --out docs/market_data/contract_report_all.json
+```
+
+Result: **PASS for all 36 configured Binance futures symbols.**
+
+- OHLCV: 5,364 closed 5m rows compared against official REST, **0 mismatches**
+- Native OI: 720 samples compared, **0 amount/value mismatches**
+- Vision archive: skipped in this all-symbol pass (already covered for BTC/ETH/SOL)
