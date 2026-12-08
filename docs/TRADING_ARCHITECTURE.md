@@ -353,8 +353,28 @@ FINPULSE_TRADING_ALLOW_ENV_CREDENTIALS=0
 
 - 按交易备注中的 tags 归集
 - 统计订单数、成交笔数、名义金额、手续费、涉及品种
-- 已实现盈亏按**平仓订单的标签**归因
+- 逐笔成交标签优先于订单标签
+- 已实现盈亏按平仓腿标签归因
 - 胜率按平仓腿统计
-- 说明：不是逐腿标签；开仓腿/平仓腿使用不同标签时，PnL 归到平仓腿标签
+- `fill_notes` 表按交易所成交 ID 保存备注和策略标签
 
 OMS 面板显示标签绩效表。
+
+
+## 逐笔成交标签
+
+API：
+
+```text
+GET  /api/trading/v1/fill-notes
+GET  /api/trading/v1/fill-notes/{exchange_fill_id}
+POST /api/trading/v1/fill-notes/{exchange_fill_id}
+```
+
+标签优先级：
+
+```text
+成交级标签 > 订单级标签
+```
+
+这样开仓腿、平仓腿可分别归因。

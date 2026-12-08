@@ -205,6 +205,19 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     else { setMessage(`平仓订单 ${body.order?.local_id}`); await load(); }
   };
 
+  const editFillNote = async (fill: FillRow) => {
+    const note = window.prompt(`成交备注 ${fill.symbol}`, "");
+    if (note == null) return;
+    const tags = window.prompt("成交策略标签（逗号分隔，可留空）", "") || "";
+    const response = await fetch(`/api/trading/v1/fill-notes/${fill.exchange_fill_id}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note, tags: tags.split(",").map((x) => x.trim()).filter(Boolean) }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage("成交标签已保存"); await load(); }
+  };
+
   const modifyOrder = async (order: OmsOrder) => {
     const next = window.prompt(`修改 ${order.symbol} 限价（当前 ${order.price}）`, order.price || "");
     if (!next) return;
@@ -355,8 +368,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               )}
               <div className="okx-table-title">成交记录</div>
               {fills.length ? (
-                <table className="td-table"><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>价格</th><th>数量</th><th>名义</th><th>手续费</th></tr></thead>
-                  <tbody>{fills.slice(0, 50).map((f) => <tr key={f.exchange_fill_id}><td>{f.ts ? new Date(f.ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}</td><td>{f.symbol}</td><td className={f.side === "buy" ? "long" : "short"}>{f.side === "buy" ? "买" : "卖"}</td><td>{money(f.price)}</td><td>{f.qty}</td><td>{money(f.notional)}</td><td>{money(f.fee)} {f.fee_currency}</td></tr>)}</tbody></table>
+                <table className="td-table"><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>价格</th><th>数量</th><th>名义</th><th>手续费</th><th></th></tr></thead>
+                  <tbody>{fills.slice(0, 50).map((f) => <tr key={f.exchange_fill_id}><td>{f.ts ? new Date(f.ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}</td><td>{f.symbol}</td><td className={f.side === "buy" ? "long" : "short"}>{f.side === "buy" ? "买" : "卖"}</td><td>{money(f.price)}</td><td>{f.qty}</td><td>{money(f.notional)}</td><td>{money(f.fee)} {f.fee_currency}</td><td><button className="tp-mini" onClick={() => editFillNote(f)}>标签</button></td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无成交</div>}
             </div>
           </div>

@@ -414,53 +414,71 @@ class TradingService:
         return written
 
     def tag_performance(self, account_id: Optional[str] = None) -> dict:
-        notes = self.repo.list_notes(limit=2000)
-        notes_by_order = {n["local_id"]: n for n in notes}
+        notes_by_order = {n["local_id"]: n for n in self.repo.list_notes(limit=2000)}
+        fill_notes = {n["exchange_fill_id"]: n for n in self.repo.list_fill_notes(limit=5000)}
         orders = self.repo.list_orders(account_id=account_id, limit=5000)
-        by_id = {o.local_id: o for o in orders}
+        order_by_id = {o.local_id: o for o in orders}
+        if account_id:
+            fills = self.repo.list_account_fills(account_id, limit=5000)
+        else:
+            fills = []
+            for order in orders:
+                for fill in self.repo.list_fills(order.local_id):
+                    fill["local_id"] = order.local_id
+                    fill["account_id"] = order.account_id
+                    fill["symbol"] = order.symbol
+                    fill["side"] = fill.get("side") or order.side.value
+                    fills.append(fill)
         tags: dict[str, dict] = {}
-        for note in notes:
-            order = by_id.get(note["local_id"])
+        order_sets: dict[str, set] = {}
+
+        def tags_for(fill: dict) -> list[str]:
+            direct = fill_notes.get(str(fill.get("exchange_fill_id") or ""))
+            if direct is not None:
+                return [str(t) for t in direct.get("tags") or []]
+            note = notes_by_order.get(str(fill.get("local_id") or ""))
+            return [str(t) for t in (note.get("tags") if note else []) or []]
+
+        for fill in fills:
+            order = order_by_id.get(str(fill.get("local_id") or ""))
             if order is None:
                 continue
-            fills = self.repo.list_fills(order.local_id)
-            volume = sum((dec(f["qty"]) * dec(f["price"])
-                          if dec(f.get("notional") or 0) == 0
-                          else dec(f["notional"]) for f in fills), Decimal("0"))
-            fees = sum((abs(dec(f["fee"])) for f in fills
-                        if f.get("fee_currency") == "USDT"), Decimal("0"))
-            for tag in note.get("tags") or []:
-                slot = tags.setdefault(str(tag), {
-                    "tag": str(tag), "orders": 0, "fills": 0,
+            notional = (dec(fill["notional"]) if fill.get("notional")
+                        and dec(fill["notional"]) > 0
+                        else dec(fill["qty"]) * dec(fill["price"]))
+            fee = abs(dec(fill.get("fee") or 0)) if fill.get("fee_currency") == "USDT" else Decimal("0")
+            for tag in tags_for(fill):
+                slot = tags.setdefault(tag, {
+                    "tag": tag, "orders": 0, "fills": 0,
                     "volume_usdt": Decimal("0"), "fees_usdt": Decimal("0"),
                     "realized_pnl": Decimal("0"), "wins": 0, "losses": 0,
                     "symbols": set(),
                 })
-                slot["orders"] += 1
-                slot["fills"] += len(fills)
-                slot["volume_usdt"] += volume
-                slot["fees_usdt"] += fees
+                slot["fills"] += 1
+                slot["volume_usdt"] += notional
+                slot["fees_usdt"] += fee
                 slot["symbols"].add(order.symbol)
+                order_sets.setdefault(tag, set()).add(order.local_id)
 
-        if account_id:
-            all_fills = self.repo.list_account_fills(account_id, limit=5000)
-            for leg in closed_legs(all_fills):
-                note = notes_by_order.get(leg.get("local_id") or "")
-                if note is None:
+        for leg in closed_legs(fills):
+            fill = next((f for f in fills
+                         if f.get("exchange_fill_id") == leg.get("exchange_fill_id")), None)
+            if fill is None:
+                continue
+            pnl = leg["pnl"]
+            for tag in tags_for(fill):
+                slot = tags.get(tag)
+                if slot is None:
                     continue
-                pnl = leg["pnl"]
-                for tag in note.get("tags") or []:
-                    slot = tags.get(str(tag))
-                    if slot is None:
-                        continue
-                    slot["realized_pnl"] += pnl
-                    if pnl > 0:
-                        slot["wins"] += 1
-                    elif pnl < 0:
-                        slot["losses"] += 1
+                slot["realized_pnl"] += pnl
+                if pnl > 0:
+                    slot["wins"] += 1
+                elif pnl < 0:
+                    slot["losses"] += 1
 
         rows = []
-        for slot in tags.values():
+        for tag, slot in tags.items():
+            slot["orders"] = len(order_sets.get(tag, set()))
             slot["symbols"] = sorted(slot["symbols"])
             slot["volume_usdt"] = str(slot["volume_usdt"])
             slot["fees_usdt"] = str(slot["fees_usdt"])
@@ -470,7 +488,21 @@ class TradingService:
             rows.append(slot)
         rows.sort(key=lambda r: (r["fills"], r["orders"]), reverse=True)
         return {"quality": "ok", "tags": rows, "count": len(rows),
-                "note": "PnL is attributed to the tag on the closing order"}
+                "note": "fill-level tags override order-level tags; PnL on closing leg"}
+
+    def fill_note(self, exchange_fill_id: str) -> Optional[dict]:
+        return self.repo.get_fill_note(exchange_fill_id)
+
+    def save_fill_note(self, exchange_fill_id: str, payload: dict) -> dict:
+        if self.repo.get_fill(exchange_fill_id) is None:
+            raise TradingServiceError("fill not found")
+        tags = payload.get("tags") or []
+        if not isinstance(tags, list):
+            tags = [str(tags)]
+        self.repo.save_fill_note(exchange_fill_id,
+                                note=str(payload.get("note") or ""),
+                                tags=[str(t) for t in tags])
+        return self.repo.get_fill_note(exchange_fill_id) or {}
 
     def stats(self, account_id: str) -> dict:
         orders = self.repo.list_orders(account_id=account_id, limit=5000)

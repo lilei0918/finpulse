@@ -3069,6 +3069,32 @@ async def api_trading_v1_delete_credentials(account_id: str, request: Request):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=503)
 
 
+@app.get("/api/trading/v1/fill-notes")
+async def api_trading_v1_fill_notes(request: Request, limit: int = 500):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"notes": service.repo.list_fill_notes(max(1, min(limit, 500)))})
+
+
+@app.get("/api/trading/v1/fill-notes/{exchange_fill_id}")
+async def api_trading_v1_fill_note(exchange_fill_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"note": service.fill_note(exchange_fill_id)})
+
+
+@app.post("/api/trading/v1/fill-notes/{exchange_fill_id}")
+async def api_trading_v1_save_fill_note(exchange_fill_id: str, payload: dict,
+                                        request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse({"quality": "ok",
+                             "note": service.save_fill_note(exchange_fill_id, payload)})
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+
+
 @app.get("/api/trading/v1/notes")
 async def api_trading_v1_notes(request: Request, limit: int = 100):
     _trading_guard(request)

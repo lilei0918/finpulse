@@ -39,6 +39,7 @@
 - 凭证管理接入 Linux Secret Service，OKX/Binance 密钥已迁移；提供状态/写入/删除 API 和迁移脚本。
 - 旧 OKX/Binance 客户端改用 CredentialManager；`.env` 交易密钥已移除，env fallback 已关闭（`env_fallback=false`）。
 - 策略标签绩效：按 tags 汇总订单/成交/名义/手续费/已实现盈亏/胜率；OMS 显示标签表。
+- 逐笔成交标签（fill_notes），成交级标签优先于订单级标签，支持分腿归因。
 - 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：

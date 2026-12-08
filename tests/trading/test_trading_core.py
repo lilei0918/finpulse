@@ -225,3 +225,29 @@ def test_tag_performance_attribution(tmp_path):
     assert tags["trend"]["fills"] == 1
     assert tags["btc"]["volume_usdt"] == "100"
     repo.close()
+
+
+def test_fill_note_roundtrip_and_tag_attribution(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    buy = OrderState(local_id="b1", account_id="a1", exchange="okx",
+                     symbol="BTC/USDT:USDT", client_order_id="cb",
+                     side=Side.BUY, order_type=OrderType.MARKET,
+                     qty=Decimal("1"), price=Decimal("100"))
+    sell = OrderState(local_id="s1", account_id="a1", exchange="okx",
+                      symbol="BTC/USDT:USDT", client_order_id="cs",
+                      side=Side.SELL, order_type=OrderType.MARKET,
+                      qty=Decimal("1"), price=Decimal("110"))
+    repo.save_order(buy); repo.save_order(sell)
+    repo.add_fill(Fill(order_local_id="b1", exchange_fill_id="fb", qty=Decimal("1"),
+                       price=Decimal("100"), notional=Decimal("100"), fee_currency="USDT"))
+    repo.add_fill(Fill(order_local_id="s1", exchange_fill_id="fs", qty=Decimal("1"),
+                       price=Decimal("110"), notional=Decimal("110"), fee_currency="USDT"))
+    repo.save_note("s1", note="exit", tags=["order-tag"])
+    repo.save_fill_note("fs", note="exit leg", tags=["fill-tag"])
+    from app.trading.service import TradingService
+    svc = TradingService(repo=repo)
+    tags = {row["tag"]: row for row in svc.tag_performance("a1")["tags"]}
+    assert "fill-tag" in tags
+    assert "order-tag" not in tags
+    assert Decimal(tags["fill-tag"]["realized_pnl"]) > 0
+    repo.close()

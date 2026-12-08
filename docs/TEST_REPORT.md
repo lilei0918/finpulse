@@ -576,3 +576,11 @@ before the cut-over was declared stable.
 - Trading API keys removed from `.env`; env fallback disabled.
 - Verified `backend=secret-service`, `env_fallback=false`, both private streams connected.
 - 601 backend tests pass.
+
+
+## 56. Fill-level tags
+
+- schema v4 fill_notes; fill-level tags override order tags.
+- PnL/win-rate attribution by closing fill tags.
+- REST API and OMS fill-row tag edit.
+- 602 backend tests pass.

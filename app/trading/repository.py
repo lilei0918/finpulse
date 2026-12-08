@@ -12,7 +12,7 @@ from typing import Any, Iterable, Optional
 from ..paths import data_dir
 from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _json(value: Any) -> str:
@@ -64,6 +64,17 @@ class TradingRepository:
                     )
                 """)
                 self._conn.execute("PRAGMA user_version=3")
+                self._conn.commit()
+            if version < 4:
+                self._conn.execute("""
+                    CREATE TABLE IF NOT EXISTS fill_notes(
+                        exchange_fill_id TEXT PRIMARY KEY,
+                        note TEXT NOT NULL DEFAULT '',
+                        tags_json TEXT NOT NULL DEFAULT '[]',
+                        updated_at INTEGER NOT NULL
+                    )
+                """)
+                self._conn.execute("PRAGMA user_version=4")
                 self._conn.commit()
 
     def _migrate_v1(self) -> None:
@@ -359,6 +370,13 @@ class TradingRepository:
                 "SELECT * FROM fills WHERE order_local_id=? ORDER BY ts", (order_local_id,)).fetchall()
         return [dict(row) for row in rows]
 
+    def get_fill(self, exchange_fill_id: str) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM fills WHERE exchange_fill_id=? LIMIT 1",
+                (exchange_fill_id,)).fetchone()
+        return dict(row) if row else None
+
     def list_account_fills(self, account_id: str, limit: int = 100, *,
                            symbol: Optional[str] = None,
                            since: Optional[int] = None,
@@ -484,6 +502,42 @@ class TradingRepository:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM trade_notes ORDER BY updated_at DESC LIMIT ?",
+                (int(limit),)).fetchall()
+        out = []
+        for row in rows:
+            data = dict(row)
+            data["tags"] = json.loads(data.pop("tags_json") or "[]")
+            out.append(data)
+        return out
+
+    def save_fill_note(self, exchange_fill_id: str, *, note: str = "",
+                       tags: Optional[list[str]] = None) -> None:
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO fill_notes(exchange_fill_id, note, tags_json, updated_at)
+                VALUES(?,?,?,?)
+                ON CONFLICT(exchange_fill_id) DO UPDATE SET
+                  note=excluded.note, tags_json=excluded.tags_json,
+                  updated_at=excluded.updated_at
+            """, (exchange_fill_id, note, _json(tags or []),
+                  int(time.time() * 1000)))
+            self._conn.commit()
+
+    def get_fill_note(self, exchange_fill_id: str) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM fill_notes WHERE exchange_fill_id=?",
+                (exchange_fill_id,)).fetchone()
+        if row is None:
+            return None
+        data = dict(row)
+        data["tags"] = json.loads(data.pop("tags_json") or "[]")
+        return data
+
+    def list_fill_notes(self, limit: int = 500) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM fill_notes ORDER BY updated_at DESC LIMIT ?",
                 (int(limit),)).fetchall()
         out = []
         for row in rows:
