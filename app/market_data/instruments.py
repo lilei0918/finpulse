@@ -32,19 +32,6 @@ def binance_instrument(symbol: str, *, market_type: str = "usdm_perp") -> Instru
     )
 
 
-def okx_instrument(symbol: str, *, market_type: str = "okx_swap") -> Instrument:
-    base = symbol[:-4] if symbol.upper().endswith("USDT") else symbol
-    native = f"{base}-USDT-SWAP" if market_type == "okx_swap" else f"{base}-USDT"
-    ccxt_symbol = f"{base}/USDT" + (":USDT" if market_type == "okx_swap" else "")
-    return Instrument(
-        exchange="okx", market_type=market_type, native_symbol=native,
-        canonical_symbol=f"okx:{market_type}:{base}-USDT",
-        base=base, quote="USDT", settle="USDT" if market_type == "okx_swap" else None,
-        ccxt_symbol=ccxt_symbol, ccxt_exchange="okx",
-        contract_size=None, linear=True,
-    )
-
-
 def instrument_for_source(symbol: str, source: str) -> Optional[Instrument]:
     """Best-effort mapping from a configured crypto display item."""
     upper = str(symbol or "").upper()
@@ -56,8 +43,6 @@ def instrument_for_source(symbol: str, source: str) -> Optional[Instrument]:
         return binance_instrument(upper, market_type="usdm_perp")
     if source in ("binance_spot", "binance"):
         return binance_instrument(upper, market_type="spot")
-    if source in ("okx", "okx_swap"):
-        return okx_instrument(upper, market_type="okx_swap")
     return None
 
 

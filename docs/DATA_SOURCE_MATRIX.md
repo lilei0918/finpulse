@@ -22,24 +22,22 @@ the metric is an OHLCV candle.
 | Binance | Spot | ✅ | — | — | — | — | — | — | — | — | WS | WS |
 | Binance | USDⓈ-M perp | ✅ | ✅ | ✅ (~30d) | 5m/15m/30m/1h/2h/4h/6h/12h/1d | ✅ | ✅ | ✅ global/top account/top position (~30d) | ✅ (~30d) | WS only (no history) | WS | WS |
 | Binance | COIN-M perp | ✅ | ✅ | ✅ (~30d) | same | ✅ | ✅ | ✅ | ✅ | WS only | WS | WS |
-| OKX | Spot | ✅ | — | — | — | — | — | — | — | — | WS | WS |
-| OKX | Perpetual | ✅ | ✅ | ✅ Rubik sampled | 5m/15m/30m/1h/4h/1d (verified subset) | ✅ | ✅ | ✅ | ✅ | WS only | WS | WS |
 
 ## Field semantics
 
-| Field | Binance USD-M | OKX | FinPulse handling |
-|---|---|---|---|
-| volume | base volume | base volume | stored as `Bar.volume`, no unit conversion |
-| quote_volume | USDT notional | quote volume | stored separately |
-| trades | trade count | trade count (where provided) | `None` when absent, never 0-filled |
-| taker buy base/quote | native kline columns 9/10 | depends on endpoint | kept in `Bar`; raw preserved |
-| OI amount | contracts | contracts / base units by instrument | `amount`, `amount_unit="contracts"` |
-| OI value | USDT notional | USDT notional | `value`, `value_currency="quote"` |
-| OI base quantity | amount × contract size only when known | only when metadata known | `base_quantity`; otherwise `None` |
-| funding | fundingRate, markPrice, fundingTime | native | `FundingPoint`, UTC ms |
-| long/short | account ratio fields | Rubik | `RatioPoint.kind` |
-| taker | buyVol/sellVol/buySellRatio | Rubik | `RatioPoint` with buy/sell |
-| liquidation | forceOrder WS only | WS only | no historical endpoint; coverage marked as local observation |
+| Field | Binance USD-M | FinPulse handling |
+|---|---|---|
+| volume | base volume | stored as `Bar.volume`, no unit conversion |
+| quote_volume | USDT notional | stored separately |
+| trades | trade count | `None` when absent, never 0-filled |
+| taker buy base/quote | native kline columns 9/10 | kept in `Bar`; raw preserved |
+| OI amount | contracts | `amount`, `amount_unit="contracts"` |
+| OI value | USDT notional | `value`, `value_currency="quote"` |
+| OI base quantity | amount × contract size only when known | `base_quantity`; otherwise `None` |
+| funding | fundingRate, markPrice, fundingTime | `FundingPoint`, UTC ms |
+| long/short | account ratio fields | `RatioPoint.kind` |
+| taker | buyVol/sellVol/buySellRatio | `RatioPoint` with buy/sell |
+| liquidation | forceOrder WS only | no historical endpoint; coverage marked as local observation |
 
 ## Rate / history limits
 
@@ -51,6 +49,13 @@ the metric is an OHLCV candle.
 - Cryptofeed Binance OI is REST polling and shares the CCXT/global REST budget.
 - Cryptofeed 3.0.5 real trade callback contract was verified on 2026-12-08:
   `BTC-USDT-PERP`, >20 trades in 15 seconds, correct exchange timestamp and source.
+
+## V2 scope decision
+
+**OKX is not part of the V2 engine.**  Binance is the sole V2 exchange for spot and
+USD-M perpetual market data.  The legacy V1 engine keeps its previous OKX fallback
+only until V2 becomes the default; it is a rollback path, not a V2 capability.
+V2 capability lookup intentionally raises for OKX.
 
 ## FinPulse V2 routing (current)
 
@@ -68,7 +73,6 @@ the metric is an OHLCV candle.
 
 - No exchange-native historical liquidation series via REST.
 - No native OI at arbitrary periods; no interpolation.
-- OKX OI Rubik coverage and periods require final contract matrix before cut-over.
 - COIN-M is matrix-only; not enabled in FinPulse V2.
 - Windows Python is moved to 3.13 in the Actions workflow so the cp313 Cryptofeed
   wheel can be installed; the actual Windows package with Cryptofeed is rebuilt in CI.

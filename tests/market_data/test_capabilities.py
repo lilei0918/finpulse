@@ -7,8 +7,8 @@ def test_matrix_has_required_venues():
     keys = {(c.exchange, c.market_type) for c in CAPABILITY_MATRIX}
     assert ("binance", "spot") in keys
     assert ("binance", "usdm_perp") in keys
-    assert ("okx", "spot") in keys
-    assert ("okx", "okx_swap") in keys
+    assert ("okx", "spot") not in keys
+    assert ("okx", "okx_swap") not in keys
 
 
 def test_binance_oi_is_sampled_not_streamed():

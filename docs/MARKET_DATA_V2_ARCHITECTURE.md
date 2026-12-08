@@ -8,13 +8,15 @@ Last updated: 2026-12-08 (Asia/Shanghai)
 | Layer | Owner | Responsibility |
 |---|---|---|
 | REST public data | **CCXT** | exchange symbols, OHLCV, native OI current/history, funding, long/short and taker ratios, mark/index prices, order book, trades |
-| Realtime | **Cryptofeed** (optional) | trades, candles, funding, order book, liquidation callbacks; Binance/OKX WS routing |
+| Realtime | **Cryptofeed** (optional) | trades, candles, funding, order book, liquidation callbacks; Binance WS routing |
 | Bulk history | **Freqtrade** (external sidecar) | download-data, timerange expansion, Feather/JSON history management |
 | Official archive | **Binance Vision** | independent historical OHLCV reference and validation source |
 | Correctness, storage, indicators, research, UI | **FinPulse** | identity, units, provenance, quality center, SQLite access, indicators, FastAPI/React/Electron |
 
 No engine may silently substitute another exchange or another market type. Spot and
-USD-M futures use separate identities and separate storage keys.
+USD-M futures use separate identities and separate storage keys.  V2 supports Binance
+Spot and USD-M perpetuals; OKX is explicitly out of scope and the old V1 fallback is
+rollback-only.
 
 ## 2. Runtime modes
 

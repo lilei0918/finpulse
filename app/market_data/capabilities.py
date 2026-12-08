@@ -13,7 +13,6 @@ from typing import Optional
 ALL_INTERVALS = ("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M")
 BINANCE_OI_INTERVALS = ("5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d")
 BINANCE_RATIO_INTERVALS = BINANCE_OI_INTERVALS
-OKX_RATIO_INTERVALS = ("5m", "15m", "30m", "1h", "4h", "1d")
 
 
 @dataclass(frozen=True)
@@ -89,7 +88,6 @@ class Capability:
 
 _BINANCE_FAPI = "https://fapi.binance.com"
 _BINANCE_VISION = "https://data.binance.vision"
-_OKX_DOCS = "https://www.okx.com/docs-v5/en/"
 
 CAPABILITY_MATRIX: tuple[Capability, ...] = (
     Capability(
@@ -122,25 +120,6 @@ CAPABILITY_MATRIX: tuple[Capability, ...] = (
         rest_taker_ratio=True, taker_ratio_days=30,
         liquidation_ws=True, liquidation_history=False,
         notes="Not enabled in FinPulse V2 yet; inverse contract units require explicit contract-size handling.",
-    ),
-    Capability(
-        exchange="okx", market_type="spot", label="OKX Spot",
-        rest_ohlcv=True, native_quote_volume=True, native_trade_count=True,
-        native_taker_buy=True,
-        notes="No OI/funding. OKX confirms candle quote volume; keep the raw row for verification.",
-        docs=(_OKX_DOCS,),
-    ),
-    Capability(
-        exchange="okx", market_type="okx_swap", label="OKX Perpetual",
-        rest_ohlcv=True, rest_oi_current=True, rest_oi_history=True,
-        oi_history_days=30, oi_intervals=OKX_RATIO_INTERVALS,
-        rest_funding=True, funding_history_days=None, rest_mark_index=True,
-        rest_long_short=True, long_short_kinds=("global_account", "top_account", "top_position"),
-        rest_taker_ratio=True, taker_ratio_days=30,
-        liquidation_ws=True, liquidation_history=False,
-        notes=("OKX OI history is Rubik aggregate/sampled data; contract size must be read from "
-               "public instruments. Do not mix OKX OI with Binance OI."),
-        docs=(_OKX_DOCS,),
     ),
 )
 
