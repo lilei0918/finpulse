@@ -741,3 +741,9 @@ before the cut-over was declared stable.
 - Release: `win-build-53-1`, asset `FINPULSE-Setup-2.0.0.exe` (208,045,700 bytes).
 - CI found a real packaging gap: `app/trading/stats.py::closed_legs` was uncommitted, so the packaged app crashed on import. Fixed by committing it; spec also explicitly collects `ccxt.pro`/`aiohttp`.
 - Windows 11 real-device UI validation still not performed; CI smoke only.
+
+
+## 79. Margin mode UI
+
+- OMS/conditional payload margin_mode; preview isolated liquidation verified.
+- 615 backend / 128 frontend tests pass.

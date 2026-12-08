@@ -168,6 +168,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [qty, setQty] = useState("0.01");
   const [price, setPrice] = useState("");
   const [leverage, setLeverage] = useState("10");
+  const [marginMode, setMarginMode] = useState<"cross" | "isolated">("cross");
   const [reduceOnly, setReduceOnly] = useState(false);
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
@@ -298,7 +299,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
                                price: type === "limit" ? price : undefined,
-                               leverage, reduce_only: reduceOnly,
+                               leverage, margin_mode: marginMode, reduce_only: reduceOnly,
                                stop_loss: stopLoss || undefined,
                                take_profit: takeProfit || undefined }),
       });
@@ -320,7 +321,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account_id: accountId, symbol, side, type, qty,
                                price: type === "limit" ? price : undefined,
-                               leverage, reduce_only: reduceOnly,
+                               leverage, margin_mode: marginMode, reduce_only: reduceOnly,
                                stop_loss: stopLoss || undefined,
                                take_profit: takeProfit || undefined }),
       });
@@ -381,6 +382,8 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                              direction: triggerDirection,
                              limit_price: type === "limit" ? price : undefined,
                              reduce_only: reduceOnly,
+                             leverage,
+                             margin_mode: marginMode,
                              native: nativeConditional,
                              kind: nativeConditional ? conditionalKind : "trigger",
                              trailing_percent: nativeConditional && conditionalKind === "trailing"
@@ -491,6 +494,14 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               <div className="td-row">
                 <label><span>数量</span><input value={qty} onChange={(e) => setQty(e.target.value)} /></label>
                 <label><span>杠杆</span><input value={leverage} onChange={(e) => setLeverage(e.target.value)} /></label>
+                <div className="td-toggle oms-margin">
+                  <button className={marginMode === "cross" ? "active" : ""} onClick={() => setMarginMode("cross")}>全仓</button>
+                  <button className={marginMode === "isolated" ? "active" : ""} onClick={() => setMarginMode("isolated")}>逐仓</button>
+                </div>
+                <div className="td-toggle oms-margin">
+                  <button className={marginMode === "cross" ? "active" : ""} onClick={() => setMarginMode("cross")}>全仓</button>
+                  <button className={marginMode === "isolated" ? "active" : ""} onClick={() => setMarginMode("isolated")}>逐仓</button>
+                </div>
               </div>
               <div className="td-row">
                 <div className="td-toggle">

@@ -685,3 +685,14 @@ GET /api/trading/v1/risk-events?account_id=...&limit=...
 
 `win-build-53` 已包含 Trading V1 模块（默认仍由 `FINPULSE_TRADING_V1_ENABLED` 控制）。
 PyInstaller spec 显式收集 `ccxt.pro`/`aiohttp`。打包后 CI smoke 验证 health/frontend/storage/重启数据保留。
+
+
+## 保证金模式 UI
+
+OMS 下单支持：
+
+- 全仓 `cross`
+- 逐仓 `isolated`
+
+下单与风险预览都传入 `margin_mode`；逐仓时风险预览走 OKX position-tier 强平估算。
+条件单创建也携带杠杆/保证金模式。
