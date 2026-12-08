@@ -1,0 +1,112 @@
+"""Private exchange WebSocket streams via CCXT Pro.
+
+These streams are an acceleration/notification layer; REST reconciliation remains
+the source of truth and must be able to repair missed events.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Awaitable, Callable, Optional
+
+import ccxt.pro as ccxtpro
+
+from .adapters.ccxt_adapter import CcxtAdapter
+
+log = logging.getLogger(__name__)
+
+OrderCallback = Callable[[str, dict], Awaitable[None]]
+PositionCallback = Callable[[str, list[dict]], Awaitable[None]]
+
+
+def make_pro_client(adapter: CcxtAdapter):
+    creds = adapter.credentials
+    config = {
+        "apiKey": creds.get("api_key", ""),
+        "secret": creds.get("secret", ""),
+        "enableRateLimit": True,
+        "options": {"defaultType": "swap", "warnOnFetchOpenOrdersWithoutSymbol": False},
+    }
+    if adapter.exchange == "okx":
+        config["password"] = creds.get("passphrase", "")
+        client = ccxtpro.okx(config)
+        if adapter.mode in ("demo", "testnet"):
+            client.set_sandbox_mode(True)
+        # OKX retires wss :8443; use :443 for both public and private streams.
+        ws_url = (client.urls.get("api") or {}).get("ws")
+        if ws_url:
+            client.urls["api"]["ws"] = str(ws_url).replace(":8443", ":443")
+        return client
+    if adapter.exchange in ("binance", "binanceusdm"):
+        client = ccxtpro.binanceusdm(config)
+        if adapter.mode in ("demo", "testnet"):
+            client.enable_demo_trading(True)
+        return client
+    raise ValueError(f"unsupported stream exchange: {adapter.exchange}")
+
+
+class PrivateOrderStream:
+    def __init__(self, adapter: CcxtAdapter, on_order: OrderCallback,
+                 on_positions: Optional[PositionCallback] = None) -> None:
+        self.adapter = adapter
+        self.on_order = on_order
+        self.on_positions = on_positions
+        self.client = make_pro_client(adapter)
+        self._task: Optional[asyncio.Task] = None
+        self._stop = asyncio.Event()
+        self.status = {"connected": False, "orders": 0, "position_updates": 0,
+                       "errors": 0, "reconnects": 0, "last_error": ""}
+
+    async def start(self) -> None:
+        if self._task is not None and not self._task.done():
+            return
+        self._stop.clear()
+        self._task = asyncio.create_task(self._run(), name=f"private-{self.adapter.account_id}")
+
+    async def stop(self) -> None:
+        self._stop.set()
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await self.client.close()
+
+    async def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                await self.client.load_markets()
+                self.status["connected"] = True
+                tasks = [self._watch_orders()]
+                if self.on_positions is not None:
+                    tasks.append(self._watch_positions())
+                await asyncio.gather(*tasks)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                self.status["errors"] += 1
+                self.status["connected"] = False
+                self.status["last_error"] = f"{type(exc).__name__}: {exc}"
+                log.warning("[%s] private stream 重连: %s", self.adapter.account_id, exc)
+                await asyncio.sleep(2)
+
+    async def _watch_orders(self) -> None:
+        while not self._stop.is_set():
+            orders = await self.client.watch_orders()
+            for raw in orders or []:
+                try:
+                    await self.on_order(self.adapter.account_id, raw)
+                    self.status["orders"] += 1
+                except Exception as exc:  # noqa: BLE001
+                    self.status["errors"] += 1
+                    self.status["last_error"] = f"order callback: {exc}"
+                    log.warning("private order callback failed: %s", exc)
+
+    async def _watch_positions(self) -> None:
+        while not self._stop.is_set():
+            positions = await self.client.watch_positions()
+            try:
+                await self.on_positions(self.adapter.account_id, positions or [])
+                self.status["position_updates"] += 1
+            except Exception as exc:  # noqa: BLE001
+                self.status["errors"] += 1
+                self.status["last_error"] = f"position callback: {exc}"

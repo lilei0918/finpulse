@@ -77,6 +77,17 @@ binance-testnet
 
 查询交易所订单并推进本地状态。
 
+## WebSocket
+
+```text
+ws://127.0.0.1:8765/ws/trading
+```
+
+- 本机限制；如设置 token：`?token=...`
+- 首帧 `snapshot`
+- 后续 `order.created`、`order.status`、`order.external` 等事件
+- 20 秒无事件发送 `heartbeat`
+
 ## 响应
 
 所有交易响应带 `quality`。错误：

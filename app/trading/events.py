@@ -41,6 +41,12 @@ class EventBus:
     def subscribe(self, callback: Callable[[TradingEvent], Any]) -> None:
         self._subscribers.append(callback)
 
+    def unsubscribe(self, callback: Callable[[TradingEvent], Any]) -> None:
+        try:
+            self._subscribers.remove(callback)
+        except ValueError:
+            pass
+
     def publish(self, event: TradingEvent) -> None:
         if self._queue is None:
             # Direct dispatch keeps unit tests and synchronous reconciliation usable.

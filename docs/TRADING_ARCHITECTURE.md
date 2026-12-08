@@ -28,6 +28,7 @@ FINPULSE_TRADING_V1_ENABLED=1
 | OMS | `app/trading/oms.py` | 已实现提交/撤单/对账基础 |
 | CCXT adapter | `app/trading/adapters/ccxt_adapter.py` | OKX/Binance 只读/模拟 |
 | Reconciliation | `app/trading/reconciliation.py` | 启动/30s 对账、外部订单导入 |
+| Private WS | `app/trading/streams.py` | CCXT Pro 私有订单/持仓流 |
 | 服务门面 | `app/trading/service.py` | 已实现 |
 | REST API | `app/main.py` `/api/trading/v1/*` | 已实现 |
 | 交易 UI | 现有 OKX 面板 + 新 OMS API | UI 尚未迁移到 OMS |
@@ -120,6 +121,25 @@ POST /api/trading/v1/reconcile?account_id=...
   `enable_demo_trading`，但必须使用 Binance demo API Key，因此默认只读。
 - OKX demo 对账和订单提交已验证。
 
+## 私有 WebSocket
+
+`PrivateOrderStream` 使用 CCXT Pro：
+
+- `watch_orders`
+- `watch_positions`
+- OKX 私有 WS 使用 `:443`（OKX 已通知 `:8443` 退役）
+- Binance 使用 demo/read-only 配置
+- 断线自动重连，状态写入 `/api/trading/v1/status.streams`
+- REST 对账仍是最终补偿来源
+
+前端专用 WebSocket：
+
+```text
+ws://127.0.0.1:8765/ws/trading
+```
+
+连接后先收到 snapshot，随后接收 `order.*`、`order.external` 等事件和 20s 心跳。
+
 ## 已验证
 
 - OMS 单元测试：幂等、状态迁移、超时 UNKNOWN、风控拒绝。
@@ -130,7 +150,7 @@ POST /api/trading/v1/reconcile?account_id=...
 
 ## 已知限制（必须继续做）
 
-- 没有 CCXT Pro 私有 WebSocket；当前依赖 REST 快照/对账。
+- 私有 WS 已接入，但尚未做成交级完整回放/条件委托历史。
 - 对账已覆盖账户/持仓/当前委托/外部订单；尚无成交级回放和条件委托历史。
 - Binance 当前只读；如需 demo 交易必须配置 Binance demo API Key。
 - 没有把现有 OKX/Binance UI 迁到新 OMS；两套交易入口暂时并存。

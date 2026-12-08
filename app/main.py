@@ -2937,6 +2937,47 @@ def _trading_service():
     return service
 
 
+@app.websocket("/ws/trading")
+async def websocket_trading(websocket: WebSocket):
+    service = getattr(app.state, "trading_service", None)
+    client = websocket.client
+    if service is None or (client is not None and client.host not in ("127.0.0.1", "::1", "localhost")):
+        await websocket.close(code=1008)
+        return
+    token = env("TRADING_API_TOKEN", "")
+    if token and websocket.query_params.get("token", "") != token:
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    queue: asyncio.Queue = asyncio.Queue(maxsize=500)
+
+    def on_event(event) -> None:
+        try:
+            queue.put_nowait({"type": event.type, "payload": event.payload, "ts": event.ts})
+        except asyncio.QueueFull:
+            pass
+
+    service.bus.subscribe(on_event)
+    try:
+        await websocket.send_json({
+            "type": "snapshot",
+            "ts": int(time.time() * 1000),
+            "status": service.status(),
+        })
+        while True:
+            try:
+                message = await asyncio.wait_for(queue.get(), timeout=20)
+            except asyncio.TimeoutError:
+                message = {"type": "heartbeat", "ts": int(time.time() * 1000)}
+            await websocket.send_json(message)
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:  # noqa: BLE001
+        log.debug("trading ws closed: %s", exc)
+    finally:
+        service.bus.unsubscribe(on_event)
+
+
 @app.get("/api/trading/v1/status")
 async def api_trading_v1_status(request: Request):
     _trading_guard(request)

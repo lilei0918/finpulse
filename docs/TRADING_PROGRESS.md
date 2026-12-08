@@ -20,6 +20,12 @@
   - 通过 OMS 挂单，ACK -> OPEN；
   - 撤单 CANCELED；
   - `order_events` 完整记录。
+- 接入 CCXT Pro 私有 WS：
+  - OKX `:443` 修复；
+  - Binance read-only；
+  - watch_orders / watch_positions；
+  - 自动重连和状态。
+- 新增 `/ws/trading` 事件 WebSocket（snapshot + heartbeat + order 事件）。
 - 增加启动/30s 自动对账：
   - 账户、持仓、当前委托同步；
   - 外部订单导入；
@@ -28,8 +34,9 @@
 
 ### 未完成
 
-- CCXT Pro 私有 WS / 实时订单事件。
 - 成交级回放、条件委托历史、启动时等待对账完成。
+- `/ws/trading` 尚未被前端交易面板消费。
+- 私有 WS 尚未做完整断线期间的事件缺口检测。
 - Binance demo 账户验证（需要 demo API Key，当前只读）。
 - 新 OMS 的专业交易 UI；现有 OKX/Binance 面板仍用旧链路。
 - OS 凭据存储。

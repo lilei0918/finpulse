@@ -7,12 +7,13 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from ..paths import data_dir, env
-from .adapters.ccxt_adapter import CcxtAdapter
+from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
 from .events import EventBus
 from .models import (OrderIntent, OrderStatus, OrderType, MarginMode, PositionSide,
                      Side, TimeInForce, dec)
 from .oms import OrderManager
 from .reconciliation import ReconciliationEngine
+from .streams import PrivateOrderStream
 from .repository import TradingRepository
 from .risk import RiskContext, RiskEngine, RiskLimits
 
@@ -41,6 +42,7 @@ class TradingService:
         self.bus = EventBus()
         self.adapters: dict[str, CcxtAdapter] = {}
         self.reconciler: Optional[ReconciliationEngine] = None
+        self.streams: dict[str, PrivateOrderStream] = {}
         self._started = False
 
     def register_adapter(self, adapter: CcxtAdapter) -> None:
@@ -78,12 +80,24 @@ class TradingService:
         self.reconciler = ReconciliationEngine(
             self.repo, self.adapters, self.risk, self.bus, interval_s=30)
         await self.reconciler.start()
+        if env("TRADING_PRIVATE_WS", "1").lower() not in ("0", "false", "no", "off"):
+            for adapter in self.adapters.values():
+                try:
+                    stream = PrivateOrderStream(adapter, self._on_private_order,
+                                                self._on_private_positions)
+                    await stream.start()
+                    self.streams[adapter.account_id] = stream
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("private stream %s 启动失败: %s", adapter.account_id, exc)
         self._started = True
         self.repo.record_audit("trading_service.start", detail="trading v1 started")
 
     async def stop(self) -> None:
         if not self._started:
             return
+        for stream in self.streams.values():
+            await stream.stop()
+        self.streams.clear()
         if self.reconciler is not None:
             await self.reconciler.stop()
             self.reconciler = None
@@ -106,6 +120,7 @@ class TradingService:
             "repository": self.repo.health(),
             "event_bus": self.bus.stats(),
             "reconciliation": self.reconciler.last_report if self.reconciler else None,
+            "streams": {aid: s.status for aid, s in self.streams.items()},
         }
 
     def _adapter(self, account_id: str) -> CcxtAdapter:
@@ -214,6 +229,25 @@ class TradingService:
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         order = await om.cancel(local_id)
         return {"quality": "ok", "order": self._order_dict(order)}
+
+    async def _on_private_order(self, account_id: str, raw: dict) -> None:
+        exchange_id = str(raw.get("id") or raw.get("orderId") or "")
+        if not exchange_id:
+            return
+        local = self.repo.get_by_exchange_id(account_id, exchange_id)
+        adapter = self._adapter(account_id)
+        if local is not None:
+            manager = OrderManager(self.repo, adapter, self.risk, self.bus)
+            manager.apply_exchange_order(local, raw, reason="private websocket")
+            return
+        # An order created outside FinPulse: import via REST reconciliation.
+        if self.reconciler is not None:
+            asyncio.create_task(self.reconciler.reconcile_account(account_id))
+
+    async def _on_private_positions(self, account_id: str, rows: list[dict]) -> None:
+        adapter = self._adapter(account_id)
+        positions = positions_from_ccxt(account_id, adapter.exchange, rows)
+        self.repo.save_positions(account_id, adapter.exchange, positions)
 
     async def reconcile_accounts(self, account_id: Optional[str] = None) -> dict:
         if self.reconciler is None:

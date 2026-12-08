@@ -20,6 +20,28 @@ from .base import AdapterError, SubmitRejected, SubmitUnknown
 log = logging.getLogger(__name__)
 
 
+def positions_from_ccxt(account_id: str, exchange: str, rows: list[dict]) -> list[PositionState]:
+    out: list[PositionState] = []
+    for row in rows:
+        qty = dec(row.get("contracts") or row.get("amount") or 0)
+        if qty == 0:
+            continue
+        side = str(row.get("side") or "long").lower()
+        signed = -qty if side == "short" else qty
+        out.append(PositionState(
+            account_id=account_id, exchange=exchange,
+            symbol=str(row.get("symbol") or ""), qty=signed,
+            entry_price=dec(row.get("entryPrice") or 0),
+            mark_price=dec(row.get("markPrice") or 0) or None,
+            leverage=dec(row.get("leverage") or 1),
+            margin_mode=MarginMode.CROSS if str(row.get("marginMode") or "cross") == "cross" else MarginMode.ISOLATED,
+            unrealized_pnl=dec(row.get("unrealizedPnl") or 0),
+            liquidation_price=dec(row.get("liquidationPrice") or 0) or None,
+            raw=row,
+        ))
+    return out
+
+
 class CcxtAdapter:
     def __init__(self, account_id: str, exchange: str, *, mode: str = "demo",
                  credentials: Optional[dict] = None, allow_live: bool = False,
@@ -28,6 +50,7 @@ class CcxtAdapter:
         self.exchange = exchange
         self.mode = mode
         self.allow_live = allow_live
+        self.credentials = dict(credentials or {})
         self._closed = False
         creds = credentials or {}
         config: dict[str, Any] = {
@@ -79,25 +102,7 @@ class CcxtAdapter:
 
     async def fetch_positions(self) -> list[PositionState]:
         rows = await self.client.fetch_positions()
-        out: list[PositionState] = []
-        for row in rows:
-            qty = dec(row.get("contracts") or row.get("amount") or 0)
-            if qty == 0:
-                continue
-            side = str(row.get("side") or "long").lower()
-            signed = -qty if side == "short" else qty
-            out.append(PositionState(
-                account_id=self.account_id, exchange=self.exchange,
-                symbol=str(row.get("symbol") or ""), qty=signed,
-                entry_price=dec(row.get("entryPrice") or 0),
-                mark_price=dec(row.get("markPrice") or 0) or None,
-                leverage=dec(row.get("leverage") or 1),
-                margin_mode=MarginMode.CROSS if str(row.get("marginMode") or "cross") == "cross" else MarginMode.ISOLATED,
-                unrealized_pnl=dec(row.get("unrealizedPnl") or 0),
-                liquidation_price=dec(row.get("liquidationPrice") or 0) or None,
-                raw=row,
-            ))
-        return out
+        return positions_from_ccxt(self.account_id, self.exchange, rows)
 
     async def fetch_open_orders(self, symbol: Optional[str] = None) -> list[dict]:
         return await self.client.fetch_open_orders(symbol)
