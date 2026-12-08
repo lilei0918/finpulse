@@ -188,6 +188,10 @@ class OkxTradingClient:
             return value
         return round(round(value / step) * step, 12)
 
+    async def order_history(self, limit: int = 50) -> list[dict]:
+        return await self._request("GET", "/api/v5/trade/orders-history",
+                                   params={"instType": "SWAP", "limit": min(max(limit, 1), 100)})
+
     async def algo_orders(self) -> list[dict]:
         return await self._request("GET", "/api/v5/trade/orders-algo-pending",
                                    params={"instType": "SWAP", "ordType": "conditional"})

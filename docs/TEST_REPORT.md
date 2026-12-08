@@ -499,3 +499,12 @@ before the cut-over was declared stable.
   FinPulse's Binance universe; removes coin-margined and tokenized-stock IDs.
 - Verified current quick-plan: BTC-USDT-SWAP, 30x, 100%, ok.
 - Backend 583, frontend static 128.
+
+
+## 46. Live chart line and OKX order history
+
+- Chart default price line disabled; custom “现价” line driven by every tick.
+- Last candle close/high/low follows tick for display; historical data untouched.
+- Alert lines remain static and are labeled “提醒”.
+- `/api/okx/orders` now includes 7-day history; UI renders it.
+- Verified 4 historical demo orders.

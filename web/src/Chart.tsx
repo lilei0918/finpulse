@@ -452,6 +452,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const [sessionLines, setSessionLines] = useState<{ x: number; kind: string }[]>([]);
   const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
   const extendedLineRef = useRef<IPriceLine | null>(null);
+  const livePriceLineRef = useRef<IPriceLine | null>(null);
   const locatePendingRef = useRef(0);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
@@ -539,8 +540,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       wickUpColor: p.up, wickDownColor: p.down,
       // 收盘价 = 最后一根已收盘 K 线：保留实线价格线与涨跌色轴标签。
       // 盘前/盘后价另有中性灰虚线 + 灰底标签，两者同时显示且一眼可分。
-      priceLineVisible: true,
-      lastValueVisible: true,
+      // 默认价格线只在 K 线更新时移动，会落后于实时 tick；改用下面的
+      // livePriceLineRef 由每个行情 tick 驱动。
+      priceLineVisible: false,
+      lastValueVisible: false,
     });
     const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" } });
     chart.priceScale("vol").applyOptions({
@@ -573,6 +576,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       layerRef.current = null;
       chart.remove();
       chartRef.current = null;
+      livePriceLineRef.current = null;
       candleRef.current = null;
       volRef.current = null;
       candleMapRef.current = new Map();
@@ -824,6 +828,48 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       if (list.length > 500) list.shift();
     });
   }, [liveKline, item.key, interval, autoBackfill, requestBackfill]);
+
+  // 实时价线：tick 驱动，不等待 K 线 WS/REST 更新。
+  useEffect(() => {
+    const series = candleRef.current;
+    const price = tick?.price;
+    if (!series || price == null || !Number.isFinite(Number(price))) return;
+    const p = palette(theme);
+    const value = Number(price);
+    const color = tick?.change_pct != null && tick.change_pct < 0 ? p.down : p.up;
+    if (!livePriceLineRef.current) {
+      livePriceLineRef.current = series.createPriceLine({
+        price: value,
+        color,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "现价",
+        axisLabelColor: color,
+        axisLabelTextColor: p.bg,
+      });
+    } else {
+      livePriceLineRef.current.applyOptions({
+        price: value, color, axisLabelColor: color,
+      });
+    }
+  }, [tick?.price, tick?.change_pct, theme, item.key, interval]);
+
+  // 末根 K 线也跟随实时 tick 更新 close/high/low；历史数据与指标状态不被改写。
+  useEffect(() => {
+    const series = candleRef.current;
+    const price = tick?.price;
+    const list = candleListRef.current;
+    if (!series || !list.length || price == null || !Number.isFinite(Number(price))) return;
+    const last = list[list.length - 1];
+    const value = Number(price);
+    series.update({
+      ...last,
+      close: value,
+      high: Math.max(last.high, value),
+      low: Math.min(last.low, value),
+    } as any);
+  }, [tick?.price, tick?.change_pct, item.key, interval]);
 
   // price alert horizontal lines
   useEffect(() => {

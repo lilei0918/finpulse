@@ -1970,3 +1970,4 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .qh-quick-trade .mini.sell { color: var(--down-green); border-color: color-mix(in srgb, var(--down-green) 45%, transparent); }
 
 .okx-shortcuts { color: var(--dim); font: var(--text-2xs) var(--mono); padding: 1px 0 3px; }
+.okx-table-title { color: var(--muted); font: var(--text-2xs) var(--mono); padding: 6px 2px 3px; border-top: 1px solid var(--line); margin-top: 5px; }

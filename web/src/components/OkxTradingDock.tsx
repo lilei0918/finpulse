@@ -37,6 +37,21 @@ interface OkxInstrument {
   lotSz?: string;
   tickSz?: string;
 }
+interface OkxHistoryOrder {
+  ordId: string;
+  instId: string;
+  side: string;
+  px: string;
+  sz: string;
+  accFillSz: string;
+  avgPx: string;
+  state: string;
+  ordType: string;
+  fee: string;
+  feeCcy: string;
+  cTime: string;
+  uTime: string;
+}
 interface OkxAlgoOrder {
   algoId: string;
   instId: string;
@@ -92,6 +107,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
   const [account, setAccount] = useState<OkxAccount | null>(null);
   const [orders, setOrders] = useState<OkxOrder[]>([]);
   const [algoOrders, setAlgoOrders] = useState<OkxAlgoOrder[]>([]);
+  const [historyOrders, setHistoryOrders] = useState<OkxHistoryOrder[]>([]);
   const [instruments, setInstruments] = useState<Record<string, OkxInstrument>>({});
   const [instId, setInstId] = useState(swapInstrument(initialSymbol));
   const [side, setSide] = useState<"buy" | "sell">(initialSide || "buy");
@@ -140,6 +156,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
       else setAccount(abody);
       setOrders(obody.orders || []);
       setAlgoOrders(obody.algo_orders || []);
+      setHistoryOrders(obody.history || []);
       const map: Record<string, OkxInstrument> = {};
       for (const i of ibody.instruments || []) map[i.instId] = i;
       if (sbody.default_swap) map[sbody.default_swap] ||= { instId: sbody.default_swap, instType: "SWAP" };
@@ -157,7 +174,11 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
         if (!body.error) setAccount(body);
       }).catch(() => {});
       fetch("/api/okx/orders", { cache: "no-store" }).then((r) => r.json()).then((body) => {
-        if (!body.error) { setOrders(body.orders || []); setAlgoOrders(body.algo_orders || []); }
+        if (!body.error) {
+          setOrders(body.orders || []);
+          setAlgoOrders(body.algo_orders || []);
+          setHistoryOrders(body.history || []);
+        }
       }).catch(() => {});
     }, 5000);
     return () => window.clearInterval(timer);
@@ -338,7 +359,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
           <div className="td-tabs">
             {(["trade", "positions", "orders"] as const).map((t) => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
-                {t === "trade" ? "下单" : t === "positions" ? `持仓 (${account?.positions?.length ?? 0})` : `订单 (${orders.length + algoOrders.length})`}
+                {t === "trade" ? "下单" : t === "positions" ? `持仓 (${account?.positions?.length ?? 0})` : `订单 (${orders.length + algoOrders.length + historyOrders.length})`}
               </button>
             ))}
           </div>
@@ -397,7 +418,7 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
             )}
             {tab === "orders" && (
               <div className="td-list">
-                {orders.length === 0 && algoOrders.length === 0 ? <div className="td-empty">暂无未成交订单</div> : (
+                {orders.length === 0 && algoOrders.length === 0 && historyOrders.length === 0 ? <div className="td-empty">暂无订单</div> : (
                   <>
                     {orders.length > 0 && (
                       <table className="td-table"><thead><tr><th>产品</th><th>方向</th><th>价格</th><th>数量</th><th>已成交</th><th>状态</th><th></th></tr></thead>
@@ -410,6 +431,15 @@ export function OkxTradingDock({ onSwitchVenue, onClose, initialSymbol,
                         <tbody>{algoOrders.map((o) => (
                           <tr key={o.algoId}><td>{o.instId}</td><td className={o.side === "buy" ? "short" : "long"}>{o.side === "sell" ? "平多止损" : "平空止损"}</td><td>{o.slTriggerPx}</td><td>{o.sz}</td><td>{o.state}</td><td><button className="tp-mini danger" onClick={() => cancelAlgo(o)}>撤销</button></td></tr>
                         ))}</tbody></table>
+                    )}
+                    {historyOrders.length > 0 && (
+                      <>
+                        <div className="okx-table-title">历史订单（近 7 天）</div>
+                        <table className="td-table"><thead><tr><th>时间</th><th>产品</th><th>方向</th><th>价格</th><th>数量</th><th>成交</th><th>状态</th></tr></thead>
+                          <tbody>{historyOrders.slice(0, 30).map((o) => (
+                            <tr key={o.ordId}><td>{o.cTime ? new Date(Number(o.cTime)).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}</td><td>{o.instId}</td><td className={o.side === "buy" ? "long" : "short"}>{o.side === "buy" ? "买" : "卖"}</td><td>{o.px}</td><td>{o.sz}</td><td>{o.accFillSz}{o.avgPx ? ` @ ${o.avgPx}` : ""}</td><td>{o.state}</td></tr>
+                          ))}</tbody></table>
+                      </>
                     )}
                   </>
                 )}
