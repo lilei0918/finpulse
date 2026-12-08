@@ -732,3 +732,12 @@ before the cut-over was declared stable.
 
 - Audit log filter/action and risk events by account.
 - 615 backend tests pass.
+
+
+## 78. Windows package win-build-53
+
+- CI build ran on commit `e9cc962a` (includes trading V1 modules).
+- Packaged backend smoke test passed: health, frontend, kline storage, crypto runtime, restart data preservation.
+- Release: `win-build-53-1`, asset `FINPULSE-Setup-2.0.0.exe` (208,045,700 bytes).
+- CI found a real packaging gap: `app/trading/stats.py::closed_legs` was uncommitted, so the packaged app crashed on import. Fixed by committing it; spec also explicitly collects `ccxt.pro`/`aiohttp`.
+- Windows 11 real-device UI validation still not performed; CI smoke only.

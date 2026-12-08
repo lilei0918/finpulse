@@ -679,3 +679,9 @@ GET /api/trading/v1/risk-events?account_id=...&limit=...
 - 审计日志按 action 前缀过滤
 - 风控事件可按账户过滤
 - 只返回事件/规则/详情，不返回密钥
+
+
+## Windows 打包
+
+`win-build-53` 已包含 Trading V1 模块（默认仍由 `FINPULSE_TRADING_V1_ENABLED` 控制）。
+PyInstaller spec 显式收集 `ccxt.pro`/`aiohttp`。打包后 CI smoke 验证 health/frontend/storage/重启数据保留。
