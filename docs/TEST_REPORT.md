@@ -342,3 +342,22 @@ Release: `win-build-43-1`.
 - 0.01% was too strict for a 1s V1-vs-Cryptofeed comparison during volatile moves;
   a 34k sample showed 22 SOL outliers >10 bps (0.063%) while max was ~15 bps.
 - Gate tolerance is 0.1% of comparisons; all outliers remain visible in stats.
+
+
+## 34. Full V2 end-to-end smoke (2026-12-08)
+
+Temporary server: `MARKET_DATA_ENGINE=v2`, quotes v2, realtime primary,
+symbols BTCUSDT.
+
+| Surface | Result |
+|---|---|
+| `/api/health` | ok, 325 ticks; futures+spot `cryptofeed+ticker` |
+| `/api/derivatives/status` | V1 OI/funding/liquidation writers disabled; V2 scheduler true |
+| `/api/market-data/v2/scheduler` | OI 8,639; ratios 2,000; funding 500; all last_ok |
+| `/api/market-data/v2/realtime` | authoritative=true; liquidations feed connected |
+| `/api/klines` | 12-column rows returned |
+| history guard | 1 run, 0 gaps, no error |
+| vision guard | 1 run (2026-12-07 archive not yet published -> insufficient) |
+
+This is the full V2 composition that will become default after the 168h shadow
+window passes.  Production remains in shadow mode for rollback safety.
