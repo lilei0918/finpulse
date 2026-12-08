@@ -41,3 +41,14 @@ def test_unknown_symbol_is_ignored():
     source._on_event({"type": "trade", "symbol": "ETHUSDT", "price": 1,
                       "received_at": 1})
     assert ticks == []
+
+
+def test_add_remove_item_rebuilds_symbol_map():
+    source, _ = make_source()
+    item = SimpleNamespace(key="ETH.PERP", symbol="ETHUSDT", market="crypto",
+                           source="binance_futures", quality="realtime")
+    assert source.add_item(item) is True
+    assert "ETHUSDT" in source.by_symbol
+    assert source.remove_item("ETH.PERP") is True
+    assert "ETHUSDT" not in source.by_symbol
+    assert source.remove_item("ETH.PERP") is False

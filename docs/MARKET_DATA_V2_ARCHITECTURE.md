@@ -99,6 +99,8 @@ quote role:
 - Kline history/indicators remain on the V2/legacy KlineStore paths.
 - Source keeps the display name `binance_futures`, so frontend source status and
   tick dispatch remain compatible.
+- Watchlist add/remove rebuilds the feed subscriptions on the running loop (V2 quote
+  source), so dynamic watchlist changes do not leave stale streams.
 - V1 `BinanceFuturesSource` and OKX automatic failover are not started in this mode;
   this avoids two quote writers and cross-exchange mixing.
 - Live test on 2026-12-08: 36 futures symbols, `ticks=325`, source connected,

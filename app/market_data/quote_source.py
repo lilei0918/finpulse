@@ -52,6 +52,7 @@ class CryptofeedQuoteSource(DataSource):
         self._reconnects = 0
         self._detail = "stopped"
         self._ticker_ok = False
+        self._restart_lock = asyncio.Lock()
 
     def status(self) -> SourceStatus:
         feed_stats = self._feed.stats if self._feed is not None else None
@@ -168,10 +169,35 @@ class CryptofeedQuoteSource(DataSource):
             await asyncio.sleep(self.ticker_interval_s)
 
     def sync_items(self, items) -> None:
-        """Config watcher hook; a later cycle restarts the feed with new symbols."""
-        # Kept intentionally conservative: dynamic subscription changes require a
-        # feed restart, which is scheduled by the caller in a future cut-over step.
+        """Config watcher hook: rebuild subscriptions on the running loop."""
         self.items = [it for it in items if it.source in self.source_kinds]
+        self._rebuild_map()
+        self._schedule_restart()
+
+    def _rebuild_map(self) -> None:
+        self.by_symbol = {}
+        self.instruments = {}
+        for item in self.items:
+            self.by_symbol.setdefault(item.symbol, []).append(item)
+            inst = instrument_for_source(item.symbol, item.source)
+            if inst is not None:
+                self.instruments[item.symbol] = inst
+
+    def _schedule_restart(self) -> None:
+        if self._loop is None or self._feed is None:
+            return
+
+        async def restart() -> None:
+            async with self._restart_lock:
+                emit = self._emit
+                await self.stop()
+                if emit is not None:
+                    await self.start(emit)
+
+        try:
+            self._loop.call_soon_threadsafe(lambda: asyncio.create_task(restart()))
+        except RuntimeError:
+            pass
 
     def add_item(self, item) -> bool:
         if item.source not in self.source_kinds:
@@ -183,6 +209,7 @@ class CryptofeedQuoteSource(DataSource):
         inst = instrument_for_source(item.symbol, item.source)
         if inst is not None:
             self.instruments[item.symbol] = inst
+        self._schedule_restart()
         return True
 
     def remove_item(self, key: str) -> bool:
@@ -190,8 +217,6 @@ class CryptofeedQuoteSource(DataSource):
         self.items = [it for it in self.items if it.key != key]
         if len(self.items) == before:
             return False
-        keys = {it.key for it in self.items}
-        symbols = {it.symbol for it in self.items}
-        self.by_symbol = {s: [it for it in lst if it.key in keys]
-                          for s, lst in self.by_symbol.items() if s in symbols}
+        self._rebuild_map()
+        self._schedule_restart()
         return True
