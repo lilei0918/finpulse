@@ -17,6 +17,7 @@ from .adapters.paper import PaperAdapter
 from .capabilities import capabilities_for
 from .credentials import CredentialManager, CredentialSet
 from .liquidation import (estimate_cross_liquidation,
+                           estimate_cross_portfolio_shock,
                            estimate_isolated_liquidation, pick_tier)
 from .margin import aggregate_maintenance, margin_ratio
 from .events import EventBus
@@ -300,14 +301,34 @@ class TradingService:
                     tiers[pos.symbol] = []
         aggregated = aggregate_maintenance(positions, tiers, marks)
         ratio = margin_ratio(aggregated["maintenance_margin"], snapshot.total_equity)
+        by_symbol = {p["symbol"]: p for p in positions}
+        total_mm = aggregated["maintenance_margin"]
+        for row in aggregated["positions"]:
+            pos = by_symbol.get(row["symbol"])
+            if pos is None:
+                continue
+            own = dec(row["maintenance_margin"])
+            try:
+                estimate = estimate_cross_portfolio_shock(
+                    dec(pos["mark_price"]), dec(pos["qty_base"]),
+                    snapshot.total_equity, max(Decimal("0"), total_mm - own),
+                    dec(row["mmr"]))
+                row["liquidation_estimate"] = None if estimate is None else str(estimate)
+                row["liquidation_method"] = (
+                    "cross-portfolio-shock (other positions held constant; "
+                    "fees/funding excluded)")
+            except Exception:  # noqa: BLE001
+                row["liquidation_estimate"] = None
+                row["liquidation_method"] = "unavailable"
         return {
             "quality": "ok" if aggregated["complete"] else "partial",
             "account_id": account_id, "equity": str(snapshot.total_equity),
-            "maintenance_margin": str(aggregated["maintenance_margin"]),
+            "maintenance_margin": str(total_mm),
             "margin_ratio": None if ratio is None else str(ratio),
             "positions": aggregated["positions"],
             "missing": aggregated["missing"],
-            "note": "maintenance margin from exchange tiers; fees/funding excluded",
+            "note": "maintenance margin from exchange tiers; fees/funding excluded; "
+                    "per-position liquidation is a one-symbol shock estimate",
         }
 
     async def portfolio(self) -> dict:

@@ -819,3 +819,20 @@ OKX demo 实测 0.01 张 BTC-USDT-SWAP：notional≈4.78 USDT，margin≈0.478 U
 - 只读比较，不修改订单；修复仍走 ReconciliationEngine
 
 OKX/Binance 实测均为 consistent=true。
+
+
+## 多仓组合强平估算（单品种冲击）
+
+`/api/trading/v1/risk/portfolio/{account_id}` 对每个持仓返回：
+
+- `liquidation_estimate`
+- `liquidation_method=cross-portfolio-shock`
+
+假设：
+
+- 只有目标品种价格变动
+- 其它持仓价格/维持保证金保持不变
+- 不含手续费/资金费率
+
+如果账户权益足以覆盖该冲击，返回 null（当前仓位无强平风险）。
+这不是完整同时强平模型，方法字段明确标注。

@@ -47,3 +47,28 @@ def estimate_cross_liquidation(entry: Decimal, qty_base: Decimal, equity: Decima
         return price
     price = (equity + entry * qty_base) / (qty_base * (Decimal("1") + mmr))
     return price if price > 0 else None
+
+
+def estimate_cross_portfolio_shock(entry: Decimal, qty_base_signed: Decimal,
+                                   equity: Decimal, other_maintenance: Decimal,
+                                   mmr: Decimal) -> Decimal | None:
+    """Liquidation price if only one symbol moves and all others are held constant.
+
+    This is a portfolio-shock estimate, not a full simultaneous liquidation model.
+    Fees and funding are excluded.
+    """
+    if entry <= 0 or qty_base_signed == 0 or equity <= 0 or other_maintenance < 0:
+        raise ValueError("invalid portfolio shock inputs")
+    if mmr < 0 or mmr >= 1:
+        raise ValueError("invalid maintenance margin rate")
+    q = abs(qty_base_signed)
+    if qty_base_signed > 0:
+        numerator = other_maintenance - equity + entry * q
+        denominator = q * (Decimal("1") - mmr)
+    else:
+        numerator = equity + entry * q - other_maintenance
+        denominator = q * (Decimal("1") + mmr)
+    if denominator <= 0:
+        return None
+    price = numerator / denominator
+    return price if price > 0 else None

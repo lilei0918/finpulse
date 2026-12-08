@@ -35,3 +35,13 @@ def test_cross_liquidation_formula():
     assert short == Decimal("136.3636363636363636363636364")
     assert estimate_cross_liquidation(Decimal("100"), Decimal("1"),
                                       Decimal("200"), "buy", Decimal("0.1")) is None
+
+
+def test_cross_portfolio_shock_holds_other_maintenance():
+    from app.trading.liquidation import estimate_cross_portfolio_shock
+    long = estimate_cross_portfolio_shock(Decimal("100"), Decimal("1"),
+                                          Decimal("50"), Decimal("10"), Decimal("0.1"))
+    assert long == Decimal("66.66666666666666666666666667")
+    short = estimate_cross_portfolio_shock(Decimal("100"), Decimal("-1"),
+                                           Decimal("50"), Decimal("10"), Decimal("0.1"))
+    assert short == Decimal("127.2727272727272727272727273")

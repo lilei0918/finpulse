@@ -850,3 +850,10 @@ No exchange order was placed.
 - Read-only local vs exchange open-order diff.
 - OKX/Binance demo/read-only both consistent.
 - 618 backend tests pass.
+
+
+## 93. Portfolio shock liquidation estimate
+
+- One-symbol shock with other positions held constant; labeled, fees/funding excluded.
+- Unit formulas + live position response verified (null when equity covers shock).
+- 620 backend tests pass.
