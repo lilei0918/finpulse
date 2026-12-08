@@ -60,6 +60,7 @@ from .market_data.model import Bar
 from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
 from .market_data.history import audit_kline_series, first_repair_gap
+from .market_data.history_guard import HistoryGuard
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
@@ -640,6 +641,15 @@ async def lifespan(app: FastAPI):
         await app.state.market_data_v2_scheduler.start()
         log.info("Market Data V2 后台同步标的: %s", sorted(allowed))
 
+    app.state.market_data_v2_history_guard = None
+    if (app.state.market_data_v2 is not None
+            and env("MARKET_DATA_V2_HISTORY_GUARD", "1") not in ("0", "false", "no")):
+        app.state.market_data_v2_history_guard = HistoryGuard(
+            app.state.kline_db, app.state.kline_repair, sorted(allowed),
+            ("5m", "15m", "1h"), scan_interval_s=1800,
+        )
+        await app.state.market_data_v2_history_guard.start()
+
     app.state.market_data_v2_realtime = None
     if app.state.market_data_v2 is not None and realtime_mode in ("shadow", "primary"):
         shadow_instruments = [
@@ -754,6 +764,8 @@ async def lifespan(app: FastAPI):
             # 退出后再关闭连接，也不阻塞事件循环。
             await asyncio.to_thread(app.state.news_store.close)
         app.state.news_ready = False
+        if getattr(app.state, "market_data_v2_history_guard", None) is not None:
+            await app.state.market_data_v2_history_guard.stop()
         if getattr(app.state, "market_data_v2_realtime", None) is not None:
             await app.state.market_data_v2_realtime.stop()
         if getattr(app.state, "market_data_v2_scheduler", None) is not None:
@@ -3098,6 +3110,22 @@ def _health_payload() -> dict:
         "kline_cache": cache.stats() if cache is not None else {"entries": 0, "bars": 0, "hits": 0, "misses": 0, "hit_rate": 0},
         "websocket_clients": len(manager.active),
     }
+
+
+@app.get("/api/market-data/v2/history/guard")
+async def api_market_data_v2_history_guard():
+    guard = getattr(app.state, "market_data_v2_history_guard", None)
+    if guard is None:
+        return JSONResponse({"enabled": False, "guard": None})
+    return JSONResponse({"enabled": True, "guard": guard.snapshot()})
+
+
+@app.post("/api/market-data/v2/history/guard/scan")
+async def api_market_data_v2_history_guard_scan():
+    guard = getattr(app.state, "market_data_v2_history_guard", None)
+    if guard is None:
+        return JSONResponse({"error": "history guard disabled"}, status_code=503)
+    return JSONResponse(await guard.scan_once())
 
 
 @app.get("/api/market-data/v2/history/coverage")

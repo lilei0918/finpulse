@@ -129,7 +129,9 @@ contract stays unchanged.
 - API:
   `GET /api/market-data/v2/history/status
 GET /api/market-data/v2/history/coverage
-POST /api/market-data/v2/history/repair`,
+POST /api/market-data/v2/history/repair
+GET /api/market-data/v2/history/guard
+POST /api/market-data/v2/history/guard/scan`,
   `POST /api/market-data/v2/history/download` (explicit operator action only).
 - Verified: downloaded/imported 576 BTCUSDT 5m bars for 2026-12-01..03; Feather
   contained 997 rows for a wider local test range.
@@ -247,3 +249,12 @@ last timestamp), returning the first 200 internal gaps, missing count, completen
 and coverage.  `POST .../history/repair` explicitly repairs a range (or the first
 internal gap) through `FuturesKlines.fetch_repair_range` and re-audits the result.
 Repair is an explicit operator action; no automatic destructive migration runs.
+
+
+## 12. Periodic history guard
+
+`HistoryGuard` scans BTC/ETH/SOL at 5m/15m/1h every 30 minutes, runs whole-series
+integrity analysis, and enqueues internal gaps into the existing repair queue.  It
+never creates bars and never uses fill-up logic.  Production check on 2026-12-08:
+7 series scanned, 0 gaps, no errors.  Manual triggers are available through the
+`history/guard/scan` endpoint.
