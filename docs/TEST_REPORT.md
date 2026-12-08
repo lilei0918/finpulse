@@ -782,3 +782,11 @@ before the cut-over was declared stable.
 
 - OMS credential modal; password inputs; no secret echo.
 - 617 backend / 128 frontend tests pass.
+
+
+## 85. Windows win-build-55
+
+- CI build on 163a09a (integer-leverage validation + credential UI + keyring).
+- Packaged backend smoke passed.
+- Asset: FINPULSE-Setup-2.0.0.exe (208,152,650 bytes).
+- Real Windows 11 UI validation still not executed; see `docs/TRADING_WINDOWS_VALIDATION.md`.
