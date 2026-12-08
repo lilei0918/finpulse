@@ -42,9 +42,15 @@ class FreqtradeAvailability:
 
 
 class FreqtradeHistoryAdapter:
-    def __init__(self, datadir: Path, *, executable: Optional[str] = None) -> None:
+    def __init__(self, datadir: Path, *, executable: Optional[str] = None,
+                 userdir: Optional[Path] = None) -> None:
         self.datadir = Path(datadir)
-        self.executable = executable or env("FREQTRADE_BIN", "") or shutil.which("freqtrade") or ""
+        self.userdir = Path(userdir) if userdir is not None else (self.datadir.parent / "freqtrade-user")
+        self.userdir.mkdir(parents=True, exist_ok=True)
+        project_bin = Path(__file__).resolve().parents[2] / ".venv-freqtrade" / "bin" / "freqtrade"
+        self.executable = (executable or env("FREQTRADE_BIN", "")
+                          or shutil.which("freqtrade")
+                          or (str(project_bin) if project_bin.exists() else ""))
 
     @property
     def enabled(self) -> bool:
@@ -72,10 +78,11 @@ class FreqtradeHistoryAdapter:
     def download_command(self, *, exchange: str, pair: str, timeframe: str,
                          timerange: str, data_format: str = "feather") -> list[str]:
         return [
-            self.executable, "download-data", "--exchange", exchange,
-            "--pairs", pair, "--timeframes", timeframe,
-            "--timerange", timerange, "--data-format-ohlcv", data_format,
-            "--datadir", str(self.datadir), "--no-color",
+            self.executable, "download-data", "--userdir", str(self.userdir),
+            "--exchange", exchange, "--pairs", pair,
+            "--timeframes", timeframe, "--timerange", timerange,
+            "--data-format-ohlcv", data_format, "--datadir", str(self.datadir),
+            "--trading-mode", "futures", "--no-color",
         ]
 
     async def download(self, *, exchange: str, pair: str, timeframe: str,
@@ -94,13 +101,24 @@ class FreqtradeHistoryAdapter:
         return {"ok": True, "quality": "ok", "output": text[-2000:], "command": cmd}
 
     def find_history_file(self, *, pair: str, timeframe: str) -> Optional[Path]:
-        """Freqtrade names files ``PAIR-TIMEFRAME.feather`` / ``.json``."""
+        """Find Freqtrade OHLCV files across futures/spot subdirectories.
+
+        Examples: ``futures/BTC_USDT_USDT-5m-futures.feather`` and
+        ``spot/BTC_USDT-5m.feather``.
+        """
         safe = pair.replace("/", "_").replace(":", "_")
-        for suffix in (".feather", ".json"):
-            path = self.datadir / f"{safe}-{timeframe}{suffix}"
-            if path.exists():
-                return path
-        return None
+        candidates = []
+        for directory in (self.datadir, self.datadir / "futures", self.datadir / "spot"):
+            for suffix in ("-futures.feather", "-spot.feather", ".feather", ".json"):
+                candidates.append(directory / f"{safe}-{timeframe}{suffix}")
+        return next((path for path in candidates if path.exists()), None)
+
+    @staticmethod
+    def native_symbol(pair: str) -> str:
+        """BTC/USDT:USDT -> BTCUSDT (Binance USD-M native symbol)."""
+        base = pair.split("/", 1)[0]
+        quote = pair.split("/", 1)[1].split(":", 1)[0] if "/" in pair else "USDT"
+        return f"{base}{quote}"
 
     def load_bars(self, path: Path, timeframe: str) -> list[Bar]:
         """Read read-only history; never calls Freqtrade's fill-up helpers."""
@@ -123,3 +141,32 @@ class FreqtradeHistoryAdapter:
                 source="freqtrade-history", raw=json.loads(json.dumps(row, default=str)),
             ))
         return bars
+
+
+    def import_to_kline_store(self, db, *, pair: str, timeframe: str,
+                              market: str = "futures") -> dict:
+        """Import Freqtrade OHLCV into KlineStore; no fill-up or synthesis."""
+        path = self.find_history_file(pair=pair, timeframe=timeframe)
+        if path is None:
+            return {"ok": False, "quality": "insufficient",
+                    "error": "Freqtrade history file not found"}
+        bars = self.load_bars(path, timeframe)
+        if not bars:
+            return {"ok": False, "quality": "insufficient", "error": "empty history"}
+        rows = []
+        for bar in bars:
+            rows.append([bar.ts, bar.open, bar.high, bar.low, bar.close, bar.volume,
+                         bar.ts + _interval_ms(timeframe) - 1, bar.quote_volume,
+                         bar.trades, bar.taker_buy_base, bar.taker_buy_quote, None])
+        symbol = self.native_symbol(pair)
+        written = db.stage_bars(symbol, timeframe, rows, source="freqtrade",
+                                closed=True, market=market)
+        db.flush()
+        return {"ok": True, "quality": "ok", "file": str(path),
+                "bars": len(bars), "written": written, "symbol": symbol,
+                "coverage_start": bars[0].ts, "coverage_end": bars[-1].ts}
+
+
+def _interval_ms(interval: str) -> int:
+    from ..kline_integrity import INTERVAL_MS
+    return INTERVAL_MS.get(interval, 60_000)

@@ -87,6 +87,18 @@ sqlite3 /home/lilei/.local/share/finpulse/derivatives.db 'PRAGMA integrity_check
   symbol only.  Do not copy rows between them without mapping units and provenance.
 - Keep the backup until the V2 cut-over has passed the agreed shadow window.
 
+## Freqtrade sidecar
+
+Freqtrade is external to the app and can be disabled independently:
+
+```bash
+systemctl --user edit finpulse-backend.service
+# remove FINPULSE_FREQTRADE_ENABLED / BIN / DATADIR or set ENABLED=0
+```
+
+The sidecar venv (`.venv-freqtrade`) and downloaded Feather data are not part of the
+app artifact.
+
 ## Cut-over gate
 
 Before removing V1 WS, require:

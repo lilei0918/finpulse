@@ -62,8 +62,9 @@ the SQLite snapshot backup above is the restore source.
   OI series current.  Coverage is still symbol-scoped, not the entire watchlist.
 - OI values are native samples, not candles; UI consumers must be migrated to show
   units and sampling semantics.
-- Freqtrade is not installed in the runtime; the external sidecar is documented but not
-  validated on Windows 11.
+- Freqtrade 2026.11 is installed in an isolated local `.venv-freqtrade` and verified
+  for download/Feather import into `KlineStore`; it is still GPL sidecar-only and is
+  not bundled into Windows/Electron. Windows 11 sidecar validation remains pending.
 - Cryptofeed quote source is implemented and live-tested behind
   `FINPULSE_MARKET_DATA_V2_QUOTES=v2`, but is not the default; V1 WS remains
   authoritative until the 7-day shadow/cut-over criteria are met.

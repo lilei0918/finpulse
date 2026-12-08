@@ -122,6 +122,15 @@ contract stays unchanged.
 - Output is treated as read-only history. `fill_up_missing`, `ohlcv_fill_up_missing_data`
   and similar helpers are not called in the raw ingestion path.
 - Without the sidecar, history falls back to CCXT/Binance Vision.
+- Local sidecar (2026-12-08): Freqtrade 2026.11 in an isolated `.venv-freqtrade`;
+  the app's FreqtradeHistoryAdapter detects it, runs `--userdir/--datadir`, downloads
+  futures OHLCV, reads Feather through pyarrow, and imports into `KlineStore` with
+  source `freqtrade`.  No `fill_up_missing` helper is used.
+- API:
+  `GET /api/market-data/v2/history/status`,
+  `POST /api/market-data/v2/history/download` (explicit operator action only).
+- Verified: downloaded/imported 576 BTCUSDT 5m bars for 2026-12-01..03; Feather
+  contained 997 rows for a wider local test range.
 
 ### Binance Vision
 

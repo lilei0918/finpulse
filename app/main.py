@@ -1,6 +1,8 @@
 """FastAPI 入口：装配数据源、内存快照、WebSocket 推送、/healthz。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 import asyncio
 import json
 import logging
@@ -53,6 +55,7 @@ from .binance_gateway import BinanceRequestGateway
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .market_data.engine import MarketDataEngine, engine_mode
+from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
 from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
@@ -1057,6 +1060,11 @@ async def _schedule_local_sync(symbol: str, interval: str, rows: list,
 
 def _v2_engine():
     return getattr(app.state, "market_data_v2", None)
+
+
+def _freqtrade_adapter() -> FreqtradeHistoryAdapter:
+    datadir = env("FREQTRADE_DATADIR", "") or str(cache_dir() / "freqtrade-data")
+    return FreqtradeHistoryAdapter(Path(datadir))
 
 
 def _v2_instrument(symbol: str, *, spot: bool = False):
@@ -3089,6 +3097,53 @@ def _health_payload() -> dict:
         "kline_cache": cache.stats() if cache is not None else {"entries": 0, "bars": 0, "hits": 0, "misses": 0, "hit_rate": 0},
         "websocket_clients": len(manager.active),
     }
+
+
+@app.get("/api/market-data/v2/history/status")
+async def api_market_data_v2_history_status():
+    adapter = _freqtrade_adapter()
+    availability = await adapter.availability()
+    files = []
+    try:
+        for path in sorted(adapter.datadir.rglob("*.feather"))[:20]:
+            files.append(str(path.relative_to(adapter.datadir)))
+    except Exception:  # noqa: BLE001
+        files = []
+    return JSONResponse({"quality": "ok" if availability.available else "unsupported",
+                         "kind": "freqtrade-sidecar",
+                         "availability": availability.to_dict(),
+                         "datadir": str(adapter.datadir), "sample_files": files})
+
+
+@app.post("/api/market-data/v2/history/download")
+async def api_market_data_v2_history_download(payload: dict):
+    symbol = str(payload.get("symbol") or "").upper()
+    timeframe = str(payload.get("timeframe") or "5m")
+    timerange = str(payload.get("timerange") or "")
+    do_import = bool(payload.get("import", True))
+    if not symbol.endswith("USDT") or not timeframe or not timerange:
+        return JSONResponse({"error": "symbol/timeframe/timerange required"}, status_code=400)
+    if timeframe not in {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"}:
+        return JSONResponse({"error": "invalid timeframe"}, status_code=400)
+    adapter = _freqtrade_adapter()
+    base = symbol[:-4]
+    pair = f"{base}/USDT:USDT"
+    result = await adapter.download(exchange="binance", pair=pair, timeframe=timeframe,
+                                    timerange=timerange)
+    if not result.get("ok"):
+        return JSONResponse(result, status_code=422)
+    if do_import:
+        db = getattr(app.state, "kline_db", None)
+        if db is None:
+            return JSONResponse({**result, "import": {"ok": False,
+                                 "error": "kline database unavailable"}}, status_code=503)
+        imported = await asyncio.to_thread(
+            adapter.import_to_kline_store, db, pair=pair, timeframe=timeframe,
+            market="futures")
+        result["import"] = imported
+        if not imported.get("ok"):
+            return JSONResponse(result, status_code=422)
+    return JSONResponse(result)
 
 
 @app.get("/api/market-data/v2/cutover-check")
