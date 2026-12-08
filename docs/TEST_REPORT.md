@@ -6,8 +6,8 @@ Date: 2026-12-08 (Asia/Shanghai).
 
 ```bash
 .venv/bin/python -m pytest -q
-# 565 passed, 3 warnings (Python 3.12)
-# 565 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
+# 568 passed, 3 warnings (Python 3.12)
+# 568 passed, 4 warnings (Python 3.13 + cryptofeed 3.0.5)
 ```
 
 V2-specific coverage (`tests/market_data/`):
@@ -95,7 +95,7 @@ checkpoint.
 ## 8. Cryptofeed 3.0.5 / Python 3.13 checkpoint
 
 - Python 3.13 environment (`UV_PROJECT_ENVIRONMENT=.venv313`) created from the lock;
-  all 565 backend tests pass.
+  all 568 backend tests pass.
 - Cryptofeed 3.0.5 installed from the cp313 manylinux wheel; BinanceFutures trade
   subscription produced 26+ real trades in 15 seconds with exchange timestamps.
 - Cryptofeed 2.4.1 (Python 3.12) was tested and rejected: it connects to the old
@@ -263,3 +263,11 @@ Release: `win-build-43-1`.
 - Health panel shows series scanned, runs, gaps, queued repairs and last error.
 - Production guard: 7 series, 0 gaps; service active.
 - Frontend static 128/build pass; backend 565.
+
+
+## 24. Binance Vision validation endpoint
+
+- Added in-memory Vision ZIP parser and field-level local comparison.
+- API: `/api/market-data/v2/vision/validate`.
+- Live BTCUSDT 5m 2026-12-06: 288/288 rows, 0 mismatches.
+- Backend 568 passed.

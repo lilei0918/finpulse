@@ -131,7 +131,8 @@ contract stays unchanged.
 GET /api/market-data/v2/history/coverage
 POST /api/market-data/v2/history/repair
 GET /api/market-data/v2/history/guard
-POST /api/market-data/v2/history/guard/scan`,
+POST /api/market-data/v2/history/guard/scan
+GET /api/market-data/v2/vision/validate`,
   `POST /api/market-data/v2/history/download` (explicit operator action only).
 - Verified: downloaded/imported 576 BTCUSDT 5m bars for 2026-12-01..03; Feather
   contained 997 rows for a wider local test range.
@@ -258,3 +259,11 @@ integrity analysis, and enqueues internal gaps into the existing repair queue.  
 never creates bars and never uses fill-up logic.  Production check on 2026-12-08:
 7 series scanned, 0 gaps, no errors.  Manual triggers are available through the
 `history/guard/scan` endpoint.
+
+
+## 13. Binance Vision independent validation
+
+`GET /api/market-data/v2/vision/validate?symbol=BTCUSDT&interval=5m&day=YYYY-MM-DD`
+downloads the official daily Vision ZIP, parses it in memory and compares local
+OHLCV/quote fields field-by-field.  It does not write or repair data.  Live test on
+2026-12-06 BTCUSDT 5m: 288 local vs 288 Vision rows, 288 compared, **0 mismatches**.

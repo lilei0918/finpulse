@@ -12,7 +12,7 @@ import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -61,6 +61,7 @@ from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
 from .market_data.history import audit_kline_series, first_repair_gap
 from .market_data.history_guard import HistoryGuard
+from .market_data.vision import validate_day
 from .market_data.instruments import instrument_for_source, instruments_for_items
 from .market_data.realtime_shadow import RealtimeShadow
 from .market_data.scheduler import MarketDataV2Scheduler
@@ -3126,6 +3127,31 @@ async def api_market_data_v2_history_guard_scan():
     if guard is None:
         return JSONResponse({"error": "history guard disabled"}, status_code=503)
     return JSONResponse(await guard.scan_once())
+
+
+@app.get("/api/market-data/v2/vision/validate")
+async def api_market_data_v2_vision_validate(symbol: str, interval: str = "5m",
+                                              day: str | None = None,
+                                              market: str = "futures"):
+    db = getattr(app.state, "kline_db", None)
+    client = getattr(app.state, "http", None)
+    if db is None or client is None:
+        return JSONResponse({"error": "Kline database/HTTP unavailable"}, status_code=503)
+    target = date.today() - timedelta(days=1)
+    if day:
+        try:
+            target = date.fromisoformat(day)
+        except ValueError:
+            return JSONResponse({"error": "day must be YYYY-MM-DD"}, status_code=400)
+    try:
+        report = await validate_day(client, db, symbol.upper(), interval, target,
+                                    market=market)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": f"{type(exc).__name__}: {exc}"},
+                            status_code=502)
+    return JSONResponse(report)
 
 
 @app.get("/api/market-data/v2/history/coverage")
