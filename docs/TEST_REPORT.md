@@ -635,3 +635,11 @@ before the cut-over was declared stable.
 - AccountSnapshot maintenance_margin/margin_ratio.
 - Preview returns fee, stop-loss risk, margin fields and explicit liquidation unavailable note.
 - 604 backend tests pass.
+
+
+## 64. External fills import
+
+- sync_fills creates external orders for unknown exchange order IDs.
+- UI marks external orders; stats include them.
+- Live OKX imported 100 historical fills.
+- 605 backend tests pass.

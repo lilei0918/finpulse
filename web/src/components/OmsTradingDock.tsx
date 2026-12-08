@@ -36,6 +36,7 @@ interface OmsOrder {
   price: string | null;
   filled_qty: string;
   avg_price: string | null;
+  strategy_tag?: string;
   stop_loss: string | null;
   take_profit: string | null;
 }
@@ -462,7 +463,7 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
               <div className="okx-table-title">本地订单</div>
               {orders.length ? (
                 <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>状态</th><th>数量</th><th>成交</th><th></th></tr></thead>
-                  <tbody>{orders.map((o) => <tr key={o.local_id}><td>{o.symbol}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.status}</td><td>{o.qty}</td><td>{o.filled_qty}</td><td>
+                  <tbody>{orders.map((o) => <tr key={o.local_id}><td>{o.symbol}{o.strategy_tag === "external" ? " · 外部" : ""}</td><td>{o.side === "buy" ? "买" : "卖"}</td><td>{o.status}</td><td>{o.qty}</td><td>{o.filled_qty}</td><td>
                     {!["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini danger" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/cancel`, o, "撤单")}>撤单</button>}
                     {o.type === "limit" && !["FILLED", "CANCELED", "REJECTED", "EXPIRED"].includes(o.status) && <button className="tp-mini" onClick={() => modifyOrder(o)}>改单</button>}
                     <button className="tp-mini" onClick={() => editNote(o)}>备注</button>

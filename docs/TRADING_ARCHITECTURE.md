@@ -505,3 +505,21 @@ history.state=effective
 - liquidation_price
 
 强平价在无法获得维持保证金档位时明确返回 `null` 和说明，不使用杠杆倒数冒充。
+
+
+## 外部成交同步
+
+`sync_fills` 对不在本地的成交自动创建外部订单占位：
+
+```text
+strategy_tag=external
+status=FILLED
+exchange_order_id=<交易所订单号>
+```
+
+- 通过 `(account_id, exchange_order_id)` 去重
+- 成交写 fills，带 contract_size/notional
+- 参与交易统计/标签归因
+- UI 订单表标记“外部”
+
+实测 OKX 历史成交导入 100 笔成交，并生成外部订单占位。

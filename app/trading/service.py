@@ -17,7 +17,7 @@ from .adapters.paper import PaperAdapter
 from .capabilities import capabilities_for
 from .credentials import CredentialManager, CredentialSet
 from .events import EventBus
-from .models import (Fill, OrderIntent, OrderStatus, OrderType, MarginMode,
+from .models import (Fill, OrderIntent, OrderState, OrderStatus, OrderType, MarginMode,
                      PositionSide, Side, TimeInForce, dec)
 from .oms import OrderManager
 from .reconciliation import ReconciliationEngine
@@ -227,6 +227,7 @@ class TradingService:
             "avg_price": None if order.avg_price is None else str(order.avg_price),
             "leverage": str(order.leverage), "margin_mode": order.margin_mode.value,
             "reduce_only": order.reduce_only,
+            "strategy_tag": order.strategy_tag,
             "stop_loss": None if order.stop_loss is None else str(order.stop_loss),
             "take_profit": None if order.take_profit is None else str(order.take_profit),
             "created_at": order.created_at, "updated_at": order.updated_at,
@@ -413,6 +414,34 @@ class TradingService:
         positions = positions_from_ccxt(account_id, adapter.exchange, rows)
         self.repo.save_positions(account_id, adapter.exchange, positions)
 
+    def _ensure_external_order(self, account_id: str, trade: dict) -> Optional[str]:
+        exchange_id = str(trade.get("order") or "")
+        if not exchange_id:
+            return None
+        local = self.repo.get_by_exchange_id(account_id, exchange_id)
+        if local is not None:
+            return local.local_id
+        adapter = self._adapter(account_id)
+        symbol = str(trade.get("symbol") or "")
+        amount = dec(trade.get("amount"))
+        price = dec(trade.get("price"))
+        side = Side(str(trade.get("side") or "buy").lower())
+        order = OrderState(
+            local_id=f"ext-{uuid.uuid4().hex}", account_id=account_id,
+            exchange=adapter.exchange, symbol=symbol,
+            client_order_id=f"external-{exchange_id}", exchange_order_id=exchange_id,
+            side=side, order_type=OrderType("market"),
+            qty=amount, price=price, status=OrderStatus.FILLED,
+            filled_qty=amount, avg_price=price,
+            strategy_tag="external", reason="external fill import", raw=trade,
+        )
+        self.repo.save_order(order)
+        self.repo.add_event(order.local_id, None, OrderStatus.FILLED.value,
+                            reason="external fill imported", data={"trade_id": trade.get("id")})
+        self.repo.record_audit("trading.external_fill", target=order.local_id,
+                               payload={"exchange_id": exchange_id, "symbol": symbol})
+        return order.local_id
+
     async def sync_fills(self, account_id: str, limit: int = 100) -> int:
         adapter = self._adapter(account_id)
         await adapter.load_markets()
@@ -422,7 +451,10 @@ class TradingService:
             order_id = str(trade.get("order") or "")
             if not order_id:
                 continue
-            local = self.repo.get_by_exchange_id(account_id, order_id)
+            local_id = self._ensure_external_order(account_id, trade)
+            if local_id is None:
+                continue
+            local = self.repo.get_order(local_id)
             if local is None:
                 continue
             fee = trade.get("fee") or {}
