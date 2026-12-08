@@ -1,11 +1,11 @@
 name: Build Windows installer
 
 on:
+  # Windows packaging is expensive and only needed for an accepted local build.
+  # Do not rebuild the installer on every branch push.  Run this workflow
+  # manually after local verification, or create a version tag.
   workflow_dispatch:
   push:
-    branches:
-      - design/terminal-ui-v2
-      - main
     tags:
       - "v*"
 

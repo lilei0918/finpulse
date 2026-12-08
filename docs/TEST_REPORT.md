@@ -170,3 +170,17 @@ Release: `win-build-43-1`.
   (`cryptofeed+ticker`), 66k+ messages, UI rendered 29 watch rows with live prices.
 - Quote-source code has unit coverage for trade/funding/OI/unknown symbol behavior.
 - Backend 554 passed; frontend static 128 and build pass.
+
+
+## 15. CI cost policy
+
+- GitHub Windows packaging is **manual/tag-only** from commit `ci/windows-manual` onward:
+  it no longer runs on every branch push.
+- Local pre-push gate:
+  ```bash
+  .venv313/bin/python -m pytest -q
+  cd web && ./node_modules/.bin/tsc --noEmit && npm run test:static && ./node_modules/.bin/vite build
+  ```
+- After the local gate passes, push the commit; trigger
+  `Build Windows installer` manually only when a Windows artifact is needed.
+- Ubuntu `Tests` remains on push as a cheap safety net; it does not build NSIS.
