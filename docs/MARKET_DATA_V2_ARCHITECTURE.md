@@ -101,6 +101,8 @@ quote role:
   tick dispatch remain compatible.
 - Watchlist add/remove rebuilds the feed subscriptions on the running loop (V2 quote
   source), so dynamic watchlist changes do not leave stale streams.
+- A supervisor restarts a dead Cryptofeed thread every 15s; the 20s CCXT ticker
+  fallback continues to provide quotes while the feed is reconnecting.
 - V1 `BinanceFuturesSource` and OKX automatic failover are not started in this mode;
   this avoids two quote writers and cross-exchange mixing.
 - Live test on 2026-12-08: 36 futures symbols, `ticks=325`, source connected,

@@ -310,3 +310,10 @@ Release: `win-build-43-1`.
 - Fix: adding/removing a watchlist crypto now restarts CryptofeedQuoteSource
   subscriptions instead of only updating in-memory maps.
 - Tested add/remove map rebuild; backend 571 passed.
+
+
+## 30. V2 quote feed supervisor
+
+- Detect dead Cryptofeed thread and recreate only the feed (not duplicate ticker or
+  supervisor tasks).
+- Dynamic add/remove stays validated; backend 571 passed.

@@ -274,6 +274,9 @@ class CryptofeedRealtime:
         self._thread.start()
         self.stats.detail = "starting"
 
+    def is_alive(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
     async def stop(self) -> None:
         self._stop.set()
         loop = self._loop

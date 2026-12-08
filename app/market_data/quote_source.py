@@ -53,6 +53,7 @@ class CryptofeedQuoteSource(DataSource):
         self._detail = "stopped"
         self._ticker_ok = False
         self._restart_lock = asyncio.Lock()
+        self._supervisor_task: Optional[asyncio.Task] = None
 
     def status(self) -> SourceStatus:
         feed_stats = self._feed.stats if self._feed is not None else None
@@ -84,6 +85,14 @@ class CryptofeedQuoteSource(DataSource):
                 **{k: v for k, v in fields_for_item.items()
                    if k in ("price", "change_pct", "bid", "ask", "volume", "extra")},
             ))
+
+    async def _create_feed(self) -> None:
+        self._feed = CryptofeedRealtime(
+            exchange="binanceusdm", symbols=list(self.by_symbol),
+            channels=["trades", "funding", "open_interest", "ticker"],
+            loop=self._loop, on_event=self._on_event,
+        )
+        await self._feed.start()
 
     def _on_event(self, payload: dict) -> None:
         self._last_msg = int(payload.get("received_at") or now_ms())
@@ -120,19 +129,20 @@ class CryptofeedQuoteSource(DataSource):
             return
         self._emit = emit
         self._loop = asyncio.get_running_loop()
-        self._feed = CryptofeedRealtime(
-            exchange="binanceusdm", symbols=list(self.by_symbol),
-            channels=["trades", "funding", "open_interest", "ticker"],
-            loop=self._loop, on_event=self._on_event,
-        )
-        await self._feed.start()
+        await self._create_feed()
         self._task = asyncio.create_task(self._ticker_loop(), name="v2-quote-ticker")
+        self._supervisor_task = asyncio.create_task(
+            self._supervisor_loop(), name="v2-quote-supervisor")
         self._detail = "starting cryptofeed"
         log.info("[%s] V2 Cryptofeed quote source 启动：%d 个品种",
                  self.name, len(self.by_symbol))
         self._push()
 
     async def stop(self) -> None:
+        if self._supervisor_task is not None:
+            self._supervisor_task.cancel()
+            await asyncio.gather(self._supervisor_task, return_exceptions=True)
+            self._supervisor_task = None
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
@@ -143,6 +153,26 @@ class CryptofeedQuoteSource(DataSource):
         self._connected = False
         self._detail = "stopped"
         self._push()
+
+    async def _supervisor_loop(self) -> None:
+        while True:
+            await asyncio.sleep(15)
+            feed = self._feed
+            if feed is None or feed.is_alive():
+                continue
+            self._reconnects += 1
+            self._detail = "cryptofeed restarting"
+            self._push()
+            try:
+                async with self._restart_lock:
+                    await feed.stop()
+                    if self._emit is not None:
+                        await self._create_feed()
+                log.warning("[%s] Cryptofeed feed 已重启", self.name)
+            except Exception as exc:  # noqa: BLE001
+                self._errors += 1
+                self._detail = f"restart failed: {type(exc).__name__}"
+                log.warning("[%s] Cryptofeed 重启失败: %s", self.name, exc)
 
     async def _ticker_loop(self) -> None:
         await asyncio.sleep(2)
