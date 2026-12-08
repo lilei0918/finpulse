@@ -64,7 +64,10 @@ app/market_data/
 ### Cryptofeed
 
 - Runs in a separate thread with its own event loop.
+- Uses Cryptofeed 3.0.5 (`run_async`, async callbacks) on Python >=3.13; the adapter
+  retains a 2.x compatibility path for old environments.
 - Emits normalised payloads back to the FastAPI loop through `call_soon_threadsafe`.
+- Real Binance BTC-USDT-PERP trade capture was verified from the adapter.
 - Cryptofeed `open_interest` is REST polling, **not** an exchange-native OI WS stream.
   It must be budgeted together with CCXT REST; it must not be counted as WS-native OI.
 - Disabled unless explicitly enabled in a future cut-over; it is not started alongside

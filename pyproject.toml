@@ -15,16 +15,16 @@ dependencies = [
     "edge-tts>=7.4.2",
     # Market Data V2: MIT, pinned to the last release compatible with project cffi.
     "ccxt==4.5.50",
+    # Cryptofeed 3.x provides the current Binance WS routes and a Windows wheel,
+    # but requires Python >=3.13; Python 3.12 falls back to V1 realtime.
+    "cryptofeed==3.0.5; python_version >= '3.13'",
 ]
 
 [project.optional-dependencies]
 # 本地离线备用引擎：仅源码/自建包需要，Windows 安装包默认只用 Edge TTS。
 tts-local = ["sherpa-onnx>=2.0.3"]
-# Cryptofeed 3.x requires Python >=3.13; project runtime is 3.12, so pin 2.4.1.
-# XFree86 license; optional because its Cython extension has no Windows wheel.
-cryptofeed = [
-    "cryptofeed==2.4.1",
-]
+# Kept as an explicit install alias for 3.13 environments.
+cryptofeed = []
 # Optional Freqtrade/fill reports use Arrow/Feather without making the desktop
 # runtime depend on pandas/pyarrow.
 history = [

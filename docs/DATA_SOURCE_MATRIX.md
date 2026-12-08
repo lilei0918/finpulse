@@ -10,7 +10,7 @@ the metric is an OHLCV candle.
 | Project | Pinned | Verified latest | License | Decision |
 |---|---|---|---|---|
 | CCXT | `4.5.50` | `4.5.96` (commit `7fb5952f654d6868922c38a02872409cee964619`) | MIT | Pin 4.5.50: 4.5.96 hard-pins `cffi==2.0.0`, conflicting with the project's `yfinance` -> `curl-cffi` `cffi>=2.1.1`; 4.5.50 is the verified compatible release. |
-| Cryptofeed | `2.4.1` | `3.0.5` (commit `c8fd69b08849a66d1819859062d5ebf18c2271df`) | XFree86 / Other | Pin 2.4.1: 3.0.5 requires Python >=3.13, project runtime is 3.12. 2.4.1 has no Windows wheel; optional extra/source build documented. |
+| Cryptofeed | `3.0.5` | `3.0.5` (commit `c8fd69b08849a66d1819859062d5ebf18c2271df`) | XFree86 / Other | Pin 3.0.5: current Binance WS routes, Python >=3.13, Windows cp313 wheel verified. Python 3.12 environments have no Cryptofeed dependency and keep V1 realtime. 2.4.1 was tested and **fails** against the 2026 Binance `/stream` route (connects then closes). |
 | Freqtrade | `2026.11` | `2026.11` (commit `5defb92b6064de80c19c197f7d7668015118f4ba`) | GPL-3.0 | External sidecar only; not imported or bundled. |
 | Binance public data | official archive | live | Binance terms | Read-only independent reference; no redistribution beyond local cache. |
 | PyArrow (optional history) | `26.0.1` | `26.0.1` | Apache-2.0 | Optional `history` extra only; Feather/Parquet import. |
@@ -49,6 +49,8 @@ the metric is an OHLCV candle.
 - Binance klines: 1500 per request; V2 adapter pages backward for larger windows.
 - Binance Vision: daily/monthly ZIP archive; T+1 publication; independent validation.
 - Cryptofeed Binance OI is REST polling and shares the CCXT/global REST budget.
+- Cryptofeed 3.0.5 real trade callback contract was verified on 2026-12-08:
+  `BTC-USDT-PERP`, >20 trades in 15 seconds, correct exchange timestamp and source.
 
 ## Unsupported / not claimed
 
@@ -56,5 +58,7 @@ the metric is an OHLCV candle.
 - No native OI at arbitrary periods; no interpolation.
 - OKX OI Rubik coverage and periods require final contract matrix before cut-over.
 - COIN-M is matrix-only; not enabled in FinPulse V2.
-- Real Windows packaging of Cryptofeed 2.4.1 is **not verified** yet because no Windows
-  wheel is published; source build compatibility must be tested in CI.
+- Windows Python is moved to 3.13 in the Actions workflow so the cp313 Cryptofeed
+  wheel can be installed; the actual Windows package with Cryptofeed is rebuilt in CI.
+- Local NixOS production service is still Python 3.12/V1; it must be moved to a
+  3.13 environment before Cryptofeed realtime can be enabled there.

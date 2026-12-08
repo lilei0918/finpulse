@@ -72,6 +72,8 @@ No exchange private endpoints were used.
 - Full 30-day OI pagination is implemented in the adapter but **not yet scheduled
   continuously**; only the last 500 samples were collected in this milestone.
 - OKX per-instrument OI/ratio contract validation is not complete.
-- Cryptofeed 2.4.1 Windows source-build compatibility is unverified.
+- Cryptofeed 3.0.5 cp313 Windows wheel exists; Windows CI is being rebuilt with Python
+  3.13 to verify packaging. Cryptofeed 2.4.1 was rejected after it connected to the
+  legacy Binance `/stream` URL and closed without delivering trades.
 - No real Windows 11 installation test.
 - V2 is not the default; migration/cutover remains pending.

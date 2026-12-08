@@ -24,3 +24,10 @@ def test_candle_normalisation_keeps_closed_flag():
     ))
     assert payload["ts"] == 2000
     assert payload["closed"] is False
+
+
+def test_cryptofeed_symbol_mapping():
+    assert CryptofeedRealtime.cryptofeed_symbol("binanceusdm", "BTC/USDT:USDT") == "BTC-USDT-PERP"
+    assert CryptofeedRealtime.cryptofeed_symbol("binanceusdm", "BTCUSDT") == "BTC-USDT-PERP"
+    assert CryptofeedRealtime.cryptofeed_symbol("binance", "ETH/USDT") == "ETH-USDT"
+    assert CryptofeedRealtime.cryptofeed_symbol("okx", "BTC/USDT:USDT") == "BTC-USDT-SWAP"

@@ -35,6 +35,16 @@ for package in ("yfinance", "curl_cffi", "edge_tts", "ccxt"):
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
 
+# Cryptofeed 3.x is installed only on Python >=3.13 (Windows package / new Linux
+# runtime).  Keep the spec buildable on older 3.12 test machines.
+try:
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all("cryptofeed")
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+except Exception:
+    pass
+
 a = Analysis(
     ["run_backend.py"],
     pathex=[str(ROOT)],
