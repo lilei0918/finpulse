@@ -322,6 +322,15 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
   return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
 }
 
+interface OmsChartSnapshot {
+  positions: Array<{ account_id: string; qty: string; entry_price: string; liquidation_price: string | null }>;
+  orders: Array<{ local_id: string; account_id: string; side: string; price: string | null; qty: string }>;
+}
+interface OmsMenuState {
+  x: number; y: number; kind: "order" | "position";
+  accountId: string; symbol: string; localId?: string; label: string;
+}
+
 function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, onQuickTrade, note, onEditNote, slot, mode, showAllToken = 0, locateAtMs, locateToken = 0 }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
   height?: number; mcap?: number;
@@ -454,6 +463,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const extendedLineRef = useRef<IPriceLine | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
   const omsLinesRef = useRef<IPriceLine[]>([]);
+  const omsSnapshotRef = useRef<OmsChartSnapshot>({ positions: [], orders: [] });
+  const [omsMenu, setOmsMenu] = useState<OmsMenuState | null>(null);
   const locatePendingRef = useRef(0);
   // 绿涨红跌：market.css 会重映射 --up-red/--down-green，图表必须随 updown 重新着色。
   const updown = useApp((s) => s.updown);
@@ -644,18 +655,90 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
 
   useEffect(() => {
     const el = host.current;
-    if (!el || !onQuickAlert) return;
+    if (!el) return;
     const handler = (event: MouseEvent) => {
       event.preventDefault();
       const candles = candleRef.current;
       if (!candles) return;
       const rect = el.getBoundingClientRect();
-      const price = candles.coordinateToPrice(event.clientY - rect.top);
-      if (price != null && Number.isFinite(Number(price))) onQuickAlert(Number(price));
+      const y = event.clientY - rect.top;
+      const snap = omsSnapshotRef.current;
+      const candidates: OmsMenuState[] = [];
+      for (const pos of snap.positions || []) {
+        const entry = Number(pos.entry_price);
+        if (Number.isFinite(entry) && entry > 0) {
+          const py = candles.priceToCoordinate(entry);
+          if (py != null && Math.abs(Number(py) - y) <= 8) {
+            candidates.push({ x: event.clientX, y: event.clientY, kind: "position",
+              accountId: pos.account_id, symbol: item.symbol.endsWith("USDT")
+                ? `${item.symbol.slice(0, -4)}/USDT:USDT`
+                : `${item.symbol}/USDT:USDT`,
+              label: `平仓 ${Number(pos.qty) >= 0 ? "多" : "空"} ${pos.qty}` });
+          }
+        }
+      }
+      for (const order of snap.orders || []) {
+        const price = Number(order.price);
+        if (!Number.isFinite(price) || price <= 0) continue;
+        const py = candles.priceToCoordinate(price);
+        if (py != null && Math.abs(Number(py) - y) <= 8) {
+          candidates.push({ x: event.clientX, y: event.clientY, kind: "order",
+            accountId: order.account_id, localId: order.local_id,
+            symbol: item.symbol.endsWith("USDT")
+              ? `${item.symbol.slice(0, -4)}/USDT:USDT`
+              : `${item.symbol}/USDT:USDT`,
+            label: `撤销委托 ${order.side === "buy" ? "买" : "卖"} ${order.qty}` });
+        }
+      }
+      if (candidates.length) {
+        setOmsMenu(candidates[0]);
+        return;
+      }
+      setOmsMenu(null);
+      const price = candles.coordinateToPrice(y);
+      if (price != null && Number.isFinite(Number(price))) onQuickAlert?.(Number(price));
     };
     el.addEventListener("contextmenu", handler);
     return () => el.removeEventListener("contextmenu", handler);
-  }, [item.key, onQuickAlert]);
+  }, [item.key, item.symbol, onQuickAlert]);
+
+  useEffect(() => {
+    if (!omsMenu) return;
+    const close = () => setOmsMenu(null);
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [omsMenu]);
+
+  const runOmsMenu = async () => {
+    const menu = omsMenu;
+    if (!menu) return;
+    setOmsMenu(null);
+    const verb = menu.kind === "order" ? "撤销委托" : "市价平仓";
+    if (!window.confirm(`${verb}？`)) return;
+    try {
+      const url = menu.kind === "order"
+        ? `/api/trading/v1/orders/${encodeURIComponent(menu.accountId)}/${encodeURIComponent(menu.localId || "")}/cancel`
+        : "/api/trading/v1/close";
+      const response = await fetch(url, {
+        method: "POST",
+        headers: menu.kind === "position" ? { "Content-Type": "application/json" } : undefined,
+        body: menu.kind === "position"
+          ? JSON.stringify({ account_id: menu.accountId, symbol: menu.symbol })
+          : undefined,
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        window.alert(body.error || `HTTP ${response.status}`);
+      }
+    } catch (exc) {
+      window.alert(String(exc));
+    }
+  };
 
   useEffect(() => {
     setPremium(null);
@@ -886,11 +969,15 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                                      { cache: "no-store" });
         if (!response.ok) return;
         const data = await response.json() as {
-          positions?: Array<{ qty: string; entry_price: string; liquidation_price: string | null }>;
-          orders?: Array<{ side: string; price: string | null; qty: string; status: string }>;
+          positions?: Array<{ account_id: string; qty: string; entry_price: string; liquidation_price: string | null }>;
+          orders?: Array<{ local_id: string; account_id: string; side: string; price: string | null; qty: string; status: string }>;
         };
         const series = candleRef.current;
         if (!alive || !series) return;
+        omsSnapshotRef.current = {
+          positions: data.positions || [],
+          orders: data.orders || [],
+        };
         for (const line of omsLinesRef.current) {
           try { series.removePriceLine(line); } catch { /* ignore */ }
         }
@@ -1564,6 +1651,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           label={displaySymbol(item)}
           onClose={() => setJudgeOpen(false)}
         />
+      )}
+      {omsMenu && (
+        <div className="chart-oms-menu" style={{ left: omsMenu.x, top: omsMenu.y }}
+             onPointerDown={(event) => event.stopPropagation()}>
+          <button onClick={() => { void runOmsMenu(); }}>{omsMenu.label}</button>
+        </div>
       )}
     </div>
   );

@@ -508,3 +508,11 @@ before the cut-over was declared stable.
 - Alert lines remain static and are labeled “提醒”.
 - `/api/okx/orders` now includes 7-day history; UI renders it.
 - Verified 4 historical demo orders.
+
+
+## 47. Trading OMS chart actions/history
+
+- Chart OMS lines (position entry, liquidation, open orders) polled every 5s.
+- Right-click near an OMS line opens cancel/close action with confirmation.
+- OMS fills/history filters and CSV/JSON export.
+- 590 backend passed, 128 frontend static passed.
