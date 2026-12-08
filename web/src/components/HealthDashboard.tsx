@@ -41,7 +41,8 @@ interface V2HealthItem {
   funding_points: number;
 }
 interface V2CutoverPayload {
-  ready: boolean; shadow_hours: number; compared: number; mismatched: number;
+  ready: boolean; shadow_hours: number; missing_hours?: number;
+  latest_age_ms?: number | null; compared: number; mismatched: number;
   mismatch_rate: number | null; avg_bps: number | null;
   blockers: string[]; window_hours: number;
 }
@@ -137,6 +138,7 @@ function V2Panel({ payload, cutover }: { payload: V2HealthPayload; cutover: V2Cu
         <div className={`v2-cutover ${cutover.ready ? "ready" : "blocked"}`}>
           <b>切换门禁 · {cutover.ready ? "就绪" : "未就绪"}</b>
           <span>覆盖 {cutover.shadow_hours}/{cutover.window_hours}h</span>
+          {cutover.missing_hours != null && <span>缺失 {cutover.missing_hours}h</span>}
           <span>对比 {cutover.compared.toLocaleString()}/10,000</span>
           <span>差异 {cutover.mismatch_rate == null ? "—" : `${(cutover.mismatch_rate * 100).toFixed(4)}%`}</span>
           {cutover.blockers.length > 0 && <em title={cutover.blockers.join("\n")}>{cutover.blockers[0]}</em>}
