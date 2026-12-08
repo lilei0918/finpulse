@@ -6,6 +6,8 @@ import csv
 import io
 import logging
 import os
+import time
+import uuid
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -33,7 +35,7 @@ class TradingServiceError(RuntimeError):
 
 class TradingService:
     def __init__(self, repo: Optional[TradingRepository] = None,
-                 limits: Optional[RiskLimits] = None) -> None:
+                 limits: Optional[RiskLimits] = None, price_provider=None) -> None:
         self.repo = repo or TradingRepository(data_dir() / "trading.db")
         self.limits = limits or RiskLimits(
             max_order_notional=Decimal(env("TRADING_MAX_ORDER_NOTIONAL", "1000")),
@@ -46,6 +48,7 @@ class TradingService:
             emergency_stop=env("TRADING_EMERGENCY_STOP", "0") in ("1", "true", "yes"),
         )
         self.risk = RiskEngine(self.limits)
+        self.price_provider = price_provider
         self.bus = EventBus()
         self.adapters: dict[str, CcxtAdapter] = {}
         self.reconciler: Optional[ReconciliationEngine] = None
@@ -56,6 +59,7 @@ class TradingService:
             self.credentials = None
         self.streams: dict[str, PrivateOrderStream] = {}
         self._paper_task: Optional[asyncio.Task] = None
+        self._conditional_task: Optional[asyncio.Task] = None
         self._started = False
 
     def register_adapter(self, adapter: CcxtAdapter) -> None:
@@ -65,7 +69,7 @@ class TradingService:
 
     @classmethod
     def from_env(cls, price_provider=None) -> "TradingService":
-        svc = cls()
+        svc = cls(price_provider=price_provider)
         if (price_provider is not None
                 and env("TRADING_PAPER", "1").lower() not in ("0", "false", "no", "off")):
             svc.register_adapter(PaperAdapter(
@@ -120,6 +124,9 @@ class TradingService:
                     log.warning("private stream %s 启动失败: %s", adapter.account_id, exc)
         if any(isinstance(a, PaperAdapter) for a in self.adapters.values()):
             self._paper_task = asyncio.create_task(self._paper_loop(), name="paper-matching")
+        if self.price_provider is not None:
+            self._conditional_task = asyncio.create_task(
+                self._conditional_loop(), name="conditional-monitor")
         self._started = True
         self.repo.record_audit("trading_service.start", detail="trading v1 started")
 
@@ -133,6 +140,10 @@ class TradingService:
             self._paper_task.cancel()
             await asyncio.gather(self._paper_task, return_exceptions=True)
             self._paper_task = None
+        if self._conditional_task is not None:
+            self._conditional_task.cancel()
+            await asyncio.gather(self._conditional_task, return_exceptions=True)
+            self._conditional_task = None
         if self.reconciler is not None:
             await self.reconciler.stop()
             self.reconciler = None
@@ -662,6 +673,104 @@ class TradingService:
                         await adapter.poll_fills()
                     except Exception as exc:  # noqa: BLE001
                         log.warning("paper matching failed: %s", exc)
+
+    async def _conditional_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            try:
+                await self.check_conditionals()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("conditional monitor failed: %s", exc)
+
+    async def check_conditionals(self) -> int:
+        triggered = 0
+        rows = self.repo.list_conditionals(statuses=["ARMED"])
+        for row in rows:
+            try:
+                result = self.price_provider(row["symbol"])
+                if asyncio.iscoroutine(result):
+                    result = await result
+                price = dec(result[0] if isinstance(result, (tuple, list)) else result)
+                trigger = dec(row["trigger_price"])
+                hit = (row["trigger_direction"] == "above" and price >= trigger) or (
+                    row["trigger_direction"] == "below" and price <= trigger)
+                if not hit:
+                    continue
+                self.repo.update_conditional(row["id"], status="TRIGGERING")
+                payload = {
+                    "account_id": row["account_id"], "symbol": row["symbol"],
+                    "side": row["side"], "type": row["order_type"],
+                    "qty": row["qty"],
+                    "price": row.get("limit_price") or None,
+                    "reduce_only": bool(row["reduce_only"]),
+                    "reason": f"conditional {row['id']}",
+                }
+                order_result = await self.submit(payload)
+                order = order_result.get("order") or {}
+                status = "TRIGGERED" if order.get("local_id") else "FAILED"
+                self.repo.update_conditional(
+                    row["id"], status=status,
+                    linked_local_id=order.get("local_id"),
+                    error="" if order.get("local_id") else "triggered order not created",
+                    triggered_at=int(time.time() * 1000))
+                triggered += 1
+            except Exception as exc:  # noqa: BLE001
+                self.repo.update_conditional(row["id"], status="FAILED",
+                                             error=f"{type(exc).__name__}: {exc}",
+                                             triggered_at=int(time.time() * 1000))
+        return triggered
+
+    def create_conditional(self, payload: dict) -> dict:
+        account_id = str(payload.get("account_id") or "okx-demo")
+        self._adapter(account_id)
+        side = str(payload.get("side") or "").lower()
+        direction = str(payload.get("direction") or "").lower()
+        if side not in ("buy", "sell"):
+            raise TradingServiceError("side must be buy or sell")
+        if direction not in ("above", "below"):
+            raise TradingServiceError("direction must be above or below")
+        try:
+            qty = dec(payload.get("qty"))
+            trigger = dec(payload.get("trigger_price"))
+        except ValueError as exc:
+            raise TradingServiceError("qty/trigger_price must be numeric") from exc
+        if qty <= 0 or trigger <= 0:
+            raise TradingServiceError("qty and trigger_price must be positive")
+        order_type = str(payload.get("type") or "market").lower()
+        if order_type not in ("market", "limit"):
+            raise TradingServiceError("type must be market or limit")
+        limit_price = payload.get("limit_price")
+        if order_type == "limit" and not limit_price:
+            raise TradingServiceError("limit_price required for limit conditional")
+        row = {
+            "id": f"cond-{uuid.uuid4().hex}", "account_id": account_id,
+            "symbol": str(payload.get("symbol") or ""), "side": side,
+            "qty": str(qty), "trigger_price": str(trigger),
+            "trigger_direction": direction, "order_type": order_type,
+            "limit_price": str(limit_price) if limit_price else None,
+            "reduce_only": bool(payload.get("reduce_only", False)),
+            "status": "ARMED", "error": "", "created_at": int(time.time() * 1000),
+            "triggered_at": None,
+        }
+        if not row["symbol"]:
+            raise TradingServiceError("symbol required")
+        self.repo.save_conditional(row)
+        self.repo.record_audit("trading.conditional.create", target=row["id"],
+                               payload={k: row[k] for k in ("symbol", "side", "trigger_price")})
+        return row
+
+    def conditionals(self, account_id: Optional[str] = None) -> list[dict]:
+        return self.repo.list_conditionals(account_id=account_id)
+
+    def cancel_conditional(self, cid: str) -> dict:
+        row = self.repo.get_conditional(cid)
+        if row is None:
+            raise TradingServiceError("conditional not found")
+        if row["status"] != "ARMED":
+            raise TradingServiceError("only ARMED conditional can be canceled")
+        self.repo.update_conditional(cid, status="CANCELED")
+        self.repo.record_audit("trading.conditional.cancel", target=cid)
+        return self.repo.get_conditional(cid) or row
 
     async def reconcile_accounts(self, account_id: Optional[str] = None) -> dict:
         if self.reconciler is None:

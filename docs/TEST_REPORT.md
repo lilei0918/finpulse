@@ -591,3 +591,11 @@ before the cut-over was declared stable.
 - Dragging an OMS order line shows a local preview and calls modify only after confirmation.
 - Capture-phase pointerdown prevents chart pan while dragging.
 - 602 backend / 128 frontend static pass.
+
+
+## 58. Local conditional orders
+
+- SQLite conditional_orders; monitor every 1s; trigger goes through OMS/risk.
+- API/UI; paper trigger verified.
+- Explicitly local execution, not exchange-native.
+- 603 backend tests pass.

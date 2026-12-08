@@ -379,3 +379,34 @@ POST /api/trading/v1/fill-notes/{exchange_fill_id}
 ```
 
 这样开仓腿、平仓腿可分别归因。
+
+
+## 本地条件委托
+
+第一版条件单为**本地执行**，不是交易所托管：
+
+- SQLite `conditional_orders`
+- 每秒检查行情
+- 触发后走同一 OMS/RiskEngine 下单
+- 服务离线时不保证执行
+- 明确标记 `本地条件单（服务在线触发）`
+
+API：
+
+```text
+GET    /api/trading/v1/conditional?account_id=...
+POST   /api/trading/v1/conditional
+DELETE /api/trading/v1/conditional/{id}
+```
+
+支持方向 `above/below`、市价/限价触发、Reduce Only。
+
+实测 paper 条件单：
+
+```text
+trigger_price=1, direction=above
+status: ARMED -> TRIGGERED
+linked_order: ord-...
+```
+
+交易所原生条件单/移动止损尚未接入，UI 不应宣称其为交易所功能。

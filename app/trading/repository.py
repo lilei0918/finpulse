@@ -12,7 +12,7 @@ from typing import Any, Iterable, Optional
 from ..paths import data_dir
 from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def _json(value: Any) -> str:
@@ -75,6 +75,28 @@ class TradingRepository:
                     )
                 """)
                 self._conn.execute("PRAGMA user_version=4")
+                self._conn.commit()
+            if version < 5:
+                self._conn.execute("""
+                    CREATE TABLE IF NOT EXISTS conditional_orders(
+                        id TEXT PRIMARY KEY,
+                        account_id TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        side TEXT NOT NULL,
+                        qty TEXT NOT NULL,
+                        trigger_price TEXT NOT NULL,
+                        trigger_direction TEXT NOT NULL,
+                        order_type TEXT NOT NULL DEFAULT 'market',
+                        limit_price TEXT,
+                        reduce_only INTEGER NOT NULL DEFAULT 0,
+                        status TEXT NOT NULL DEFAULT 'ARMED',
+                        linked_local_id TEXT,
+                        error TEXT NOT NULL DEFAULT '',
+                        created_at INTEGER NOT NULL,
+                        triggered_at INTEGER
+                    )
+                """)
+                self._conn.execute("PRAGMA user_version=5")
                 self._conn.commit()
 
     def _migrate_v1(self) -> None:
@@ -545,6 +567,61 @@ class TradingRepository:
             data["tags"] = json.loads(data.pop("tags_json") or "[]")
             out.append(data)
         return out
+
+    def save_conditional(self, row: dict) -> None:
+        with self._lock:
+            self._conn.execute("""
+                INSERT INTO conditional_orders(id, account_id, symbol, side, qty,
+                    trigger_price, trigger_direction, order_type, limit_price,
+                    reduce_only, status, linked_local_id, error, created_at, triggered_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                  status=excluded.status, linked_local_id=excluded.linked_local_id,
+                  error=excluded.error, triggered_at=excluded.triggered_at
+            """, (row["id"], row["account_id"], row["symbol"], row["side"], str(row["qty"]),
+                  str(row["trigger_price"]), row["trigger_direction"], row["order_type"],
+                  None if row.get("limit_price") in (None, "") else str(row["limit_price"]),
+                  int(bool(row.get("reduce_only"))), row["status"],
+                  row.get("linked_local_id"), row.get("error", ""),
+                  int(row["created_at"]), row.get("triggered_at")))
+            self._conn.commit()
+
+    def list_conditionals(self, *, account_id: Optional[str] = None,
+                          statuses: Optional[list[str]] = None) -> list[dict]:
+        clauses, args = [], []
+        if account_id:
+            clauses.append("account_id=?")
+            args.append(account_id)
+        if statuses:
+            clauses.append("status IN (" + ",".join("?" for _ in statuses) + ")")
+            args.extend(statuses)
+        sql = "SELECT * FROM conditional_orders"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY created_at DESC"
+        with self._lock:
+            rows = self._conn.execute(sql, args).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_conditional(self, cid: str) -> Optional[dict]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM conditional_orders WHERE id=?", (cid,)).fetchone()
+        return dict(row) if row else None
+
+    def update_conditional(self, cid: str, **fields) -> None:
+        if not fields:
+            return
+        allowed = {"status", "linked_local_id", "error", "triggered_at"}
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if not fields:
+            return
+        sets = ", ".join(f"{k}=?" for k in fields)
+        with self._lock:
+            self._conn.execute(
+                f"UPDATE conditional_orders SET {sets} WHERE id=?",
+                (*[fields[k] for k in fields], cid))
+            self._conn.commit()
 
     # ---------------------------------------------------------------- risk/audit
     def record_risk_event(self, account_id: str, symbol: str, allowed: bool,

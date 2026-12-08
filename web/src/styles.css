@@ -1982,3 +1982,6 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .chart-oms-menu button { display: block; width: 100%; border: 0; background: transparent; color: var(--text); padding: 6px 10px; text-align: left; font: var(--text-xs) var(--ui); cursor: pointer; border-radius: var(--radius-sm); }
 .chart-oms-menu button:hover { background: var(--panel-2); }
 .oms-stats { color: var(--muted); font: var(--text-2xs) var(--mono); padding: 2px 2px 4px; }
+.oms-conditional { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 0; border-top: 1px solid var(--line); margin-top: 4px; }
+.oms-conditional span { color: var(--muted); font: var(--text-2xs) var(--mono); flex-basis: 100%; }
+.oms-conditional input, .oms-conditional select { height: 24px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); padding: 0 5px; font: inherit; width: 100px; }

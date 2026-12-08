@@ -55,3 +55,23 @@ async def test_paper_limit_waits_then_polls(tmp_path):
     assert await adapter.fetch_open_orders() == []
     assert (await adapter.fetch_positions())[0].qty == Decimal("1")
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_local_conditional_triggers_paper_order(tmp_path):
+    from app.trading.service import TradingService
+    repo = TradingRepository(tmp_path / "t.db")
+    price = Decimal("100")
+    now_ms = int(__import__("time").time() * 1000)
+    svc = TradingService(repo=repo, price_provider=lambda symbol: (price, now_ms))
+    paper = PaperAdapter(repo, lambda symbol: (price, now_ms))
+    svc.register_adapter(paper)
+    row = svc.create_conditional({
+        "account_id": "paper", "symbol": "BTC/USDT:USDT", "side": "buy",
+        "type": "market", "qty": "1", "trigger_price": "1", "direction": "above",
+    })
+    assert row["status"] == "ARMED"
+    assert await svc.check_conditionals() == 1
+    assert svc.conditionals("paper")[0]["status"] == "TRIGGERED"
+    assert (await paper.fetch_positions())[0].qty == Decimal("1")
+    repo.close()

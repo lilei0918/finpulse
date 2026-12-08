@@ -50,6 +50,18 @@ interface FillRow {
   side: string;
   order_type: string;
 }
+interface ConditionalOrder {
+  id: string;
+  symbol: string;
+  side: string;
+  qty: string;
+  trigger_price: string;
+  trigger_direction: string;
+  order_type: string;
+  status: string;
+  linked_local_id: string | null;
+  error: string;
+}
 interface TagStat {
   tag: string;
   orders: number;
@@ -94,6 +106,9 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   const [fills, setFills] = useState<FillRow[]>([]);
   const [stats, setStats] = useState<OmsStats | null>(null);
   const [tagStats, setTagStats] = useState<TagStat[]>([]);
+  const [conditionals, setConditionals] = useState<ConditionalOrder[]>([]);
+  const [triggerPrice, setTriggerPrice] = useState("");
+  const [triggerDirection, setTriggerDirection] = useState<"above" | "below">("below");
   const [symbol, setSymbol] = useState("BTC/USDT:USDT");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [type, setType] = useState<"limit" | "market">("limit");
@@ -119,18 +134,20 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
       const chosen = sbody.accounts.some((a: { account_id: string }) => a.account_id === accountId)
         ? accountId : sbody.accounts[0]?.account_id;
       if (chosen !== accountId) { setAccountId(chosen); return; }
-      const [a, o, f, st, tg] = await Promise.all([
+      const [a, o, f, st, tg, cd] = await Promise.all([
         fetch(`/api/trading/v1/account/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/orders/${chosen}`, { cache: "no-store" }).then((r) => r.json()),
         fetch(`/api/trading/v1/fills/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
         fetch(`/api/trading/v1/stats/${chosen}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
         fetch(`/api/trading/v1/tags/performance?account_id=${encodeURIComponent(chosen)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+        fetch(`/api/trading/v1/conditional?account_id=${encodeURIComponent(chosen)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
       ]);
       if (a.error) setError(a.error); else setAccount(a);
       setOrders(o.orders || []);
       setFills(f.fills || []);
       setStats(st && !st.error ? st : null);
       setTagStats(tg?.tags || []);
+      setConditionals(cd?.orders || []);
     } catch (exc) { setError(String(exc)); }
   }, [accountId]);
 
@@ -229,6 +246,30 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
     const body = await response.json();
     if (!response.ok) setError(body.error || `HTTP ${response.status}`);
     else { setMessage("改单成功"); await load(); }
+  };
+
+  const createConditional = async () => {
+    if (!triggerPrice) return;
+    const response = await fetch("/api/trading/v1/conditional", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account_id: accountId, symbol, side, type,
+                             qty, price: type === "limit" ? price : undefined,
+                             trigger_price: triggerPrice,
+                             direction: triggerDirection,
+                             limit_price: type === "limit" ? price : undefined,
+                             reduce_only: reduceOnly }),
+    });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage(`条件单已创建 ${body.conditional?.id}`); setTriggerPrice(""); await load(); }
+  };
+
+  const cancelConditional = async (c: ConditionalOrder) => {
+    if (!window.confirm(`取消条件单 ${c.id}？`)) return;
+    const response = await fetch(`/api/trading/v1/conditional/${c.id}`, { method: "DELETE" });
+    const body = await response.json();
+    if (!response.ok) setError(body.error || `HTTP ${response.status}`);
+    else { setMessage("条件单已取消"); await load(); }
   };
 
   const editNote = async (order: OmsOrder) => {
@@ -359,6 +400,11 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
                     <button className="tp-mini" onClick={() => act(`/api/trading/v1/orders/${accountId}/${o.local_id}/reconcile`, o, "对账")}>对账</button>
                   </td></tr>)}</tbody></table>
               ) : <div className="td-empty">暂无本地订单</div>}
+              <div className="okx-table-title">本地条件单</div>
+              {conditionals.length > 0 ? (
+                <table className="td-table"><thead><tr><th>品种</th><th>方向</th><th>触发</th><th>数量</th><th>状态</th><th></th></tr></thead>
+                  <tbody>{conditionals.map((c) => <tr key={c.id}><td>{c.symbol}</td><td>{c.side === "buy" ? "买" : "卖"}</td><td>{c.trigger_direction === "below" ? "≤ " : "≥ "}{c.trigger_price}</td><td>{c.qty}</td><td>{c.status}</td><td>{c.status === "ARMED" && <button className="tp-mini danger" onClick={() => cancelConditional(c)}>撤销</button>}</td></tr>)}</tbody></table>
+              ) : <div className="td-empty">暂无条件单</div>}
               {tagStats.length > 0 && (
                 <>
                   <div className="okx-table-title">策略标签</div>

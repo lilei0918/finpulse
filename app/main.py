@@ -3119,6 +3119,35 @@ async def api_trading_v1_save_note(local_id: str, payload: dict, request: Reques
         return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
 
 
+@app.get("/api/trading/v1/conditional")
+async def api_trading_v1_conditionals(request: Request, account_id: str = ""):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse({"orders": service.conditionals(account_id or None)})
+
+
+@app.post("/api/trading/v1/conditional")
+async def api_trading_v1_create_conditional(payload: dict, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse({"quality": "ok",
+                             "conditional": service.create_conditional(payload)})
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+
+
+@app.delete("/api/trading/v1/conditional/{cid}")
+async def api_trading_v1_cancel_conditional(cid: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        return JSONResponse({"quality": "ok",
+                             "conditional": service.cancel_conditional(cid)})
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
+
+
 @app.get("/api/trading/v1/tags/performance")
 async def api_trading_v1_tag_performance(request: Request, account_id: str = ""):
     _trading_guard(request)
