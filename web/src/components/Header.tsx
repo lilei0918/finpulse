@@ -122,9 +122,21 @@ function StatusHub() {
   const core = CORE_SOURCES.map(([id, label]) => ({ id, label, status: sources[id] }));
   const online = core.filter((x) => connected && x.status?.connected).length;
   const known = core.filter((x) => x.status).length;
-  const level: StatusLevel = !connected || (known > 0 && online === 0)
+  const schedulerFamilies = marketData?.scheduler
+    ? Object.values(marketData.scheduler.families) : [];
+  const schedulerOk = schedulerFamilies.length > 0 && schedulerFamilies.every((f) => f.last_ok);
+  const realtimeOk = marketData?.realtime_status?.enabled
+    ? !!marketData.realtime_status.authoritative && (marketData.realtime_status.errors || 0) === 0
+    : true;
+  const guard = marketData?.history_guard;
+  const guardOk = guard ? (guard.gaps_found || 0) === 0 && !guard.last_error : true;
+  const v2Warn = (schedulerFamilies.length > 0 && !schedulerOk)
+    || (!!marketData?.realtime_status?.enabled && !realtimeOk)
+    || (!!guard && !guardOk);
+  const sourceLevel: StatusLevel = !connected || (known > 0 && online === 0)
     ? "error"
     : online === core.length ? "ok" : known === 0 ? "unknown" : "warn";
+  const level: StatusLevel = sourceLevel === "ok" && v2Warn ? "warn" : sourceLevel;
   const errors = Object.values(sources).reduce((sum, s) => sum + (s.error_count || 0), 0);
   const degraded = healthPayload && healthPayload.status !== "ok";
   const rowState = (id: string): StatusLevel => {
@@ -133,14 +145,6 @@ function StatusHub() {
     if (!s) return "unknown";
     return s.connected ? "ok" : "error";
   };
-  const schedulerFamilies = marketData?.scheduler
-    ? Object.values(marketData.scheduler.families) : [];
-  const schedulerOk = schedulerFamilies.length > 0 && schedulerFamilies.every((f) => f.last_ok);
-  const realtimeOk = marketData?.realtime_status?.enabled
-    ? !!marketData.realtime_status.authoritative && (marketData.realtime_status.errors || 0) === 0
-    : false;
-  const guard = marketData?.history_guard;
-  const guardOk = guard ? (guard.gaps_found || 0) === 0 && !guard.last_error : false;
   const aux = (ok: boolean): StatusLevel => (ok ? "ok" : "warn");
 
   return (
