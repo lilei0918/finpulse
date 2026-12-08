@@ -212,10 +212,13 @@ export function OmsTradingDock({ onClose }: { onClose: () => void }) {
   };
 
   const closePosition = async (p: Position) => {
-    if (!window.confirm(`市价平仓 ${p.symbol} ${p.qty}？`)) return;
+    const input = window.prompt(`市价平仓 ${p.symbol}，数量（最大 ${p.qty}，留空=全部）`, p.qty);
+    if (input == null) return;
+    const qty = input.trim() || p.qty;
+    if (!window.confirm(`市价平仓 ${p.symbol} ${qty}？`)) return;
     const response = await fetch("/api/trading/v1/close", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ account_id: accountId, symbol: p.symbol }),
+      body: JSON.stringify({ account_id: accountId, symbol: p.symbol, qty }),
     });
     const body = await response.json();
     if (!response.ok) setError(body.error || `HTTP ${response.status}`);

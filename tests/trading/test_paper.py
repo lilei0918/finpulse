@@ -75,3 +75,20 @@ async def test_local_conditional_triggers_paper_order(tmp_path):
     assert svc.conditionals("paper")[0]["status"] == "TRIGGERED"
     assert (await paper.fetch_positions())[0].qty == Decimal("1")
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_close_paper_position(tmp_path):
+    from app.trading.service import TradingService
+    repo = TradingRepository(tmp_path / "t.db")
+    price = Decimal("100")
+    now_ms = int(__import__("time").time() * 1000)
+    svc = TradingService(repo=repo, price_provider=lambda symbol: (price, now_ms))
+    svc.register_adapter(PaperAdapter(repo, lambda symbol: (price, now_ms)))
+    await svc.submit({"account_id": "paper", "symbol": "BTC/USDT:USDT",
+                      "side": "buy", "type": "market", "qty": "2", "leverage": "1"})
+    result = await svc.close_position({"account_id": "paper",
+                                       "symbol": "BTC/USDT:USDT", "qty": "1"})
+    assert result["order"]["status"] == "FILLED"
+    assert (await svc.positions("paper"))[0]["qty"] == "1"
+    repo.close()

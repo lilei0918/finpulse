@@ -354,13 +354,22 @@ class TradingService:
         pos = next((p for p in positions if p.symbol == symbol), None)
         if pos is None or pos.qty == 0:
             raise TradingServiceError(f"no open position: {symbol}")
+        total = abs(pos.qty)
+        try:
+            fraction = dec(payload.get("fraction") or 1)
+            explicit = payload.get("qty")
+            qty = dec(explicit) if explicit not in (None, "") else total * fraction
+        except ValueError as exc:
+            raise TradingServiceError("qty/fraction must be numeric") from exc
+        if qty <= 0 or qty > total:
+            raise TradingServiceError(f"close qty must be in (0,{total}]")
         side = Side.SELL if pos.qty > 0 else Side.BUY
         close_intent = {
             "account_id": account_id, "symbol": symbol, "side": side.value,
-            "type": "market", "qty": str(abs(pos.qty)), "leverage": str(pos.leverage),
+            "type": "market", "qty": str(qty), "leverage": str(pos.leverage),
             "margin_mode": pos.margin_mode.value, "reduce_only": True,
             "client_order_id": str(payload.get("client_order_id") or ""),
-            "reason": "close_position",
+            "reason": "close_position" + ("" if qty == total else " partial"),
         }
         return await self.submit(close_intent)
 

@@ -128,7 +128,7 @@ POST /api/trading/v1/notes/{local_id}
 
 ### `POST /api/trading/v1/close`
 
-按 `account_id + symbol` 市价 Reduce Only 平掉现有仓位。
+按 `account_id + symbol` 市价 Reduce Only 平仓；`qty` 可指定部分数量，省略则全平。
 
 ### `POST /api/trading/v1/order`
 

@@ -42,6 +42,7 @@
 - 逐笔成交标签（fill_notes），成交级标签优先于订单级标签，支持分腿归因。
 - 图表拖动 OMS 委托线：本地预览 → 松手确认 → modify API。
 - 本地条件委托（above/below、市价/限价、Reduce Only）与监控任务；paper 实测 ARMED→TRIGGERED。
+- 部分平仓：按 qty/fraction 平仓，paper 实测开 0.002 平 0.001 剩 0.001。
 - 已实现盈亏/胜率/Profit Factor/最大回撤统计（平均成本、手续费扣除）。
 - 新增 `/api/trading/v1/risk-preview` 与 `/close`。
 - 增加启动/30s 自动对账：

@@ -599,3 +599,10 @@ before the cut-over was declared stable.
 - API/UI; paper trigger verified.
 - Explicitly local execution, not exchange-native.
 - 603 backend tests pass.
+
+
+## 59. Partial close
+
+- `/close` accepts qty/fraction; Reduce Only market order.
+- Verified paper 0.002 -> close 0.001 -> remaining 0.001.
+- 604 backend tests pass.

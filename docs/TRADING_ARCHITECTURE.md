@@ -410,3 +410,19 @@ linked_order: ord-...
 ```
 
 交易所原生条件单/移动止损尚未接入，UI 不应宣称其为交易所功能。
+
+
+## 部分平仓
+
+`POST /api/trading/v1/close` 支持：
+
+```json
+{"account_id":"paper","symbol":"BTC/USDT:USDT","qty":"0.001"}
+```
+
+- 省略 qty 或 fraction=1 -> 全部平仓
+- qty 必须 0 < qty <= 当前持仓
+- 仍使用 Reduce Only 市价单
+- 部分平仓后剩余持仓保留
+
+实测 paper：开 0.002，平 0.001，剩余 0.001，再全平归零。
