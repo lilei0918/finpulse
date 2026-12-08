@@ -13,6 +13,7 @@ from ..paths import data_dir, env
 from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
 from .adapters.paper import PaperAdapter
 from .capabilities import capabilities_for
+from .credentials import CredentialManager, CredentialSet
 from .events import EventBus
 from .models import (Fill, OrderIntent, OrderStatus, OrderType, MarginMode,
                      PositionSide, Side, TimeInForce, dec)
@@ -48,6 +49,11 @@ class TradingService:
         self.bus = EventBus()
         self.adapters: dict[str, CcxtAdapter] = {}
         self.reconciler: Optional[ReconciliationEngine] = None
+        try:
+            self.credentials = CredentialManager()
+        except Exception as exc:  # noqa: BLE001 - env fallback may still exist
+            log.warning("OS credential backend unavailable: %s", exc)
+            self.credentials = None
         self.streams: dict[str, PrivateOrderStream] = {}
         self._paper_task: Optional[asyncio.Task] = None
         self._started = False
@@ -68,21 +74,29 @@ class TradingService:
             ))
         # Only demo/testnet adapters are created by default.
         okx_mode = env("TRADING_OKX_MODE", "demo").lower()
-        if os.environ.get("OKX_API_KEY"):
+        okx_creds = (svc.credentials.get("okx-demo", env_prefix="OKX")
+                     if svc.credentials is not None else None)
+        if okx_creds is None and os.environ.get("OKX_API_KEY"):
+            okx_creds = CredentialSet(os.environ.get("OKX_API_KEY", ""),
+                                      os.environ.get("OKX_API_SECRET", ""),
+                                      os.environ.get("OKX_API_PASSPHRASE", ""))
+        if okx_creds and okx_creds.configured:
             svc.register_adapter(CcxtAdapter(
                 "okx-demo", "okx", mode=okx_mode,
-                credentials={"api_key": os.environ.get("OKX_API_KEY", ""),
-                             "secret": os.environ.get("OKX_API_SECRET", ""),
-                             "passphrase": os.environ.get("OKX_API_PASSPHRASE", "")},
+                credentials=okx_creds.to_dict(),
             ))
         binance_mode = env("TRADING_BINANCE_MODE", "readonly").lower()
-        if os.environ.get("BINANCE_API_KEY"):
-            binance_account = ("binance-testnet" if binance_mode in ("demo", "testnet")
-                               else "binance-readonly")
+        binance_account = ("binance-testnet" if binance_mode in ("demo", "testnet")
+                           else "binance-readonly")
+        binance_creds = (svc.credentials.get(binance_account, env_prefix="BINANCE")
+                         if svc.credentials is not None else None)
+        if binance_creds is None and os.environ.get("BINANCE_API_KEY"):
+            binance_creds = CredentialSet(os.environ.get("BINANCE_API_KEY", ""),
+                                          os.environ.get("BINANCE_API_SECRET", ""))
+        if binance_creds and binance_creds.configured:
             svc.register_adapter(CcxtAdapter(
                 binance_account, "binance", mode=binance_mode,
-                credentials={"api_key": os.environ.get("BINANCE_API_KEY", ""),
-                             "secret": os.environ.get("BINANCE_API_SECRET", "")},
+                credentials=binance_creds.to_dict(),
             ))
         return svc
 
@@ -141,6 +155,8 @@ class TradingService:
             "repository": self.repo.health(),
             "event_bus": self.bus.stats(),
             "reconciliation": self.reconciler.last_report if self.reconciler else None,
+            "credentials": self.credentials.status() if self.credentials else
+            {"backend": "unavailable", "available": False, "env_fallback": True},
             "streams": {aid: s.status for aid, s in self.streams.items()},
         }
 
@@ -492,6 +508,27 @@ class TradingService:
         for row in rows:
             writer.writerow(row)
         return out.getvalue(), "text/csv; charset=utf-8", f"{stem}.csv"
+
+    def credentials_status(self) -> dict:
+        if self.credentials is None:
+            return {"backend": "unavailable", "available": False, "env_fallback": True}
+        return self.credentials.status()
+
+    def set_credentials(self, account_id: str, payload: dict) -> None:
+        if self.credentials is None:
+            raise TradingServiceError("OS credential backend unavailable")
+        creds = CredentialSet(str(payload.get("api_key") or ""),
+                              str(payload.get("secret") or ""),
+                              str(payload.get("passphrase") or ""))
+        self.credentials.set(account_id, creds)
+        self.repo.record_audit("trading.credentials.set", target=account_id,
+                               detail="stored in OS credential backend")
+
+    def delete_credentials(self, account_id: str) -> None:
+        if self.credentials is None:
+            raise TradingServiceError("OS credential backend unavailable")
+        self.credentials.delete(account_id)
+        self.repo.record_audit("trading.credentials.delete", target=account_id)
 
     def notes(self, limit: int = 100) -> list[dict]:
         return self.repo.list_notes(limit)

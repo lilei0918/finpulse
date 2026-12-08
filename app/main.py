@@ -3038,6 +3038,37 @@ async def api_trading_v1_positions(account_id: str, request: Request):
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
 
 
+@app.get("/api/trading/v1/credentials/status")
+async def api_trading_v1_credentials_status(request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    return JSONResponse(service.credentials_status())
+
+
+@app.post("/api/trading/v1/credentials/{account_id}")
+async def api_trading_v1_set_credentials(account_id: str, payload: dict,
+                                         request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        service.set_credentials(account_id, payload)
+        return JSONResponse({"quality": "ok", "account_id": account_id,
+                             "note": "restart trading service to reload adapters"})
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=503)
+
+
+@app.delete("/api/trading/v1/credentials/{account_id}")
+async def api_trading_v1_delete_credentials(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        service.delete_credentials(account_id)
+        return JSONResponse({"quality": "ok", "account_id": account_id})
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=503)
+
+
 @app.get("/api/trading/v1/notes")
 async def api_trading_v1_notes(request: Request, limit: int = 100):
     _trading_guard(request)

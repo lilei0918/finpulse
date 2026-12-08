@@ -553,3 +553,11 @@ before the cut-over was declared stable.
 - trade_notes schema v3; note/reason/tags/screenshot.
 - REST GET/POST notes; OMS order row note action.
 - Verified paper order note round-trip; 598 backend tests.
+
+
+## 53. Credential manager
+
+- Secret Service/keyring/environment fallback manager with no secret in status.
+- Migrated OKX/Binance keys to Secret Service; service status backend=secret-service.
+- Credential status/set/delete endpoints.
+- 600 backend tests pass.

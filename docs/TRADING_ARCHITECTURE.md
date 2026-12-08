@@ -304,3 +304,36 @@ POST /api/trading/v1/notes/{local_id}
 ```
 
 OMS 订单行提供“备注”入口。备注与订单/成交同库持久化。
+
+
+## 凭证管理
+
+`app/trading/credentials.py` 支持：
+
+- Linux Secret Service（`secret-tool`，已验证可用）
+- Python keyring（Windows/macOS，若安装）
+- 环境变量仅作为显式 fallback
+
+密钥以 JSON 存入：
+
+```text
+service=finpulse-trading account=<account_id>
+```
+
+API：
+
+```text
+GET  /api/trading/v1/credentials/status   # 只返回 backend/available，不返回密钥
+POST /api/trading/v1/credentials/{account}
+DELETE /api/trading/v1/credentials/{account}
+```
+
+迁移脚本：
+
+```bash
+.venv313/bin/python scripts/trading_credentials_migrate.py --apply
+```
+
+当前本机 OKX/Binance 凭证已迁移到 Secret Service；`status` 显示
+`backend=secret-service`。环境变量 fallback 仍为开启状态，待所有旧交易客户端
+迁移完成后关闭（`FINPULSE_TRADING_ALLOW_ENV_CREDENTIALS=0`）。
