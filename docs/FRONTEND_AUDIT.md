@@ -31,7 +31,24 @@
 
 ## 二、本轮新增
 
-### 止盈止损闭环 + 图表交易线 + 右侧留白（本轮，用户要求）
+### OKX 51205：算法单 reduceOnly 兼容（本轮，用户报错）
+
+用户设 -3% 止损时交易所回 `51205 Reduce Only is not available.`。
+
+- 原因：OKX 的算法单（trigger / move_order_stop）并不总接受 `reduceOnly`；
+  双向持仓模式下必须改用 `posSide` 表达"平哪个方向"。
+- 修法：新增 `CcxtAdapter.position_mode()`（读 `account/config` 的 posMode，缓存）+
+  `build_algo_params()`（纯函数，按模式决定 posSide / reduceOnly）；
+  提交失败且错误含 51205 时，去掉 reduceOnly **重试一次**（只对这一个错误码重试，
+  其它错误绝不重试，避免重复下单）。
+- 配套安全网：`cancel_orphan_protection()` —— 去掉 reduceOnly 后，若仓位已平而条件单
+  还在，触发会反手开新仓；所以每轮检查中，若该标的已无持仓（60 秒宽限），撤掉保护单。
+- 实测（okx-demo，虚拟资金）：94 张持仓设 -3% 止损 → 51205 回退 → `ARMED`，
+  交易所 algoId `4171219598219563008`；随后撤销测试单，持仓与仓位未受影响。
+- 测试：`tests/trading/test_algo_reduce_only.py` 5 条（单向/双向参数、51205 重试、
+  其它错误不重试、孤儿清理）。
+
+### 止盈止损闭环 + 图表交易线 + 右侧留白（上一轮，用户要求）
 
 用户反馈三件事，查下来是四个独立缺陷：
 

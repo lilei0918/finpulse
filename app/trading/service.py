@@ -1823,6 +1823,7 @@ class TradingService:
                 await self.attach_protection()
                 await self.check_conditionals()
                 await self.sync_native_conditionals()
+                await self.cancel_orphan_protection()
             except Exception as exc:  # noqa: BLE001
                 log.warning("conditional monitor failed: %s", exc)
 
@@ -1950,6 +1951,38 @@ class TradingService:
                                              error=f"{type(exc).__name__}: {exc}",
                                              triggered_at=int(time.time() * 1000))
         return triggered
+
+    async def cancel_orphan_protection(self, grace_ms: int = 60_000) -> int:
+        """
+        仓位没了就把保护单撤掉。
+
+        为什么需要：OKX 的算法单在部分账户上不接受 reduceOnly（51205），我们只能
+        退回不带 reduceOnly 的写法。此时若仓位已经平掉，触发时会**反手开一笔新仓**。
+        所以只要该标的已经没有任何持仓，就把还挂着的保护单撤掉。
+        60 秒宽限：刚建仓时持仓同步可能还没到，不能误撤。
+        """
+        canceled = 0
+        now = int(time.time() * 1000)
+        for row in self.repo.list_conditionals(statuses=["ARMED"]):
+            if not row.get("reduce_only"):
+                continue
+            created = int(row.get("created_at") or 0)
+            if created and now - created < grace_ms:
+                continue
+            positions = self.repo.list_positions(row["account_id"])
+            same = [p for p in positions
+                    if p.get("symbol") == row["symbol"] and abs(dec(p.get("qty") or 0)) > 0]
+            if same:
+                continue
+            try:
+                await self.cancel_conditional(row["id"])
+                canceled += 1
+                self.repo.record_audit("trading.protection.orphan_canceled",
+                                       target=row["id"],
+                                       detail="no position left; protecting order canceled")
+            except Exception as exc:  # noqa: BLE001
+                log.warning("孤儿保护单撤销失败 %s: %s", row["id"], exc)
+        return canceled
 
     async def sync_native_conditionals(self) -> int:
         rows = [r for r in self.repo.list_conditionals(statuses=["ARMED", "TRIGGERING", "UNKNOWN"])

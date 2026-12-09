@@ -346,38 +346,90 @@ class CcxtAdapter:
         except ccxt.NotSupported:
             return []
 
+    #: OKX 的「Reduce Only is not available.」
+    _REDUCE_ONLY_UNAVAILABLE = ("51205", "Reduce Only is not available")
+
+    async def position_mode(self) -> str:
+        """
+        账户持仓模式：net（单向）/ long_short（双向）。
+
+        OKX 的算法单在**双向持仓**下不接受 reduceOnly（报 51205），
+        必须改用 posSide 表达"平哪个方向"。不先问清楚就只能靠试错。
+        """
+        cached = getattr(self, "_position_mode", None)
+        if cached:
+            return cached
+        mode = "net"
+        try:
+            cfg = await self.client.privateGetAccountConfig()
+            row = ((cfg or {}).get("data") or [{}])[0] or {}
+            if str(row.get("posMode") or "") == "long_short_mode":
+                mode = "long_short"
+        except Exception:  # noqa: BLE001 - 拿不到就按单向处理（多数账户默认）
+            pass
+        self._position_mode = mode
+        return mode
+
+    def build_algo_params(self, intent: OrderIntent, mode: str, *,
+                          trailing_ratio: Optional[float] = None) -> dict:
+        """构造 OKX 算法单参数（纯函数，便于单测）。"""
+        params: dict = {
+            "algoClOrdId": self.exchange_client_id(self.account_id, intent.ensure_client_id()),
+            "marginMode": intent.margin_mode.value,
+        }
+        if trailing_ratio is None:
+            params["triggerPrice"] = float(intent.stop_loss if intent.stop_loss is not None
+                                           else intent.reference_price)
+            params["orderPx"] = float(intent.price) if intent.price is not None else -1
+        else:
+            params["trailingPercent"] = str(Decimal(str(trailing_ratio)) * 100)
+        if mode == "long_short":
+            # 双向持仓：用 posSide 指定平多还是平空，且不能带 reduceOnly。
+            params["positionSide"] = ("long" if intent.side.value == "sell" else "short")
+        elif intent.position_side.value != "both":
+            params["positionSide"] = intent.position_side.value
+            params["reduceOnly"] = intent.reduce_only
+        else:
+            params["reduceOnly"] = intent.reduce_only
+        return params
+
+    async def _submit_algo(self, intent: OrderIntent, params: dict) -> dict:
+        """提交算法单；遇到 51205 就去掉 reduceOnly 重试一次。"""
+        try:
+            return await self.client.create_order(intent.symbol, intent.order_type.value,
+                                                  intent.side.value, float(intent.qty),
+                                                  intent.price, params)
+        except Exception as exc:  # noqa: BLE001
+            text = str(exc)
+            if not any(token in text for token in self._REDUCE_ONLY_UNAVAILABLE):
+                raise
+            if "reduceOnly" not in params:
+                raise
+            retry = {k: v for k, v in params.items() if k != "reduceOnly"}
+            log.warning("OKX 拒绝 reduceOnly（51205），改为不带 reduceOnly 重试: %s",
+                        intent.symbol)
+            return await self.client.create_order(intent.symbol, intent.order_type.value,
+                                                  intent.side.value, float(intent.qty),
+                                                  intent.price, retry)
+
     async def create_native_trigger(self, intent: OrderIntent) -> dict:
         if not self.can_submit:
             raise SubmitRejected("交易权限或近期对账未确认，禁止条件单")
         if self.exchange != "okx":
             raise SubmitRejected("native trigger currently supports OKX only")
-        params = {
-            "algoClOrdId": self.exchange_client_id(self.account_id, intent.ensure_client_id()),
-            "triggerPrice": float(intent.stop_loss if intent.stop_loss is not None
-                                  else intent.reference_price),
-            "orderPx": float(intent.price) if intent.price is not None else -1,
-            "marginMode": intent.margin_mode.value,
-            "reduceOnly": intent.reduce_only,
-        }
-        if intent.position_side.value != "both":
-            params["positionSide"] = intent.position_side.value
-        return await self.client.create_order(intent.symbol, intent.order_type.value, intent.side.value,
-                                              float(intent.qty), intent.price, params)
+        mode = await self.position_mode()
+        params = self.build_algo_params(intent, mode)
+        return await self._submit_algo(intent, params)
 
     async def create_native_trailing(self, intent: OrderIntent, callback_ratio: float) -> dict:
         if not self.can_submit:
             raise SubmitRejected("交易权限或近期对账未确认，禁止移动止损")
         if self.exchange != "okx":
             raise SubmitRejected("native trailing currently supports OKX only")
-        params = {
-            "algoClOrdId": self.exchange_client_id(self.account_id, intent.ensure_client_id()),
-            "trailingPercent": str(Decimal(str(callback_ratio)) * 100),
-            "marginMode": intent.margin_mode.value,
-            "reduceOnly": intent.reduce_only,
-        }
-        return await self.client.create_order(intent.symbol, "market",
-                                              intent.side.value, float(intent.qty),
-                                              None, params)
+        mode = await self.position_mode()
+        params = self.build_algo_params(intent, mode, trailing_ratio=callback_ratio)
+        # 移动止损固定市价触发（orderPx=-1），不传限价。
+        return await self._submit_algo(intent, params)
 
     async def fetch_native_by_client_id(self, local_id: str) -> dict:
         key = self.exchange_client_id(self.account_id, local_id)
