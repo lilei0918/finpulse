@@ -252,6 +252,112 @@ export function roeFromPnl(pnl: number | null, margin: number | null): number | 
   return (pnl / margin) * 100;
 }
 
+export interface RiskSizeInput {
+  /** 预计入场价。 */
+  entry: number | null;
+  /** 止损价（必须与入场方向相反，否则不可用）。 */
+  stop: number | null;
+  takeProfit?: number | null;
+  /** 允许亏掉的最大金额（计价货币，通常 USDT）。 */
+  maxLoss: number | null;
+  leverage: number;
+  contractSize: number | null;
+  /** buy=做多，sell=做空。 */
+  side: string;
+  /** 单边手续费率（默认 0.05%）。 */
+  feeRate?: number;
+  /** 可用保证金，用于提示「开不起」。 */
+  available?: number | null;
+}
+
+export interface RiskSizeResult {
+  /** 反算出的张数（已向下取整）。0 表示按风险预算开不出 1 张。 */
+  contracts: number;
+  notional: number | null;
+  margin: number | null;
+  /** 实际承担的风险金额（张数取整后略小于 maxLoss）。 */
+  riskAmount: number | null;
+  rewardAmount: number | null;
+  /** 盈亏比（无目标价时为 null）。 */
+  rr: number | null;
+  /** 开+平双边手续费估算。 */
+  fees: number | null;
+  /** 保本价（含双边手续费）。 */
+  breakeven: number | null;
+  /** 单张风险金额，便于解释「为什么是这个张数」。 */
+  riskPerContract: number | null;
+  /** 不可用原因；为空表示可用。 */
+  reason?: string;
+  /** 可用的告警（风险超预算/保证金不足/盈亏比偏低），不阻断计算。 */
+  warnings: string[];
+}
+
+/**
+ * 按「最大可亏损金额」反算仓位。
+ *
+ * 公式：riskPerContract = |entry − stop| × contractSize；
+ *      contracts = floor(maxLoss / riskPerContract)。
+ * 强平价格**不在这里估算**：它取决于账户模式、保证金模式与交易所维持保证金档位，
+ * 只能由交易所预览接口给出，前端猜一个数字会误导下单。
+ */
+export function sizeByRisk(input: RiskSizeInput): RiskSizeResult {
+  const empty: RiskSizeResult = {
+    contracts: 0, notional: null, margin: null, riskAmount: null, rewardAmount: null,
+    rr: null, fees: null, breakeven: null, riskPerContract: null, warnings: [],
+  };
+  const { entry, stop, takeProfit = null, maxLoss, leverage, contractSize, side } = input;
+  const feeRate = input.feeRate ?? TAKER_FEE_RATE;
+  if (!isPos(entry) || !isPos(stop) || !isPos(maxLoss) || !isPos(contractSize)) {
+    return { ...empty, reason: "请填写入场价、止损价与最大亏损" };
+  }
+  if (!isPos(leverage)) return { ...empty, reason: "杠杆无效" };
+
+  const long = isLongSide(side);
+  // 止损方向必须相反，否则「止损」会立刻成交，风险计算毫无意义。
+  if (long ? stop >= entry : stop <= entry) {
+    return { ...empty, reason: "止损价方向不对（多头止损需低于入场，空头需高于入场）" };
+  }
+  if (takeProfit != null && isPos(takeProfit)) {
+    if (long ? takeProfit <= entry : takeProfit >= entry) {
+      return { ...empty, reason: "止盈价方向不对（多头止盈需高于入场，空头需低于入场）" };
+    }
+  }
+
+  const riskPerContract = Math.abs(entry - stop) * contractSize;
+  if (!isPos(riskPerContract)) return { ...empty, reason: "止损距离为 0，无法计算" };
+
+  const contracts = floorContracts(maxLoss / riskPerContract);
+  const notional = contracts > 0 ? notionalFromContracts(contracts, entry, contractSize) : null;
+  const margin = contracts > 0 ? marginFromContracts(contracts, { price: entry, contractSize, leverage }) : null;
+  const riskAmount = contracts > 0 ? contracts * riskPerContract : 0;
+  const rewardAmount = contracts > 0 && isPos(takeProfit)
+    ? Math.abs(takeProfit - entry) * contractSize * contracts
+    : null;
+  const rr = rewardAmount != null && riskAmount > 0 ? rewardAmount / riskAmount : null;
+  const fees = notional != null ? notional * feeRate * 2 : null;   // 开+平各一次
+  // 保本：覆盖双边手续费即可。多头需上移，空头需下移。
+  const breakeven = isPos(entry)
+    ? (long ? entry * (1 + feeRate * 2) : entry * (1 - feeRate * 2))
+    : null;
+
+  const warnings: string[] = [];
+  if (contracts === 0) {
+    warnings.push(`按 ${maxLoss} 的风险预算，止损 ${Math.abs(entry - stop).toFixed(6)} 的距离连 1 张都开不出`);
+  }
+  if (margin != null && isPos(input.available) && margin > input.available) {
+    warnings.push(`所需保证金 ${margin.toFixed(2)} 超过可用 ${input.available.toFixed(2)}`);
+  }
+  if (rr != null && rr < 1) warnings.push(`盈亏比 ${rr.toFixed(2)} < 1，亏一次要赢两次以上才回本`);
+  if (fees != null && riskAmount > 0 && fees > riskAmount * 0.5) {
+    warnings.push("手续费已超过风险金额的一半，止损可能过近");
+  }
+
+  return {
+    contracts, notional, margin, riskAmount, rewardAmount, rr, fees, breakeven,
+    riskPerContract, warnings,
+  };
+}
+
 const BASE_QUOTES = ["USDT", "USDC", "BUSD", "FDUSD", "USD", "BTC", "ETH"];
 
 /**

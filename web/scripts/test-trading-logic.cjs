@@ -179,3 +179,66 @@ test("ROI 以本金为基准：本金 1000、10 张、-10% 止损对应价格 90
     leverage: 10, contracts: 10, contractSize: 1, favorable: false, principal: 1000 });
   close(short, 110);
 });
+
+test("按风险反算仓位：张数向下取整，风险不超预算", () => {
+  // 入场 100、止损 90、每张 1 币 → 每张风险 10；预算 105 → 10 张（风险 100）
+  const r = calc.sizeByRisk({
+    entry: 100, stop: 90, takeProfit: 130, maxLoss: 105,
+    leverage: 10, contractSize: 1, side: "buy", available: 1000,
+  });
+  assert.equal(r.contracts, 10);
+  assert.equal(r.riskAmount, 100);
+  assert.ok(r.riskAmount <= 105);
+  assert.equal(r.notional, 1000);
+  assert.equal(r.margin, 100);
+  assert.equal(r.rewardAmount, 300);
+  assert.equal(Number(r.rr.toFixed(2)), 3);
+  assert.equal(r.riskPerContract, 10);
+});
+
+test("止损/止盈方向反了要明确拒绝，而不是给出一个错误仓位", () => {
+  const wrongStop = calc.sizeByRisk({
+    entry: 100, stop: 110, maxLoss: 50, leverage: 10, contractSize: 1, side: "buy",
+  });
+  assert.equal(wrongStop.contracts, 0);
+  assert.match(wrongStop.reason, /止损价方向不对/);
+
+  const wrongTp = calc.sizeByRisk({
+    entry: 100, stop: 90, takeProfit: 95, maxLoss: 50, leverage: 10, contractSize: 1, side: "buy",
+  });
+  assert.equal(wrongTp.contracts, 0);
+  assert.match(wrongTp.reason, /止盈价方向不对/);
+
+  // 空头方向相反：止损必须高于入场
+  const short = calc.sizeByRisk({
+    entry: 100, stop: 110, takeProfit: 80, maxLoss: 100, leverage: 10, contractSize: 1, side: "sell",
+  });
+  assert.equal(short.contracts, 10);
+  assert.equal(short.rewardAmount, 200);
+});
+
+test("预算开不出 1 张、保证金不足、盈亏比过低都要告警", () => {
+  const tiny = calc.sizeByRisk({
+    entry: 100, stop: 90, maxLoss: 5, leverage: 10, contractSize: 1, side: "buy",
+  });
+  assert.equal(tiny.contracts, 0);
+  assert.ok(tiny.warnings.some((w) => w.includes("连 1 张都开不出")));
+
+  const expensive = calc.sizeByRisk({
+    entry: 100, stop: 90, maxLoss: 1000, leverage: 2, contractSize: 1, side: "buy", available: 100,
+  });
+  assert.ok(expensive.warnings.some((w) => w.includes("超过可用")));
+
+  // 多头止盈必须高于入场；这里止损 10、止盈 5 → 盈亏比 0.5
+  const poorRr = calc.sizeByRisk({
+    entry: 100, stop: 90, takeProfit: 105, maxLoss: 100, leverage: 10, contractSize: 1, side: "buy",
+  });
+  assert.equal(poorRr.contracts, 10);
+  assert.ok(poorRr.warnings.some((w) => w.includes("盈亏比")));
+});
+
+test("缺输入时给原因，不返回 0 张的假结果", () => {
+  const r = calc.sizeByRisk({ entry: null, stop: 90, maxLoss: 100, leverage: 10, contractSize: 1, side: "buy" });
+  assert.equal(r.contracts, 0);
+  assert.match(r.reason, /请填写/);
+});

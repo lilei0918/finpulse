@@ -2880,6 +2880,71 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   margin: 0 3px;
 }
 
+/* ---- 仓位计算器 ---- */
+.tw-sizer { border-top: 1px solid var(--line); }
+.tw-sizer-body { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; }
+.tw-sizer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 6px; }
+.tw-sizer-grid label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tw-sizer-grid label > span { color: var(--dim); font-size: var(--text-2xs); }
+.tw-sizer-grid label > span .req { color: var(--status-warn); margin-left: 2px; }
+.tw-sizer-grid input {
+  height: 24px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--panel-2);
+  color: var(--text);
+  font: var(--text-xs) var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.tw-sizer-grid input:focus { border-color: var(--accent); outline: none; }
+.tw-sizer-out {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  padding: 5px 0 2px;
+  border-top: 1px dashed var(--line);
+}
+.tw-sizer-out > div { display: flex; align-items: baseline; gap: 3px; min-width: 0; }
+.tw-sizer-out span { color: var(--dim); font-size: var(--text-2xs); }
+.tw-sizer-out b {
+  margin-left: auto;
+  font: var(--text-xs) var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.tw-sizer-out b.up { color: var(--up); }
+.tw-sizer-out b.down { color: var(--down); }
+.tw-sizer-out b.muted { color: var(--dim); font-weight: 400; }
+.tw-sizer-out em { color: var(--dim); font-size: var(--text-2xs); font-style: normal; }
+.tw-sizer-reason { margin: 2px 0; color: var(--dim); font-size: var(--text-2xs); }
+.tw-sizer-warn { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.tw-sizer-warn li {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  color: var(--status-warn);
+  font-size: var(--text-2xs);
+  line-height: 1.4;
+}
+.tw-sizer-apply {
+  height: 26px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.tw-sizer-apply:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  border-color: var(--line);
+  background: transparent;
+  color: var(--dim);
+}
+
 /* 实时延迟徽标：数字每秒变（9ms → 37ms → 412ms），若宽度随数字变化，
    会把同一行的「对手价 / 排队价 / 标记价 / 手动」按钮挤得左右抖动。
    定宽 + 右对齐 + 等宽数字，数字再变也不影响同行按钮位置。 */

@@ -16,6 +16,7 @@ import {
   triggerPrice, type QtyUnit, type TriggerMode,
 } from "./calc";
 import { fmtNum, fmtPct, fmtPrice, fmtQty, fmtSigned, toneClass } from "./format";
+import { RiskSizer } from "./RiskSizer";
 import { tradingApi } from "./api";
 import { BOOK_STALE_MS, bookAgeMs, bookSkewMs, type LiveBook } from "./useLiveBook";
 import { useApp } from "../../store";
@@ -638,6 +639,33 @@ export function OrderTicket({
               <input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} />
               只减仓（Reduce Only）
             </label>
+
+            <RiskSizer
+              side={side}
+              entryPrice={entryPrice}
+              contractSize={contractSize}
+              leverage={leverageNum}
+              available={available}
+              onApply={({ entry, stop, takeProfit, margin }) => {
+                // 只填草稿，不提交：价格、数量按计算结果写回表单，止盈止损用「价格」模式。
+                setOrderType("limit");
+                setPriceMode("manual");
+                setPriceInput(String(entry));
+                setUnit("margin");
+                setAmount(String(margin));
+                setSizePct(null);
+                setSlMode("price");
+                setSlValue(String(stop));
+                if (takeProfit != null) {
+                  setTpMode("price");
+                  setTpValue(String(takeProfit));
+                } else {
+                  setTpValue("");
+                }
+                setConfirmArmed(false);
+                onToast({ kind: "info", text: "已按风险计算填入草稿", detail: "尚未提交，请核对后手动下单" });
+              }}
+            />
           </div>
         )}
 
