@@ -283,12 +283,22 @@ class CcxtAdapter:
         text = str(exc) or ""
         code = ""
         msg = ""
-        match = re.search(r'"code"\s*:\s*"?(-?\d{3,6})"?', text)
+        # 批量下单接口把业务错误放在 data[0].sCode / sMsg 里，
+        # 顶层只有 "All operations failed"，不解析就等于没信息。
+        match = re.search(r'"sCode"\s*:\s*"(\d{3,6})"', text)
         if match:
             code = match.group(1)
-        match = re.search(r'"msg"\s*:\s*"([^"]{1,200})"', text)
+        match = re.search(r'"sMsg"\s*:\s*"([^"]{1,200})"', text)
         if match:
             msg = match.group(1)
+        if not code:
+            match = re.search(r'"code"\s*:\s*"?(-?\d{3,6})"?', text)
+            if match:
+                code = match.group(1)
+        if not msg:
+            match = re.search(r'"msg"\s*:\s*"([^"]{1,200})"', text)
+            if match:
+                msg = match.group(1)
         # 兜底：ccxt 有时直接给 "okx {json}"，没有 msg 字段
         summary = msg or text.split("\n")[0]
         summary = re.sub(r"(api[-_]?key|secret|passphrase)\s*[:=]\s*\S+", r"\1=***",
@@ -298,7 +308,7 @@ class CcxtAdapter:
         return f"{type(exc).__name__}({head}{summary})" if summary else type(exc).__name__
 
     @staticmethod
-    def is_definitive_rejection(exc: BaseException) -> bool:
+    def is_definite_rejection(exc: BaseException) -> bool:
         """是否为「交易所明确拒绝」（可以安全判 REJECTED，绝不重试）。
 
         ccxt 把很多 OKX 业务错误（如 51008 保证金不足）抛成通用 ExchangeError；
@@ -321,6 +331,10 @@ class CcxtAdapter:
         return any(token in lowered for token in (
             "insufficient", "invalid", "rejected", "not allowed",
             "parameter", "order failed", "does not exist", "no permission"))
+
+    #: 兼容旧拼写，历史上调用方与定义曾各用一个名字，导致
+    #: 任何交易所拒绝都会抛 AttributeError，订单被误判成 UNKNOWN。
+    is_definitive_rejection = is_definite_rejection
 
     @staticmethod
     def exchange_client_id(account_id: str, client_id: str) -> str:
