@@ -414,19 +414,21 @@ export function OrderTicket({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [maxQty, entryPrice, accountId, symbol]);
 
-  // 预览带回实时可用额后，把"按百分比算出的数量"校正到真实可开张数，
-  // 避免用 30 秒前的余额算出必然被拒的单子。
+  // 把"按百分比算出的数量"校正到真实可开张数。
+  // 账户余额每 4 秒刷新、成交后 WS 再触发一次；只要额度变了就重新校准，
+  // 否则刚成交那一瞬间点百分比，会用成交前的余额算出必然被拒的张数。
   useEffect(() => {
-    if (sizePct == null) return;
-    const cap = parseNumber(preview?.max_qty ?? null);
-    if (cap == null || cap < 0) return;
-    const target = (cap * sizePct) / 100;
+    if (sizePct == null) return;         // 用户手填数量时不覆盖
+    if (maxQty <= 0) return;
+    const target = (maxQty * sizePct) / 100;
     const converted = contractsToAmount(target, unit, spec);
     if (converted != null && Number.isFinite(converted)) {
       const next = String(Number(converted.toFixed(8)));
       setAmount((prev) => (prev === next ? prev : next));
     }
-  }, [preview?.max_qty, sizePct, unit, spec]);
+    // 依赖 maxQty：账户余额每 4 秒刷新一次、成交后 WS 还会立刻触发一次，
+    // 只要额度变了就重新按百分比校准，避免"刚成交就按旧余额下单"。
+  }, [maxQty, sizePct, unit, spec]);
 
   const applyMarginChip = (value: number) => {
     setUnit("margin");
