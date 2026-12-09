@@ -177,6 +177,14 @@ type Palette = {
   dim: string;
   info: string;
   error: string;
+  /** 强平线：琥珀色，必须和红色止损线分开。 */
+  warn: string;
+  /** 空头持仓成本线：紫色，和多头的蓝色分开。 */
+  violet: string;
+  /** 价格提醒线：橙色点线，和强平的琥珀长虚线分开。 */
+  tangerine: string;
+  /** 现价线：最亮的一档，压过其它辅助线。 */
+  strong: string;
   /** 扩展时段价线标签：灰底白字，固定不随主题反转。 */
   extLabelBg: string;
   extLabelText: string;
@@ -206,6 +214,11 @@ function palette(theme: string): Palette {
     dim: read("--dim", "#657072"),
     info: read("--blue", "#5ab8ff"),
     error: read("--error", "#f6465d"),
+    /* 强平与止损必须一眼分开：强平用琥珀+长虚线，止损用跌色+短虚线。 */
+    warn: read("--amber", "#f5a623"),
+    violet: read("--violet", "#9b86ff"),
+    tangerine: read("--tangerine", "#ff7a45"),
+    strong: read("--text", "#e8ecf3"),
     extLabelBg: read("--chart-ext-label-bg", "#434b5a"),
     extLabelText: read("--chart-ext-label-text", "#ffffff"),
   };
@@ -1122,13 +1135,16 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     if (!series || price == null || !Number.isFinite(Number(price))) return;
     const p = palette(theme);
     const value = Number(price);
-    const color = tick?.change_pct != null && tick.change_pct < 0 ? p.down : p.up;
+    // 现价固定用亮白：涨跌色要留给止盈(红)/止损(绿)，
+    // 否则行情下跌时"现价"和"止损"是同一个颜色，根本分不出来。
+    const color = p.strong;
     if (!livePriceLineRef.current) {
       livePriceLineRef.current = series.createPriceLine({
         price: value,
         color,
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
+        lineWidth: 2,
+        // 现价用实线加粗：止盈/止损/强平都是虚线，靠线型就能分开
+        lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
         title: "现价",
         axisLabelColor: color,
@@ -1201,43 +1217,47 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         };
         clearLines();
         const p = palette(useApp.getState().theme);
+        /**
+         * 图上的每条水平线都必须"颜色 + 线型 + 文字"三重可区分，
+         * 否则几条线叠在一起只看得到一堆彩色标签。
+         * 统一在这里建线，避免各处各写一套参数。
+         */
+        const addLine = (
+          price: number, title: string, color: string,
+          style: LineStyle, width: 1 | 2 = 1,
+        ) => series.createPriceLine({
+          price, title, color, lineWidth: width, lineStyle: style,
+          axisLabelVisible: true, axisLabelColor: color, axisLabelTextColor: p.bg,
+        });
         for (const pos of data.positions || []) {
           const entry = Number(pos.entry_price);
           if (Number.isFinite(entry) && entry > 0) {
-            omsLinesRef.current.push(series.createPriceLine({
-              price: entry, color: p.info, lineWidth: 1, lineStyle: LineStyle.Dashed,
-              axisLabelVisible: true, title: Number(pos.qty) >= 0 ? "持仓多" : "持仓空",
-            }));
+            const isLong = Number(pos.qty) >= 0;
+            // 多蓝 / 空紫：之前两个方向都用蓝色，看标签才知道是谁。
+            omsLinesRef.current.push(addLine(
+              entry, isLong ? "多 持仓成本" : "空 持仓成本",
+              isLong ? p.info : p.violet, LineStyle.Solid, 2));
           }
           const liq = Number(pos.liquidation_price);
           if (Number.isFinite(liq) && liq > 0) {
-            omsLinesRef.current.push(series.createPriceLine({
-              price: liq, color: p.error, lineWidth: 1, lineStyle: LineStyle.LargeDashed,
-              axisLabelVisible: true, title: "强平",
-            }));
+            omsLinesRef.current.push(addLine(
+              liq, "强平 ⚠", p.warn, LineStyle.LargeDashed, 2));
           }
         }
         for (const order of data.orders || []) {
           const price = Number(order.price);
           if (!Number.isFinite(price) || price <= 0) continue;
-          omsLinesRef.current.push(series.createPriceLine({
-            price, color: order.side === "buy" ? p.up : p.down,
-            lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true,
-            title: `委托${order.side === "buy" ? "买" : "卖"} ${order.qty}`,
-          }));
+          omsLinesRef.current.push(addLine(
+            price, `委托${order.side === "buy" ? "买" : "卖"} ${order.qty}`,
+            order.side === "buy" ? p.up : p.down, LineStyle.Dotted, 1));
           const stop = Number(order.stop_loss);
           if (Number.isFinite(stop) && stop > 0) {
-            omsLinesRef.current.push(series.createPriceLine({
-              price: stop, color: p.error, lineWidth: 1, lineStyle: LineStyle.Dashed,
-              axisLabelVisible: true, title: "止损",
-            }));
+            // 止损用"跌色"、止盈用"涨色"，和持仓表 TP/SL 标签完全一致
+            omsLinesRef.current.push(addLine(stop, "止损", p.down, LineStyle.Dashed, 1));
           }
           const tp = Number(order.take_profit);
           if (Number.isFinite(tp) && tp > 0) {
-            omsLinesRef.current.push(series.createPriceLine({
-              price: tp, color: p.info, lineWidth: 1, lineStyle: LineStyle.Dashed,
-              axisLabelVisible: true, title: "止盈",
-            }));
+            omsLinesRef.current.push(addLine(tp, "止盈", p.up, LineStyle.Dashed, 1));
           }
         }
         // 同一「止损/止盈」只画最新的一条：历史遗留或重复挂单时，
@@ -1261,12 +1281,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           const kindKey = `${cond.symbol}|${trailing ? "trail" : isStop ? "sl" : "tp"}`;
           if (seenKind.has(kindKey)) continue;   // 同类只保留最新
           seenKind.add(kindKey);
-          omsLinesRef.current.push(series.createPriceLine({
-            price, color: isStop ? p.error : p.info,
-            lineWidth: 1, lineStyle: LineStyle.Dashed,
-            axisLabelVisible: true,
-            title: cond.native ? title : `${title}(本地)`,
-          }));
+          const localized = cond.native ? title : `${title}(本地)`;
+          omsLinesRef.current.push(addLine(
+            price, localized, isStop ? p.down : p.up, LineStyle.Dashed, 1));
         }
       } catch { /* trading V1 disabled or stale; chart must keep working */ }
     };
@@ -1294,12 +1311,16 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     linesRef.current = [];
     for (const a of priceAlerts) {
       if (!Number.isFinite(a.threshold)) continue;
+      const tone = a.enabled ? p.tangerine : p.dim;
       linesRef.current.push(candles.createPriceLine({
         price: a.threshold,
-        color: a.enabled ? p.accent : p.dim,
+        color: tone,
         lineWidth: 1,
-        lineStyle: a.enabled ? LineStyle.Dashed : LineStyle.Dotted,
+        // 提醒用点线（区别于止损/止盈的虚线、强平的长虚线）
+        lineStyle: a.enabled ? LineStyle.Dotted : LineStyle.SparseDotted,
         axisLabelVisible: true,
+        axisLabelColor: tone,
+        axisLabelTextColor: p.bg,
         title: `${a.enabled ? "提醒" : "已触发"} ${a.dir === "above" ? "≥" : "≤"}`,
       }));
     }
@@ -1320,21 +1341,25 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     for (const p of relevant) {
       positionLinesRef.current.push(candles.createPriceLine({
         price: p.avg_price,
-        color: colors.info,
-        lineWidth: 1,
+        color: p.side === "buy" ? colors.info : colors.violet,
+        lineWidth: 2,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
+        axisLabelColor: p.side === "buy" ? colors.info : colors.violet,
+        axisLabelTextColor: colors.bg,
         title: `${p.side === "buy" ? "多" : "空"} 成本 ${fmtQty(p.qty)}`,
       }));
       const liq = estLiquidationPrice(p, equity, paperPositions);
       if (liq != null && liq > 0) {
         positionLinesRef.current.push(candles.createPriceLine({
           price: liq,
-          color: colors.error,
-          lineWidth: 1,
+          color: colors.warn,
+          lineWidth: 2,
           lineStyle: LineStyle.LargeDashed,
           axisLabelVisible: true,
-          title: "预估爆仓",
+          axisLabelColor: colors.warn,
+          axisLabelTextColor: colors.bg,
+          title: "强平 ⚠（估算）",
         }));
       }
     }

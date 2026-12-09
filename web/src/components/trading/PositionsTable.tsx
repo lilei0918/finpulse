@@ -54,7 +54,9 @@ const TRIGGER_MODES: Array<{ value: TriggerMode; label: string }> = [
 function sortValue(p: Position, key: string): number | string | null {
   switch (key) {
     case "symbol": return p.symbol;
-    case "side": return isLongSide(p.qty) ? 1 : -1;
+    // p.qty 是 "3.000" / "-3.000" 这种数字字符串，isLongSide 只认 buy/long/多，
+    // 直接传进去恒为 false —— 多头会被显示成"空"。
+    case "side": return (parseNumber(p.qty) ?? 0) > 0 ? 1 : -1;
     case "leverage": return parseNumber(p.leverage);
     case "qty": return Math.abs(parseNumber(p.qty) ?? 0);
     case "entry": return parseNumber(p.entry_price);
@@ -353,7 +355,8 @@ export function PositionsTable({
                 const prot = protectionFor(p);
                 const pk = positionKey(p);
                 const open = expanded === pk;
-                const posSide = isLongSide(p.qty) ? "buy" : "sell";
+                const isLong = (parseNumber(p.qty) ?? 0) > 0;
+                const posSide = isLong ? "buy" : "sell";
                 return (
                   <Fragment key={pk}>
                     <tr className={`tw-pos-row ${open ? "open" : ""}`}>
@@ -368,8 +371,8 @@ export function PositionsTable({
                               <span className="tw-muted">{p.margin_mode === "isolated" ? "逐仓" : "全仓"}</span>
                             </td>;
                           case "side":
-                            return <td key={key} className={`c-side ${isLongSide(p.qty) ? "long" : "short"}`}>
-                              {isLongSide(p.qty) ? "多" : "空"}
+                            return <td key={key} className={`c-side ${isLong ? "long" : "short"}`}>
+                              {isLong ? "多" : "空"}
                             </td>;
                           case "leverage": return <td key={key} className="c-leverage">{fmtNum(p.leverage, 0)}x</td>;
                           case "qty": return <td key={key} className="c-qty">{fmtQty(qty)}</td>;
@@ -430,7 +433,7 @@ export function PositionsTable({
                           <div className="tw-expand-head">
                             <b>{p.symbol}</b>
                             <span className="tw-muted">
-                              {isLongSide(p.qty) ? "多头" : "空头"} {fmtQty(qty)} 张 · 开仓 {fmtPrice(p.entry_price)} · 标记 {fmtPrice(p.mark_price)}
+                              {isLong ? "多头" : "空头"} {fmtQty(qty)} 张 · 开仓 {fmtPrice(p.entry_price)} · 标记 {fmtPrice(p.mark_price)}
                               {" · "}保证金 {fmtNum(p.margin)} · ROI {roe == null ? "—" : fmtSignedPct(roe)}
                               {prot.count > 0 && ` · 已有 ${prot.count} 个条件单`}
                             </span>

@@ -122,9 +122,15 @@ test("绿涨红跌作用于 K 线与成交量，价格线颜色走 palette 语�
   for (const hex of ["#50d2c1", "#657072", "#5ab8ff", "#ff5a5a"]) {
     assert.ok(!chartSource.includes(`color: "${hex}"`), `价格线不得再硬编码 ${hex}`);
   }
-  assert.match(chartSource, /color: a\.enabled \? p\.accent : p\.dim/, "提醒线用语义色 accent/dim");
-  assert.match(chartSource, /color: colors\.info/, "成本线用语义色 info");
-  assert.match(chartSource, /color: colors\.error/, "爆仓线用语义色 error");
+  // 提醒线改成橙色点线（与强平的琥珀长虚线、止盈红/止损绿区分开）
+  assert.match(chartSource, /const tone = a\.enabled \? p\.tangerine : p\.dim/, "提醒线用语义色 tangerine/dim");
+  assert.match(chartSource, /color: p\.side === "buy" \? colors\.info : colors\.violet/, "成本线按多空用 info/violet");
+  assert.match(chartSource, /color: colors\.warn,/, "爆仓线用语义色 warn（琥珀），不能和红色止损撞色");
+  // 六类线必须"颜色 + 线型"双重区分，避免叠在一起看不清
+  assert.match(chartSource, /addLine\(\s*entry, isLong \? "多 持仓成本" : "空 持仓成本"/, "持仓线按多空命名");
+  assert.match(chartSource, /"强平 ⚠", p\.warn, LineStyle\.LargeDashed, 2/, "强平线：琥珀长虚线加粗");
+  assert.match(chartSource, /"止损", p\.down, LineStyle\.Dashed, 1/, "止损线：跌色虚线");
+  assert.match(chartSource, /"止盈", p\.up, LineStyle\.Dashed, 1/, "止盈线：涨色虚线");
   assert.match(chartSource, /up: read\("--up-red", "#f6465d"\)/, "palette 语义 up 来自 --up-red 重映射");
   assert.match(chartSource, /down: read\("--down-green", "#0ecb81"\)/, "palette 语义 down 来自 --down-green 重映射");
 });
