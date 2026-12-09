@@ -240,12 +240,12 @@ export function OrderTicket({
   const positionQty = openPosition ? Math.abs(parseNumber(openPosition.qty) ?? 0) : 0;
   const positionLong = openPosition ? (parseNumber(openPosition.qty) ?? 0) > 0 : true;
   const positionPnl = openPosition ? parseNumber(openPosition.unrealized_pnl) : null;
-  const [quickBusy, setQuickBusy] = useState<"" | "tp" | "sl">("");
+  const [quickBusy, setQuickBusy] = useState(false);   // 市价平仓请求进行中
 
-  const submitQuickClose = async (kind: "tp" | "sl") => {
-    if (!openPosition || quickBusy || positionQty <= 0) return;
-    const label = kind === "tp" ? "止盈平仓" : "止损平仓";
-    setQuickBusy(kind);
+  const closeBusy = quickBusy;
+  const closePositionAtMarket = async () => {
+    if (!openPosition || closeBusy || positionQty <= 0) return;
+    setQuickBusy(true);
     try {
       const body = await tradingApi.submit({
         account_id: accountId, symbol,
@@ -262,7 +262,7 @@ export function OrderTicket({
       const bad = !order || ["REJECTED", "EXPIRED", "CANCELED"].includes(order.status || "");
       const unknown = body.quality === "unknown" || order?.status === "UNKNOWN";
       notifyAction({
-        action: label, ok: !bad && !unknown, symbol,
+        action: "市价平仓", ok: !bad && !unknown, symbol,
         kind: unknown ? "warn" : bad ? "error" : "success",
         detail: unknown
           ? "请求已发出但未收到确认：不要重复点击，先到「委托」对账"
@@ -272,10 +272,10 @@ export function OrderTicket({
       });
       onRefresh();
     } catch (exc) {
-      notifyAction({ action: label, ok: false, symbol,
+      notifyAction({ action: "市价平仓", ok: false, symbol,
         detail: String((exc as Error)?.message || exc) });
     } finally {
-      setQuickBusy("");
+      setQuickBusy(false);
     }
   };
 
@@ -700,34 +700,6 @@ export function OrderTicket({
               只减仓（Reduce Only）
             </label>
 
-            {/* 一键止盈/止损 = 立即市价全平当前持仓，不弹确认框（用户要求）。
-                没有持仓时禁用——按钮操作的是"已有仓位"，不是这张新单。 */}
-            <div className="tw-quick-protect">
-              {/* 和上面的「随单止盈止损」明确区分：这里是平已持仓，不是挂条件单 */}
-              <p className="tw-quick-title">当前持仓 · 立即市价全平（不挂条件单）</p>
-              {/* 和上面的「随单止盈止损」明确区分：这里是平已持仓，不是挂条件单 */}
-              <p className="tw-quick-title">当前持仓 · 立即市价全平（不挂条件单）</p>
-              <button type="button" className="tw-quick tp"
-                disabled={!openPosition || quickBusy !== "" || !enabled}
-                title={!openPosition ? "先有持仓才能止盈平仓"
-                  : `立即以市价平掉 ${fmtQty(positionQty)} 张（${positionPnl != null ? `当前 ${fmtSigned(positionPnl)} U` : "盈亏未知"}），无二次确认`}
-                onClick={() => void submitQuickClose("tp")}>
-                {quickBusy === "tp" ? "平仓中…" : "止盈平仓"}
-              </button>
-              <button type="button" className="tw-quick sl"
-                disabled={!openPosition || quickBusy !== "" || !enabled}
-                title={!openPosition ? "先有持仓才能止损平仓"
-                  : `立即以市价平掉 ${fmtQty(positionQty)} 张（${positionPnl != null ? `当前 ${fmtSigned(positionPnl)} U` : "盈亏未知"}），无二次确认`}
-                onClick={() => void submitQuickClose("sl")}>
-                {quickBusy === "sl" ? "平仓中…" : "止损平仓"}
-              </button>
-              <span className="tw-sub">
-                {openPosition
-                  ? `${fmtQty(positionQty)} 张 · 当前 ${positionPnl != null ? `${fmtSigned(positionPnl)} U` : "盈亏—"} · 点击立即市价全平`
-                  : "开仓后可一键市价全平"}
-              </span>
-            </div>
-
             <RiskSizer
               side={side}
               entryPrice={entryPrice}
@@ -810,6 +782,18 @@ export function OrderTicket({
 
         {/* 提交区钉在底部：非阻断警告也放在这里，否则用户滚到按钮时看不到提示。 */}
         <div className="tw-submit-dock">
+          {/* 一键市价平仓：放在提交按钮正上方（拇指位置），但样式明显区别于开多/开空，
+              避免误触。用户要求不弹确认框。 */}
+          <button type="button" className="tw-close-all"
+            disabled={!openPosition || closeBusy || !enabled}
+            title={!openPosition ? "当前没有持仓"
+              : `立即以市价平掉 ${fmtQty(positionQty)} 张${positionPnl != null ? `（当前 ${fmtSigned(positionPnl)} U）` : ""}，无二次确认`}
+            onClick={() => void closePositionAtMarket()}>
+            {closeBusy ? "平仓中…"
+              : openPosition
+                ? `市价平仓 ${fmtQty(positionQty)} 张${positionPnl != null ? ` · ${fmtSigned(positionPnl)} U` : ""}`
+                : "市价平仓（无持仓）"}
+          </button>
           {preview?.decision.warnings?.length ? (
             <div className="tw-submit-warn" role="status">
               <AlertTriangle size={11} />
