@@ -1,0 +1,87 @@
+# K 线数据链路审计报告（第一轮）
+
+> 原则：只写有证据的结论。凡是"推断"都标注，未验证的不当作已解决。
+
+## 一、当前架构（实测，非文档推断）
+
+```
+                     ┌──────────────┐
+  前端 Chart ──► /api/klines ──► V2 engine.bars()  ── 命中本地且新鲜 ──► kline.db
+                     │                │
+                     │                └─ 缺失/陈旧 ──► 【已删除】ccxt 现拉现写
+                     │
+                     └─► V1 管线：本地库 → 币安 REST（限频器）→ Vision 归档 → WS 尾部
+                                                   │
+                                                   └─► 缺口检测 → repair_tasks 队列
+                                                          └─ REST 被封 → 归档（新增）
+```
+
+**权威 K 线库只有一个**：`~/.local/share/finpulse/kline.db`（`bars` 表 265 万行）。
+`market_data_v2.db` 只存 OI/资金费率/多空比/强平，不含 K 线。
+
+## 二、发现的问题（按影响排序）
+
+| # | 问题 | 证据 | 状态 |
+|---|---|---|---|
+| 1 | REST 被封时修复队列只 `skipped_banned`，缺口在封禁期完全停摆 | `health.repair.skipped_banned: 175`；日志 `binance-limit HTTP 418 全局冷却至 …`（12-09 15:19、12-10 17:21） | 已修：归档兜底 |
+| 2 | **ccxt 是第二条 K 线生产路径**，绕过全局限频器，且写入的行缺 `quote_volume/trades/taker_buy` | `bars.source='ccxt'` 有 BTCUSDT 5,432 行 / ETH 1,753 行；`engine.py` 直接 `stage_bars(source="ccxt")` | 已修：删除该写库路径 |
+| 3 | 高周期（1h/4h/1d）无人开图就不更新，尾部滞后 11–40 小时 | BTC 1h 末根 12-09 20:00（滞后 668 min）、ETH 4h 滞后 9,303 min | 已修：`kline_tail_watch` 每 10 分钟把尾部入队 |
+| 4 | 缺"某标的某周期缺什么"的查询口径 | 之前只能靠肉眼/临时脚本 | 已加 `GET /api/kline-health` |
+| 5 | 归档未发布与"真没数据"混为一谈，会反复重试 404 | 一度 3 分钟 718 条 `归档未发布` | 已修：`ArchiveNotPublished` + 1 小时长退避 |
+| 6 | 部分周期从未入库（SOL 1m/1h/4h/1d、XAU 5m 缺失） | 库内 `bars` 无对应行 | 打开图表时 V1 自动拉；未做批量预热（试过自动种子：97×6=1341 个任务、几十万次下载，已回退） |
+| 7 | 美股交易日历（夏令时/提前收盘/停牌）未建模，预期根数按 24/7 算 | `api/kline-health` 对 TradFi 只能标注 `session_based` | **未完成** |
+| 8 | 多周期聚合引擎未落地：`source=rebuild` 只有 3 千行，且不校验原生 K 线 | `bars` 中 rebuild 仅 ANT/BTC 等少数 | **未完成** |
+| 9 | 前端补齐历史缺口后是否 `setData` 而非 `update`，未逐路径验证 | 未做 | **未完成** |
+| 10 | 健康中心只有 API，没有 UI 面板 | 未做 | **未完成** |
+
+## 三、本轮实际改动
+
+1. `app/kline_archive.py`（新）：`data.binance.vision` 按 UTC 日取数。
+   - 时间戳归一（微秒/秒/毫秒），避免同一根 K 线两种 ts
+   - `ArchiveNotPublished` 区分"尚未发布"与"该日无数据"
+2. `fetch_repair_range`：REST 被封或中途限频 → 自动走归档
+3. `kline_repair`：封禁时不再跳过任务；归档未发布用 1 小时长退避
+4. `kline_tail_watch`（main.py）：10 分钟一轮 + 启动先跑，尾部自动入队（优先级 0）
+5. `GET /api/kline-health`：覆盖/缺口/尾部延迟/来源/待修复任务
+6. `MarketDataEngine.bars`：删除 ccxt 拉取与写库，缺失返回空由 V1 接管
+
+## 四、验证证据
+
+**故障注入（可重复）**
+```
+删除 BTCUSDT 1h 2026-11-20 12:00~14:59（3 根）
+→ repair_tasks 入队（reason=fault-injection）
+→ 执行器走归档（REST 当时处于封禁）
+→ 3 根补回，source=vision，任务 status=done
+```
+
+**健康接口与独立测量一致**
+
+| 序列 | 覆盖 | 缺根 | 尾部延迟 | 缺口段 |
+|---|---|---|---|---|
+| BTCUSDT 1m | 81.9% | 516 | 36 min | 1（12-09 21:54 → 12-10 06:29） |
+| NVDAUSDT 1m | 53.9% | 1,327 | 4 min | 2 |
+| BTCUSDT 1h | 100% | 0 | 669 min | 0（纯尾部滞后） |
+| NVDAUSDT 15m | 100% | 0 | 9 min | 0 |
+
+**测试**：`pytest` 723 passed（新增 6 条归档测试）、前端门禁 268 pass。
+
+## 五、尚未解决的限制（明确写入，不掩盖）
+
+1. **今天的归档必然拿不到**：币安日归档在 UTC 次日 08:00（北京时间）发布。
+   所以 12-09/12-10 的数据必须等发布或等 REST 解封（17:21）。
+2. **SOL 1m 等空序列**未触发首次回补（没有 coverage，尾部同步会跳过）。
+   需要"发现空序列 → 拉最近 N 天"的入口，本轮未做。
+3. **美股交易日历**未接入 `exchange_calendars`，TradFi 的预期根数只能按跨度估算。
+4. **聚合引擎**未统一：`1w/1M` 由 1d 重建，但与交易所原生值未做交叉校验。
+5. **健康中心 UI** 未实现，只有 API。
+6. 尾部任务在封禁期会累积（当前 236 条 pending，已排到 1 小时后），
+   解封或归档发布后会自动消化，但期间 `pending` 数字偏大。
+
+## 六、下一轮建议顺序
+
+1. 空序列首次回补（SOL 1m 等）——直接补数据，用户可见
+2. 健康中心 UI 面板（复用 `/api/kline-health`）
+3. `exchange_calendars` 接入 + TradFi 预期根数
+4. 聚合引擎交叉校验（1m→3m/5m/15m 与原生对比，偏差超阈值标记不完整）
+5. 前端 `setData` 路径审计与修复

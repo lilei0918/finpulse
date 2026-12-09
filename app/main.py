@@ -569,6 +569,9 @@ async def lifespan(app: FastAPI):
                             continue
                         stats = await asyncio.to_thread(db.bar_stats, symbol, interval)
                         if not stats["bars"] or stats["coverage_end"] is None:
+                            # 空序列不在这里批量种子：97 个标的 × 6 个周期会一次
+                            # 产生上千个任务、几十万次下载。首次打开图表时 V1 会
+                            # 自己拉；确需批量预热用 tools/backfill_from_vision.py。
                             continue
                         end = stats["coverage_end"]
                         now_ms = int(time.time() * 1000)
