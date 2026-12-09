@@ -242,3 +242,26 @@ test("缺输入时给原因，不返回 0 张的假结果", () => {
   assert.equal(r.contracts, 0);
   assert.match(r.reason, /请填写/);
 });
+
+test("下单缓冲按杠杆推算：低杠杆不吃掉 5%，高杠杆也不至于不够手续费", () => {
+  // 30 倍：手续费约占保证金 3%，缓冲 4%（1-0.96）
+  assert.equal(Number(calc.sizeBufferFor(30).toFixed(3)), 0.96);
+  // 10 倍：0.01 + 0.01 = 2%
+  assert.equal(Number(calc.sizeBufferFor(10).toFixed(3)), 0.98);
+  // 1 倍：手续费只有 0.1%，缓冲压到下限 5%… 实际是 0.985 上限
+  assert.equal(Number(calc.sizeBufferFor(1).toFixed(3)), 0.985);
+  // 极端：非法杠杆退回默认
+  assert.equal(calc.sizeBufferFor(0), calc.SIZE_BUFFER);
+  assert.equal(calc.sizeBufferFor(-3), calc.SIZE_BUFFER);
+  // 缓冲必须始终 < 1（否则会把可用全吃光，被交易所拒）
+  for (const lev of [1, 3, 5, 10, 20, 30, 50]) {
+    assert.ok(calc.sizeBufferFor(lev) < 1 && calc.sizeBufferFor(lev) > 0.9);
+  }
+});
+
+test("缓冲后的最大张数：保证金不超过 可用 × 缓冲", () => {
+  const spec = { price: 48000, contractSize: 0.01, leverage: 10 };
+  const qty = calc.maxContracts(3038.81, spec, calc.sizeBufferFor(10));
+  const margin = (qty * spec.contractSize * spec.price) / spec.leverage;
+  assert.ok(margin <= 3038.81 * calc.sizeBufferFor(10) + 1e-6, "保证金必须落在缓冲内");
+});

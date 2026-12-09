@@ -123,6 +123,20 @@ export function contractsToAmount(contracts: number, unit: QtyUnit, spec: Contra
   }
 }
 
+/**
+ * 按杠杆推算下单缓冲：仓位不要吃满可用保证金。
+ *
+ * 手续费相对于「保证金」的比例是 `2 × fee × 杠杆`（开平双边）：
+ * 30 倍时约 3%，1 倍时只有 0.1%。固定 5% 在高杠杆下勉强够、低杠杆下浪费，
+ * 所以按杠杆算，再留 1% 给滑点/资金费，夹在 1.5%–5% 之间。
+ */
+export function sizeBufferFor(leverage: number, feeRate: number = TAKER_FEE_RATE): number {
+  if (!isPos(leverage)) return SIZE_BUFFER;
+  const feeShare = 2 * feeRate * leverage;
+  const buffer = 1 - (feeShare + 0.01);
+  return Math.min(0.985, Math.max(0.95, buffer));
+}
+
 /** 可用保证金能开的最大张数（含 2% 缓冲）。 */
 export function maxContracts(available: number, spec: ContractSpec, buffer = SIZE_BUFFER): number {
   if (!specOk(spec) || !isPos(available)) return 0;

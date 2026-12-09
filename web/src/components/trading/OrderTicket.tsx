@@ -13,7 +13,7 @@ import { AlertTriangle, ChevronDown, Loader2, ShieldCheck } from "lucide-react";
 import {
   amountToContracts, contractsToAmount, convertAmount, isPos, liquidationDistancePct,
   maxContracts, notionalFromContracts, parseNumber, pnlAtPrice, riskReward, symbolBase,
-  triggerPrice, type QtyUnit, type TriggerMode,
+  sizeBufferFor, triggerPrice, type QtyUnit, type TriggerMode,
 } from "./calc";
 import { fmtNum, fmtPct, fmtPrice, fmtQty, fmtSigned, toneClass } from "./format";
 import { RiskSizer } from "./RiskSizer";
@@ -198,9 +198,12 @@ export function OrderTicket({
   const contracts = amountNum != null && contractSizeKnown
     ? amountToContracts(amountNum, unit, spec) ?? 0
     : 0;
+  // 缓冲按杠杆推算：30 倍时手续费约占保证金 3%，1 倍只有 0.1%，
+  // 固定 5% 会让低杠杆白白少开，也让「预计保证金」和「可用」差得莫名其妙。
+  const sizeBuffer = sizeBufferFor(leverageNum);
   const maxQty = useMemo(
-    () => (contractSizeKnown && entryPrice ? maxContracts(available, spec) : 0),
-    [contractSizeKnown, entryPrice, available, spec],
+    () => (contractSizeKnown && entryPrice ? maxContracts(available, spec, sizeBuffer) : 0),
+    [contractSizeKnown, entryPrice, available, spec, sizeBuffer],
   );
   const notional = contracts > 0 ? notionalFromContracts(contracts, entryPrice ?? 0, contractSize ?? 1) : null;
   const marginRequired = notional != null ? notional / leverageNum : null;
@@ -577,12 +580,12 @@ export function OrderTicket({
               placeholder="0"
             />
             <span className="tw-suffix">{UNIT_SUFFIX[unit]}</span>
-            <button className="tw-max" title={`按可用保证金 ${fmtNum(available)} 计算最大可开`}
+            <button className="tw-max" title={`按可用保证金 ${fmtNum(available)} × ${Math.round(sizeBuffer * 100)}% 计算最大可开（预留手续费/滑点缓冲）`}
               onClick={() => applyPct(100)}>最大</button>
           </div>
           <span className="tw-sub">
             {contracts > 0
-              ? `≈ ${contracts} 张 · 名义 ${fmtNum(notional)} USDT · 保证金 ${fmtNum(marginRequired)} USDT${maxQty > 0 ? ` · 最多 ${maxQty} 张` : ""}`
+              ? `≈ ${contracts} 张 · 名义 ${fmtNum(notional)} USDT · 保证金 ${fmtNum(marginRequired)} USDT${maxQty > 0 ? ` · 最多 ${maxQty} 张` : ""}${sizePct === 100 ? `（最大仓位按可用 ${Math.round(sizeBuffer * 100)}% 算，预留 ${Math.round((1 - sizeBuffer) * 100)}% 给手续费/滑点）` : ""}`
               : amountNum != null && amountNum > 0
                 ? <>低于最小下单量：至少需要 {fmtNum(minMargin)} USDT 保证金
                   <button className="tw-link" onClick={() => { setUnit("margin"); setAmount(String(Math.ceil(minMargin ?? 0))); }}>
@@ -675,7 +678,9 @@ export function OrderTicket({
         )}
 
         <div className="tw-estimate">
-          <div><span>预计保证金</span><b>{fmtNum(marginRequired)}</b><em>USDT</em></div>
+          <div title={`按当前数量换算的保证金；与「可用 ${fmtNum(available)}」的差额是下单缓冲（按 ${Math.round(sizeBuffer * 100)}% 仓位计算，预留手续费/滑点，避免 InsufficientFunds）`}>
+            <span>预计保证金</span><b>{fmtNum(marginRequired)}</b><em>USDT</em>
+          </div>
           <div><span>名义价值</span><b>{fmtNum(notional)}</b><em>USDT</em></div>
           <div><span>预估手续费</span><b>{fmtNum(notional != null ? notional * 0.0005 : null, 3)}</b><em>USDT</em></div>
           <div>
