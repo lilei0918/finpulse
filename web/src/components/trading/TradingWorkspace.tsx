@@ -712,6 +712,7 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
               initialSide={initialSide}
               maxLeverage={maxLeverage}
               maxNotional={maxNotional}
+              canNative={canNative}
               pick={pick}
               onToast={pushToast}
               onRefresh={() => { void data.reload(); }}
