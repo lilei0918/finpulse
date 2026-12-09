@@ -2,7 +2,7 @@
 
 > 只记录有证据的结论；未验证项单列，不得当成"已通过"。
 > 真实凭据全程未打印、未上传；本文出现的都只是变量名或脱敏片段。
-> 最后更新：2026-12-09（阶段五，进行中）
+> 最后更新：2026-12-09（阶段五：SEC-01/02/03 均已修）
 
 ## 已确认并修复
 
@@ -23,18 +23,39 @@
 | 本地监听面 | systemd 单元 `--host 127.0.0.1`，不对公网暴露 |
 | 交易 API 边界 | `_trading_guard(request)` 校验来源；交易 WS 支持 `TRADING_API_TOKEN`；WS Origin 默认宽松记录、`FINPULSE_STRICT_ORIGIN=1` 拒绝 |
 
-## 已确认但未修复（需要决策/实机验证）
+## 已确认并修复（第二批：需要实机验证后落地）
 
-### SEC-01（P2）桌面启动脚本带 `--no-sandbox`
+### SEC-01（P2，已修）桌面启动脚本带 `--no-sandbox`
 
 ```json
-"desktop": "electron --no-sandbox electron/main.cjs",
-"start":   "electron --no-sandbox electron/main.cjs"
+"desktop": "electron --no-sandbox electron/main.cjs"   # 修改前
+scripts/open-window.sh: FINPULSE_ELECTRON_NO_SANDBOX 默认 "1"（＝关沙箱）
 ```
 
-`--no-sandbox` 关掉的是 **Chromium 进程级沙箱**，`webPreferences.sandbox: true` 只能限制渲染进程拿不到 Node，拿不到 OS 级隔离。NixOS 上 Electron 的 setuid helper 通常不可用，所以这里大概率是为了能启动而加的。
+`--no-sandbox` 关掉的是 **Chromium 进程级沙箱**；`webPreferences.sandbox: true`
+只能限制渲染进程拿不到 Node，拿不到 OS 级隔离。
 
-不直接改的原因：去掉后应用可能**起不来**，需要在你本机实测（`electron electron/main.cjs`）再决定。建议做法是保留 `start:nosandbox` 作为兜底，默认走沙箱，桌面端跑通后删掉 `--no-sandbox`。
+**实机确认（2026-12-09，本机 NixOS + Wayland）**
+
+```text
+chrome-sandbox        -rwxr-xr-x lilei users      ← 非 setuid root，SUID 沙箱不可用
+max_user_namespaces   111477                      ← user namespace 可用
+探针（BrowserWindow + sandbox:true，不传 --no-sandbox）
+  X11 默认            PROBE_OK require=undefined process=undefined
+  --ozone-platform=wayland  PROBE_OK require=undefined process=undefined
+```
+
+即 Electron 38 在本机自动走 namespace 沙箱，**不需要** `--no-sandbox`。
+
+修复：`scripts/open-window.sh` 默认不再加 `--no-sandbox`（改为
+`FINPULSE_ELECTRON_NO_SANDBOX=1` 才加）；`package.json` 的 `desktop`/`start`
+同样去掉，另留 `start:nosandbox` 兜底。
+
+回退方式：`FINPULSE_ELECTRON_NO_SANDBOX=1 scripts/open-window.sh`。
+
+说明：真实应用的完整启动由正在运行的窗口持有单实例锁（`requestSingleInstanceLock`）
+挡住，本次只能验证到「探针窗口在相同环境下正常创建、渲染进程无 Node 能力」。
+**桌面端下次重启时若窗口起不来，按上面的环境变量回退即可**，属已知回退路径。
 
 ## 未验证（不得当成已通过）
 

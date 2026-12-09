@@ -28,12 +28,14 @@ fi
 cd "$ROOT/web"
 export FINPULSE_URL="$URL"
 export TBOARD_URL="$URL"  # legacy fallback
-# Electron 沙箱开关（向后兼容）：
-# NixOS / Wayland 下 Chromium sandbox 常因缺少 setuid sandbox / user namespace
-# 无法启动，直接删掉 --no-sandbox 会导致现有窗口起不来，因此默认仍保留该参数。
-# 沙箱可用的环境可显式设置 FINPULSE_ELECTRON_NO_SANDBOX=0 来启用沙箱。
+# Electron 沙箱默认开启（2026-12-09 实机确认，见 docs/SECURITY_AUDIT.md SEC-01）：
+# 本机 chromium 沙箱无 setuid helper（chrome-sandbox 非 root:4755），但
+# user namespace 可用（max_user_namespaces=111477），Electron 38 会自动走
+# namespace 沙箱。实测（X11 与 --ozone-platform=wayland 两种）：不传 --no-sandbox
+# 时窗口正常创建，且渲染进程内 require/process 均为 undefined。
+# 若某台机器上窗口起不来，用 FINPULSE_ELECTRON_NO_SANDBOX=1 回退。
 ARGS=()
-if [[ "${FINPULSE_ELECTRON_NO_SANDBOX:-1}" != "0" ]]; then
+if [[ "${FINPULSE_ELECTRON_NO_SANDBOX:-0}" == "1" ]]; then
   ARGS+=(--no-sandbox)
 fi
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
