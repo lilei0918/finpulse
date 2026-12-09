@@ -158,3 +158,12 @@ test("偏好缺省与排序切换", () => {
   assert.deepEqual(prefs.toggleSort({ key: "pnl", dir: "desc" }, "pnl"), { key: "pnl", dir: "asc" });
   assert.deepEqual(prefs.toggleSort({ key: "pnl", dir: "asc" }, "roe"), { key: "roe", dir: "desc" });
 });
+
+test("ROI 以本金为基准：本金 1000、10 张、-10% 止损对应价格 90", () => {
+  const p = calc.triggerPrice({ mode: "roe", value: -10, entry: 100, side: "buy",
+    leverage: 10, contracts: 10, contractSize: 1, favorable: false, principal: 1000 });
+  close(p, 90);
+  const short = calc.triggerPrice({ mode: "roe", value: -10, entry: 100, side: "sell",
+    leverage: 10, contracts: 10, contractSize: 1, favorable: false, principal: 1000 });
+  close(short, 110);
+});

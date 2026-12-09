@@ -124,8 +124,7 @@ class AccountRecoveryManager:
                                 last_error=f"{type(exc).__name__}: {exc}")
             if state is None:
                 return
-            if state.status in (AccountStatus.READY, AccountStatus.DEGRADED,
-                                AccountStatus.DISABLED):
+            if state.status in (AccountStatus.READY, AccountStatus.DISABLED):
                 return
             if self._stopped.is_set():
                 return

@@ -288,18 +288,20 @@ class TradingService:
             state.touch(status=AccountStatus.DISABLED, trading_enabled=False,
                         credential_status="DISABLED")
             return state
-        if account_id in self.adapters and state.status in (
-                AccountStatus.READY, AccountStatus.DEGRADED):
+        if account_id in self.adapters and state.status == AccountStatus.READY:
             return state
         lock = self._account_locks.setdefault(account_id, asyncio.Lock())
         async with lock:
             # Another attempt may have completed while we waited.
-            if account_id in self.adapters and state.status in (
-                    AccountStatus.READY, AccountStatus.DEGRADED):
+            if account_id in self.adapters and state.status == AccountStatus.READY:
                 return state
             if self.is_account_disabled(account_id):
                 state.touch(status=AccountStatus.DISABLED, trading_enabled=False)
                 return state
+            if state.status == AccountStatus.DEGRADED and account_id in self.adapters:
+                # Rebuild the transport; a degraded account must not stay
+                # degraded merely because the old adapter is still registered.
+                await self.reset_account(account_id)
             state.attempts += 1
             state.touch(status=AccountStatus.INITIALIZING,
                         credential_status=state.credential_status or "UNKNOWN",
@@ -749,6 +751,7 @@ class TradingService:
                     last_error_code="PRIVATE_WS_DOWN",
                     last_error="private stream disconnected; reconnect required",
                 )
+                self.recovery.schedule(account_id)
 
     def status(self) -> dict:
         self._refresh_account_health()

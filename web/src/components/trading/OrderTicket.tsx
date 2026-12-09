@@ -268,7 +268,7 @@ export function OrderTicket({
 
   // 默认使用 100% 可用保证金；等盘口/合约面值就绪后只自动填一次，之后不覆盖用户输入。
   useEffect(() => {
-    if (amount === "" && sizePct === 100 && maxQty > 0) {
+    if (sizePct === 100 && maxQty > 0) {
       applyPct(100);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
