@@ -432,3 +432,26 @@ export async function refreshHistoryNews(symbol: string, name = "", market = "")
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }
+
+export type KlineHealthRow = {
+  symbol: string; interval: string; bars: number; coverage: number;
+  missing_bars: number; coverage_start: number; coverage_end: number;
+  tail_delay_ms: number; stale: boolean; gapped: boolean;
+  source: string; session_based: boolean;
+};
+
+export function fetchKlineHealthSummary(params: { intervals?: string; days?: number }) {
+  const q = new URLSearchParams();
+  if (params.intervals) q.set("intervals", params.intervals);
+  if (params.days) q.set("days", String(params.days));
+  return json<{ summary: { series: number; ok: number; gapped: number; stale: number; missing_bars: number };
+    rows: KlineHealthRow[] }>(`/api/kline-health/summary?${q.toString()}`, { cache: "no-store" });
+}
+
+export function repairKlineSeries(body: { symbol: string; interval: string; days?: number }) {
+  return json<{ queued: number; gaps?: number; detail?: string }>("/api/kline-repair", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}

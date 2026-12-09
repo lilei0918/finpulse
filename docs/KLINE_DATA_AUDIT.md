@@ -32,7 +32,37 @@
 | 7 | 美股交易日历（夏令时/提前收盘/停牌）未建模，预期根数按 24/7 算 | `api/kline-health` 对 TradFi 只能标注 `session_based` | **未完成** |
 | 8 | 多周期聚合引擎未落地：`source=rebuild` 只有 3 千行，且不校验原生 K 线 | `bars` 中 rebuild 仅 ANT/BTC 等少数 | **未完成** |
 | 9 | 前端补齐历史缺口后是否 `setData` 而非 `update`，未逐路径验证 | 未做 | **未完成** |
-| 10 | 健康中心只有 API，没有 UI 面板 | 未做 | **未完成** |
+| 10 | 健康中心 UI | 已加：设置 →「打开数据健康中心」，含概览/筛选/单条修复；截图 `docs/shots/kline-health-center.png` | **已完成** |
+| 11 | `/api/kline-health` 路由冲突导致图表白屏 | 每个面板 `TypeError ... reading 'find'` | 已修（详见下节） |
+
+### 第二轮新增：图表白屏的真正根因（我引入的）
+
+**症状**：每个图表面板都显示 `TypeError: Cannot read properties of undefined (reading 'find')`，
+K 线整块白屏。
+
+**定位**：用 sourcemap 把压缩后的 `34:246856` 映射回 `Chart.tsx:357 ChartPanelImpl`，
+再逐层查 `.find(`，锁到 `web/src/klineHealth.ts:pickIntegrity`：
+
+```ts
+if (!payload) return null;
+return payload.items.find(...)      // payload 有值但 items 缺失 → 崩
+```
+
+**根因**：我新增的「单序列体检」用了 `/api/kline-health`，而这个路径**已被聚合版占用**。
+FastAPI 先注册者胜出，健康徽标拿到的是单序列对象（没有 `items`），
+`payload.items.find` 抛错 → React 错误边界接住 → 整个 ChartPanel 白屏。
+
+**修法**：
+1. 新端点改名 `/api/kline-health/series`（聚合版 `/api/kline-health` 原样保留）
+2. `pickIntegrity` 加 `Array.isArray(payload.items)` 保护——接口口径再变也不会崩图表
+3. 新增 `tests/test_kline_health_routes.py`：断言三个健康路径互不相同、
+   且全应用没有重复注册的 `/api/*` 路由
+4. 前端门禁加断言：`pickIntegrity` 必须先校验 items 是数组
+
+**验证**：修复后 `canvases: 28, errBanners: [], errors: []`，四图正常。
+
+> 教训：给 `chart` 面板供数的任何接口改形状，都必须同时加前端兜底；
+> 一个 `find` 就能让整个图表消失，而数据其实是好的。
 
 ## 三、本轮实际改动
 

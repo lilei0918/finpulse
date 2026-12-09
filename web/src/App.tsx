@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { CalendarDays, Check, Crosshair, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
+import { KlineHealthModal } from "./components/KlineHealthModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
 import {
   CONCEPT_ORDER, MARKET_ORDER, PRIMARY_ORDER,
@@ -1455,7 +1456,7 @@ const TTS_VOICES = [
   ["zh-CN-XiaoyiNeural", "晓伊 · 活泼女声"],
 ] as const;
 
-function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion, voiceNews, setVoiceNews, ttsVoice, setTtsVoice, ttsRate, setTtsRate }: {
+function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion, voiceNews, setVoiceNews, ttsVoice, setTtsVoice, ttsRate, setTtsRate, onOpenHealth }: {
   cardSize: CardSize; setCardSize: (size: CardSize) => void;
   fontFamily: FontFamily; setFontFamily: (font: FontFamily) => void;
   fontScale: FontScale; setFontScale: (scale: FontScale) => void;
@@ -1463,6 +1464,7 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
   voiceNews: boolean; setVoiceNews: (on: boolean) => void;
   ttsVoice: string; setTtsVoice: (voice: string) => void;
   ttsRate: string; setTtsRate: (rate: string) => void;
+  onOpenHealth: () => void;
 }) {
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
@@ -1537,6 +1539,9 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
             <button className={chartPrefs.dateFormat === "MM/DD" ? "on" : ""} onClick={() => setChartPrefs({ dateFormat: "MM/DD" })}>09/29</button>
           </div></div>
           <div className="setting-row"><span>默认 K 线</span><b className="mono">15m · 无 MA</b></div>
+          <div className="setting-row"><span>K 线数据</span>
+            <button className="health-open" onClick={onOpenHealth}>打开数据健康中心</button>
+          </div>
           <div className="setting-note">默认 TradingView 主题；Hyperliquid 与 Light 均保留。涨跌颜色与连接/警告状态颜色相互独立。备注统一使用已打包的 LXGW WenKai。</div>
         </div>
       </div>
@@ -1632,6 +1637,7 @@ export default function App() {
   const setAlertDraft = useApp((s) => s.setAlertDraft);
   const alertEvent = useApp((s) => s.alertEvent);
   const setSettingsOpen = useApp((s) => s.setSettingsOpen);
+  const [healthOpen, setHealthOpen] = useState(false);
   const watchKeys = useApp((s) => s.watchKeys);
   const hiddenSymbols = useHiddenSymbols();
   // 动态标的删除后，清掉浏览器里残留的旧删除标记。
@@ -3134,7 +3140,8 @@ export default function App() {
       <AlertModal />
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
-      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} ttsVoice={ttsVoice} setTtsVoice={setTtsVoice} ttsRate={ttsRate} setTtsRate={setTtsRate} />
+      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} ttsVoice={ttsVoice} setTtsVoice={setTtsVoice} ttsRate={ttsRate} setTtsRate={setTtsRate} onOpenHealth={() => { setSettingsOpen(false); setHealthOpen(true); }} />
+      <KlineHealthModal open={healthOpen} onClose={() => setHealthOpen(false)} />
       <NewsVoice enabled={voiceNews} voice={ttsVoice} rate={ttsRate} />
       <TradeNotices />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>

@@ -98,6 +98,9 @@ export function getKlineHealthSnapshot(symbol: string, interval: string,
 
 /** 从健康载荷里取出指定标的/周期的完整性条目。 */
 export function pickIntegrity(payload: KlineHealthPayload | null, symbol: string, interval: string) {
-  if (!payload) return null;
+  // 防御形状不匹配：端点换过口径（单序列对象 vs 聚合 items），
+  // 少一个 Array.isArray 就让每个图表在 render 里抛 find of undefined，
+  // 整块 K 线白屏——这种"数据接口变了、图表崩了"必须在这里兜住。
+  if (!payload || !Array.isArray(payload.items)) return null;
   return payload.items.find((i) => i.symbol === symbol && i.interval === interval) || null;
 }

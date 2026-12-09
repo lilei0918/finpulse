@@ -2167,9 +2167,124 @@ async def api_indicator_events(
     })
 
 
-@app.get("/api/kline-health")
-async def api_kline_health(symbol: str, interval: str = "1m",
-                           market: str = "futures", days: int = 7):
+@app.post("/api/kline-repair")
+async def api_kline_repair(payload: dict):
+    """手动把某个标的/周期的缺口入队（健康面板的「立即修复」）。
+
+    不直接下载：统一交给修复队列，才能复用限频、归档兜底、退避与去重。
+    """
+    from .kline_integrity import INTERVAL_MS
+
+    symbol = str(payload.get("symbol") or "").strip()
+    interval = str(payload.get("interval") or "").strip()
+    market = str(payload.get("market") or "futures")
+    if not symbol or interval not in INTERVAL_MS:
+        return JSONResponse({"error": "symbol/interval invalid"}, status_code=400)
+    db: KlineStore = app.state.kline_db
+    days = max(1, min(int(payload.get("days") or 7), 90))
+    now = int(time.time() * 1000)
+    stats = await asyncio.to_thread(db.bar_stats, symbol, interval, market)
+    step = INTERVAL_MS[interval]
+    if not stats["bars"]:
+        start = ((now - days * 86_400_000) // step) * step
+        end = ((now // step) - 1) * step
+        queued = await asyncio.to_thread(db.enqueue_repair, symbol, interval,
+                                         start, end, "manual", priority=5,
+                                         detail="健康面板请求：空序列", market=market)
+        app.state.kline_repair.wake()
+        return {"queued": 1 if queued else 0, "detail": "空序列，已入队拉取"}
+    start = max(stats["coverage_start"], now - days * 86_400_000)
+    start = ((start + step - 1) // step) * step
+    gaps = await asyncio.to_thread(db.missing_ranges, symbol, interval, start, now, market)
+    queued = 0
+    for a, b in gaps:
+        if await asyncio.to_thread(db.enqueue_repair, symbol, interval, a, b,
+                                   "manual", priority=5,
+                                   detail="健康面板请求", market=market):
+            queued += 1
+    if queued:
+        app.state.kline_repair.wake()
+    return {"queued": queued, "gaps": len(gaps), "detail": f"已入队 {queued} 个区间"}
+
+
+@app.get("/api/kline-health/summary")
+async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
+                                   days: int = 7, limit: int = 300):
+    """全量序列概览：一次 SQL 聚合出覆盖/缺口/尾部延迟，供健康中心表格用。
+
+    口径：expected = (max-min)/step+1，missing = expected - count。
+    只对「连续交易」的市场严格成立（加密货币 24/7）；TradFi 标了 session_based。
+    """
+    from .kline_integrity import INTERVAL_MS
+
+    ivs = [i.strip() for i in intervals.split(",") if i.strip() in INTERVAL_MS]
+    if not ivs:
+        return JSONResponse({"error": "no valid interval"}, status_code=400)
+    db: KlineStore = app.state.kline_db
+    now = int(time.time() * 1000)
+    days = max(1, min(int(days), 90))
+    since = now - days * 86_400_000
+
+    placeholders = ",".join("?" for _ in ivs)
+    sql = (f"SELECT symbol, market, interval, COUNT(*) n, MIN(ts) lo, MAX(ts) hi, "
+           f"SUM(closed=0) open_n FROM bars WHERE interval IN ({placeholders}) "
+           f"AND ts>=? GROUP BY symbol, market, interval")
+    rows = await asyncio.to_thread(
+        lambda: db._conn.execute(sql, (*ivs, since)).fetchall())  # noqa: SLF001 - 只读聚合
+
+    # 同一 symbol 可能同时有 spot 与 futures 两条序列（BTCUSDT 就是），
+    # 按 (symbol, market) 取来源，否则 futures 行会被 spot 的 source 覆盖。
+    meta: dict[tuple[str, str], set[str]] = {}
+    for it in app.state.store.config.items.values():
+        meta.setdefault((it.symbol, ""), set()).add(getattr(it, "source", ""))
+    sources_by_symbol: dict[str, set[str]] = {}
+    for it in app.state.store.config.items.values():
+        sources_by_symbol.setdefault(it.symbol, set()).add(getattr(it, "source", ""))
+
+    def source_for(symbol: str, market: str) -> str:
+        pool = sources_by_symbol.get(symbol, set())
+        if market == "spot":
+            return "binance_spot" if "binance_spot" in pool else (sorted(pool)[0] if pool else "")
+        for name in ("binance_futures", "binance_tradifi"):
+            if name in pool:
+                return name
+        return sorted(pool)[0] if pool else ""
+
+    out = []
+    for symbol, market, interval, n, lo, hi, open_n in rows:
+        step = INTERVAL_MS[interval]
+        expected = max(1, (hi - lo) // step + 1)
+        missing = max(0, expected - int(n))
+        out.append({
+            "symbol": symbol, "interval": interval,
+            "bars": int(n), "closed_bars": int(n) - int(open_n or 0),
+            "coverage": round(int(n) / expected, 4),
+            "missing_bars": missing,
+            "coverage_start": lo, "coverage_end": hi,
+            "tail_delay_ms": now - hi,
+            "stale": (now - hi) > step * 2,
+            "gapped": missing > 0,
+            "market": market,
+            "source": source_for(symbol, market),
+            "session_based": source_for(symbol, market) in ("binance_tradifi",
+                                                            "global_stock", "cn_stock"),
+        })
+    out.sort(key=lambda r: (r["coverage"], -r["tail_delay_ms"]))
+    summary = {
+        "series": len(out),
+        "ok": sum(1 for r in out if not r["gapped"] and not r["stale"]),
+        "gapped": sum(1 for r in out if r["gapped"]),
+        "stale": sum(1 for r in out if r["stale"]),
+        "missing_bars": sum(r["missing_bars"] for r in out),
+    }
+    return JSONResponse({"quality": "ok", "generated_at": now,
+                         "window_days": days, "summary": summary,
+                         "rows": out[:max(1, min(int(limit), 2000))]})
+
+
+@app.get("/api/kline-health/series")
+async def api_kline_health_series(symbol: str, interval: str = "1m",
+                                  market: str = "futures", days: int = 7):
     """单条 K 线序列的完整体检：覆盖、缺口、尾部延迟、来源、修复任务。
 
     预期根数 = 覆盖区间内按周期应有的根数（加密货币 24/7；TradFi 永续按

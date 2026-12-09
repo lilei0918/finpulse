@@ -3125,3 +3125,143 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---- K 线数据健康中心 ---- */
+.modal-panel.health {
+  width: min(960px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+.health-head-actions { display: flex; align-items: center; gap: 4px; }
+.health-summary {
+  display: flex; flex-wrap: wrap; gap: 14px;
+  padding: 8px 12px; margin: 0 12px 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  font-size: var(--text-2xs); color: var(--muted);
+}
+.health-summary b { color: var(--text); font-family: var(--mono); margin-left: 3px; }
+.health-summary .ok b { color: var(--down-green); }
+.health-summary .warn b { color: var(--amber); }
+.health-filters {
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 12px 8px; font-size: var(--text-2xs);
+}
+.health-filters select {
+  height: 24px; padding: 0 6px;
+  background: var(--panel-2); color: var(--text-2);
+  border: 1px solid var(--line-2); border-radius: var(--radius-xs);
+}
+.health-note { color: var(--accent-2); }
+.health-error { padding: 4px 12px; color: var(--error); font-size: var(--text-2xs); }
+.health-table-wrap { flex: 1 1 auto; overflow: auto; margin: 0 12px; }
+.health-table { width: 100%; border-collapse: collapse; font-size: var(--text-2xs); }
+.health-table th {
+  position: sticky; top: 0; z-index: 1;
+  text-align: left; padding: 6px 8px; white-space: nowrap;
+  background: var(--panel-2); color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  font-weight: 500;
+}
+.health-table td { padding: 5px 8px; border-bottom: 1px solid var(--line-soft); }
+.health-table td.mono { font-family: var(--mono); color: var(--text-2); }
+.health-table td.dim { color: var(--dim); }
+.health-table td.warn { color: var(--amber); }
+.health-table .tag {
+  display: inline-block; padding: 1px 6px; border-radius: var(--radius-xs);
+  font-size: var(--text-2xs); white-space: nowrap;
+}
+.health-table .tag.ok { color: var(--down-green); background: color-mix(in srgb, var(--down-green) 14%, transparent); }
+.health-table .tag.warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.health-table .tag.bad { color: var(--up-red); background: color-mix(in srgb, var(--up-red) 14%, transparent); }
+.health-fix {
+  display: inline-flex; align-items: center; gap: 3px;
+  height: 20px; padding: 0 6px;
+  border: 1px solid var(--line-3); border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-2);
+  font-size: var(--text-2xs); cursor: pointer;
+}
+.health-fix:hover:not(:disabled) { border-color: var(--accent-2); color: var(--accent-2); }
+.health-fix:disabled { opacity: .5; cursor: default; }
+.health-foot {
+  margin: 8px 12px 10px; color: var(--dim);
+  font-size: var(--text-2xs); line-height: 1.6;
+}
+.health-open {
+  height: 24px; padding: 0 10px;
+  border: 1px solid var(--line-3); border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-2);
+  font-size: var(--text-2xs); cursor: pointer;
+}
+.health-open:hover { border-color: var(--accent-2); color: var(--accent-2); }
+
+/* ---- K 线数据健康中心 ---- */
+.modal-panel.health {
+  width: min(960px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+.health-head-actions { display: flex; align-items: center; gap: 4px; }
+.health-summary {
+  display: flex; flex-wrap: wrap; gap: 14px;
+  padding: 8px 12px; margin: 0 12px 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  font-size: var(--text-2xs); color: var(--muted);
+}
+.health-summary b { color: var(--text); font-family: var(--mono); margin-left: 3px; }
+.health-summary .ok b { color: var(--down-green); }
+.health-summary .warn b { color: var(--amber); }
+.health-filters {
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 12px 8px; font-size: var(--text-2xs);
+}
+.health-filters select {
+  height: 24px; padding: 0 6px;
+  background: var(--panel-2); color: var(--text-2);
+  border: 1px solid var(--line-2); border-radius: var(--radius-xs);
+}
+.health-note { color: var(--accent-2); }
+.health-error { padding: 4px 12px; color: var(--error); font-size: var(--text-2xs); }
+.health-table-wrap { flex: 1 1 auto; overflow: auto; margin: 0 12px; }
+.health-table { width: 100%; border-collapse: collapse; font-size: var(--text-2xs); }
+.health-table th {
+  position: sticky; top: 0; z-index: 1;
+  text-align: left; padding: 6px 8px; white-space: nowrap;
+  background: var(--panel-2); color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  font-weight: 500;
+}
+.health-table td { padding: 5px 8px; border-bottom: 1px solid var(--line-soft); }
+.health-table td.mono { font-family: var(--mono); color: var(--text-2); }
+.health-table td.dim { color: var(--dim); }
+.health-table td.warn { color: var(--amber); }
+.health-table .tag {
+  display: inline-block; padding: 1px 6px; border-radius: var(--radius-xs);
+  font-size: var(--text-2xs); white-space: nowrap;
+}
+.health-table .tag.ok { color: var(--down-green); background: color-mix(in srgb, var(--down-green) 14%, transparent); }
+.health-table .tag.warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.health-table .tag.bad { color: var(--up-red); background: color-mix(in srgb, var(--up-red) 14%, transparent); }
+.health-fix {
+  display: inline-flex; align-items: center; gap: 3px;
+  height: 20px; padding: 0 6px;
+  border: 1px solid var(--line-3); border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-2);
+  font-size: var(--text-2xs); cursor: pointer;
+}
+.health-fix:hover:not(:disabled) { border-color: var(--accent-2); color: var(--accent-2); }
+.health-fix:disabled { opacity: .5; cursor: default; }
+.health-foot {
+  margin: 8px 12px 10px; color: var(--dim);
+  font-size: var(--text-2xs); line-height: 1.6;
+}
+.health-open {
+  height: 24px; padding: 0 10px;
+  border: 1px solid var(--line-3); border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-2);
+  font-size: var(--text-2xs); cursor: pointer;
+}
+.health-open:hover { border-color: var(--accent-2); color: var(--accent-2); }
