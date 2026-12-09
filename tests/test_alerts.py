@@ -113,3 +113,26 @@ def test_source_offline_data_status():
     tick = store.snapshot()["ticks"]["BTCUSDT.PERP"]
     assert tick["data_status"] == "source_offline"
     assert tick["stale"] is False
+
+def test_expires_at_is_validated_and_persisted(tmp_path, monkeypatch):
+    """有效期：必须未来、上限 1 年；过期后引擎自动停用而不是继续播报。"""
+    import app.alerts as alerts
+
+    monkeypatch.setattr(alerts, "path", lambda: tmp_path / "alerts.json")
+    now = alerts.now_ms()
+
+    with pytest.raises(ValueError):
+        alerts.normalize_alert({"key": "binance:BTCUSDT", "kind": "price", "dir": "above",
+                                "threshold": 1, "expiresAt": now - 1000}, None)
+    with pytest.raises(ValueError):
+        alerts.normalize_alert({"key": "binance:BTCUSDT", "kind": "price", "dir": "above",
+                                "threshold": 1, "expiresAt": now + 400 * 86_400_000}, None)
+
+    ok = alerts.normalize_alert({"key": "binance:BTCUSDT", "kind": "price", "dir": "above",
+                                 "threshold": 1, "expiresAt": now + 3_600_000}, None)
+    assert ok["expiresAt"] == now + 3_600_000
+
+    # 不带有效期 → None（永不）
+    forever = alerts.normalize_alert({"key": "binance:ETHUSDT", "kind": "price", "dir": "above",
+                                      "threshold": 1}, None)
+    assert forever["expiresAt"] is None

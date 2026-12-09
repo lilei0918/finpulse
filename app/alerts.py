@@ -113,6 +113,20 @@ def normalize_alert(payload: dict[str, Any], existing: Optional[dict[str, Any]] 
     cooldown = int(_number(payload.get("cooldownSec", base.get("cooldownSec", 300))) or 300)
     cooldown = max(30, min(cooldown, 86_400))
     created = int(base.get("createdAt") or now_ms())
+    # 有效期：可空（永不）；给了就必须是未来时间，且不超过 1 年，避免手滑写成毫秒/秒混用。
+    raw_expiry = payload.get("expiresAt", base.get("expiresAt"))
+    expires_at = None
+    if raw_expiry is not None:
+        try:
+            value = int(raw_expiry)
+        except (TypeError, ValueError):
+            raise ValueError("expiresAt must be a millisecond timestamp") from None
+        if value > 0:
+            if value <= now_ms():
+                raise ValueError("expiresAt must be in the future")
+            if value > now_ms() + 365 * 86_400_000:
+                raise ValueError("expiresAt too far in the future (max 1 year)")
+            expires_at = value
     enabled = bool(payload.get("enabled", base.get("enabled", True)))
     alert = {
         "id": str(base.get("id") or payload.get("id") or f"{now_ms()}-{uuid4().hex[:8]}"),
@@ -127,6 +141,7 @@ def normalize_alert(payload: dict[str, Any], existing: Optional[dict[str, Any]] 
         "repeat": bool(payload.get("repeat", base.get("repeat", False))),
         "cooldownSec": cooldown,
         "createdAt": created,
+        "expiresAt": expires_at,
         "triggeredAt": base.get("triggeredAt"),
         "lastTriggeredAt": base.get("lastTriggeredAt"),
         "triggerCount": int(base.get("triggerCount") or 0),
@@ -266,6 +281,22 @@ class AlertEngine:
             return None
         return (hist[-1][1] / base - 1.0) * 100.0
 
+    def _expire(self, alert: dict[str, Any]) -> None:
+        """到有效期就停用并落盘：列表显示「已过期」，用户仍可手动重新启用。"""
+        with _LOCK:
+            data = _load()
+            for i, item in enumerate(data["alerts"]):
+                if item.get("id") != alert.get("id"):
+                    continue
+                if not item.get("enabled"):
+                    continue
+                item["enabled"] = False
+                item["expiredAt"] = int(item.get("expiresAt") or now_ms())
+                data["alerts"][i] = item
+                _save(data)
+                log.info("提醒到期停用 %s %s", item.get("key"), item.get("id"))
+                return
+
     async def _trigger(self, alert: dict[str, Any], value: float) -> None:
         ts = now_ms()
         with _LOCK:
@@ -321,6 +352,13 @@ class AlertEngine:
             self._append_price(key, ts, price, cutoff)
 
         alerts = [a for a in list_alerts() if a.get("enabled")]
+        # 过期即停用：到点后不再检查，并把 enabled 落盘，列表里显示「已过期」。
+        expired = [a for a in alerts
+                   if a.get("expiresAt") and int(a["expiresAt"]) <= ts]
+        for alert in expired:
+            self._expire(alert)
+        if expired:
+            alerts = [a for a in alerts if a not in expired]
         for alert in alerts:
             key = alert.get("key")
             entry = prices.get(key)

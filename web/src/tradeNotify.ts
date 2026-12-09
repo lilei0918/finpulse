@@ -99,7 +99,15 @@ function claim(localId: string, status: string): boolean {
 
 /* ------------------------------------------------------------ 文案映射 */
 
-const SIDE_LABEL: Record<string, string> = { buy: "买", sell: "卖" };
+/**
+ * 把「委托方向 + 是否只减仓」翻译成用户真正做的动作。
+ * 这是通知里最重要的一格：用户要知道自己到底开了多还是平了空。
+ */
+export function actionLabel(side: string | undefined, reduceOnly: boolean | null | undefined): string {
+  const isBuy = String(side || "").toLowerCase() === "buy";
+  if (reduceOnly) return isBuy ? "平空" : "平多";
+  return isBuy ? "开多" : "开空";
+}
 
 /**
  * 内部原因不外露：`cancel response` / `private websocket` 这类是我们自己的流程标记，
@@ -126,43 +134,69 @@ interface StatusEvent {
   avg_price?: string | null;
   order_type?: string;
   account_id?: string;
+  reduce_only?: boolean;
 }
 
-/** 状态 → 通知文案。返回 null 表示这种状态不打扰用户（例如 SUBMITTING）。 */
+/**
+ * 状态 → 通知文案。标题统一成「做了什么 + 结果」，用户扫一眼就知道
+ * 这次操作成功还是失败、动的是哪个标的多少张。
+ * 返回 null 表示这种状态不打扰用户（例如 SUBMITTING）。
+ */
 export function describeStatus(event: StatusEvent): Omit<TradeNotice, "id" | "ts"> | null {
   const to = String(event.to || "").toUpperCase();
   const symbol = event.symbol || "";
-  const side = SIDE_LABEL[String(event.side || "")] || "";
   const qty = event.qty ? `${event.qty} 张` : "";
-  const head = [side, symbol, qty].filter(Boolean).join(" ");
-  const price = event.price ? ` @ ${event.price}` : "";
+  const action = actionLabel(event.side, event.reduce_only);
+  const typeText = event.order_type === "market" ? "市价" : event.order_type === "limit" ? "限价" : "";
+  const price = event.price ? `${typeText || "限价"} ${event.price}` : (typeText || "");
+  const doing = `${action} ${symbol} ${qty}`.replace(/\s+/g, " ").trim();
+
   switch (to) {
     case "ACKNOWLEDGED":
     case "OPEN":
-      return { kind: "info", title: `${head} 已挂单`, detail: `委托价 ${event.price || "市价"}` };
+      return { kind: "info", title: `${doing} 已受理`, detail: `${price || "委托已提交"} · 等待成交` };
     case "PARTIALLY_FILLED": {
       const filled = event.filled_qty ? `${event.filled_qty} 张` : "部分";
-      return { kind: "info", title: `${head} 部分成交 ${filled}`,
+      return { kind: "info", title: `${doing} 部分成交 ${filled}`,
         detail: event.avg_price ? `成交均价 ${event.avg_price}` : "等待剩余数量成交" };
     }
     case "FILLED":
-      return { kind: "success", title: `${head} 已成交`,
+      return { kind: "success", title: `${doing} 成交成功`,
         detail: `成交均价 ${event.avg_price || event.price || "—"}` };
     case "CANCELED":
-      return { kind: "warn", title: `${head} 已撤销`,
-        detail: humanReason(event.reason, "委托已从交易所撤下") };
+      return { kind: "warn", title: `撤单成功 · ${symbol} ${qty}`.replace(/\s+/g, " ").trim(),
+        detail: humanReason(event.reason, `原委托：${action}${event.price ? ` @ ${event.price}` : ""}`) };
     case "REJECTED":
-      return { kind: "error", title: `${head} 被拒绝`,
+      return { kind: "error", title: `${doing} 失败`,
         detail: humanReason(event.reason, "风控或交易所拒绝") };
     case "EXPIRED":
-      return { kind: "warn", title: `${head} 已过期`,
-        detail: humanReason(event.reason, "未成交且已失效") };
+      return { kind: "warn", title: `${doing} 未成交已过期`,
+        detail: humanReason(event.reason, "委托到期自动失效") };
     case "UNKNOWN":
-      return { kind: "warn", title: `${head} 状态未知`,
+      return { kind: "warn", title: `${doing} 状态未知`,
         detail: "已发出但未收到确认，请到「委托」里对账，不要重复提交" };
     default:
       return null;   // CREATED/VALIDATING/SUBMITTING/CANCEL_PENDING 不打扰
   }
+}
+
+/** 本机操作结果（改单、批量撤单、止盈止损等没有独立服务端事件的动作）。 */
+export function notifyAction(params: {
+  action: string;
+  ok: boolean;
+  symbol?: string;
+  detail?: string;
+  kind?: NoticeKind;
+}): void {
+  const { action, ok, symbol = "", detail = "", kind } = params;
+  emit({
+    id: `act-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+    ts: Date.now(),
+    kind: kind ?? (ok ? "success" : "error"),
+    title: `${action}${symbol ? ` ${symbol}` : ""} ${ok ? "成功" : "失败"}`,
+    detail,
+    symbol,
+  });
 }
 
 /* ------------------------------------------------------- 投递（系统通知/声音） */

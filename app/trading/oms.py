@@ -97,6 +97,7 @@ class OrderManager:
                                     "qty": str(order.qty),
                                     "price": str(order.price) if order.price is not None else None,
                                     "filled_qty": str(order.filled_qty),
+                                    "reduce_only": bool(order.reduce_only),
                                     "avg_price": (str(order.avg_price)
                                                   if order.avg_price is not None else None)})
 

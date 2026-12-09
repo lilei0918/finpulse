@@ -3009,6 +3009,32 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .trade-notice.info { border-left-color: var(--accent); }
 .trade-notice.info > svg { color: var(--accent); }
 
+/* 提醒管理：分组标题、过期态、未读点。 */
+.alert-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px 3px;
+  color: var(--dim);
+  font: var(--text-2xs) var(--mono);
+  letter-spacing: .04em;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.alert-group-head span { color: var(--dim); opacity: .8; }
+.alert-manager-row.expired { opacity: .62; }
+.alert-manager-row.expired .am-state.expired { color: var(--status-warn); }
+.alert-manager-row.unread { cursor: pointer; }
+.alert-manager-row.unread .am-title b { color: var(--accent); }
+.am-unread-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 2px;
+}
+
 /* 实时延迟徽标：数字每秒变（9ms → 37ms → 412ms），若宽度随数字变化，
    会把同一行的「对手价 / 排队价 / 标记价 / 手动」按钮挤得左右抖动。
    定宽 + 右对齐 + 等宽数字，数字再变也不影响同行按钮位置。 */

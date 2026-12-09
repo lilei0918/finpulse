@@ -17,7 +17,7 @@ import {
 } from "./calc";
 import { fmtNum, fmtPct, fmtPrice, fmtQty, fmtSigned, toneClass } from "./format";
 import { RiskSizer } from "./RiskSizer";
-import { announceTrade } from "../../tradeNotify";
+import { actionLabel, announceTrade, notifyAction } from "../../tradeNotify";
 import { tradingApi } from "./api";
 import { BOOK_STALE_MS, bookAgeMs, bookSkewMs, type LiveBook } from "./useLiveBook";
 import { useApp } from "../../store";
@@ -364,20 +364,20 @@ export function OrderTicket({
       const order = body.order;
       // 本机 toast 已经说明这次提交的结果，登记后 WS 不再重复播报。
       if (order?.local_id && order?.status) announceTrade(order.local_id, order.status);
+      // 结果统一走通知栈：标题就是「开多/开空/平多/平空 + 标的 + 张数 + 成功/失败」。
+      const action = actionLabel(side, reduceOnly);
       if (body.quality === "unknown" || order?.status === "UNKNOWN") {
-        onToast({
-          kind: "warn",
-          text: "状态未知：请求已发出但未收到确认",
-          detail: "不要重复提交。点击「对账」向交易所核对后再决定。",
+        notifyAction({
+          action, ok: false, symbol, kind: "warn",
+          detail: "请求已发出但未收到确认：不要重复提交，先到「委托」里对账",
         });
       } else if (order?.status === "REJECTED") {
-        announceTrade(order.local_id, "REJECTED");
-        onToast({ kind: "error", text: "下单被拒绝", detail: order.reason || "风控或交易所拒绝" });
+        notifyAction({ action, ok: false, symbol, detail: order.reason || "风控或交易所拒绝" });
       } else {
-        onToast({
-          kind: "success",
-          text: `${side === "buy" ? "开多" : "开空"} ${contracts} 张已提交`,
-          detail: `${symbol} · ${order?.status || "已受理"} · 委托价 ${fmtPrice(sendPrice ?? null)} · 名义 ${fmtNum(notional)} USDT`,
+        notifyAction({
+          action, ok: true, symbol,
+          detail: `${contracts} 张 · ${orderType === "market" ? "市价" : `限价 ${fmtPrice(sendPrice ?? null)}`}`
+            + ` · 名义 ${fmtNum(notional)} USDT · 已受理待成交`,
         });
         setSizePct(null);
       }
@@ -385,11 +385,12 @@ export function OrderTicket({
     } catch (exc) {
       const message = String((exc as Error)?.message || exc);
       const timeout = /超时|timeout/i.test(message);
-      onToast({
+      notifyAction({
+        action: actionLabel(side, reduceOnly), ok: false, symbol,
         kind: timeout ? "warn" : "error",
-        text: timeout ? "请求超时，订单状态未知" : "下单失败",
-        detail: timeout ? "不要重复提交，先点击刷新或对账确认。" : message,
+        detail: timeout ? "请求超时，结果未知：请到「委托」里对账后再决定是否重试" : message,
       });
+      // 上面已经进了通知栈，这里不再重复弹一条 toast。
     } finally {
       inFlight.current = false;
       setSubmitting(false);

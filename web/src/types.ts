@@ -222,6 +222,10 @@ export interface Alert {
   enabled: boolean;
   repeat?: boolean;
   cooldownSec?: number;
+  /** 有效期（毫秒时间戳）；null/缺省 = 永不。过期后后端自动停用。 */
+  expiresAt?: number | null;
+  /** 后端在到期时写入的时间戳，用于列表显示「已过期」。 */
+  expiredAt?: number | null;
   createdAt: number;
   triggeredAt: number | null;
   lastTriggeredAt?: number | null;
