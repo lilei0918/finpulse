@@ -88,3 +88,63 @@ def test_describe_error_extracts_okx_batch_scode():
     assert "51008" in text
     assert "Insufficient USDT margin" in text
     assert "All operations failed" not in text
+
+
+def test_margin_check_includes_fee_and_suggests_qty():
+    """保证金刚好够、手续费不够时，要在本地拦下并给出可下的张数。
+
+    线上：165 张 × 49,692 × 0.01 ÷ 30 = 2,733 保证金，可用 2,760，
+    margin 检查放行 → 交易所 51008 Insufficient USDT margin。
+    """
+    from app.trading.models import (MarginMode, OrderIntent, OrderType, Side,
+                                    TimeInForce, dec, AccountSnapshot, PositionState)
+    from app.trading.risk import RiskContext, RiskEngine, RiskLimits
+
+    engine = RiskEngine(RiskLimits(max_order_notional=dec("200000"),
+                                   max_position_notional=dec("200000"),
+                                   max_margin_usage=dec("1.0")))
+    account = AccountSnapshot(account_id="okx-demo", exchange="okx", mode="demo",
+                              total_equity=dec("2760"), available_balance=dec("2760"))
+    intent = OrderIntent("okx-demo", "okx", "BTC/USDT:USDT", Side.BUY, OrderType.LIMIT,
+                         dec("165"), price=dec("49692.6"), leverage=dec("30"),
+                         margin_mode=MarginMode.CROSS, time_in_force=TimeInForce.GTC)
+    intent.metadata["contract_size"] = "0.01"
+    decision = engine.check(intent, RiskContext(account=account, quote_price=dec("49692.6")))
+    assert not decision.allowed
+    assert "保证金不足" in decision.detail
+    assert "最多可下" in decision.detail
+    # 161 张（约 2,667 + 手续费）应该放行
+    ok = OrderIntent("okx-demo", "okx", "BTC/USDT:USDT", Side.BUY, OrderType.LIMIT,
+                     dec("160"), price=dec("49692.6"), leverage=dec("30"),
+                     margin_mode=MarginMode.CROSS, time_in_force=TimeInForce.GTC)
+    ok.metadata["contract_size"] = "0.01"
+    assert engine.check(ok, RiskContext(account=account, quote_price=dec("49692.6"))).allowed
+
+
+def test_simulated_daily_loss_warning_does_not_skip_margin_check():
+    """模拟盘"当日亏损只提示"不能提前 return，否则保证金检查被整段跳过。
+
+    线上：demo 账户当日亏损超限 → 返回 allowed=True 的 warn 决策，
+    比 165 张要 2,774 U 保证金、可用只有 2,675 U 也没被拦住，
+    最后让交易所报 51008。
+    """
+    from app.trading.models import (AccountSnapshot, MarginMode, OrderIntent,
+                                    OrderType, Side, TimeInForce, dec)
+    from app.trading.risk import RiskContext, RiskEngine, RiskLimits
+
+    engine = RiskEngine(RiskLimits(max_order_notional=dec("200000"),
+                                   max_position_notional=dec("200000"),
+                                   max_margin_usage=dec("1.0"),
+                                   max_daily_loss_pct=dec("0.2")))
+    account = AccountSnapshot(account_id="okx-demo", exchange="okx", mode="demo",
+                              total_equity=dec("2675"), available_balance=dec("2675"))
+    ctx = RiskContext(account=account, quote_price=dec("49692.6"),
+                      daily_loss=dec("1589"))   # 已超当日上限
+    intent = OrderIntent("okx-demo", "okx", "BTC/USDT:USDT", Side.BUY, OrderType.LIMIT,
+                         dec("165"), price=dec("49692.6"), leverage=dec("30"),
+                         margin_mode=MarginMode.CROSS, time_in_force=TimeInForce.GTC)
+    intent.metadata["contract_size"] = "0.01"
+    decision = engine.check(intent, ctx)
+    assert not decision.allowed
+    assert decision.rule == "available_margin"
+    assert "最多可下" in decision.detail

@@ -136,27 +136,47 @@ class RiskEngine:
         else:
             daily_limit = L.max_daily_loss
         daily_loss = max(ctx.daily_loss, -ctx.realized_pnl_today)
+        # 非阻断提示：模拟盘只提示不拦单。
+        # 注意不能在这里 return —— 之前一 return 就把后面的保证金检查全跳过了，
+        # 结果模拟盘"保证金不足"要等交易所 51008 才发现。
+        warnings: list[str] = []
         if daily_limit > 0 and daily_loss >= daily_limit:
             text = f"当日亏损 {daily_loss:.2f} 已达上限 {daily_limit:.2f} USDT"
             if intent.reduce_only:
                 # 平仓永远放行：亏损时更要允许减仓，拦平仓只会把风险锁在账户里。
                 pass
             elif simulated:
-                # 模拟盘：只提示，不限制开仓（用户明确要求）。
-                return RiskDecision(True, "daily_loss_warn",
-                                    f"{text}（模拟盘仅提示，不限制开仓）",
-                                    notional, margin,
-                                    [f"{text}；模拟盘仅提示，不限制开仓"])
+                warnings.append(f"{text}；模拟盘仅提示，不限制开仓")
             else:
                 return RiskDecision(
                     False, "daily_loss", text, notional, margin)
         equity = ctx.account.total_equity
-        if not intent.reduce_only and (equity <= 0 or margin > ctx.account.available_balance):
-            return RiskDecision(False, "available_margin", "可用保证金不足", notional, margin)
+        # 可用保证金检查必须把手续费算进来：只比 margin 时，
+        # "保证金刚好够、手续费不够"会被放行到交易所，用户拿到 51008
+        # 「Insufficient USDT margin」，看着像账户没钱，实际差几十 U。
+        # 一律按吃单费率保守估算：交易所做保证金校验时并不区分 maker/taker，
+        # 按 0.02% 算会出现"我们认为够、交易所说不够"（实测 165 张差 14 U）。
+        fee_rate = Decimal("0.0005")
+        fee = notional * fee_rate
+        need = margin + fee
+        available = ctx.account.available_balance
+        if not intent.reduce_only and (equity <= 0 or need > available):
+            per_contract = contract_size * price
+            unit = (per_contract / max(Decimal("1"), intent.leverage)) + per_contract * fee_rate
+            max_qty = int(available / unit) if unit > 0 else 0
+            return RiskDecision(
+                False, "available_margin",
+                f"保证金不足：需要 {need:.2f} USDT（保证金 {margin:.2f} + 手续费 {fee:.2f}），"
+                f"可用 {available:.2f}；按当前杠杆最多可下 {max_qty} 张（你下了 {intent.qty:.0f} 张）",
+                notional, margin)
         if equity > 0:
             used = ctx.account.used_margin + margin
             if used / equity > L.max_margin_usage and not intent.reduce_only:
                 return RiskDecision(False, "margin_usage",
                                     f"保证金占用将超过 {L.max_margin_usage:.0%}",
                                     notional, margin)
+        if warnings:
+            # 保持既有 rule 名（前端按它显示"仅提示"），但不再跳过后面的检查
+            return RiskDecision(True, "daily_loss_warn", "；".join(warnings),
+                                notional, margin, warnings)
         return RiskDecision(True, "ok", "通过", notional, margin)
