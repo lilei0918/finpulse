@@ -230,62 +230,49 @@ export function OrderTicket({
   const rr = riskReward(tpPnl, slPnl);
 
   /**
-   * 一键止盈 / 止损：作用于**当前持仓**（不是即将下的单）。
-   * 基准用持仓开仓价，数量取全部持仓，默认市价触发（orderPx=-1）。
-   * 用户明确要求不弹确认框，所以点击即提交；结果走通知栈。
+   * 一键止盈 / 止损 = **立即市价全平**。
+   *
+   * 不是挂条件单：点下去就以市价把当前持仓全部平掉（reduce-only），
+   * 止盈/止损只是标签与通知口径，用来看这次离场是止盈还是止损。
+   * 用户明确要求不弹确认框。
    */
   const openPosition = (account?.positions || []).find((p) => p.symbol === symbol) || null;
   const positionQty = openPosition ? Math.abs(parseNumber(openPosition.qty) ?? 0) : 0;
   const positionLong = openPosition ? (parseNumber(openPosition.qty) ?? 0) > 0 : true;
-  const positionSide: "buy" | "sell" = positionLong ? "buy" : "sell";
+  const positionPnl = openPosition ? parseNumber(openPosition.unrealized_pnl) : null;
   const [quickBusy, setQuickBusy] = useState<"" | "tp" | "sl">("");
 
-  const quickPrice = (kind: "tp" | "sl"): number | null => {
-    if (!openPosition) return null;
-    const entry = parseNumber(openPosition.entry_price) ?? null;
-    return triggerPrice({
-      mode: kind === "tp" ? tpMode : slMode,
-      value: parseNumber(kind === "tp" ? tpValue : slValue),
-      entry,
-      side: positionSide,
-      leverage: parseNumber(openPosition.leverage) ?? leverageNum,
-      contracts: positionQty,
-      contractSize: parseNumber(openPosition.contract_size) ?? contractSize,
-      favorable: kind === "tp",
-      principal: parseNumber(account?.total_equity ?? null),
-    });
-  };
-  const quickTp = quickPrice("tp");
-  const quickSl = quickPrice("sl");
-
-  const submitQuickProtect = async (kind: "tp" | "sl") => {
-    if (!openPosition || quickBusy) return;
-    const price = kind === "tp" ? quickTp : quickSl;
-    const label = kind === "tp" ? "止盈" : "止损";
-    if (price == null || !(price > 0)) {
-      notifyAction({ action: `设置${label}`, ok: false, symbol,
-        detail: "触发价无效，请在上方「止盈止损」里填数值" });
-      return;
-    }
+  const submitQuickClose = async (kind: "tp" | "sl") => {
+    if (!openPosition || quickBusy || positionQty <= 0) return;
+    const label = kind === "tp" ? "止盈平仓" : "止损平仓";
     setQuickBusy(kind);
     try {
-      const body = await tradingApi.createConditional({
-        account_id: accountId, symbol, side: positionLong ? "sell" : "buy", type: "market",
-        qty: String(positionQty), trigger_price: String(price),
-        direction: kind === "tp" ? (positionLong ? "above" : "below")
-                                : (positionLong ? "below" : "above"),
-        reduce_only: true, leverage: openPosition.leverage, margin_mode: openPosition.margin_mode,
-        native: canNative, kind: "trigger", replace_existing: true,
+      const body = await tradingApi.submit({
+        account_id: accountId, symbol,
+        side: positionLong ? "sell" : "buy",
+        type: "market", qty: String(positionQty),
+        leverage: String(openPosition.leverage ?? leverageNum),
+        margin_mode: (openPosition.margin_mode === "isolated" ? "isolated" : "cross") as
+          "cross" | "isolated",
+        reduce_only: true,
+        client_order_id: uid(),
       });
-      const armed = body.conditional?.status === "ARMED";
+      const order = body.order;
+      if (order?.local_id && order?.status) announceTrade(order.local_id, order.status);
+      const bad = !order || ["REJECTED", "EXPIRED", "CANCELED"].includes(order.status || "");
+      const unknown = body.quality === "unknown" || order?.status === "UNKNOWN";
       notifyAction({
-        action: `市价${label}`, ok: !body.error && armed, symbol,
-        detail: body.error || body.conditional?.error
-          || `${positionQty} 张 · 触发 ${fmtPrice(price)} · ${canNative ? "交易所托管" : "本地触发"}`,
+        action: label, ok: !bad && !unknown, symbol,
+        kind: unknown ? "warn" : bad ? "error" : "success",
+        detail: unknown
+          ? "请求已发出但未收到确认：不要重复点击，先到「委托」对账"
+          : bad
+            ? (order?.reason || "风控或交易所拒绝")
+            : `${fmtQty(positionQty)} 张 市价全平${positionPnl != null ? ` · 本次盈亏 ${fmtSigned(positionPnl)} U` : ""}`,
       });
       onRefresh();
     } catch (exc) {
-      notifyAction({ action: `市价${label}`, ok: false, symbol,
+      notifyAction({ action: label, ok: false, symbol,
         detail: String((exc as Error)?.message || exc) });
     } finally {
       setQuickBusy("");
@@ -713,29 +700,31 @@ export function OrderTicket({
               只减仓（Reduce Only）
             </label>
 
-            {/* 一键保护：直接按当前持仓挂市价止盈/止损，不弹确认框（用户要求）。
-                没有持仓时禁用——这两个按钮操作的是"已有仓位"，不是这张新单。 */}
+            {/* 一键止盈/止损 = 立即市价全平当前持仓，不弹确认框（用户要求）。
+                没有持仓时禁用——按钮操作的是"已有仓位"，不是这张新单。 */}
             <div className="tw-quick-protect">
+              {/* 和上面的「随单止盈止损」明确区分：这里是平已持仓，不是挂条件单 */}
+              <p className="tw-quick-title">当前持仓 · 立即市价全平（不挂条件单）</p>
+              {/* 和上面的「随单止盈止损」明确区分：这里是平已持仓，不是挂条件单 */}
+              <p className="tw-quick-title">当前持仓 · 立即市价全平（不挂条件单）</p>
               <button type="button" className="tw-quick tp"
-                disabled={!openPosition || quickBusy !== "" || !enabled || quickTp == null}
-                title={!openPosition ? "先有持仓才能挂止盈"
-                  : quickTp == null ? "先在上方「止盈」里填数值（% / USDT / 价格）"
-                  : `按持仓 ${fmtQty(positionQty)} 张挂市价止盈，触发 ${fmtPrice(quickTp)}（立即生效，无二次确认）`}
-                onClick={() => void submitQuickProtect("tp")}>
-                {quickBusy === "tp" ? "提交中…" : `市价止盈${quickTp != null ? ` ${fmtPrice(quickTp)}` : ""}`}
+                disabled={!openPosition || quickBusy !== "" || !enabled}
+                title={!openPosition ? "先有持仓才能止盈平仓"
+                  : `立即以市价平掉 ${fmtQty(positionQty)} 张（${positionPnl != null ? `当前 ${fmtSigned(positionPnl)} U` : "盈亏未知"}），无二次确认`}
+                onClick={() => void submitQuickClose("tp")}>
+                {quickBusy === "tp" ? "平仓中…" : "止盈平仓"}
               </button>
               <button type="button" className="tw-quick sl"
-                disabled={!openPosition || quickBusy !== "" || !enabled || quickSl == null}
-                title={!openPosition ? "先有持仓才能挂止损"
-                  : quickSl == null ? "先在上方「止损」里填数值（% / USDT / 价格）"
-                  : `按持仓 ${fmtQty(positionQty)} 张挂市价止损，触发 ${fmtPrice(quickSl)}（立即生效，无二次确认）`}
-                onClick={() => void submitQuickProtect("sl")}>
-                {quickBusy === "sl" ? "提交中…" : `市价止损${quickSl != null ? ` ${fmtPrice(quickSl)}` : ""}`}
+                disabled={!openPosition || quickBusy !== "" || !enabled}
+                title={!openPosition ? "先有持仓才能止损平仓"
+                  : `立即以市价平掉 ${fmtQty(positionQty)} 张（${positionPnl != null ? `当前 ${fmtSigned(positionPnl)} U` : "盈亏未知"}），无二次确认`}
+                onClick={() => void submitQuickClose("sl")}>
+                {quickBusy === "sl" ? "平仓中…" : "止损平仓"}
               </button>
               <span className="tw-sub">
                 {openPosition
-                  ? `${fmtQty(positionQty)} 张 · 点击即生效（重复点击会替换旧单）`
-                  : "开仓后可一键挂市价止盈/止损"}
+                  ? `${fmtQty(positionQty)} 张 · 当前 ${positionPnl != null ? `${fmtSigned(positionPnl)} U` : "盈亏—"} · 点击立即市价全平`
+                  : "开仓后可一键市价全平"}
               </span>
             </div>
 

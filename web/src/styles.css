@@ -2521,6 +2521,22 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   gap: 6px;
   margin-top: 6px;
 }
+.tw-quick-title {
+  flex: 1 1 100%;
+  margin: 0 0 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  color: var(--dim);
+  font-size: var(--text-2xs);
+}
+.tw-quick-title {
+  flex: 1 1 100%;
+  margin: 0 0 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  color: var(--dim);
+  font-size: var(--text-2xs);
+}
 .tw-quick {
   flex: 1 1 0;
   min-width: 0;
