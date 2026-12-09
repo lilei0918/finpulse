@@ -2705,7 +2705,9 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .tw-pos-table .c-roe { min-width: 56px; }
 .tw-pos-table .c-liq { min-width: 72px; }
 .tw-pos-table .c-liqDist { min-width: 56px; }
-.tw-pos-table .c-protection { min-width: 104px; text-align: left; }
+.tw-pos-table .c-protection { min-width: 148px; text-align: left; white-space: nowrap; }
+/* 止盈/止损标签并排时要有间距，否则「TP 50,637.70SL 47,716.30」粘成一串看不清。 */
+.tw-pos-table .c-protection .tw-tag { margin-right: 4px; }
 .tw-pos-table .c-symbol .tw-muted { margin-left: 4px; }
 .tw-order-table .c-check { width: 24px; }
 .tw-table td.c-actions { padding: 0 4px; }

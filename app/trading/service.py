@@ -96,6 +96,8 @@ class TradingService:
         self._paper_task: Optional[asyncio.Task] = None
         self._conditional_task: Optional[asyncio.Task] = None
         self._started = False
+        #: 已经尝试过挂保护单的订单（每笔只试一次，失败不无限重试）
+        self._protection_attempted: set[str] = set()
 
     @staticmethod
     def _make_adapter(account_id: str, exchange: str, mode: str,
@@ -1788,15 +1790,20 @@ class TradingService:
         conditionals = [c for c in self.repo.list_conditionals(statuses=["ARMED", "TRIGGERING"])
                         if c["symbol"] == symbol]
         return {"quality": "ok", "symbol": symbol,
-                "positions": [{"account_id": p["account_id"], "qty": p["qty"],
+                "positions": [{"account_id": p["account_id"], "symbol": p["symbol"],
+                               "qty": p["qty"],
                                "entry_price": p["entry_price"], "mark_price": p["mark_price"],
                                "liquidation_price": p["liquidation_price"],
                                "leverage": p["leverage"]} for p in positions],
                 "orders": [self._order_dict(o) for o in orders],
+                # symbol/status 一起给：图表要按方向把条件单标成「止损」还是「止盈」，
+                # 只有 trigger_price 时前端得自己猜。
                 "conditionals": [{"id": c["id"], "account_id": c["account_id"],
-                                  "side": c["side"], "trigger_price": c["trigger_price"],
+                                  "symbol": c["symbol"], "side": c["side"],
+                                  "trigger_price": c["trigger_price"],
                                   "direction": c["trigger_direction"],
-                                  "kind": c["kind"], "native": c["native"]}
+                                  "kind": c["kind"], "native": c["native"],
+                                  "status": c.get("status")}
                                  for c in conditionals]}
 
     async def _paper_loop(self) -> None:
@@ -1813,10 +1820,90 @@ class TradingService:
         while True:
             await asyncio.sleep(1)
             try:
+                await self.attach_protection()
                 await self.check_conditionals()
                 await self.sync_native_conditionals()
             except Exception as exc:  # noqa: BLE001
                 log.warning("conditional monitor failed: %s", exc)
+
+    async def attach_protection(self) -> int:
+        """
+        成交后把订单上的 stop_loss / take_profit 落成真正的条件单。
+
+        此前这两个字段只存在订单行里，从来没人去交易所挂单：用户下单时设了 -10%
+        止损，成交后既看不到保护、也没有任何东西在交易所等他触发。这里补上，
+        并且**每笔订单只尝试一次**，失败就留到通知/审计里，不无限重试。
+        """
+        created = 0
+        for order in self.repo.list_orders(statuses=["FILLED", "PARTIALLY_FILLED"], limit=200):
+            if not (order.stop_loss or order.take_profit):
+                continue
+            key = f"{order.account_id}:{order.local_id}"
+            if key in self._protection_attempted:
+                continue
+            adapter = self.adapters.get(order.account_id)
+            if adapter is None:
+                continue
+            try:
+                await adapter.load_markets()
+            except Exception:  # noqa: BLE001
+                continue
+            qty = order.filled_qty if order.filled_qty > 0 else order.qty
+            if qty <= 0:
+                continue
+            long = order.side == Side.BUY
+            close_side = "sell" if long else "buy"
+            caps = getattr(adapter, "capabilities", {}) or {}
+            native = bool(caps.get("native_trigger")) and isinstance(adapter, CcxtAdapter)
+            existing = [c for c in self.repo.list_conditionals(
+                account_id=order.account_id, statuses=["ARMED", "TRIGGERING"])
+                if c.get("linked_local_id") == order.local_id]
+            entry = order.avg_price or order.price or Decimal("0")
+
+            def kind_of(row: dict) -> str:
+                """按「触发价在入场价的哪一侧」判定是止损还是止盈（与前端同一规则）。"""
+                trigger = dec(row.get("trigger_price") or 0)
+                if entry > 0:
+                    return "stop" if ((trigger < entry) == long) else "take"
+                return "stop" if (row.get("trigger_direction") == ("below" if long else "above")) else "take"
+
+            have_stop = any(kind_of(c) == "stop" for c in existing)
+            have_tp = any(kind_of(c) == "take" for c in existing)
+            plans = []
+            if order.stop_loss and not have_stop:
+                plans.append(("stop", dec(order.stop_loss)))
+            if order.take_profit and not have_tp:
+                plans.append(("take", dec(order.take_profit)))
+            if not plans:
+                self._protection_attempted.add(key)
+                continue
+            for kind, trigger in plans:
+                if trigger <= 0:
+                    continue
+                direction = "below" if (kind == "stop") == long else "above"
+                try:
+                    row = await self.create_conditional({
+                        "account_id": order.account_id, "symbol": order.symbol,
+                        "side": close_side, "type": "market", "qty": str(qty),
+                        "trigger_price": str(trigger), "direction": direction,
+                        "reduce_only": True, "leverage": str(order.leverage),
+                        "margin_mode": order.margin_mode.value,
+                        "native": native, "kind": "trigger",
+                        "linked_local_id": order.local_id,
+                        "client_order_id": f"{order.client_order_id or order.local_id}-{kind}",
+                    })
+                    if row.get("status") == "ARMED":
+                        created += 1
+                except TradingServiceError as exc:
+                    log.warning("保护单挂出失败 %s %s: %s", order.local_id, kind, exc)
+                    self.repo.record_audit(
+                        "trading.protection.failed", target=order.local_id,
+                        detail=str(exc)[:200], payload={"kind": kind, "trigger": str(trigger)})
+                    self._protection_attempted.add(key)
+                    break
+            else:
+                self._protection_attempted.add(key)
+        return created
 
     async def check_conditionals(self) -> int:
         triggered = 0
@@ -1979,6 +2066,7 @@ class TradingService:
             "status": "ARMED", "error": "", "created_at": int(time.time() * 1000),
             "triggered_at": None, "native": 1 if native else 0,
             "algo_id": None, "kind": kind,
+            "linked_local_id": payload.get("linked_local_id") or None,
             "callback_ratio": str(callback_ratio) if callback_ratio else None,
         }
         if not row["symbol"]:
@@ -2013,11 +2101,18 @@ class TradingService:
                 else:
                     raw = await adapter.create_native_trigger(intent)
             except Exception as exc:
-                self.repo.update_conditional(row["id"], error=type(exc).__name__)
-                return self.repo.get_conditional(row["id"])
+                # 交易所拒绝时必须让调用方看到失败：此前只把状态存成 UNKNOWN 就返回，
+                # 前端拿到"没有 error"的响应便提示「已设置」，用户以为挂上了，实际没有。
+                message = str(exc) or type(exc).__name__
+                self.repo.update_conditional(row["id"], error=message[:200])
+                saved = self.repo.get_conditional(row["id"]) or row
+                raise TradingServiceError(
+                    f"交易所拒绝该条件单：{message[:160]}") from exc
             algo_id = str((raw or {}).get("id") or ((raw or {}).get("info") or {}).get("algoId") or "")
             if not algo_id:
-                return row
+                # 返回里没有 algoId = 交易所没真正接单，同样要报错，别当成功。
+                self.repo.update_conditional(row["id"], error="no algo id in exchange response")
+                raise TradingServiceError("交易所未返回条件单编号，条件单未生效")
             row["status"] = "ARMED"
             row["algo_id"] = algo_id
         self.repo.save_conditional(row)

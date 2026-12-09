@@ -11,6 +11,7 @@ import {
   triggerDirection, triggerPrice, type TriggerMode,
 } from "./calc";
 import { fmtNum, fmtPct, fmtPrice, fmtQty, fmtSigned, fmtSignedPct, toneClass } from "./format";
+import { notifyAction } from "../../tradeNotify";
 import { tradingApi } from "./api";
 import { POSITION_COLUMNS, toggleSort, type PositionColumn, type TradingPrefs } from "./prefs";
 import type { ConditionalOrder, Position } from "./types";
@@ -126,17 +127,27 @@ export function PositionsTable({
 
   const protectionFor = (p: Position) => {
     const entry = parseNumber(p.entry_price) ?? 0;
-    const armed = conditionals.filter((c) => c.symbol === p.symbol && c.status === "ARMED");
+    const mine = conditionals.filter((c) => c.symbol === p.symbol);
+    const armed = mine.filter((c) => c.status === "ARMED");
+    // 非 ARMED（UNKNOWN/FAILED）说明交易所没接单：必须显示出来，
+    // 否则用户以为挂上了止损，其实裸奔。
+    // 只看最近 24 小时的失败：历史失败挂在表上永远飘红，会让人以为当前没保护。
+    const dayAgo = Date.now() - 24 * 3_600_000;
+    const broken = mine.filter((c) => (c.status === "UNKNOWN" || c.status === "FAILED")
+      && (!c.created_at || c.created_at >= dayAgo));
+    // 多空必须按数量的正负判断：p.qty 是 "1" 这类数字字符串，
+    // isLongSide("1") 恒为 false，会把多头当成空头 → TP/SL 标签整个反过来。
+    const long = (parseNumber(p.qty) ?? 0) > 0;
     let tp: ConditionalOrder | null = null;
     let sl: ConditionalOrder | null = null;
     for (const c of armed) {
       const trigger = parseNumber(c.trigger_price) ?? 0;
       const above = trigger > entry;
-      const isTp = isLongSide(p.qty) ? above : !above;
+      const isTp = long ? above : !above;
       if (isTp && !tp) tp = c;
       else if (!isTp && !sl) sl = c;
     }
-    return { tp, sl, count: armed.length };
+    return { tp, sl, count: armed.length, broken };
   };
 
   const toggleColumn = (key: PositionColumn) => {
@@ -191,7 +202,8 @@ export function PositionsTable({
 
   const createProtection = async (p: Position, kind: "tp" | "sl") => {
     const qty = Math.abs(parseNumber(protectQty) ?? 0) || Math.abs(parseNumber(p.qty) ?? 0);
-    const posSide = isLongSide(p.qty) ? "buy" : "sell";
+    // 同样不能对 "1" 这类数字字符串用 isLongSide（恒为 false）。
+    const posSide = (parseNumber(p.qty) ?? 0) > 0 ? "buy" : "sell";
     const entry = parseNumber(p.entry_price);
     const lev = parseNumber(p.leverage);
     const cs = parseNumber(p.contract_size);
@@ -208,23 +220,40 @@ export function PositionsTable({
     const direction = triggerDirection(p.qty, kind === "tp");
     setBusy(`protect-${p.symbol}`);
     try {
+      // 先撤旧的同类保护单：否则「修改止损」会变成再挂一条，
+      // 交易所上留两条止损，先触发哪条完全看运气。
+      const existing = protectionFor(p);
+      const stale = kind === "tp" ? existing.tp : existing.sl;
+      if (stale) {
+        try { await tradingApi.cancelConditional(stale.id); }
+        catch { /* 撤不掉就继续创建，下面会提示实际状态 */ }
+      }
       const body = await tradingApi.createConditional({
         account_id: accountId, symbol: p.symbol, side: closingSide(p.qty), type: "market",
         qty: String(qty), trigger_price: String(price), direction, reduce_only: true,
         leverage: p.leverage, margin_mode: p.margin_mode, native, kind: "trigger",
       });
-      if (body.error) {
-        onToast({ kind: "error", text: `${kind === "tp" ? "止盈" : "止损"}设置失败`, detail: body.error });
+      const label = kind === "tp" ? "止盈" : "止损";
+      // 只有 ARMED 才算真的挂上了：交易所拒绝时后端会返回错误，
+      // 但历史数据里还可能是 UNKNOWN，这里再兜一次，绝不假报成功。
+      const armed = body.conditional?.status === "ARMED";
+      if (body.error || (body.conditional && !armed)) {
+        notifyAction({
+          action: `设置${label}`, ok: false, symbol: p.symbol,
+          detail: body.error || body.conditional?.error || "交易所未接受该条件单",
+        });
       } else {
-        onToast({
-          kind: "success",
-          text: `${kind === "tp" ? "止盈" : "止损"}已设置`,
-          detail: `${p.symbol} · 触发 ${fmtPrice(price)} · ${native ? "交易所托管" : "本地触发"}`,
+        notifyAction({
+          action: `设置${label}`, ok: true, symbol: p.symbol,
+          detail: `${qty} 张 · 触发 ${fmtPrice(price)} · ${native ? "交易所托管" : "本地触发"}`,
         });
       }
       onRefresh();
     } catch (exc) {
-      onToast({ kind: "error", text: "设置失败", detail: String((exc as Error)?.message || exc) });
+      notifyAction({
+        action: `设置${kind === "tp" ? "止盈" : "止损"}`, ok: false, symbol: p.symbol,
+        detail: String((exc as Error)?.message || exc),
+      });
     } finally { setBusy(""); }
   };
 
@@ -232,10 +261,12 @@ export function PositionsTable({
     setBusy(`cancel-${c.id}`);
     try {
       await tradingApi.cancelConditional(c.id);
-      onToast({ kind: "success", text: "已撤销条件单" });
+      notifyAction({ action: "撤销条件单", ok: true, symbol: c.symbol,
+        detail: `触发价 ${fmtPrice(c.trigger_price)}` });
       onRefresh();
     } catch (exc) {
-      onToast({ kind: "error", text: "撤销失败", detail: String((exc as Error)?.message || exc) });
+      notifyAction({ action: "撤销条件单", ok: false, symbol: c.symbol,
+        detail: String((exc as Error)?.message || exc) });
     } finally { setBusy(""); }
   };
 
@@ -341,7 +372,14 @@ export function PositionsTable({
                           case "roe":
                             return <td key={key} className={`c-roe ${toneClass(roe)}`}>{roe == null ? "—" : fmtSignedPct(roe)}</td>;
                           case "liq":
-                            return <td key={key} className="c-liq">{liq == null ? "不可用" : fmtPrice(liq)}</td>;
+                            // 交易所没给强平价时说明原因，别只写「不可用」让人以为是 bug：
+                            // 全仓权益远大于仓位时交易所本来就不返回强平价（不会爆仓）。
+                            return <td key={key} className="c-liq">
+                              {liq == null
+                                ? <span className="tw-tag none"
+                                    title="交易所未返回强平价：全仓模式下权益远大于该仓位时没有爆仓价；只有下单预览会给出估算">不可用</span>
+                                : fmtPrice(liq)}
+                            </td>;
                           case "liqDist":
                             return <td key={key} className={`c-liqDist ${dist != null && dist < 10 ? "warn" : ""}`}>
                               {dist == null ? "—" : fmtPct(dist, 1)}
@@ -350,7 +388,16 @@ export function PositionsTable({
                             return <td key={key} className="c-protection">
                               {prot.tp && <span className="tw-tag tp" title={`止盈触发 ${prot.tp.trigger_price}`}>TP {fmtPrice(prot.tp.trigger_price)}</span>}
                               {prot.sl && <span className="tw-tag sl" title={`止损触发 ${prot.sl.trigger_price}`}>SL {fmtPrice(prot.sl.trigger_price)}</span>}
-                              {!prot.tp && !prot.sl && <span className="tw-tag none">未设置</span>}
+                              {prot.broken.length > 0 && (
+                                <span className="tw-tag broken"
+                                  title={prot.broken
+                                    .map((c) => `${c.trigger_price}: ${c.error || "未知原因"}`)
+                                    .join("\n")}>
+                                  设置失败{prot.broken.length > 1 ? ` ×${prot.broken.length}` : ""}
+                                </span>
+                              )}
+                              {!prot.tp && !prot.sl && prot.broken.length === 0
+                                && <span className="tw-tag none">未设置</span>}
                             </td>;
                           default: return null;
                         }

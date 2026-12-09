@@ -62,7 +62,9 @@ const historyLimit = (interval: string) =>
 // 默认视图：按图表宽度选择约 8px 一根 K 线，并在右侧留出 6 根空位。
 // 这样默认状态不会把 K 线压得过密，最新一根也不会贴着右边界。
 const DEFAULT_BAR_SPACING = 8;
-const RIGHT_OFFSET_BARS = 6;
+// 右侧留白：最新 K 线右边要留出空间，否则最新一根会贴着「持仓/现价」等右侧标签，
+// 短周期上几乎看不清当根 K 线的实体。
+const RIGHT_OFFSET_BARS = 12;
 const RANGE_DAYS: Record<string, number> = { "1D": 1, "5D": 5, "1M": 30, "3M": 90, "6M": 180, "1Y": 365 };
 const RANGE_KEYS = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "ALL"] as const;
 const MIN_VISIBLE_BARS = 55;
@@ -326,11 +328,12 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
 }
 
 interface OmsChartSnapshot {
-  positions: Array<{ account_id: string; qty: string; entry_price: string; liquidation_price: string | null }>;
+  positions: Array<{ account_id: string; symbol: string; qty: string; entry_price: string;
+    liquidation_price: string | null }>;
   orders: Array<{ local_id: string; account_id: string; side: string; price: string | null;
     qty: string; stop_loss?: string | null; take_profit?: string | null }>;
-  conditionals: Array<{ id: string; account_id: string; side: string;
-    trigger_price: string; direction: string; kind: string; native: number }>;
+  conditionals: Array<{ id: string; account_id: string; symbol: string; side: string;
+    trigger_price: string; direction: string; kind: string; native: number; status?: string }>;
 }
 interface OmsMenuState {
   x: number; y: number; kind: "order" | "position";
@@ -1164,12 +1167,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                                      { cache: "no-store" });
         if (!response.ok) return;
         const data = await response.json() as {
-          positions?: Array<{ account_id: string; qty: string; entry_price: string; liquidation_price: string | null }>;
+          positions?: Array<{ account_id: string; symbol: string; qty: string; entry_price: string;
+            liquidation_price: string | null }>;
           orders?: Array<{ local_id: string; account_id: string; side: string; price: string | null;
             qty: string; status: string; stop_loss?: string | null;
             take_profit?: string | null }>;
-          conditionals?: Array<{ id: string; account_id: string; side: string;
-            trigger_price: string; direction: string; kind: string; native: number }>;
+          conditionals?: Array<{ id: string; account_id: string; symbol: string; side: string;
+            trigger_price: string; direction: string; kind: string; native: number; status?: string }>;
         };
         const series = candleRef.current;
         if (!alive || !series) return;
@@ -1225,10 +1229,21 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         for (const cond of data.conditionals || []) {
           const price = Number(cond.trigger_price);
           if (!Number.isFinite(price) || price <= 0) continue;
+          // 只有 ARMED 才是交易所真正接了的单；UNKNOWN/失败的不画，
+          // 否则图上有线、实际没保护，比不画更危险。
+          if (cond.status && cond.status !== "ARMED") continue;
+          const pos = (data.positions || []).find((x) => x.symbol === cond.symbol);
+          const entry = Number(pos?.entry_price ?? 0);
+          const long = Number(pos?.qty ?? 0) > 0;
+          const above = entry > 0 ? price > entry : cond.side === "sell";
+          const isStop = entry > 0 ? (long ? !above : above) : cond.side === "sell";
+          const trailing = cond.kind === "trailing";
+          const title = trailing ? "移动止损" : isStop ? "止损" : "止盈";
           omsLinesRef.current.push(series.createPriceLine({
-            price, color: p.accent, lineWidth: 1, lineStyle: LineStyle.Dashed,
+            price, color: isStop ? p.error : p.info,
+            lineWidth: 1, lineStyle: LineStyle.Dashed,
             axisLabelVisible: true,
-            title: `${cond.native ? "原生" : "本地"}条件${cond.kind === "trailing" ? "移动" : "触发"}`,
+            title: cond.native ? title : `${title}(本地)`,
           }));
         }
       } catch { /* trading V1 disabled or stale; chart must keep working */ }
