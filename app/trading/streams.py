@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Awaitable, Callable, Optional
 
 import ccxt.pro as ccxtpro
@@ -55,7 +56,7 @@ class PrivateOrderStream:
         self._task: Optional[asyncio.Task] = None
         self._stop = asyncio.Event()
         self.status = {"connected": False, "orders": 0, "position_updates": 0,
-                       "errors": 0, "reconnects": 0, "last_error": ""}
+                       "errors": 0, "reconnects": 0, "last_error": "", "last_message_ms": None}
 
     async def start(self) -> None:
         if self._task is not None and not self._task.done():
@@ -69,29 +70,35 @@ class PrivateOrderStream:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        self.status["connected"] = False
         await self.client.close()
 
     async def _run(self) -> None:
         while not self._stop.is_set():
             try:
                 await self.client.load_markets()
-                self.status["connected"] = True
-                tasks = [self._watch_orders()]
-                if self.on_positions is not None:
-                    tasks.append(self._watch_positions())
-                await asyncio.gather(*tasks)
+                async with asyncio.TaskGroup() as group:
+                    group.create_task(self._watch_orders())
+                    if self.on_positions is not None:
+                        group.create_task(self._watch_positions())
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
                 self.status["errors"] += 1
                 self.status["connected"] = False
-                self.status["last_error"] = f"{type(exc).__name__}: {exc}"
+                self.status["reconnects"] += 1
+                self.status["last_error"] = type(exc).__name__
                 log.warning("[%s] private stream 重连: %s", self.adapter.account_id, exc)
                 await asyncio.sleep(2)
+
+    def _received(self) -> None:
+        self.status["connected"] = True
+        self.status["last_message_ms"] = int(time.time() * 1000)
 
     async def _watch_orders(self) -> None:
         while not self._stop.is_set():
             orders = await self.client.watch_orders()
+            self._received()
             for raw in orders or []:
                 try:
                     await self.on_order(self.adapter.account_id, raw)
@@ -104,6 +111,7 @@ class PrivateOrderStream:
     async def _watch_positions(self) -> None:
         while not self._stop.is_set():
             positions = await self.client.watch_positions()
+            self._received()
             try:
                 await self.on_positions(self.adapter.account_id, positions or [])
                 self.status["position_updates"] += 1
