@@ -13,11 +13,11 @@
 | 阶段 | 内容 | 状态 | 产出 |
 |---|---|---|---|
 | 0 | 文档体系与证据口径 | ✅ 完成 | 本文件、`TRADING_AUDIT.md`、`SECURITY_AUDIT.md`、`TRADING_PRICE_SYNC.md`、`DATA_QUALITY_AUDIT.md` |
-| 1 | 交易与凭据（P0）：订单状态机、外部下单同步、UNKNOWN 恢复、密钥环启动竞态、存储身份 | ✅ 完成 | TR-01…TR-09 |
-| 2 | 行情数据（P1）：K 线合并/聚合、OI/CVD 口径、REST 覆盖 WS、缺口回填 | 🟡 进行中 | DQ-01/DQ-03/DQ-04 已修；DQ-02 已定位未修；OI/CVD 与双所边界未做 |
+| 1 | 交易与凭据（P0）：订单状态机、外部下单同步、UNKNOWN 恢复、密钥环启动竞态、存储身份 | ✅ 完成 | TR-01…TR-13（含线上幽灵单锁死 P0） |
+| 2 | 行情数据（P1）：K 线合并/聚合、OI/CVD 口径、REST 覆盖 WS、缺口回填 | ✅ 完成 | DQ-01…DQ-04 全部已修（DQ-02 走方案 A）；OI/CVD/双所边界已实测；遗留 ETH/SOL 历史空洞 |
 | 3 | 异步与限频（P1）：事件循环阻塞、任务监管、429/418、客户端复用 | ✅ 完成 | AR-01/AR-02/AR-03 均已修 |
-| 4 | 性能与可观测（P2）：soak 基线、健康面板、结构化日志 | 🟡 进行中 | 短窗口基线 + `/api/health` 聚合已完成；≥24h 长跑待做 |
-| 5 | 安全与跨平台（P1/P2）：凭据边界、Electron、Windows/NixOS 差异 | 🟡 进行中 | SEC-02/SEC-03（已修）、SEC-01（待实机决策）、`SECURITY_AUDIT.md` |
+| 4 | 性能与可观测（P2）：soak 基线、健康面板、结构化日志 | 🟡 部分 | 短窗口基线 + `/api/health` 聚合已完成；**≥24h 长跑经用户决定暂不做** |
+| 5 | 安全与跨平台（P1/P2）：凭据边界、Electron、Windows/NixOS 差异 | 🟡 部分 | SEC-01/02/03 全部已修（SEC-01 已实机确认）；Windows 与依赖审计未跑 |
 
 ## 重启验证（2026-12-09 12:14 / 12:18）
 
@@ -117,15 +117,30 @@ OKX 不推持仓变动 → 立刻出现 `私有流静默：okx-demo` 的假警�
 6. hedge 模式下单（见 `TRADING_AUDIT.md` 缺口 1）。
 7. 前端 `storage.degraded` 横幅只在代码层验证，未在真实降级环境下目视确认（本机便携盘正常）。
 
-## 下一轮入口（阶段 4 收尾 → 阶段 5）
+## 收尾状态（2026-12-09 13:0x）
 
-1. 起一次 ≥24h soak（`scripts/soak_probe.py --minutes 1440`），用窗口 B 的斜率判断
-   RSS 是否真的收敛；顺带记录 health_ms 尖刺的周期性来源。
-2. DQ-02：`MarketDataV2Engine.bars()` 加「最老返回时刻 / REST 排队耗时」埋点
-   （根因已知：v2 无实时 K 线写入；A/B 方案待选）。
-3. DQ-03：Vision 每日对账全 error 的根因（读 `VisionGuard.compare` 与归档可用性）。
-4. OI / CVD / 主动成交量：逐交易所确认官方可用周期；1d/1w 双所边界对照。
-5. 阶段 5：安全（凭据不出后端、Electron contextIsolation、WS Origin）与跨平台。
+用户决定：**暂不做 ≥24h 长跑**；DQ-02 选**方案 A**；其余按顺序收尾。
+
+已完成：
+
+1. **DQ-02 方案 A**（`c15df0c`）：v2 权威库接入 V1 K 线 WS，落盘 30min→1min，
+   启动预热 + 90s 保活。活体验证：未收盘 5m 根 25s 内 close/volume 均在变，
+   `source=ws`，落盘延迟 0–7s，`/api/kline-health` missing=0 quality=ok。
+2. **OI/CVD + 双所边界**（`398d009`）：实测 OKX 日线按 **UTC+8** 分桶
+   （16:00 UTC），与项目 UTC 口径冲突 → `okx_klines.fetch()` 源头拒绝 1d 及以上；
+   Binance OI 支持 5m–1d（~29 天），OKX rubik 也支持 5m；CVD 仅 Binance 可算。
+3. **SEC-01 实机确认**（`8d89c0c`）：本机 chrome-sandbox 非 setuid，但
+   userns 可用，探针在 X11/Wayland 下都能以 sandbox 启动（require/process 均 undefined）
+   → 启动脚本默认开启沙箱，保留 `FINPULSE_ELECTRON_NO_SANDBOX=1` 回退。
+4. **UI 抖动**（`27c798f`）：毫秒数改定宽 + tabular-nums，价格模式按钮不再跳。
+
+仍开放（按优先级）：
+
+1. ETHUSDT / SOLUSDT 历史空洞（Vision 对账显示该日 compared=0）。
+2. 22h 以上的 soak 与 health 尖刺来源（用户暂缓）。
+3. Windows 11 实机：DPAPI 凭据、安装包、打包签名。
+4. `pip-audit` / `npm audit` / gitleaks 全历史扫描未执行。
+5. hedge（long/short）模式下单：API 支持 `position_side`，UI 未接。
 
 ## 已知的运维风险（记录，不在本轮修复）
 
