@@ -66,6 +66,7 @@ from .binance_gateway import BinanceRequestGateway
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .market_data.engine import MarketDataEngine, engine_mode
+from .market_data.ccxt_adapter import CcxtAdapter as V2CcxtAdapter
 def _default_v2_quotes_mode() -> str:
     """V2 mode uses Cryptofeed quotes by default when the runtime supports it."""
     if engine_mode() != "v2":
@@ -301,6 +302,26 @@ async def _fallback_klines(item, symbol: str, interval: str, limit: int,
 def _binance_ban_until(text: str) -> int:
     match = re.search(r"banned until (\d{10,})", text or "", re.IGNORECASE)
     return int(match.group(1)) if match else 0
+
+
+def _trading_error(exc: Exception, *, account_id: str | None = None):
+    """交易接口的错误映射：把「还没就绪」和「上游真的坏了」分开。
+
+    账户初始化/同步期间不可用是**正常状态**。历史实现一律回 502，前端按
+    「网关错误」渲染，运维也会误判成服务崩溃。这里改成：
+
+    - `not ready`（初始化中、未启用、凭据未就绪）→ 409 + quality=not_ready，
+      前端据此显示「正在初始化」而不是「数据异常」；
+    - 其余（交易所报错、网络失败）→ 502 + quality=error。
+    """
+    text = str(exc)
+    if isinstance(exc, TradingServiceError) and "not ready" in text:
+        return JSONResponse(
+            {"quality": "not_ready", "account_id": account_id,
+             "error": text, "retryable": True},
+            status_code=409)
+    return JSONResponse({"quality": "error", "account_id": account_id,
+                         "error": text}, status_code=502)
 
 
 def _kline_response(bars: list, source: str, cache_state: str | None = None):
@@ -555,7 +576,10 @@ async def lifespan(app: FastAPI):
     if engine_mode() != "v1":
         try:
             app.state.market_data_v2 = MarketDataEngine(
-                kline_db=getattr(app.state, "kline_db", None))
+                kline_db=getattr(app.state, "kline_db", None),
+                # 与 V1 共用同一个 Binance 限频器：封禁状态必须共享，
+                # 否则 V2 会在封禁窗口里继续发请求。
+                adapter=V2CcxtAdapter(limiter=getattr(app.state, "binance_limiter", None)))
             app.state.market_data_v2_scheduler = None
             log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
         except Exception as exc:  # noqa: BLE001 - V1 remains usable
@@ -966,6 +990,17 @@ def _origin_guard_verdict(method: str, host: str, origin: str, strict: bool) -> 
 
 
 app = FastAPI(title="FINPULSE", lifespan=lifespan)
+
+
+@app.exception_handler(TradingServiceError)
+async def _trading_service_error_handler(request: Request, exc: TradingServiceError):
+    """交易服务异常的统一出口。
+
+    没有这层时，未被各路由 try/except 捕获的 TradingServiceError 会冒成
+    FastAPI 的 500（响应体是框架默认结构），前端与运维都读不懂；有了它，
+    「账户还没就绪」稳定映射成 409 + quality=not_ready，其余保持错误体一致。
+    """
+    return _trading_error(exc, account_id=request.path_params.get("account_id"))
 
 
 @app.middleware("http")
@@ -3141,7 +3176,7 @@ async def api_trading_v1_account(account_id: str, request: Request):
     try:
         return JSONResponse(await service.account(account_id))
     except Exception as exc:  # noqa: BLE001
-        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+        return _trading_error(exc, account_id=account_id)
 
 
 @app.get("/api/trading/v1/positions/{account_id}")
@@ -3151,7 +3186,7 @@ async def api_trading_v1_positions(account_id: str, request: Request):
     try:
         return JSONResponse({"positions": await service.positions(account_id)})
     except Exception as exc:  # noqa: BLE001
-        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+        return _trading_error(exc, account_id=account_id)
 
 
 @app.get("/api/trading/v1/credentials/status")

@@ -28,14 +28,23 @@ class CcxtUnavailable(RuntimeError):
     pass
 
 
+class RateLimited(RuntimeError):
+    """币安封禁窗口内不发请求（由共享限频器判定）。"""
+
+
 class CcxtAdapter:
     def __init__(self, *, max_concurrency: int = 6, timeout_ms: int = 20_000,
-                 exchanges: Optional[dict[str, Any]] = None) -> None:
+                 exchanges: Optional[dict[str, Any]] = None,
+                 limiter: Any = None) -> None:
         self._semaphore = asyncio.Semaphore(max_concurrency)
         self._timeout_ms = timeout_ms
         self._exchanges = exchanges or {}
         self._owns = not exchanges
         self._lock = asyncio.Lock()
+        # 共享限频器（app.binance_ratelimit.BinanceRateLimiter）。V2 自己的 K 线 /
+        # OI / 资金费率请求与 V1 共用同一个出口 IP，封禁必须共享：否则 V1 已经知道
+        # 被 418 封到某个时刻，V2 仍每 300 秒继续打，可能延长封禁。
+        self._limiter = limiter
         self._requests = 0
         self._errors = 0
         self._last_error = ""
@@ -72,6 +81,19 @@ class CcxtAdapter:
         self._exchanges.clear()
 
     async def _call(self, name: str, fn, *args, **kwargs):
+        # 已知封禁窗口内不发送请求：Binance 会延长封禁，而 V2 的 K 线/OI 同步
+        # 完全可以在本地库陈旧窗口里先顶着（调用方会回落 V1/本地）。
+        if self._limiter is not None:
+            try:
+                if self._limiter.is_banned():
+                    raise RateLimited(
+                        f"binance banned for {self._limiter.ban_remaining_s():.0f}s; request skipped")
+            except RateLimited:
+                self._errors += 1
+                self._last_error = "rate limited (ban window)"
+                raise
+            except Exception:  # noqa: BLE001 - 限频器异常不能阻断行情
+                pass
         exchange = await self._exchange(name)
         async with self._semaphore:
             try:
@@ -83,6 +105,15 @@ class CcxtAdapter:
             except Exception as exc:
                 self._errors += 1
                 self._last_error = f"{type(exc).__name__}: {exc}"
+                # 让共享限频器也知道这次撞上了限频/封禁，V1 侧随之进入冷却。
+                if self._limiter is not None:
+                    try:
+                        text = str(exc)
+                        status = int(getattr(exc, "status", 0) or 0)
+                        if status in (418, 429) or "banned until" in text.lower():
+                            self._limiter.observe_response(status or 418, None, text)
+                    except Exception:  # noqa: BLE001
+                        pass
                 raise
 
     @staticmethod

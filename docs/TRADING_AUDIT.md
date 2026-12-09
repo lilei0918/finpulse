@@ -19,6 +19,7 @@
 | TR-07 | P1 | 持久化 | 交易库 WAL + `synchronous=NORMAL`：掉电可能丢失刚提交的订单记录（交易所已成交、本地无记录） | `repository.py::_configure` | 默认 `synchronous=FULL`，可用 `TRADING_DB_SYNCHRONOUS` 显式放开 | `test_storage_identity.py` 三条 |
 | TR-08 | P1 | 存储身份 | 便携数据盘（`FINPULSE_PORTABLE_DIR`）未挂载时数据目录**静默回退**，交易库换了一本账（订单历史、client_order_id 去重记录、对账基线全部不同），且无任何提示 | 实测：盘缺失时 `data_dir()` 从 `/run/media/lilei/DATATB/FinPulse` 变为 `~/.config/finpulse`，旧代码视为「没配置便携目录」继续跑 | 新增 `storage` 身份（db_path/portable_expected/degraded/reason），`/status` 暴露；降级时**禁止开仓、允许平仓**，前端横幅点名原因 | `test_storage_identity.py` + `test-trading-ui.cjs` |
 | TR-09 | P1 | 私有 WS | `streams.connected` 是「曾经收到过消息」，不是「现在数据在动」；流静默 + REST 对账停摆时账户仍 READY 可下单 | `_refresh_account_health` 只看 `connected` | 新增 `_stream_silent()`：静默 >5min **且** 对账 >2min 未成功 → `DEGRADED / PRIVATE_WS_SILENT`；`/status.streams` 暴露 `last_message_age_s`、`silent` | `test_account_recovery.py::test_silent_private_stream_degrades_only_when_reconcile_also_stale` |
+| TR-10 | P2 | 交易 API | 账户初始化/同步期间 `/account`、`/positions` 返回 **502 网关错误**；未捕获的 `TradingServiceError` 直接冒成框架 500（响应体不可读） | 重启时日志连续 `GET /api/trading/v1/account/okx-demo 502`；`orders` 路由无 try/except | `_trading_error()` 把 `not ready` 映射成 **409 + quality=not_ready + retryable**，其余保持 502；新增全局 `TradingServiceError` 异常处理器；前端把 409 视为「初始化中」，不再渲染「数据异常」 | `tests/test_trading_api_errors.py`；活体验证 `GET /account/no-such-account → 409` |
 
 ## 已核查、未发现缺陷（有测试背书）
 

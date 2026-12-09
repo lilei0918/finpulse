@@ -8,7 +8,7 @@
  * - 只更新数据，不改任何表单状态（输入框焦点与已填参数不会被行情覆盖）。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { tradingApi } from "./api";
+import { TradingApiError, tradingApi } from "./api";
 import type {
   Account, ConditionalOrder, Depth, ExchangeCapability, FillRow, OmsOrder,
   Portfolio, TradingStatus,
@@ -92,6 +92,12 @@ export function useTradingData(accountId: string | null, symbol: string): Tradin
       setLastUpdate(Date.now());
     } catch (exc) {
       if (!alive.current) return;
+      // 409 = 账户仍在初始化/同步（后端 quality=not_ready）。这是正常状态，
+      // 不是数据异常：保留上一帧，让顶部的账户状态横幅去解释，不要弹错误。
+      if (exc instanceof TradingApiError && exc.status === 409) {
+        setError("");
+        return;
+      }
       setError(String((exc as Error)?.message || exc));
     } finally {
       if (alive.current) setLoading(false);

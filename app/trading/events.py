@@ -10,6 +10,15 @@ from typing import Any, Callable, Optional
 log = logging.getLogger(__name__)
 
 
+def _log_listener_failure(task: asyncio.Task) -> None:
+    """异步订阅者的异常必须落日志，否则只会被 GC 静默吞掉。"""
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.warning("trading async event listener failed: %s", exc)
+
+
 @dataclass
 class TradingEvent:
     type: str
@@ -71,7 +80,10 @@ class EventBus:
         try:
             result = callback(event)
             if asyncio.iscoroutine(result):
-                asyncio.create_task(result)
+                # 异步订阅者不能裸 create_task：协程里抛的异常没人 await，
+                # 只会留下 "Task exception was never retrieved"，事件链静默死掉。
+                task = asyncio.create_task(result)
+                task.add_done_callback(_log_listener_failure)
         except Exception as exc:  # noqa: BLE001 - one bad listener must not stop others
             log.warning("trading event listener failed: %s", exc)
 

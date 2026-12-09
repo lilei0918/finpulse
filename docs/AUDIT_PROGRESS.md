@@ -14,19 +14,43 @@
 |---|---|---|---|
 | 0 | 文档体系与证据口径 | ✅ 完成 | 本文件、`TRADING_AUDIT.md`、`TRADING_PRICE_SYNC.md`、`DATA_QUALITY_AUDIT.md` |
 | 1 | 交易与凭据（P0）：订单状态机、外部下单同步、UNKNOWN 恢复、密钥环启动竞态、存储身份 | ✅ 完成 | TR-01…TR-09 |
-| 2 | 行情数据（P1）：K 线合并/聚合、OI/CVD 口径、REST 覆盖 WS、缺口回填 | 🟡 进行中 | DQ-01（已修）、DQ-04（已修）、DQ-02/DQ-03（待定位） |
-| 3 | 异步与限频（P1）：事件循环阻塞、任务监管、429/418、客户端复用 | ⏳ 未开始 | — |
+| 2 | 行情数据（P1）：K 线合并/聚合、OI/CVD 口径、REST 覆盖 WS、缺口回填 | 🟡 进行中 | DQ-01（已修+已回填）、DQ-04（已修）、DQ-02/DQ-03（待定位） |
+| 3 | 异步与限频（P1）：事件循环阻塞、任务监管、429/418、客户端复用 | 🟡 进行中 | AR-01（已修）、AR-02（已修）、AR-03（已记） |
 | 4 | 性能与可观测（P2）：soak 基线、健康面板、结构化日志 | ⏳ 未开始 | — |
 | 5 | 安全与跨平台（P1/P2）：凭据边界、Electron、Windows/NixOS 差异 | ⏳ 未开始 | — |
 
-## 下一轮入口（阶段 2 收尾）
+## 重启验证（2026-12-09 12:14 / 12:18）
 
-1. 定位 DQ-02：给 `MarketDataV2Engine.bars()` 加「本次返回的数据最老时刻 / REST 排队耗时」
-   埋点，确认未收盘根滞后是排队还是 fresh 判定过宽。
-2. 定位 DQ-03：Vision 每日对账为什么全 error（读 `VisionGuard.compare` 与归档可用性）。
-3. OI / CVD / 主动成交量：逐交易所确认官方可用周期，不提供的必须 `insufficient`。
-4. 1d/1w 双所（Binance + OKX）边界对照，确认周/日对齐没有漂移。
-5. 重启服务，验证守卫自动为 1m 空洞入队并完成回填（DQ-01 的遗留项）。
+`systemctl --user restart finpulse-backend` 后逐项核对，全部符合预期：
+
+```text
+GET /api/trading/v1/status
+  storage.db_path = /run/media/lilei/DATATB/FinPulse/trading.db
+  storage.portable_active = true   storage.degraded = false
+  paper READY / okx-demo READY(trading=true) / binance-readonly READY(trading=false)
+  streams.okx-demo.last_message_age_s = 28   positions_connected = true
+
+日志
+  [app.market_data.history_guard] V2 history guard 已启动：3 symbols × 4 intervals
+  [app.trading.service] 交易库就绪：/run/media/lilei/DATATB/FinPulse/trading.db
+
+1m 缺口回填（DB 只读复核）
+  repair_tasks#211 BTCUSDT 1m 1796731980000..1796785620000  status=done attempts=1
+  原缺口区间现有 895 行（预期 ~894），缺口消失；仅剩当前未走完的尾根
+
+错误语义（活体验证）
+  GET /api/trading/v1/account/no-such-account -> 409 {"quality":"not_ready","retryable":true}
+```
+
+## 阶段 3 发现
+
+| ID | 级别 | 问题 | 证据 | 状态 |
+|---|---|---|---|---|
+| AR-01 | P1 | V2 行情不共享 V1 的币安封禁状态：V1 已知被封到某个时刻，V2 仍每 300s 继续请求，可能延长封禁 | `app/market_data/ccxt_adapter.py` 只依赖 ccxt 内部 limiter，未引用 `binance_ratelimit` | 已修：`CcxtAdapter(limiter=...)`，封禁窗口内直接抛 `RateLimited` 不发请求；撞 418/429 回喂共享限频器 |
+| AR-02 | P2 | 交易接口把「账户初始化中」当 502（网关错误），前端显示「数据异常」、运维误判 | 重启时 `GET /account/okx-demo` 连续 502 | 已修：`_trading_error()` 映射 not_ready→409；新增全局 `TradingServiceError` 处理器，未捕获也不再冒 500 |
+| AR-03 | P2 | 资讯源 429 无冷却：coindesk 每轮都请求、每轮都 429（10 分钟 6 次） | `app/news/feeds.py` 仅 `raise_for_status()`，无 Retry-After/冷却 | **未修**，列入下一轮 |
+
+已核查、未发现问题：凭据读取 `resolve()` 走 `to_thread` + timeout（不阻塞事件循环）；调度器三个同步任务持有引用并各自兜异常；`_attach_source` 有内部 try/except；限频器本身（滚动 60s 权重、90% 余量、418/429/451 区分、Retry-After、解禁唤醒）实现完整。
 
 ## 阶段 1 已完成核查（含证据）
 
@@ -47,16 +71,15 @@
 6. hedge 模式下单（见 `TRADING_AUDIT.md` 缺口 1）。
 7. 前端 `storage.degraded` 横幅只在代码层验证，未在真实降级环境下目视确认（本机便携盘正常）。
 
-## 下一轮入口（阶段 2）
+## 下一轮入口（阶段 3 收尾 → 阶段 4）
 
-1. 读 `app/market_data_v2/**`（或等价模块）与 `KlineStore`、`MergeBuffer`：
-   - REST 历史与 WS 实时合并时的 `closed` 语义、source 优先级、乱序处理；
-   - 1m/3m/5m/15m/30m/1h/4h/1d/1w 的聚合规则与边界（周线起始、UTC 对齐）；
-   - 缺口检测与回填是否有可追踪记录（不允许插值/零填充）。
-2. 用**交易所官方 REST**（本机可直连 OKX/Binance）抽样比对同一周期最近 N 根 K 线的 OHLCV；
-   交叉验证不依赖 FinPulse 自身的两套实现。
-3. OI / CVD / 主动成交量的口径与可用周期，逐交易所确认官方是否提供；不提供的必须标 `insufficient`。
-4. 产出 `DATA_QUALITY_AUDIT.md`（如与既有 `DATA_AUDIT.md` 重复则并入）。
+1. AR-03：资讯源 429 冷却（`app/news/feeds.py` 无 Retry-After/冷却，coindesk 每轮必 429）。
+2. DQ-02：给 `MarketDataV2Engine.bars()` 加「最老返回时刻 / REST 排队耗时」埋点，
+   确认未收盘根滞后是排队还是 `fresh` 判定过宽。
+3. DQ-03：Vision 每日对账为什么全 error（读 `VisionGuard.compare` 与归档可用性）。
+4. OI / CVD / 主动成交量：逐交易所确认官方可用周期；1d/1w 双所边界对照。
+5. 阶段 4：建 soak 基线（内存/fd/任务数/事件循环延迟），把 `streams.silent`、
+   `storage.degraded`、`repair.failed` 接进健康面板。
 
 ## 已知的运维风险（记录，不在本轮修复）
 
