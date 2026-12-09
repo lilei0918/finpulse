@@ -1886,6 +1886,12 @@ class TradingService:
             key = f"{order.account_id}:{order.local_id}"
             if key in self._protection_attempted:
                 continue
+            # 只给「最近成交」的订单补保护单：历史订单早就该有自己的处理，
+            # 每次重启都给几个月前的单重新挂一遍，只会堆一堆失败记录。
+            filled_at = int(order.updated_at or order.created_at or 0)
+            if filled_at and int(time.time() * 1000) - filled_at > 6 * 3_600_000:
+                self._protection_attempted.add(key)
+                continue
             adapter = self.adapters.get(order.account_id)
             if adapter is None:
                 continue
