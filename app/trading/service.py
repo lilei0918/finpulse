@@ -31,7 +31,7 @@ from .oms import OrderManager
 from .reconciliation import ReconciliationEngine
 from .streams import PrivateOrderStream
 from .repository import TradingRepository
-from .risk import RiskContext, RiskEngine, RiskLimits
+from .risk import max_affordable_qty, RiskContext, RiskEngine, RiskLimits
 from .stats import closed_legs, max_drawdown, realized_pnl
 
 log = logging.getLogger(__name__)
@@ -1277,6 +1277,7 @@ class TradingService:
     async def preview(self, payload: dict) -> dict:
         adapter, intent = self._parse_intent(payload)
         ctx = await self._risk_context(adapter, intent)
+        price_for_max = intent.price or ctx.quote_price or intent.reference_price
         decision = self.risk.check(intent, ctx)
         fee_rate = Decimal("0.0005")
         stop_loss_risk = None
@@ -1318,7 +1319,14 @@ class TradingService:
                 liquidation_method = f"unavailable: {type(exc).__name__}"
         if liquidation_price is None and not liquidation_method:
             liquidation_method = "unavailable: maintenance-margin tier/cross-margin model required"
+        # 服务端给出"当前还能开多少张"：前端点百分比时直接用这个数，
+        # 而不是拿 30 秒才刷新一次的账户余额自己算（会算出一个必然被拒的张数）。
+        contract_size = dec(intent.metadata.get("contract_size") or 1)
+        max_qty = (max_affordable_qty(ctx.account.available_balance, price_for_max,
+                                      contract_size, intent.leverage, fee_rate)
+                   if price_for_max is not None else None)
         return {"quality": "ok", "decision": decision.to_dict(),
+                "max_qty": max_qty,
                 "symbol": intent.symbol, "side": intent.side.value,
                 "qty": str(intent.qty), "price": None if intent.price is None else str(intent.price),
                 "quote_price": None if ctx.quote_price is None else str(ctx.quote_price),

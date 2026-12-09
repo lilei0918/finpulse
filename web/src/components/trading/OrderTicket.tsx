@@ -115,6 +115,7 @@ export function OrderTicket({
   const [submitting, setSubmitting] = useState(false);
   const [confirmArmed, setConfirmArmed] = useState(false);
   const inFlight = useRef(false);
+  const [pctTick, setPctTick] = useState(0);   // 点百分比时+1，强制重算预览
   const lastPreviewKey = useRef("");
   const previewSeq = useRef(0);
 
@@ -198,7 +199,10 @@ export function OrderTicket({
     leverage: leverageNum,
   }), [entryPrice, contractSize, leverageNum]);
 
-  const available = parseNumber(account?.available_balance ?? null) ?? 0;
+  // 账户快照 30s 才刷一次，成交后可用会立刻变小。
+  // 服务端 preview 每次都重新取余额，优先用它，避免按旧余额算出必然被拒的张数。
+  const available = parseNumber(preview?.available_balance ?? null)
+    ?? parseNumber(account?.available_balance ?? null) ?? 0;
   const amountNum = parseNumber(amount);
   const contracts = amountNum != null && contractSizeKnown
     ? amountToContracts(amountNum, unit, spec) ?? 0
@@ -206,10 +210,14 @@ export function OrderTicket({
   // 缓冲按杠杆推算：30 倍时手续费约占保证金 3%，1 倍只有 0.1%，
   // 固定 5% 会让低杠杆白白少开，也让「预计保证金」和「可用」差得莫名其妙。
   const sizeBuffer = sizeBufferFor(leverageNum);
-  const maxQty = useMemo(
+  const localMaxQty = useMemo(
     () => (contractSizeKnown && entryPrice ? maxContracts(available, spec, sizeBuffer) : 0),
     [contractSizeKnown, entryPrice, available, spec, sizeBuffer],
   );
+  // 服务端算的 max_qty 才是权威值（它用的是刚取的余额）；本地值只作兜底。
+  const serverMaxQty = parseNumber(preview?.max_qty ?? null);
+  const maxQty = serverMaxQty != null && serverMaxQty >= 0
+    ? Math.floor(serverMaxQty) : localMaxQty;
   const notional = contracts > 0 ? notionalFromContracts(contracts, entryPrice ?? 0, contractSize ?? 1) : null;
   const marginRequired = notional != null ? notional / leverageNum : null;
   /** 最小可下单量（1 张）对应的保证金，用于提示「低于最小下单量」。 */
@@ -348,7 +356,7 @@ export function OrderTicket({
       return;
     }
     const key = [accountId, symbol, side, orderType, marginMode, leverageNum, contracts,
-      entryPrice, tpPrice, slPrice, reduceOnly].join("|");
+      entryPrice, tpPrice, slPrice, reduceOnly, pctTick].join("|");
     if (key === lastPreviewKey.current) return;
     lastPreviewKey.current = key;
     const seq = ++previewSeq.current;
@@ -375,7 +383,7 @@ export function OrderTicket({
     }, 600);
     return () => window.clearTimeout(timer);
   }, [accountId, symbol, side, orderType, marginMode, leverageNum, contracts, entryPrice,
-      tpPrice, slPrice, reduceOnly, contractSizeKnown, tif]);
+      tpPrice, slPrice, reduceOnly, contractSizeKnown, tif, pctTick]);
 
   const applyUnit = (next: QtyUnit) => {
     if (next === unit) return;
@@ -390,6 +398,9 @@ export function OrderTicket({
 
   const applyPct = (pct: number) => {
     setSizePct(pct);
+    // 点百分比时强制再拉一次预览（forceTick 让它立刻触发），
+    // 拿到实时可用额后由下面的 effect 校正数量。
+    setPctTick((n) => n + 1);
     const target = (maxQty * pct) / 100;
     const converted = contractsToAmount(target, unit, spec);
     if (converted != null) setAmount(String(Number(converted.toFixed(8))));
@@ -402,6 +413,20 @@ export function OrderTicket({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [maxQty, entryPrice, accountId, symbol]);
+
+  // 预览带回实时可用额后，把"按百分比算出的数量"校正到真实可开张数，
+  // 避免用 30 秒前的余额算出必然被拒的单子。
+  useEffect(() => {
+    if (sizePct == null) return;
+    const cap = parseNumber(preview?.max_qty ?? null);
+    if (cap == null || cap < 0) return;
+    const target = (cap * sizePct) / 100;
+    const converted = contractsToAmount(target, unit, spec);
+    if (converted != null && Number.isFinite(converted)) {
+      const next = String(Number(converted.toFixed(8)));
+      setAmount((prev) => (prev === next ? prev : next));
+    }
+  }, [preview?.max_qty, sizePct, unit, spec]);
 
   const applyMarginChip = (value: number) => {
     setUnit("margin");

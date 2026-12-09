@@ -148,3 +148,15 @@ def test_simulated_daily_loss_warning_does_not_skip_margin_check():
     assert not decision.allowed
     assert decision.rule == "available_margin"
     assert "最多可下" in decision.detail
+
+def test_max_affordable_qty_matches_available_margin():
+    from app.trading.models import dec as _dec
+    globals().setdefault("dec", _dec)
+    """可用 229 U、价格 49,600、30 倍 → 13 张（而不是按旧余额算出的 153 张）。"""
+    from app.trading.risk import max_affordable_qty
+
+    assert max_affordable_qty(dec("229.16"), dec("49600"), dec("0.01"), dec("30")) == 13
+    # 无钱可开
+    assert max_affordable_qty(dec("0"), dec("49600"), dec("0.01"), dec("30")) == 0
+    # 1 倍杠杆：单位成本接近整张名义
+    assert max_affordable_qty(dec("1000"), dec("50000"), dec("0.01"), dec("1")) == 1

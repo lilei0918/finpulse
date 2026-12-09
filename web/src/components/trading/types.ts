@@ -189,6 +189,8 @@ export interface PreviewDecision {
 
 export interface Preview {
   decision: PreviewDecision;
+  /** 服务端按实时可用额算出的"最多能开几 张"，百分比按钮以此为准。 */
+  max_qty?: number | null;
   quote_price: string | null;
   estimated_taker_fee: string;
   estimated_stop_loss: string | null;

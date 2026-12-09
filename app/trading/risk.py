@@ -53,6 +53,24 @@ class RiskDecision:
                 "warnings": list(self.warnings)}
 
 
+def max_affordable_qty(available: Decimal, price: Decimal,
+                       contract_size: Decimal, leverage: Decimal,
+                       fee_rate: Decimal = Decimal("0.0005")) -> int:
+    """
+    用可用保证金能开的最大张数（含手续费）。
+
+    前端点百分比时直接用这个数，避免自己按 30 秒前的余额估算 —— 那会算出
+    一个必然被拒的张数（线上出现过 153 张 vs 实际只能 13 张）。
+    """
+    if price <= 0 or contract_size <= 0 or leverage <= 0 or available <= 0:
+        return 0
+    per_contract = price * contract_size
+    unit = per_contract / max(Decimal("1"), leverage) + per_contract * fee_rate
+    if unit <= 0:
+        return 0
+    return int(available / unit)
+
+
 class RiskEngine:
     def __init__(self, limits: RiskLimits) -> None:
         self.limits = limits
@@ -161,9 +179,8 @@ class RiskEngine:
         need = margin + fee
         available = ctx.account.available_balance
         if not intent.reduce_only and (equity <= 0 or need > available):
-            per_contract = contract_size * price
-            unit = (per_contract / max(Decimal("1"), intent.leverage)) + per_contract * fee_rate
-            max_qty = int(available / unit) if unit > 0 else 0
+            max_qty = max_affordable_qty(available, price, contract_size,
+                                         intent.leverage, fee_rate)
             return RiskDecision(
                 False, "available_margin",
                 f"保证金不足：需要 {need:.2f} USDT（保证金 {margin:.2f} + 手续费 {fee:.2f}），"
