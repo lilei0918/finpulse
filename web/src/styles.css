@@ -2137,6 +2137,12 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   border-bottom: 1px solid color-mix(in srgb, var(--amber) 25%, transparent);
 }
 .tw-banner span { flex: 1; min-width: 0; }
+/* 交易库身份不符：不是「稍后重试」的提示，而是资金安全拦截，用错误色。 */
+.tw-banner-storage {
+  color: var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 10%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--status-error) 28%, transparent);
+}
 
 /* ---- 主区：左右两大块 ---- */
 .tw-main { flex: 1; min-height: 0; display: grid; background: var(--line); }

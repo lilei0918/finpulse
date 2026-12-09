@@ -419,6 +419,17 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
         </div>
       )}
 
+      {status?.storage?.degraded && (
+        <div className="tw-banner tw-banner-storage">
+          <AlertTriangle size={12} />
+          <span title={status.storage.db_path ? `交易库：${status.storage.db_path}` : undefined}>
+            <b>交易库不是预期的那个库，已禁止开仓</b>
+            {status.storage.reason ? ` · ${status.storage.reason}` : ""}
+            {" · 平仓仍可执行"}
+          </span>
+        </div>
+      )}
+
       {selectedAccount && !accountReady && (
         <div className="tw-banner tw-banner-account">
           <AlertTriangle size={12} />

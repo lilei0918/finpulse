@@ -9,7 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from ..paths import data_dir
+from ..paths import data_dir, env
 from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
 
 SCHEMA_VERSION = 7
@@ -33,7 +33,14 @@ class TradingRepository:
     def _configure(self) -> None:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
+            # NORMAL 在 WAL 下会在掉电时丢掉最后一个（或几个）已提交事务；对行情
+            # 库无所谓，对订单台账不行：交易所已经成交、本地却查不到这笔单，
+            # 重启后既没有去重记录也没有对账基线。交易写入本就很低频，FULL 的
+            # 每次 fsync 成本可以忽略。可用 TRADING_DB_SYNCHRONOUS 显式放开。
+            synchronous = env("TRADING_DB_SYNCHRONOUS", "FULL").upper()
+            if synchronous not in ("FULL", "NORMAL", "OFF"):
+                synchronous = "FULL"
+            self._conn.execute(f"PRAGMA synchronous={synchronous}")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.execute("PRAGMA busy_timeout=5000")
 

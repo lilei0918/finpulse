@@ -10,9 +10,10 @@ import os
 import time
 import uuid
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Optional
 
-from ..paths import data_dir, env
+from ..paths import data_dir, env, portable_expected, portable_missing
 from .account_state import AccountState, AccountStatus
 from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
 from .adapters.paper import PaperAdapter
@@ -35,6 +36,11 @@ from .stats import closed_legs, max_drawdown, realized_pnl
 
 log = logging.getLogger(__name__)
 
+# 私有流静默多久算「可能已死」：仓位无变化时 OKX 本来就不推消息，所以阈值给足。
+PRIVATE_SILENCE_MS = 5 * 60 * 1000
+# 对账超过 2 个周期没跑成功（默认 30s 一次），说明 REST 兜底也没了。
+RECONCILE_STALE_MS = 2 * 60 * 1000
+
 
 class TradingServiceError(RuntimeError):
     pass
@@ -46,6 +52,10 @@ class TradingService:
                  adapter_factory=None, credential_manager=None,
                  recovery_backoff=None, stream_factory=None) -> None:
         self.repo = repo or TradingRepository(data_dir() / "trading.db")
+        # 交易库身份：下单去重、对账基线、成交统计都在这一个文件里。静默换库比
+        # 「没有数据」更危险（看起来一切正常，其实换了一本账），所以把它算成
+        # 一等状态，并在不允许开仓时明确说明原因。
+        self.storage = self._storage_identity(self.repo)
         self.limits = limits or RiskLimits(
             max_order_notional=Decimal(env("TRADING_MAX_ORDER_NOTIONAL", "1000")),
             max_position_notional=Decimal(env("TRADING_MAX_POSITION_NOTIONAL", "5000")),
@@ -92,6 +102,42 @@ class TradingService:
                       credentials: dict) -> CcxtAdapter:
         return CcxtAdapter(account_id, exchange, mode=mode,
                            credentials=credentials)
+
+    @staticmethod
+    def _storage_identity(repo) -> dict:
+        """交易库身份：路径、是否可写、便携目录是否按预期挂载。
+
+        便携目录（`FINPULSE_PORTABLE_DIR`，常见于外置盘）在未挂载时会静默回退到
+        本地目录。对自选/资讯无所谓，但对交易库是**换了一本账**：订单历史、
+        client_order_id 去重记录、对账基线全部不同。所以这里显式降级并可查询。
+        """
+        path = getattr(repo, "path", None)
+        db_path = str(path) if path is not None else ":memory:"
+        expected = portable_expected()
+        missing = portable_missing()
+        writable = True
+        if db_path != ":memory:":
+            try:
+                target = Path(db_path)
+                writable = target.parent.exists() and os.access(target.parent, os.W_OK) \
+                    and (not target.exists() or os.access(target, os.W_OK))
+            except OSError:
+                writable = False
+        reason = ""
+        if missing:
+            reason = (f"配置了便携数据目录 {expected} 但当前不可用（未挂载或缺 marker）；"
+                      f"交易库实际是 {db_path}，与上一次运行不是同一本账")
+        elif not writable:
+            reason = f"交易库不可写：{db_path}"
+        return {
+            "db_path": db_path,
+            "data_dir": str(data_dir()),
+            "portable_expected": str(expected) if expected is not None else None,
+            "portable_active": not missing,
+            "writable": writable,
+            "degraded": bool(missing or not writable),
+            "reason": reason,
+        }
 
     # ------------------------------------------------------------ accounts
     @staticmethod
@@ -656,6 +702,12 @@ class TradingService:
             log.error("交易 V1 需要单 worker 运行，当前 WEB_CONCURRENCY=%s", workers)
             raise TradingServiceError(
                 "trading v1 requires a single uvicorn worker (WEB_CONCURRENCY=1)")
+        # 启动时把「这次到底在用哪个库」写进日志：事后复盘重复下单/丢单时，
+        # 第一个要确认的就是它。降级时用 error 级别，保证不会被日志级别过滤掉。
+        if self.storage.get("degraded"):
+            log.error("交易库降级：%s | db=%s", self.storage.get("reason"), self.storage["db_path"])
+        else:
+            log.info("交易库就绪：%s", self.storage["db_path"])
         await self.bus.start()
         self.reconciler = ReconciliationEngine(
             self.repo, self.adapters, self.risk, self.bus, interval_s=30)
@@ -737,11 +789,22 @@ class TradingService:
                 # A stream that recovered after a transport loss can restore
                 # readiness only if the previous loss was the reason for DEGRADED.
                 if (state.status == AccountStatus.DEGRADED
-                        and state.last_error_code == "PRIVATE_WS_DOWN"):
+                        and state.last_error_code in ("PRIVATE_WS_DOWN", "PRIVATE_WS_SILENT")):
                     state.touch(status=AccountStatus.READY,
                                 connection_status="connected",
                                 trading_enabled=not state.read_only,
                                 last_error_code="", last_error="")
+                elif state.status == AccountStatus.READY and self._stream_silent(account_id):
+                    # 「连上过」不等于「数据在动」：私有流静默且 REST 对账也停摆时，
+                    # 订单/持仓就是两份都靠不住的旧快照。此时禁止开仓，但仍然允许平仓。
+                    state.touch(
+                        status=AccountStatus.DEGRADED,
+                        trading_enabled=False,
+                        connection_status="silent",
+                        last_error_code="PRIVATE_WS_SILENT",
+                        last_error="private stream silent and reconciliation stale",
+                    )
+                    self.recovery.schedule(account_id)
                 continue
             if state.status == AccountStatus.READY:
                 state.touch(
@@ -752,6 +815,28 @@ class TradingService:
                     last_error="private stream disconnected; reconnect required",
                 )
                 self.recovery.schedule(account_id)
+
+    def _stream_silent(self, account_id: str) -> bool:
+        """私有流长时间没有任何私有推送，且 REST 对账也没有近期成功记录。
+
+        只看「流静默」会误判：仓位没有变化时 OKX 本来就不会推消息。所以必须
+        叠加「对账也停摆」这个条件——那才说明本地账本真的没人更新了。
+        """
+        stream = self.streams.get(account_id)
+        if stream is None or self.reconciler is None:
+            return False
+        last_msg = int(stream.status.get("last_message_ms") or 0)
+        if last_msg <= 0:
+            return False
+        if time.time() * 1000 - last_msg < PRIVATE_SILENCE_MS:
+            return False
+        report = self.reconciler.last_report or {}
+        last_run = int(report.get("last_run_ts") or 0)
+        reconcile_age = (time.time() * 1000 - last_run) if last_run else None
+        if reconcile_age is not None and reconcile_age < RECONCILE_STALE_MS:
+            return False
+        quality = ((report.get("accounts") or {}).get(account_id) or {}).get("quality")
+        return quality in (None, "", "error")
 
     def status(self) -> dict:
         self._refresh_account_health()
@@ -773,11 +858,19 @@ class TradingService:
             "risk_limits": self.limits.to_dict(),
             "emergency_stop": self.limits.emergency_stop,
             "repository": self.repo.health(),
+            "storage": self.storage,
             "event_bus": self.bus.stats(),
             "reconciliation": self.reconciler.last_report if self.reconciler else None,
             "credentials": self.credentials.status() if self.credentials else
             {"backend": "unavailable", "available": False, "env_fallback": True},
-            "streams": {aid: s.status for aid, s in self.streams.items()},
+            "streams": {aid: {
+                **s.status,
+                "last_message_age_s": (
+                    None if not s.status.get("last_message_ms")
+                    else int((time.time() * 1000 - s.status["last_message_ms"]) / 1000)),
+                "silent": (bool(s.status.get("last_message_ms"))
+                           and time.time() * 1000 - s.status["last_message_ms"] > PRIVATE_SILENCE_MS),
+            } for aid, s in self.streams.items()},
             "recovery": self.recovery.status(),
         }
 
@@ -793,6 +886,11 @@ class TradingService:
 
     def _require_trading(self, account_id: str, *, reduce_only: bool = False) -> CcxtAdapter:
         self._refresh_account_health()
+        # 数据目录/交易库身份不符时只允许平仓：新开仓会写进另一本账，
+        # 回头对账、去重、统计全部对不上。
+        if not reduce_only and self.storage.get("degraded"):
+            raise TradingServiceError(
+                f"trading storage degraded: {self.storage.get('reason') or 'trading db not usable'}")
         adapter = self._adapter(account_id)
         state = self.account_states.get(account_id)
         if state is None:

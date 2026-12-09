@@ -167,6 +167,13 @@ test("盘口阶梯标为 REST 快照，点旧档位给出提醒", () => {
   assert.match(workspaceSrc, /该档位来自 \$\{\(age \/ 1000\)\.toFixed\(1\)\}s 前的盘口快照/);
 });
 
+test("交易库降级时前端要说明原因，而不是只让按钮变灰", () => {
+  assert.match(types, /storage\?: \{/);
+  assert.match(workspace, /status\?\.storage\?\.degraded/);
+  assert.match(workspace, /交易库不是预期的那个库，已禁止开仓/);
+  assert.match(workspace, /平仓仍可执行/);
+  assert.match(css, /\.tw-banner-storage \{/);
+});
 test("面板尺寸可拖动并持久化", () => {
   assert.match(prefs, /favWidth: number/);
   assert.match(prefs, /FAV_MIN = 300/);

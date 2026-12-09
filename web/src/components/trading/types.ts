@@ -26,6 +26,19 @@ export interface TradingStatus {
   accounts: TradingAccountRef[];
   risk_limits: Record<string, string | number>;
   reconciliation?: { runs: number; last_error: string } | null;
+  /**
+   * 交易库身份。`degraded` = 便携数据盘没挂上或库不可写：后端会拦住所有开仓
+   * （平仓仍允许），前端必须把这个原因直白地显示出来，而不是只让按钮变灰。
+   */
+  storage?: {
+    db_path?: string;
+    data_dir?: string;
+    portable_expected?: string | null;
+    portable_active?: boolean;
+    writable?: boolean;
+    degraded?: boolean;
+    reason?: string;
+  } | null;
   streams?: Record<string, {
     connected?: boolean;
     orders?: number;

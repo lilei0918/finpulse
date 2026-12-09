@@ -423,3 +423,56 @@ async def test_account_without_private_data_is_degraded_not_tradeable(tmp_path):
     assert state.trading_enabled is False
     assert state.capabilities["native_trigger"] is False
     svc.repo.close()
+
+
+@pytest.mark.asyncio
+async def test_silent_private_stream_degrades_only_when_reconcile_also_stale(tmp_path, monkeypatch):
+    """连接「还连着」不等于「数据在动」。
+
+    私有流长时间没有任何推送，且 REST 对账也停摆时，本地订单/持仓就是两份旧
+    快照，必须降级禁止开仓。只静默（对账仍然新鲜）时不能误判——仓位没变化时
+    OKX 本来就不推消息。
+    """
+    import time as _time
+
+    from app.trading.adapters.paper import PaperAdapter
+    from app.trading.account_state import AccountStatus
+    from app.trading.repository import TradingRepository
+    from app.trading.service import TradingService
+
+    repo = TradingRepository(tmp_path / "trading.db")
+    svc = TradingService(repo=repo, price_provider=lambda symbol: (100.0, 1))
+    svc.register_adapter(PaperAdapter(repo, lambda symbol: (100.0, 1)))
+    # 停掉恢复调度，避免测试里起后台任务
+    svc.recovery._stopped.set()
+
+    now_ms = int(_time.time() * 1000)
+    silent_stream = type("S", (), {"status": {
+        "connected": True, "last_message_ms": now_ms - 10 * 60 * 1000}})()
+
+    class Reconciler:
+        def __init__(self, last_run_ts, quality):
+            self.last_report = {"runs": 1, "last_run_ts": last_run_ts,
+                                "accounts": {"paper": {"quality": quality}}}
+
+    svc.streams["paper"] = silent_stream
+
+    # 对账也停了 → 降级
+    svc.reconciler = Reconciler(now_ms - 10 * 60 * 1000, "error")
+    svc._refresh_account_health()
+    state = svc.account_state("paper")
+    assert state.status == AccountStatus.DEGRADED
+    assert state.last_error_code == "PRIVATE_WS_SILENT"
+    assert state.trading_enabled is False
+
+    # 对账恢复且正常 → 回到 READY
+    svc.reconciler = Reconciler(now_ms, "ok")
+    svc._refresh_account_health()
+    assert svc.account_state("paper").status == AccountStatus.READY
+
+    # 只有流静默、对账新鲜 → 不降级
+    svc.reconciler = Reconciler(now_ms, "ok")
+    svc._refresh_account_health()
+    assert svc.account_state("paper").status == AccountStatus.READY
+    assert svc.status()["streams"]["paper"]["silent"] is True
+    repo.close()

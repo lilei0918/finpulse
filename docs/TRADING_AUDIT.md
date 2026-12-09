@@ -1,0 +1,53 @@
+# 交易系统审计（TRADING_AUDIT）
+
+> 只记录**有证据**的结论：代码位置 + 实测/测试输出。没有证据的猜测一律标成「待验证」。
+> 范围：`app/trading/**`、交易相关前端（`web/src/components/trading/**`）、交易库与凭据。
+> 真实资金下单：**全程未发生**；所有交易验证走 paper / demo / 单元测试。
+
+最后更新：2026-12-09 第二轮（价格链路 + 存储与持久化）
+
+## 已确认并修复
+
+| ID | 级别 | 模块 | 问题 | 证据 | 修复 | 回归 |
+|---|---|---|---|---|---|---|
+| TR-01 | P0 | 下单面板 | 「买一价」两侧共用买一：开空(sell@bid) 实际是**吃单立即成交**，开多(buy@bid) 变成**挂单等待**，同一按钮两种行为且标签不符 | 旧 `OrderTicket.tsx`：`bestBid` 同时用于买/卖 | 拆成 `对手价`（买→卖一/卖→买一）与 `排队价`（同向挂单），默认对手价 | `test-trading-ui.cjs` 锁方向映射 |
+| TR-02 | P1 | 下单面板 | 新鲜度用 `交易所 ts − 本机 Date.now()`：本机时钟偏快会永远判过期（按钮长灰），偏慢则放过过期价 | 旧 `validation` 中 `age = Date.now() - liveBook.ts` | 记录本机 `recvAt`，`bookAgeMs()` 判新鲜、`bookSkewMs()` 只做时钟偏移提示 | 同上；`useLiveBook` 导出两个函数 |
+| TR-03 | P1 | 行情链路 | 票面价格用 `books5`（100ms 快照），被交易所快照节拍量化 | 实测 SWAP books5 间隔 100ms | 改 `bbo-tbt`（实测 SWAP 10ms / SPOT 20ms），`books5` 仅作回退 | `test-trading-ui.cjs` 断言订阅通道 |
+| TR-04 | P1 | 行情链路 | 盘口阶梯与点档位填价来自 REST（2s 轮询，实测单次往返 0.65–1.97s），真实是 2.6–4s 前快照且无提示 | `curl /market/.../depth` ×5；快照 ts 已 625ms 旧 | 阶梯标注「快照」，点旧档位弹「N 秒前快照」提醒 | 门禁断言文案 |
+| TR-05 | P1 | 下单面板 | 「标记价」用买卖中点冒充，不是交易所 `markPx`；用它挂限价单会挂在盘口外 | 旧 `markPrice=(bid+ask)/2` | 订阅 OKX `mark-price`，取 `markPx`；拿不到才退回中点并标注「估算」 | 门禁断言 `markPx` |
+| TR-06 | P1 | 下单 | 无 IOC：价格跑掉后 GTC 留幽灵挂单，用户以为已平仓 | 只有 GTC 路径 | 增加 GTC/IOC；IOC 报文层验证 `ordType=ioc` + `px` | `tests/trading/test_ccxt_order_identity.py::test_okx_limit_ioc_sends_ioc_ordtype_with_price` |
+| TR-07 | P1 | 持久化 | 交易库 WAL + `synchronous=NORMAL`：掉电可能丢失刚提交的订单记录（交易所已成交、本地无记录） | `repository.py::_configure` | 默认 `synchronous=FULL`，可用 `TRADING_DB_SYNCHRONOUS` 显式放开 | `test_storage_identity.py` 三条 |
+| TR-08 | P1 | 存储身份 | 便携数据盘（`FINPULSE_PORTABLE_DIR`）未挂载时数据目录**静默回退**，交易库换了一本账（订单历史、client_order_id 去重记录、对账基线全部不同），且无任何提示 | 实测：盘缺失时 `data_dir()` 从 `/run/media/lilei/DATATB/FinPulse` 变为 `~/.config/finpulse`，旧代码视为「没配置便携目录」继续跑 | 新增 `storage` 身份（db_path/portable_expected/degraded/reason），`/status` 暴露；降级时**禁止开仓、允许平仓**，前端横幅点名原因 | `test_storage_identity.py` + `test-trading-ui.cjs` |
+| TR-09 | P1 | 私有 WS | `streams.connected` 是「曾经收到过消息」，不是「现在数据在动」；流静默 + REST 对账停摆时账户仍 READY 可下单 | `_refresh_account_health` 只看 `connected` | 新增 `_stream_silent()`：静默 >5min **且** 对账 >2min 未成功 → `DEGRADED / PRIVATE_WS_SILENT`；`/status.streams` 暴露 `last_message_age_s`、`silent` | `test_account_recovery.py::test_silent_private_stream_degrades_only_when_reconcile_also_stale` |
+
+## 已核查、未发现缺陷（有测试背书）
+
+| 项目 | 现有证据 |
+|---|---|
+| 订单状态机非法迁移被拒 | `test_state_machine_rejects_illegal_edges` |
+| 重复提交同一 `client_order_id` 不会二次发单 | `test_oms_idempotent_submit_does_not_send_twice` |
+| 提交超时进入 UNKNOWN 且**不重试** | `test_oms_timeout_is_unknown_and_not_retried` |
+| 重启后 UNKNOWN 凭 client id 找回交易所订单 | `test_unknown_after_restart_recovers_by_client_id` |
+| 部分成交只增不减、重复事件幂等 | `test_partial_fills_persist_and_never_decrease` |
+| 撤单与成交竞态（撤单失败/已成交） | `test_cancel_requires_exchange_confirmation` 参数化 |
+| 外部网页下单被对账导入 | `test_reconcile_updates_local_and_imports_external`、`test_external_fill_creates_local_order` |
+| 密钥环未解锁 → 后台恢复 → READY | `test_keyring_locked_then_ready_recovers`、`test_startup_loop_retries_locked_keyring_then_ready` |
+| 只读账户永不获得交易权限 | `test_readonly_account_never_gets_trading_permission` |
+| 账户删除/禁用后不被自动重新注册 | `test_delete_is_persistent_and_not_reseeded`、`test_disable_stops_recovery_and_prevents_init` |
+
+## 已知缺口（未修复，需要产品决策）
+
+1. **双向持仓（hedge mode）无法从 UI 下单**：`_parse_intent` 支持 `position_side`，但 `OrderPayload` 不带该字段，UI 永远发 `both`；在 long/short 模式账户上会被交易所拒绝。需要 UI 增加持仓方向选择，属功能补齐而非缺陷修复。
+2. **重复下单护栏只有 2 秒窗口**：`_check_duplicate` 比对 2 秒内完全相同的订单参数；用户隔 3 秒再点一次会真的下两笔。UI 侧有 `inFlight` + 二次确认，接口侧无更强约束（强约束会误伤正常的连续加仓）。
+3. **私有订单推送通道可能长时间为空**：OKX 无挂单时不下发订单事件，`orders_connected=false` 属正常；就绪判定已改为依赖仓位快照，文档与状态字段已标明。
+4. **`mark-price` 只有约 200ms 更新**：标记价通道本身低频，这是交易所特性，已在 UI 注明「标记价通常不会立即成交」。
+
+## 复现方式
+
+```bash
+# 交易域全部测试（含 IOC 报文、存储身份、私有流静默）
+.venv/bin/python -m pytest tests/trading -q
+
+# 前端结构门禁（含价格语义、逐笔通道、存储横幅）
+cd web && node --test scripts/test-trading-ui.cjs
+```

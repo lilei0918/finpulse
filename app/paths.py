@@ -53,6 +53,26 @@ def portable_root() -> Path | None:
     return candidate
 
 
+def portable_expected() -> Path | None:
+    """配置里「期望」的可移动数据根，不做可用性校验。
+
+    与 :func:`portable_root` 的区别很关键：``portable_root`` 返回 None 可能是
+    「没配置」，也可能是「配置了但盘没挂上」。交易库在便携盘上时，后者意味着
+    **静默切换了数据目录**（订单历史、去重记录、对账基线全部换了一份），
+    必须能被上层识别并降级，而不是当成「没配置」继续跑。
+    """
+    return _env_path("PORTABLE_DIR")
+
+
+def portable_missing() -> bool:
+    """配置了便携目录但当前不可用（盘未挂载 / marker 缺失）。"""
+    expected = portable_expected()
+    if expected is None:
+        return False
+    active = portable_root()
+    return active is None or active != expected
+
+
 def _prefer_legacy(new: Path, legacy: Path, markers: tuple[str, ...]) -> Path:
     """旧目录存在且新目录尚未承载用户数据时，继续沿用旧目录。"""
     if not legacy.exists() or new == legacy:
