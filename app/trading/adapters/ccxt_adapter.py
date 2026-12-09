@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import time
 from decimal import Decimal
 from typing import Any, Optional
@@ -107,13 +108,19 @@ class CcxtAdapter:
     async def set_leverage(self, symbol: str, leverage: Decimal,
                            margin_mode: str = "cross") -> dict:
         if not self.can_submit:
-            raise SubmitRejected("交易权限或近期对账未确认，禁止修改杠杆")
-        if self.exchange == "okx":
-            return await self.client.set_leverage(int(leverage), symbol,
-                                                  {"marginMode": margin_mode})
-        if self.exchange in ("binance", "binanceusdm"):
-            return await self.client.set_leverage(int(leverage), symbol)
-        return {}
+            # 说清是哪一种「不能下单」：权限、还是对账过期。
+            raise SubmitRejected(
+                "对账未确认：最近一次账户对账未成功（或已超过 120s），"
+                "已禁止改杠杆/下单；等待对账恢复或点「重新连接」")
+        try:
+            if self.exchange == "okx":
+                return await self.client.set_leverage(int(leverage), symbol,
+                                                      {"marginMode": margin_mode})
+            if self.exchange in ("binance", "binanceusdm"):
+                return await self.client.set_leverage(int(leverage), symbol)
+            return {}
+        except ccxt.BaseError as exc:
+            raise SubmitRejected(self.describe_error(exc)) from None
 
     async def fetch_permissions(self) -> dict:
         try:
@@ -217,6 +224,57 @@ class CcxtAdapter:
         except ccxt.OrderNotFound as exc:
             raise AdapterError(type(exc).__name__) from None
 
+    # ---------------------------------------------------- submit diagnostics
+    @staticmethod
+    def describe_error(exc: BaseException) -> str:
+        """把交易所异常压成「类型 + 错误码 + 原文摘要」，并去掉可能的密钥片段。
+
+        历史实现只写 `type(exc).__name__`，于是 OKX 的
+        `51008 Order failed. Insufficient USDT margin` 在界面上只剩
+        `SubmitRejected`，用户和运维都无从判断。
+        """
+        text = str(exc) or ""
+        code = ""
+        msg = ""
+        match = re.search(r'"code"\s*:\s*"?(-?\d{3,6})"?', text)
+        if match:
+            code = match.group(1)
+        match = re.search(r'"msg"\s*:\s*"([^"]{1,200})"', text)
+        if match:
+            msg = match.group(1)
+        # 兜底：ccxt 有时直接给 "okx {json}"，没有 msg 字段
+        summary = msg or text.split("\n")[0]
+        summary = re.sub(r"(api[-_]?key|secret|passphrase)\s*[:=]\s*\S+", r"\1=***",
+                         summary, flags=re.IGNORECASE)
+        summary = summary[:180]
+        head = f"{code}: " if code else ""
+        return f"{type(exc).__name__}({head}{summary})" if summary else type(exc).__name__
+
+    @staticmethod
+    def is_definitive_rejection(exc: BaseException) -> bool:
+        """是否为「交易所明确拒绝」（可以安全判 REJECTED，绝不重试）。
+
+        ccxt 把很多 OKX 业务错误（如 51008 保证金不足）抛成通用 ExchangeError；
+        这类请求根本没被受理，若一律判 UNKNOWN 会留下永远无法收敛的幽灵单。
+        判据：带 4–6 位业务错误码，或文案明确是参数/余额/权限类错误。
+        """
+        import ccxt  # type: ignore
+
+        if isinstance(exc, (ccxt.InsufficientFunds, ccxt.InvalidOrder, ccxt.BadRequest,
+                            ccxt.AuthenticationError, ccxt.PermissionDenied,
+                            ccxt.NotSupported)):
+            return True
+        if isinstance(exc, (ccxt.RequestTimeout, ccxt.NetworkError,
+                            ccxt.ExchangeNotAvailable, ccxt.DDoSProtection)):
+            return False
+        text = str(exc) or ""
+        if re.search(r'"code"\s*:\s*"?-?\d{3,6}"?', text):
+            return True
+        lowered = text.lower()
+        return any(token in lowered for token in (
+            "insufficient", "invalid", "rejected", "not allowed",
+            "parameter", "order failed", "does not exist", "no permission"))
+
     @staticmethod
     def exchange_client_id(account_id: str, client_id: str) -> str:
         # Both exchanges accept 32 alphanumeric characters. UI keys may contain hyphens.
@@ -251,15 +309,17 @@ class CcxtAdapter:
                 float(intent.qty), float(intent.price) if intent.price is not None else None,
                 params)
         except ccxt.RequestTimeout as exc:
-            raise SubmitUnknown(type(exc).__name__) from None
+            raise SubmitUnknown(self.describe_error(exc)) from None
         except ccxt.NetworkError as exc:
             # Network errors after send are ambiguous; never retry blindly.
-            raise SubmitUnknown(type(exc).__name__) from None
-        except (ccxt.InsufficientFunds, ccxt.InvalidOrder, ccxt.BadRequest,
-                ccxt.AuthenticationError, ccxt.PermissionDenied) as exc:
-            raise SubmitRejected(type(exc).__name__) from None
+            raise SubmitUnknown(self.describe_error(exc)) from None
         except ccxt.BaseError as exc:
-            raise SubmitUnknown(type(exc).__name__) from None
+            # 明确拒绝 vs 状态未知必须分开：前者进 REJECTED（可安全重下），
+            # 后者进 UNKNOWN（须先对账）。混在一起会留下幽灵单并卡死后续下单。
+            detail = self.describe_error(exc)
+            if self.is_definite_rejection(exc):
+                raise SubmitRejected(detail) from None
+            raise SubmitUnknown(detail) from None
         return order
 
     async def edit_order(self, order: OrderState, *, price: Decimal,
@@ -351,7 +411,11 @@ class CcxtAdapter:
     async def cancel_order(self, exchange_order_id: str, symbol: Optional[str] = None) -> dict:
         if self.read_only:
             raise SubmitRejected("只读/未授权模式禁止撤单")
-        return await self.client.cancel_order(exchange_order_id, symbol)
+        try:
+            return await self.client.cancel_order(exchange_order_id, symbol)
+        except ccxt.BaseError as exc:
+            # 「订单不存在」通常意味着已经成交/已撤销，不是未知：交给调用方去对账。
+            raise SubmitRejected(self.describe_error(exc)) from None
 
     async def close(self) -> None:
         if not self._closed:

@@ -17,7 +17,7 @@ from .adapters.ccxt_adapter import CcxtAdapter
 from .events import EventBus, TradingEvent
 from .models import (MarginMode, OrderState, OrderStatus, OrderType, Side,
                      TimeInForce, dec)
-from .oms import OrderManager, _exchange_status
+from .oms import OrderManager, _exchange_status, _is_not_found
 from .repository import TradingRepository
 from .risk import RiskEngine
 
@@ -27,6 +27,10 @@ OPEN_STATUSES = [OrderStatus.CREATED, OrderStatus.VALIDATING, OrderStatus.SUBMIT
                  OrderStatus.ACKNOWLEDGED, OrderStatus.OPEN,
                  OrderStatus.PARTIALLY_FILLED, OrderStatus.CANCEL_PENDING,
                  OrderStatus.UNKNOWN]
+
+# 提交后多久仍「按 client id 查无此单」才判定为从未到达交易所。
+# 太短会把「请求还在路上」误判成不存在；60s 远大于一次提交的 RTT。
+PHANTOM_GRACE_MS = 60_000
 
 
 class ReconciliationEngine:
@@ -85,7 +89,7 @@ class ReconciliationEngine:
             return {"quality": "error", "error": "unknown account"}
         report = {"quality": "ok", "account_id": account_id, "positions": 0,
                   "open_orders": 0, "imported_external": 0, "resolved": 0,
-                  "unresolved": [], "errors": []}
+                  "expired_phantom": 0, "unresolved": [], "errors": []}
         if isinstance(adapter, CcxtAdapter):
             await adapter.fetch_permissions()
         snapshot = await adapter.fetch_account()
@@ -112,6 +116,17 @@ class ReconciliationEngine:
                     report["errors"].append({"local_id": local.local_id, "error": str(exc)})
                 continue
             if not local.exchange_order_id:
+                age_ms = int(time.time() * 1000) - local.created_at
+                if (not hasattr(adapter, "fetch_by_client_id")
+                        and local.status == OrderStatus.UNKNOWN
+                        and age_ms > PHANTOM_GRACE_MS):
+                    # 没有 client id 查询通道（如 paper）且长期停在 UNKNOWN：
+                    # 本地模拟单在创建时就该拿到 id，拿不到说明它从未成立。
+                    manager.expire(local.local_id,
+                                   f"本地订单无交易所 id（{age_ms // 1000}s），无通道可核对")
+                    report["expired_phantom"] += 1
+                    report["resolved"] += 1
+                    continue
                 try:
                     if (local.status not in (OrderStatus.UNKNOWN, OrderStatus.SUBMITTING)
                             or not hasattr(adapter, "fetch_by_client_id")):
@@ -121,8 +136,19 @@ class ReconciliationEngine:
                     local_by_exchange[local.exchange_order_id] = local
                     report["resolved"] += 1
                 except Exception as exc:
-                    report["unresolved"].append({"local_id": local.local_id,
-                                                 "reason": type(exc).__name__})
+                    if (_is_not_found(exc) and local.status == OrderStatus.UNKNOWN
+                            and age_ms > PHANTOM_GRACE_MS):
+                        # 交易所明确说没有这笔单 → 它从未被受理（典型是提交时被
+                        # 业务错误拒绝，却被误判成 UNKNOWN）。留着会让账户对账
+                        # 永远 partial，进而永久禁止下单。
+                        manager.expire(
+                            local.local_id,
+                            f"交易所查无此单（client id，{age_ms // 1000}s）：{exc}")
+                        report["expired_phantom"] = int(report.get("expired_phantom", 0)) + 1
+                        report["resolved"] += 1
+                    else:
+                        report["unresolved"].append({"local_id": local.local_id,
+                                                     "reason": type(exc).__name__})
                 continue
             try:
                 raw = await adapter.fetch_order(local.exchange_order_id, local.symbol)
@@ -142,7 +168,14 @@ class ReconciliationEngine:
         if report["errors"] or report["unresolved"]:
             report["quality"] = "partial"
         if isinstance(adapter, CcxtAdapter):
-            adapter.record_reconciliation(report["quality"] == "ok")
+            complete = report["quality"] == "ok"
+            adapter.record_reconciliation(complete)
+            if not complete and report["unresolved"]:
+                # 对账不完整会直接关掉下单闸门；必须说清是哪几笔卡住了，
+                # 否则用户只看到「对账未确认」，运维也查不到。
+                log.warning("[%s] 对账不完整，暂停下单：%s", account_id,
+                            ", ".join(item.get("local_id", "?")[:14]
+                                      for item in report["unresolved"][:5]))
         self.repo.record_audit("trading.reconcile", target=account_id,
                                detail="account snapshot reconciled",
                                payload={"open_orders": report["open_orders"],

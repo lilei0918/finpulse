@@ -21,6 +21,23 @@ class OrderManagerError(RuntimeError):
     pass
 
 
+def _error_text(exc: BaseException) -> str:
+    """异常的可读描述：优先用我们包装过的消息，退化到类名。"""
+    text = str(exc).strip()
+    return text or type(exc).__name__
+
+
+def _is_not_found(exc: BaseException) -> bool:
+    """交易所明确表示「没有这笔订单」（而不是网络失败）。"""
+    name = type(exc).__name__.lower()
+    if "ordernotfound" in name:
+        return True
+    text = str(exc).lower()
+    return any(token in text for token in (
+        "order not found", "order does not exist", "does not exist",
+        "no such order", "51603", "51400"))
+
+
 def _exchange_status(raw: dict, order: OrderState) -> OrderStatus:
     status = str(raw.get("status") or "").lower()
     filled = max(order.filled_qty, dec(raw.get("filled")))
@@ -107,8 +124,11 @@ class OrderManager:
                 await self.adapter.set_leverage(intent.symbol, intent.leverage,
                                                 intent.margin_mode.value)
             except Exception as exc:  # noqa: BLE001
+                # 必须带上真实原因：只写类名时，用户看到的就是
+                # 「set leverage failed: SubmitRejected」，无从判断是权限、
+                # 对账过期还是交易所拒绝。
                 self._transition(order, OrderStatus.REJECTED,
-                                 f"set leverage failed: {type(exc).__name__}")
+                                 f"set leverage failed: {_error_text(exc)}")
                 return order
 
         self._transition(order, OrderStatus.SUBMITTING)
@@ -210,8 +230,15 @@ class OrderManager:
             raise OrderManagerError("order not found")
         if order.is_terminal:
             return order
-        if not order.exchange_order_id or order.status == OrderStatus.CANCEL_PENDING:
+        if order.status == OrderStatus.CANCEL_PENDING:
             return order
+        if not order.exchange_order_id:
+            # 没有交易所 id 的订单无法直接撤。先按 client id 去交易所找：
+            # 找到就补回真实状态再撤；交易所明确说没有，就判 EXPIRED。
+            # 历史实现这里直接 return，界面于是永远停在「状态未知」。
+            order = await self._resolve_missing_id(order)
+            if order.is_terminal or not order.exchange_order_id:
+                return order
         if can_transition(order.status, OrderStatus.CANCEL_PENDING):
             self._transition(order, OrderStatus.CANCEL_PENDING, "cancel requested")
         try:
@@ -219,11 +246,61 @@ class OrderManager:
                                                   order.symbol)
         except Exception as exc:
             latest = self.repo.get_order(local_id) or order
-            if not latest.is_terminal:
-                self._transition(latest, OrderStatus.UNKNOWN, f"cancel: {type(exc).__name__}")
+            if latest.is_terminal:
+                return latest
+            if _is_not_found(exc):
+                # 已经不在交易所（成交/已撤）：去查真实状态，不要留 UNKNOWN。
+                return await self._settle_gone_order(latest, exc)
+            self._transition(latest, OrderStatus.UNKNOWN,
+                             f"cancel: {_error_text(exc)}")
             return latest
         self._apply_exchange_order(order, raw or {}, reason="cancel response")
         return order
+
+    def expire(self, local_id: str, reason: str) -> Optional[OrderState]:
+        """把「交易所确认不存在」的订单收敛为 EXPIRED（终态）。
+
+        只在有明确证据（按 client id 查无此单）时调用；不能用它掩盖网络错误。
+        """
+        order = self.repo.get_order(local_id)
+        if order is None or order.is_terminal:
+            return order
+        if can_transition(order.status, OrderStatus.EXPIRED):
+            self._transition(order, OrderStatus.EXPIRED, reason)
+        return self.repo.get_order(local_id) or order
+
+    async def _resolve_missing_id(self, order: OrderState) -> OrderState:
+        """没有交易所 id 时，按 client id 找一次；明确查无此单则判 EXPIRED。"""
+        fetch = getattr(self.adapter, "fetch_by_client_id", None)
+        if fetch is None or not order.client_order_id:
+            return order
+        try:
+            raw = await fetch(order.client_order_id, order.symbol)
+        except Exception as exc:  # noqa: BLE001
+            if _is_not_found(exc) and can_transition(order.status, OrderStatus.EXPIRED):
+                self._transition(order, OrderStatus.EXPIRED,
+                                 f"交易所查无此单（client id）：{_error_text(exc)}")
+                return self.repo.get_order(order.local_id) or order
+            return self.repo.get_order(order.local_id) or order
+        self.apply_exchange_order(order, raw, reason="recovered by client id")
+        return self.repo.get_order(order.local_id) or order
+
+    async def _settle_gone_order(self, order: OrderState,
+                                 exc: BaseException) -> OrderState:
+        """撤单时被告知订单不存在：以交易所查询结果为准，查不到才判 EXPIRED。"""
+        try:
+            raw = await self.adapter.fetch_order(order.exchange_order_id or "",
+                                                 order.symbol)
+        except Exception as inner:  # noqa: BLE001
+            if _is_not_found(inner) and can_transition(order.status, OrderStatus.EXPIRED):
+                self._transition(order, OrderStatus.EXPIRED,
+                                 f"撤单时交易所查无此单：{_error_text(exc)}")
+            else:
+                self._transition(order, OrderStatus.UNKNOWN,
+                                 f"cancel: {_error_text(inner)}")
+            return self.repo.get_order(order.local_id) or order
+        self.apply_exchange_order(order, raw, reason="cancel: order already gone")
+        return self.repo.get_order(order.local_id) or order
 
     def list_orders(self, **kwargs) -> list[OrderState]:
         return self.repo.list_orders(**kwargs)

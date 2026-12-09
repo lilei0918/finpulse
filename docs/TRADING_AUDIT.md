@@ -4,7 +4,7 @@
 > 范围：`app/trading/**`、交易相关前端（`web/src/components/trading/**`）、交易库与凭据。
 > 真实资金下单：**全程未发生**；所有交易验证走 paper / demo / 单元测试。
 
-最后更新：2026-12-09 第二轮（价格链路 + 存储与持久化）
+最后更新：2026-12-09 第四轮（线上幽灵单锁死账户 P0）
 
 ## 已确认并修复
 
@@ -20,6 +20,10 @@
 | TR-08 | P1 | 存储身份 | 便携数据盘（`FINPULSE_PORTABLE_DIR`）未挂载时数据目录**静默回退**，交易库换了一本账（订单历史、client_order_id 去重记录、对账基线全部不同），且无任何提示 | 实测：盘缺失时 `data_dir()` 从 `/run/media/lilei/DATATB/FinPulse` 变为 `~/.config/finpulse`，旧代码视为「没配置便携目录」继续跑 | 新增 `storage` 身份（db_path/portable_expected/degraded/reason），`/status` 暴露；降级时**禁止开仓、允许平仓**，前端横幅点名原因 | `test_storage_identity.py` + `test-trading-ui.cjs` |
 | TR-09 | P1 | 私有 WS | `streams.connected` 是「曾经收到过消息」，不是「现在数据在动」；流静默 + REST 对账停摆时账户仍 READY 可下单 | `_refresh_account_health` 只看 `connected` | 新增 `_stream_silent()`：静默 >5min **且** 对账 >2min 未成功 → `DEGRADED / PRIVATE_WS_SILENT`；`/status.streams` 暴露 `last_message_age_s`、`silent` | `test_account_recovery.py::test_silent_private_stream_degrades_only_when_reconcile_also_stale` |
 | TR-10 | P2 | 交易 API | 账户初始化/同步期间 `/account`、`/positions` 返回 **502 网关错误**；未捕获的 `TradingServiceError` 直接冒成框架 500（响应体不可读） | 重启时日志连续 `GET /api/trading/v1/account/okx-demo 502`；`orders` 路由无 try/except | `_trading_error()` 把 `not ready` 映射成 **409 + quality=not_ready + retryable**，其余保持 502；新增全局 `TradingServiceError` 异常处理器；前端把 409 视为「初始化中」，不再渲染「数据异常」 | `tests/test_trading_api_errors.py`；活体验证 `GET /account/no-such-account → 409` |
+
+| TR-11 | **P0** | 订单状态机/对账 | **一笔从未到达交易所的订单会永久锁死整个账户**：ccxt 通用 `ExchangeError`（OKX 业务码 51008 类）被判成 UNKNOWN → 对账按 client id 查无此单 → `unresolved` → `quality=partial` → `record_reconciliation(False)` → `can_submit=False` → 之后每笔开仓在 `set_leverage` 被自己拦住（界面只显示 `set leverage failed: SubmitRejected`） | 线上 12:29 一笔 DOGE 单 UNKNOWN；12:30:14/37/54 三笔 BTC 开仓全部 REJECTED，reason 一模一样；`/consistency` 显示 `exchange_open=0`（交易所根本没有这些单） | ① `is_definitive_rejection()` 区分「明确拒绝」与「状态未知」，业务错误码一律 REJECTED；② 对账对「按 client id 查无此单且已过 60s 宽限」的 UNKNOWN 收敛为 EXPIRED（`expired_phantom`）；③ 无 client-id 通道（paper）长期 UNKNOWN 同样收敛；④ 对账不完整时记录卡住的订单号 | `tests/trading/test_phantom_unknown.py`（7 条）；活体验证：`ord-eaf75b… → EXPIRED「交易所查无此单（client id，1137s）：code 51603」`，两账户对账恢复 `quality=ok` |
+| TR-12 | P1 | 可观测性 | 提交失败只写 `type(exc).__name__`，OKX 的 `51008 Order failed. Insufficient USDT margin` 在界面上只剩 `SubmitRejected`；`set_leverage` 被闸门拦住时也不说原因 | 订单表 reason 全为类名；用户无法判断是余额、参数还是权限 | `describe_error()` 输出「类型 + 错误码 + 原文摘要」并脱敏密钥片段；`set_leverage` 被拦时明确说明「对账未确认…」 | 同上单测 + `test_locked_reconciliation_says_why` |
+| TR-13 | P1 | 撤单 | 对没有 `exchange_order_id` 的 UNKNOWN 单点撤单，`cancel()` 直接 `return`，界面因此**永远停在「状态未知」**；撤单时交易所回「订单不存在」也被一律判 UNKNOWN | 用户实测点击撤单/确认无任何变化 | 撤单前先按 client id 对账：找到就补回真实状态再撤，明确查无此单则 EXPIRED；撤单遇「不存在」走 `_settle_gone_order()` 查真实状态 | `test_cancel_phantom_resolves_instead_of_staying_unknown` |
 
 ## 已核查、未发现缺陷（有测试背书）
 
