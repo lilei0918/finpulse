@@ -800,6 +800,16 @@ async def lifespan(app: FastAPI):
             log.info("Trading V1 service 已启动")
         except Exception as exc:  # noqa: BLE001 - trading failure must not stop market data
             log.exception("Trading V1 启动失败（行情不受影响）: %s", exc)
+            failed = app.state.trading_service
+            if failed is not None:
+                try:
+                    await failed.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    failed.repo.close()
+                except Exception:  # noqa: BLE001
+                    pass
             app.state.trading_service = None
 
     news_task = asyncio.create_task(init_news(), name="news-init")
@@ -3116,7 +3126,11 @@ async def api_trading_v1_portfolio(request: Request):
 async def api_trading_v1_accounts(request: Request):
     _trading_guard(request)
     service = _trading_service()
-    return JSONResponse({"accounts": service.status()["accounts"]})
+    order = {"paper": 0, "okx-demo": 1, "binance-testnet": 2,
+             "binance-readonly": 2}
+    states = sorted(service.account_states.values(),
+                    key=lambda s: (order.get(s.account_id, 9), s.account_id))
+    return JSONResponse({"accounts": [s.to_dict() for s in states]})
 
 
 @app.get("/api/trading/v1/account/{account_id}")
@@ -3152,10 +3166,14 @@ async def api_trading_v1_set_credentials(account_id: str, payload: dict,
     _trading_guard(request)
     service = _trading_service()
     try:
-        service.set_credentials(account_id, payload)
+        await service.set_credentials(account_id, payload)
+        state = service.account_state(account_id)
         return JSONResponse({"quality": "ok", "account_id": account_id,
-                             "note": "restart trading service to reload adapters"})
+                             "status": state.status if state else None,
+                             "note": "account recovery scheduled"})
     except TradingServiceError as exc:
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=503)
+    except Exception as exc:  # noqa: BLE001 - credential backend errors
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=503)
 
 
@@ -3164,10 +3182,53 @@ async def api_trading_v1_delete_credentials(account_id: str, request: Request):
     _trading_guard(request)
     service = _trading_service()
     try:
-        service.delete_credentials(account_id)
+        await service.delete_credentials(account_id)
         return JSONResponse({"quality": "ok", "account_id": account_id})
     except TradingServiceError as exc:
         return JSONResponse({"quality": "error", "error": str(exc)}, status_code=503)
+    except Exception as exc:  # noqa: BLE001 - credential backend errors
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=503)
+
+
+@app.post("/api/trading/v1/accounts/{account_id}/reconnect")
+async def api_trading_v1_reconnect_account(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    try:
+        state = await service.reconnect_account(account_id, wait=False)
+        return JSONResponse({"quality": "ok", "account_id": account_id,
+                             "account": state.to_dict() if state else None})
+    except TradingServiceError as exc:
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=404)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"quality": "error", "error": str(exc)}, status_code=502)
+
+
+@app.post("/api/trading/v1/accounts/{account_id}/disable")
+async def api_trading_v1_disable_account(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    state = await service.disable_account(account_id)
+    return JSONResponse({"quality": "ok",
+                         "account": state.to_dict() if state else None})
+
+
+@app.post("/api/trading/v1/accounts/{account_id}/enable")
+async def api_trading_v1_enable_account(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    state = await service.enable_account(account_id)
+    return JSONResponse({"quality": "ok",
+                         "account": state.to_dict() if state else None})
+
+
+@app.delete("/api/trading/v1/accounts/{account_id}")
+async def api_trading_v1_delete_account(account_id: str, request: Request):
+    _trading_guard(request)
+    service = _trading_service()
+    await service.delete_account(account_id)
+    return JSONResponse({"quality": "ok", "account_id": account_id,
+                         "deleted": True})
 
 
 @app.get("/api/trading/v1/fill-notes")

@@ -55,13 +55,21 @@ class PrivateOrderStream:
         self.client = make_pro_client(adapter)
         self._task: Optional[asyncio.Task] = None
         self._stop = asyncio.Event()
+        self._ready = asyncio.Event()
+        self._order_ready = asyncio.Event()
+        self._positions_ready = asyncio.Event()
         self.status = {"connected": False, "orders": 0, "position_updates": 0,
-                       "errors": 0, "reconnects": 0, "last_error": "", "last_message_ms": None}
+                       "orders_connected": False, "positions_connected": False,
+                       "errors": 0, "reconnects": 0, "last_error": "",
+                       "last_message_ms": None}
 
     async def start(self) -> None:
         if self._task is not None and not self._task.done():
             return
         self._stop.clear()
+        self._ready.clear()
+        self._order_ready.clear()
+        self._positions_ready.clear()
         self._task = asyncio.create_task(self._run(), name=f"private-{self.adapter.account_id}")
 
     async def stop(self) -> None:
@@ -86,19 +94,45 @@ class PrivateOrderStream:
             except Exception as exc:  # noqa: BLE001
                 self.status["errors"] += 1
                 self.status["connected"] = False
+                self.status["orders_connected"] = False
+                self.status["positions_connected"] = False
                 self.status["reconnects"] += 1
                 self.status["last_error"] = type(exc).__name__
                 log.warning("[%s] private stream 重连: %s", self.adapter.account_id, exc)
                 await asyncio.sleep(2)
 
-    def _received(self) -> None:
-        self.status["connected"] = True
+    async def wait_ready(self, timeout: float = 10.0) -> bool:
+        """Wait for a real private payload.
+
+        Position snapshots are the reliable keepalive on OKX (an empty order
+        book may legitimately produce no order event), so require positions
+        when that subscription is enabled and fall back to orders otherwise.
+        Both channel states remain exposed in ``status``.
+        """
+        event = self._positions_ready if self.on_positions is not None else self._order_ready
+        try:
+            await asyncio.wait_for(event.wait(), timeout=timeout)
+            return True
+        except asyncio.TimeoutError:
+            return False
+
+    def _received(self, channel: str) -> None:
         self.status["last_message_ms"] = int(time.time() * 1000)
+        if channel == "orders":
+            self.status["orders_connected"] = True
+            self._order_ready.set()
+        elif channel == "positions":
+            self.status["positions_connected"] = True
+            self._positions_ready.set()
+        self.status["connected"] = (self.status["orders_connected"]
+                                    or self.status["positions_connected"])
+        if self.status["connected"]:
+            self._ready.set()
 
     async def _watch_orders(self) -> None:
         while not self._stop.is_set():
             orders = await self.client.watch_orders()
-            self._received()
+            self._received("orders")
             for raw in orders or []:
                 try:
                     await self.on_order(self.adapter.account_id, raw)
@@ -111,7 +145,7 @@ class PrivateOrderStream:
     async def _watch_positions(self) -> None:
         while not self._stop.is_set():
             positions = await self.client.watch_positions()
-            self._received()
+            self._received("positions")
             try:
                 await self.on_positions(self.adapter.account_id, positions or [])
                 self.status["position_updates"] += 1

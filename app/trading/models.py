@@ -196,6 +196,7 @@ class PositionState:
     margin_mode: MarginMode = MarginMode.CROSS
     unrealized_pnl: Optional[Decimal] = None
     liquidation_price: Optional[Decimal] = None
+    position_side: str = "both"
     raw: dict[str, Any] = field(default_factory=dict)
 
 

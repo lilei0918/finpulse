@@ -12,7 +12,7 @@ from typing import Any, Iterable, Optional
 from ..paths import data_dir
 from .models import (AccountSnapshot, Fill, OrderState, PositionState, dec)
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def _json(value: Any) -> str:
@@ -109,6 +109,40 @@ class TradingRepository:
                     if name not in cols:
                         self._conn.execute(ddl)
                 self._conn.execute("PRAGMA user_version=6")
+                self._conn.commit()
+            if version < 7:
+                cols = {row[1] for row in self._conn.execute("PRAGMA table_info(positions)")}
+                if "position_side" not in cols:
+                    self._conn.execute("ALTER TABLE positions RENAME TO positions_v6")
+                    self._conn.execute("""
+                        CREATE TABLE positions (
+                            account_id TEXT NOT NULL,
+                            exchange TEXT NOT NULL,
+                            symbol TEXT NOT NULL,
+                            qty TEXT NOT NULL,
+                            entry_price TEXT NOT NULL,
+                            mark_price TEXT,
+                            leverage TEXT NOT NULL DEFAULT '1',
+                            margin_mode TEXT NOT NULL DEFAULT 'cross',
+                            unrealized_pnl TEXT,
+                            liquidation_price TEXT,
+                            raw_json TEXT,
+                            updated_at INTEGER NOT NULL,
+                            position_side TEXT NOT NULL DEFAULT 'both',
+                            PRIMARY KEY(account_id, symbol, position_side)
+                        )
+                    """)
+                    self._conn.execute("""
+                        INSERT INTO positions(account_id, exchange, symbol, qty, entry_price,
+                            mark_price, leverage, margin_mode, unrealized_pnl,
+                            liquidation_price, raw_json, updated_at, position_side)
+                        SELECT account_id, exchange, symbol, qty, entry_price,
+                            mark_price, leverage, margin_mode, unrealized_pnl,
+                            liquidation_price, raw_json, updated_at, 'both'
+                        FROM positions_v6
+                    """)
+                    self._conn.execute("DROP TABLE positions_v6")
+                self._conn.execute("PRAGMA user_version=7")
                 self._conn.commit()
 
     def _migrate_v1(self) -> None:
@@ -237,15 +271,27 @@ class TradingRepository:
                      mode: str = "readonly", metadata: Optional[dict] = None) -> None:
         now = int(time.time() * 1000)
         with self._lock:
-            self._conn.execute("""
-                INSERT INTO accounts(account_id, exchange, label, mode, metadata_json,
-                                     created_at, updated_at)
-                VALUES(?,?,?,?,?,?,?)
-                ON CONFLICT(account_id) DO UPDATE SET
-                  exchange=excluded.exchange, label=excluded.label,
-                  mode=excluded.mode, metadata_json=excluded.metadata_json,
-                  updated_at=excluded.updated_at
-            """, (account_id, exchange, label, mode, _json(metadata or {}), now, now))
+            if metadata is None:
+                # Registration must never clear user flags (disabled/deleted).
+                self._conn.execute("""
+                    INSERT INTO accounts(account_id, exchange, label, mode, metadata_json,
+                                         created_at, updated_at)
+                    VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(account_id) DO UPDATE SET
+                      exchange=excluded.exchange, label=excluded.label,
+                      mode=excluded.mode, metadata_json=accounts.metadata_json,
+                      updated_at=excluded.updated_at
+                """, (account_id, exchange, label, mode, _json({}), now, now))
+            else:
+                self._conn.execute("""
+                    INSERT INTO accounts(account_id, exchange, label, mode, metadata_json,
+                                         created_at, updated_at)
+                    VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(account_id) DO UPDATE SET
+                      exchange=excluded.exchange, label=excluded.label,
+                      mode=excluded.mode, metadata_json=excluded.metadata_json,
+                      updated_at=excluded.updated_at
+                """, (account_id, exchange, label, mode, _json(metadata), now, now))
             self._conn.commit()
 
     def list_accounts(self) -> list[dict]:
@@ -452,14 +498,14 @@ class TradingRepository:
                 self._conn.execute("""
                     INSERT INTO positions(account_id, exchange, symbol, qty, entry_price,
                                            mark_price, leverage, margin_mode, unrealized_pnl,
-                                           liquidation_price, raw_json, updated_at)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                                           liquidation_price, raw_json, updated_at, position_side)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (account_id, exchange, p.symbol, str(p.qty), str(p.entry_price),
                       None if p.mark_price is None else str(p.mark_price), str(p.leverage),
                       p.margin_mode.value,
                       None if p.unrealized_pnl is None else str(p.unrealized_pnl),
                       None if p.liquidation_price is None else str(p.liquidation_price),
-                      _json(p.raw), now))
+                      _json(p.raw), now, p.position_side))
 
     def list_positions(self, account_id: Optional[str] = None) -> list[dict]:
         sql = "SELECT * FROM positions"

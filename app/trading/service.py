@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import json
 import logging
 import os
 import time
@@ -12,10 +13,12 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from ..paths import data_dir, env
+from .account_state import AccountState, AccountStatus
 from .adapters.ccxt_adapter import CcxtAdapter, positions_from_ccxt
 from .adapters.paper import PaperAdapter
 from .capabilities import capabilities_for
-from .credentials import CredentialManager, CredentialSet
+from .credentials import CredentialManager, CredentialResult, CredentialSet
+from .recovery import DEFAULT_BACKOFF, AccountRecoveryManager
 from .liquidation import (estimate_cross_liquidation,
                            estimate_cross_portfolio_shock,
                            estimate_isolated_liquidation, pick_tier)
@@ -39,7 +42,9 @@ class TradingServiceError(RuntimeError):
 
 class TradingService:
     def __init__(self, repo: Optional[TradingRepository] = None,
-                 limits: Optional[RiskLimits] = None, price_provider=None) -> None:
+                 limits: Optional[RiskLimits] = None, price_provider=None, *,
+                 adapter_factory=None, credential_manager=None,
+                 recovery_backoff=None, stream_factory=None) -> None:
         self.repo = repo or TradingRepository(data_dir() / "trading.db")
         self.limits = limits or RiskLimits(
             max_order_notional=Decimal(env("TRADING_MAX_ORDER_NOTIONAL", "1000")),
@@ -59,61 +64,595 @@ class TradingService:
         self.bus = EventBus()
         self.adapters: dict[str, CcxtAdapter] = {}
         self.reconciler: Optional[ReconciliationEngine] = None
-        try:
-            self.credentials = CredentialManager()
-        except Exception as exc:  # noqa: BLE001 - env fallback may still exist
-            log.warning("OS credential backend unavailable: %s", exc)
-            self.credentials = None
+        self.credentials: Optional[CredentialManager] = credential_manager
+        if self.credentials is None:
+            try:
+                self.credentials = CredentialManager()
+            except Exception as exc:  # noqa: BLE001 - env fallback may still exist
+                log.warning("OS credential backend unavailable: %s", exc)
+                self.credentials = None
+        self._adapter_factory = adapter_factory or self._make_adapter
+        self._stream_factory = stream_factory or PrivateOrderStream
+        self.account_states: dict[str, AccountState] = {}
+        self._account_locks: dict[str, asyncio.Lock] = {}
+        self._configured: dict[str, dict] = {}
+        self._disabled: set[str] = set()
+        self._deleted: set[str] = set()
+        self._load_configured_accounts()
+        self.recovery = AccountRecoveryManager(
+            self, backoff=tuple(recovery_backoff or DEFAULT_BACKOFF))
         self.streams: dict[str, PrivateOrderStream] = {}
         self._paper_task: Optional[asyncio.Task] = None
         self._conditional_task: Optional[asyncio.Task] = None
         self._started = False
 
+    @staticmethod
+    def _make_adapter(account_id: str, exchange: str, mode: str,
+                      credentials: dict) -> CcxtAdapter:
+        return CcxtAdapter(account_id, exchange, mode=mode,
+                           credentials=credentials)
+
+    # ------------------------------------------------------------ accounts
+    @staticmethod
+    def _default_account_specs(price_provider=None) -> list[dict]:
+        specs: list[dict] = []
+        if (price_provider is not None
+                and env("TRADING_PAPER", "1").lower() not in ("0", "false", "no", "off")):
+            specs.append({"account_id": "paper", "exchange": "paper",
+                          "mode": "paper", "label": "paper"})
+        okx_mode = env("TRADING_OKX_MODE", "demo").lower()
+        specs.append({"account_id": "okx-demo", "exchange": "okx",
+                      "mode": okx_mode, "label": "okx-demo"})
+        binance_mode = env("TRADING_BINANCE_MODE", "readonly").lower()
+        binance_account = ("binance-testnet" if binance_mode in ("demo", "testnet")
+                           else "binance-readonly")
+        specs.append({"account_id": binance_account, "exchange": "binance",
+                      "mode": binance_mode, "label": binance_account})
+        return specs
+
+    def _load_configured_accounts(self) -> None:
+        """Load configured accounts from the DB and seed the env defaults.
+
+        A configured account stays visible even when its credentials cannot be
+        read yet.  Accounts marked ``metadata.disabled`` are never recovered.
+        """
+        for row in self.repo.list_accounts():
+            metadata = row.get("metadata_json") or {}
+            if isinstance(metadata, str):
+                try:
+                    metadata = json.loads(metadata)
+                except ValueError:
+                    metadata = {}
+            account_id = str(row.get("account_id") or "")
+            if not account_id:
+                continue
+            self._configured[account_id] = {
+                "account_id": account_id,
+                "exchange": str(row.get("exchange") or ""),
+                "mode": str(row.get("mode") or "readonly"),
+                "label": str(row.get("label") or account_id),
+            }
+            if isinstance(metadata, dict) and metadata.get("disabled"):
+                self._disabled.add(account_id)
+            if isinstance(metadata, dict) and metadata.get("deleted"):
+                self._deleted.add(account_id)
+                self._disabled.add(account_id)
+                self._configured.pop(account_id, None)
+                continue
+            self._ensure_state(account_id)
+        for spec in self._default_account_specs(self.price_provider):
+            account_id = spec["account_id"]
+            if (account_id in self._configured or account_id in self._disabled
+                    or account_id in self._deleted):
+                continue
+            self._configured[account_id] = dict(spec)
+            self.repo.save_account(account_id, spec["exchange"],
+                                   label=spec["label"], mode=spec["mode"],
+                                   metadata={"configured": True})
+            self._ensure_state(account_id)
+        for account_id in self._configured:
+            if account_id in self._disabled:
+                state = self._ensure_state(account_id)
+                state.touch(status=AccountStatus.DISABLED, trading_enabled=False,
+                            credential_status="DISABLED")
+
+    def _ensure_state(self, account_id: str) -> Optional[AccountState]:
+        existing = self.account_states.get(account_id)
+        if existing is not None:
+            return existing
+        spec = self._configured.get(account_id)
+        if spec is None:
+            return None
+        state = AccountState(
+            account_id=account_id,
+            exchange=str(spec.get("exchange") or ""),
+            mode=str(spec.get("mode") or "readonly"),
+            read_only=str(spec.get("mode") or "readonly") not in ("demo", "testnet", "paper"),
+            status=(AccountStatus.DISABLED if account_id in self._disabled
+                    else AccountStatus.WAITING_CREDENTIALS),
+            credential_status="UNKNOWN",
+            capabilities=capabilities_for(str(spec.get("exchange") or ""),
+                                          str(spec.get("mode") or "readonly")),
+        )
+        self.account_states[account_id] = state
+        return state
+
+    def configured_account_ids(self) -> list[str]:
+        return list(self._configured.keys())
+
+    def account_state(self, account_id: str) -> Optional[AccountState]:
+        return self.account_states.get(account_id)
+
+    def is_account_disabled(self, account_id: str) -> bool:
+        return account_id in self._disabled
+
     def register_adapter(self, adapter: CcxtAdapter) -> None:
-        self.adapters[adapter.account_id] = adapter
-        self.repo.save_account(adapter.account_id, adapter.exchange,
-                               label=adapter.account_id, mode=adapter.mode)
+        """Register an already-initialized adapter (paper and tests)."""
+        account_id = adapter.account_id
+        self.adapters[account_id] = adapter
+        self._configured[account_id] = {
+            "account_id": account_id,
+            "exchange": adapter.exchange,
+            "mode": adapter.mode,
+            "label": account_id,
+        }
+        self._disabled.discard(account_id)
+        self.repo.save_account(account_id, adapter.exchange,
+                               label=account_id, mode=adapter.mode)
+        state = self._ensure_state(account_id)
+        if state is not None:
+            state.touch(
+                status=AccountStatus.READY,
+                credential_status="NOT_REQUIRED" if isinstance(adapter, PaperAdapter) else "OK",
+                connection_status="connected",
+                sync_status="ready",
+                read_only=bool(getattr(adapter, "read_only", False)),
+                trading_enabled=not bool(getattr(adapter, "read_only", False)),
+                last_success_at=int(time.time() * 1000),
+                next_retry_at=None,
+                last_error_code="",
+                last_error="",
+            )
+            state.capabilities = self._capabilities_for(state)
 
     @classmethod
-    def from_env(cls, price_provider=None) -> "TradingService":
-        svc = cls(price_provider=price_provider)
+    def from_env(cls, price_provider=None, **kwargs) -> "TradingService":
+        svc = cls(price_provider=price_provider, **kwargs)
         if (price_provider is not None
+                and not svc.is_account_disabled("paper")
                 and env("TRADING_PAPER", "1").lower() not in ("0", "false", "no", "off")):
             svc.register_adapter(PaperAdapter(
                 svc.repo, price_provider,
                 initial_balance=Decimal(env("TRADING_PAPER_BALANCE", "100000")),
             ))
-        # Only demo/testnet adapters are created by default.
-        okx_mode = env("TRADING_OKX_MODE", "demo").lower()
-        okx_creds = (svc.credentials.get("okx-demo", env_prefix="OKX")
-                     if svc.credentials is not None else None)
-        if okx_creds is None and os.environ.get("OKX_API_KEY"):
-            okx_creds = CredentialSet(os.environ.get("OKX_API_KEY", ""),
-                                      os.environ.get("OKX_API_SECRET", ""),
-                                      os.environ.get("OKX_API_PASSPHRASE", ""))
-        if okx_creds and okx_creds.configured:
-            svc.register_adapter(CcxtAdapter(
-                "okx-demo", "okx", mode=okx_mode,
-                credentials=okx_creds.to_dict(),
-            ))
-        binance_mode = env("TRADING_BINANCE_MODE", "readonly").lower()
-        binance_account = ("binance-testnet" if binance_mode in ("demo", "testnet")
-                           else "binance-readonly")
-        binance_creds = (svc.credentials.get(binance_account, env_prefix="BINANCE")
-                         if svc.credentials is not None else None)
-        if binance_creds is None and os.environ.get("BINANCE_API_KEY"):
-            binance_creds = CredentialSet(os.environ.get("BINANCE_API_KEY", ""),
-                                          os.environ.get("BINANCE_API_SECRET", ""))
-        if binance_creds and binance_creds.configured:
-            svc.register_adapter(CcxtAdapter(
-                binance_account, "binance", mode=binance_mode,
-                credentials=binance_creds.to_dict(),
-            ))
+        # Exchange adapters are created asynchronously by AccountRecoveryManager.
+        # Never block startup on the OS keyring: it may still be locked.
         return svc
+
+    # ---------------------------------------------------- account lifecycle
+    @staticmethod
+    def _env_prefix(exchange: str) -> str:
+        return {"okx": "OKX", "binance": "BINANCE",
+                "binanceusdm": "BINANCE"}.get(exchange, "")
+
+    def _capabilities_for(self, state: AccountState) -> dict:
+        cap = capabilities_for(state.exchange, state.mode)
+        usable = state.status in (AccountStatus.READY, AccountStatus.DEGRADED)
+        read_only = state.read_only or not usable
+        for key in ("rest_order", "edit_order", "cancel_all", "batch_order"):
+            cap[key] = bool(cap.get(key)) and not read_only
+        cap["native_trigger"] = bool(cap.get("native_trigger")) and not read_only \
+            and bool(state.trading_enabled)
+        cap["trading_enabled"] = bool(state.trading_enabled)
+        cap["account_status"] = state.status
+        cap["mode"] = state.mode
+        cap["read_only"] = bool(state.read_only)
+        return cap
+
+    def _publish_account(self, state: AccountState) -> None:
+        try:
+            from .events import TradingEvent
+            self.bus.publish(TradingEvent("account.status", state.to_dict()))
+        except Exception as exc:  # noqa: BLE001 - events must not break recovery
+            log.debug("account event publish failed: %s", exc)
+
+    @staticmethod
+    def _looks_like_auth_error(exc: BaseException) -> bool:
+        name = type(exc).__name__.lower()
+        text = str(exc).lower()
+        if "authentication" in name or "permission" in name or "auth" in name:
+            return True
+        return any(token in text for token in (
+            "401", "403", "invalid api", "api key", "apikey", "signature",
+            "unauthorized", "forbidden", "passphrase", "invalid key"))
+
+    @staticmethod
+    def _credential_status(state: str) -> str:
+        mapping = {
+            "KEYRING_LOCKED": AccountStatus.KEYRING_LOCKED,
+            "SERVICE_UNAVAILABLE": AccountStatus.KEYRING_LOCKED,
+            "TOOL_MISSING": AccountStatus.CREDENTIAL_ERROR,
+            "TIMEOUT": AccountStatus.KEYRING_LOCKED,
+            "ERROR": AccountStatus.CREDENTIAL_ERROR,
+            "MISSING": AccountStatus.CREDENTIALS_MISSING,
+            "MALFORMED": AccountStatus.CREDENTIAL_ERROR,
+        }
+        return mapping.get(state, AccountStatus.CREDENTIAL_ERROR)
+
+    async def recover_account(self, account_id: str) -> Optional[AccountState]:
+        state = self._ensure_state(account_id)
+        if state is None:
+            return None
+        if self.is_account_disabled(account_id):
+            state.touch(status=AccountStatus.DISABLED, trading_enabled=False,
+                        credential_status="DISABLED")
+            return state
+        if account_id in self.adapters and state.status in (
+                AccountStatus.READY, AccountStatus.DEGRADED):
+            return state
+        lock = self._account_locks.setdefault(account_id, asyncio.Lock())
+        async with lock:
+            # Another attempt may have completed while we waited.
+            if account_id in self.adapters and state.status in (
+                    AccountStatus.READY, AccountStatus.DEGRADED):
+                return state
+            if self.is_account_disabled(account_id):
+                state.touch(status=AccountStatus.DISABLED, trading_enabled=False)
+                return state
+            state.attempts += 1
+            state.touch(status=AccountStatus.INITIALIZING,
+                        credential_status=state.credential_status or "UNKNOWN",
+                        connection_status="connecting", sync_status="pending",
+                        next_retry_at=None, last_error_code="", last_error="")
+            self._publish_account(state)
+            if self.credentials is None:
+                state.touch(status=AccountStatus.CREDENTIAL_ERROR,
+                            credential_status="UNAVAILABLE",
+                            last_error_code="CREDENTIAL_BACKEND_UNAVAILABLE",
+                            last_error="OS credential backend unavailable")
+                self._publish_account(state)
+                return state
+            result: CredentialResult = await self.credentials.resolve(
+                account_id, env_prefix=self._env_prefix(state.exchange))
+            state.credential_status = result.state.value
+            if not result.ok:
+                state.touch(status=self._credential_status(result.state.value),
+                            trading_enabled=False,
+                            last_error_code=result.state.value,
+                            last_error=result.detail)
+                self._publish_account(state)
+                return state
+            return await self._initialize_account(account_id, result.credentials, state)
+
+    async def _initialize_account(self, account_id: str, creds: CredentialSet,
+                                  state: AccountState) -> AccountState:
+        adapter = None
+        stream = None
+        spec = self._configured.get(account_id) or {
+            "exchange": state.exchange, "mode": state.mode}
+        try:
+            state.touch(status=AccountStatus.CONNECTING,
+                        connection_status="connecting", sync_status="pending")
+            self._publish_account(state)
+            adapter = self._adapter_factory(
+                account_id, str(spec.get("exchange") or state.exchange),
+                str(spec.get("mode") or state.mode), creds.to_dict())
+            await asyncio.wait_for(adapter.load_markets(), timeout=30)
+            permissions: dict = {}
+            if hasattr(adapter, "fetch_permissions"):
+                try:
+                    permissions = await asyncio.wait_for(
+                        adapter.fetch_permissions(), timeout=15) or {}
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    if self._looks_like_auth_error(exc):
+                        raise
+                    permissions = {}
+            perm_error = str(permissions.get("error") or "")
+            if perm_error and self._looks_like_auth_error(RuntimeError(perm_error)):
+                raise RuntimeError(perm_error)
+            # Must be evaluated after fetch_permissions(): _trade_permission is
+            # only known once the exchange permission payload has been parsed.
+            read_only = bool(getattr(adapter, "read_only", False))
+
+            state.touch(status=AccountStatus.SYNCING, sync_status="syncing")
+            self._publish_account(state)
+            snapshot = await asyncio.wait_for(adapter.fetch_account(), timeout=30)
+            self.repo.record_balance(snapshot)
+            self.repo.save_positions(account_id, adapter.exchange, snapshot.positions)
+            # Make the adapter visible to reconciliation/native conditional sync,
+            # but keep orders blocked: _adapter rejects non-READY states.
+            self.adapters[account_id] = adapter
+            try:
+                reconciler = self.reconciler or ReconciliationEngine(
+                    self.repo, self.adapters, self.risk, self.bus, interval_s=30)
+                await asyncio.wait_for(reconciler.reconcile_account(account_id),
+                                       timeout=45)
+            except Exception as exc:  # noqa: BLE001
+                if self._looks_like_auth_error(exc):
+                    raise
+                # Reconciliation is a prerequisite for new risk: never mark
+                # the account READY (and trading) on a partial snapshot.
+                log.warning("[%s] initial reconcile failed: %s", account_id, exc)
+                raise RuntimeError(
+                    f"initial reconciliation failed: {type(exc).__name__}") from exc
+            try:
+                await asyncio.wait_for(
+                    self._sync_fills_adapter(account_id, adapter, limit=50),
+                    timeout=45)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                if self._looks_like_auth_error(exc):
+                    raise
+                log.debug("[%s] initial fill sync failed: %s", account_id, exc)
+            native_ok = True
+            native_error = ""
+            try:
+                await asyncio.wait_for(self.sync_native_conditionals(), timeout=45)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                native_ok = False
+                native_error = type(exc).__name__
+                log.warning("[%s] native conditional sync failed: %s", account_id, exc)
+
+            ws_ok = True
+            ws_error = ""
+            # Read-only accounts do not need a private trading stream.  REST
+            # reconciliation is sufficient and avoids a permanent DEGRADED
+            # state for accounts whose keys intentionally lack futures perms.
+            if (not read_only
+                    and env("TRADING_PRIVATE_WS", "1").lower() not in ("0", "false", "no", "off")):
+                try:
+                    stream = self._stream_factory(adapter, self._on_private_order,
+                                                  self._on_private_positions)
+                    await asyncio.wait_for(stream.start(), timeout=20)
+                    wait_ready = getattr(stream, "wait_ready", None)
+                    if wait_ready is not None:
+                        received = await wait_ready(timeout=10.0)
+                        if not received:
+                            ws_ok = False
+                            ws_error = "private stream started but no data received in 10s"
+                    self.streams[account_id] = stream
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    ws_ok = False
+                    ws_error = f"{type(exc).__name__}: {exc}"
+                    log.warning("[%s] private stream init failed: %s",
+                                account_id, exc)
+
+            no_futures = (permissions.get("enableFutures") is False
+                          and state.mode not in ("readonly",))
+            permission_ok = read_only or not perm_error
+            healthy = permission_ok and native_ok and (ws_ok or read_only)
+            trading_enabled = ((not read_only) and not no_futures
+                               and permission_ok and native_ok and ws_ok)
+            if not permission_ok:
+                error_code, error_text = "PERMISSIONS_UNKNOWN", perm_error
+            elif not ws_ok:
+                error_code, error_text = "PRIVATE_WS_FAILED", ws_error
+            elif not native_ok:
+                error_code = "NATIVE_SYNC_FAILED"
+                error_text = f"native conditional sync failed: {native_error}"
+            else:
+                error_code, error_text = "", ""
+            state.touch(
+                status=AccountStatus.READY if healthy else AccountStatus.DEGRADED,
+                credential_status="OK",
+                connection_status=("rest-only" if read_only
+                                   else "connected" if ws_ok else "degraded"),
+                sync_status="ready" if native_ok else "partial",
+                read_only=read_only,
+                trading_enabled=trading_enabled,
+                last_success_at=int(time.time() * 1000),
+                next_retry_at=None,
+                last_error_code=error_code,
+                last_error=error_text,
+            )
+            state.capabilities = self._capabilities_for(state)
+            self.repo.record_audit("trading.account.ready", target=account_id,
+                                   detail="account initialized",
+                                   payload={"status": state.status,
+                                            "trading_enabled": trading_enabled})
+            self._publish_account(state)
+            return state
+        except asyncio.CancelledError:
+            await self._rollback_account(account_id, adapter, stream)
+            raise
+        except Exception as exc:  # noqa: BLE001
+            await self._rollback_account(account_id, adapter, stream)
+            auth = self._looks_like_auth_error(exc)
+            log.warning("[%s] account init failed: %s%s", account_id,
+                        type(exc).__name__, " (auth)" if auth else "")
+            state.touch(
+                status=AccountStatus.AUTH_FAILED if auth else AccountStatus.DISCONNECTED,
+                trading_enabled=False,
+                connection_status="auth_failed" if auth else "disconnected",
+                sync_status="failed",
+                last_error_code="AUTH_FAILED" if auth else "INIT_FAILED",
+                # Never echo raw exchange errors on auth failures: they may
+                # contain account identifiers.  The code is enough for the UI.
+                last_error=("authentication failed; check API key permissions"
+                            if auth else f"{type(exc).__name__}: {exc}"),
+            )
+            state.capabilities = self._capabilities_for(state)
+            self.repo.record_audit(
+                "trading.account.init_failed", target=account_id,
+                detail="auth failed" if auth else "initialization failed",
+                payload={"error": type(exc).__name__})
+            self._publish_account(state)
+            return state
+
+    async def _rollback_account(self, account_id: str, adapter, stream) -> None:
+        if stream is not None:
+            try:
+                await stream.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        if self.streams.get(account_id) is stream:
+            self.streams.pop(account_id, None)
+        if adapter is not None:
+            if self.adapters.get(account_id) is adapter:
+                self.adapters.pop(account_id, None)
+            close = getattr(adapter, "close", None)
+            if close is not None:
+                try:
+                    await close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    async def reset_account(self, account_id: str) -> None:
+        """Tear down adapter/stream so credentials can be reloaded safely."""
+        stream = self.streams.pop(account_id, None)
+        if stream is not None:
+            try:
+                await stream.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        adapter = self.adapters.pop(account_id, None)
+        if adapter is not None:
+            close = getattr(adapter, "close", None)
+            if close is not None:
+                try:
+                    await close()
+                except Exception:  # noqa: BLE001
+                    pass
+        state = self.account_state(account_id)
+        if state is not None:
+            state.touch(status=AccountStatus.WAITING_CREDENTIALS,
+                        credential_status="UNKNOWN", connection_status="disconnected",
+                        sync_status="pending", trading_enabled=False,
+                        last_success_at=None, next_retry_at=None)
+            state.capabilities = self._capabilities_for(state)
+
+    async def reconnect_account(self, account_id: str, *,
+                                wait: bool = True) -> Optional[AccountState]:
+        state = self._ensure_state(account_id)
+        if state is None:
+            raise TradingServiceError(f"unknown account: {account_id}")
+        if self.is_account_disabled(account_id):
+            return state
+        self.recovery.cancel(account_id)
+        lock = self._account_locks.setdefault(account_id, asyncio.Lock())
+        async with lock:
+            await self.reset_account(account_id)
+        if not wait:
+            # HTTP 端不等待完整初始化（可能数十秒），状态通过事件/轮询回传。
+            self.recovery.schedule(account_id, immediate=True)
+            return self.account_state(account_id)
+        return await self.recovery.reconnect(account_id)
+
+    def _save_account_metadata(self, account_id: str, **updates: Any) -> None:
+        rows = [r for r in self.repo.list_accounts() if r.get("account_id") == account_id]
+        if not rows:
+            return
+        row = rows[0]
+        metadata = row.get("metadata_json") or {}
+        if isinstance(metadata, str):
+            try:
+                metadata = json.loads(metadata)
+            except ValueError:
+                metadata = {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        metadata.update(updates)
+        self.repo.save_account(account_id, str(row.get("exchange") or ""),
+                               label=str(row.get("label") or account_id),
+                               mode=str(row.get("mode") or "readonly"),
+                               metadata=metadata)
+
+    async def disable_account(self, account_id: str) -> Optional[AccountState]:
+        self._disabled.add(account_id)
+        self._save_account_metadata(account_id, disabled=True)
+        self.recovery.cancel(account_id)
+        lock = self._account_locks.setdefault(account_id, asyncio.Lock())
+        async with lock:
+            await self.reset_account(account_id)
+        state = self._ensure_state(account_id)
+        if state is not None:
+            state.touch(status=AccountStatus.DISABLED, trading_enabled=False,
+                        credential_status="DISABLED", connection_status="disabled",
+                        sync_status="disabled", next_retry_at=None)
+            state.capabilities = self._capabilities_for(state)
+            self._publish_account(state)
+        return state
+
+    async def delete_account(self, account_id: str) -> None:
+        self._disabled.add(account_id)
+        self._deleted.add(account_id)
+        self._save_account_metadata(account_id, disabled=True, deleted=True)
+        self.recovery.cancel(account_id)
+        lock = self._account_locks.setdefault(account_id, asyncio.Lock())
+        async with lock:
+            await self.reset_account(account_id)
+        self._configured.pop(account_id, None)
+        self.account_states.pop(account_id, None)
+        self.repo.record_audit("trading.account.delete", target=account_id,
+                               detail="account removed from OMS")
+
+    async def enable_account(self, account_id: str) -> Optional[AccountState]:
+        self._disabled.discard(account_id)
+        self._deleted.discard(account_id)
+        self._save_account_metadata(account_id, disabled=False, deleted=False)
+        if account_id not in self._configured:
+            rows = [r for r in self.repo.list_accounts() if r.get("account_id") == account_id]
+            if rows:
+                row = rows[0]
+                self._configured[account_id] = {
+                    "account_id": account_id,
+                    "exchange": str(row.get("exchange") or ""),
+                    "mode": str(row.get("mode") or "readonly"),
+                    "label": str(row.get("label") or account_id),
+                }
+        state = self._ensure_state(account_id)
+        if state is not None:
+            state.touch(status=AccountStatus.WAITING_CREDENTIALS,
+                        credential_status="UNKNOWN", trading_enabled=False,
+                        next_retry_at=None)
+            state.capabilities = self._capabilities_for(state)
+        self.recovery.schedule(account_id, immediate=True)
+        return state
+
+    async def delete_credentials(self, account_id: str) -> None:
+        if self.credentials is None:
+            raise TradingServiceError("OS credential backend unavailable")
+        await asyncio.to_thread(self.credentials.delete, account_id)
+        self.recovery.cancel(account_id)
+        lock = self._account_locks.setdefault(account_id, asyncio.Lock())
+        async with lock:
+            await self.reset_account(account_id)
+        state = self.account_state(account_id)
+        if state is not None:
+            state.touch(status=AccountStatus.CREDENTIALS_MISSING,
+                        credential_status="MISSING", trading_enabled=False,
+                        last_error_code="MISSING",
+                        last_error="credentials removed")
+            state.capabilities = self._capabilities_for(state)
+            self._publish_account(state)
+        self.repo.record_audit("trading.credentials.delete", target=account_id)
 
     async def start(self) -> None:
         if self._started:
             return
+        try:
+            # Uvicorn reads the unprefixed WEB_CONCURRENCY; also accept the
+            # FINPULSE_ prefixed form used by the rest of the project.
+            workers = int(os.environ.get("WEB_CONCURRENCY")
+                          or env("WEB_CONCURRENCY", "1") or 1)
+        except ValueError:
+            workers = 1
+        if workers > 1:
+            # The app is deployed with one uvicorn worker.  Recovery, private
+            # streams and the paper matching loop are per-process, so a
+            # multi-worker deployment would initialize an account more than
+            # once.  Refuse to guess: keep the service disabled rather than
+            # risk duplicate orders.
+            log.error("交易 V1 需要单 worker 运行，当前 WEB_CONCURRENCY=%s", workers)
+            raise TradingServiceError(
+                "trading v1 requires a single uvicorn worker (WEB_CONCURRENCY=1)")
         await self.bus.start()
         self.reconciler = ReconciliationEngine(
             self.repo, self.adapters, self.risk, self.bus, interval_s=30)
@@ -122,9 +661,11 @@ class TradingService:
             for adapter in self.adapters.values():
                 if not isinstance(adapter, CcxtAdapter):
                     continue
+                if adapter.account_id in self.streams:
+                    continue
                 try:
-                    stream = PrivateOrderStream(adapter, self._on_private_order,
-                                                self._on_private_positions)
+                    stream = self._stream_factory(adapter, self._on_private_order,
+                                                  self._on_private_positions)
                     await stream.start()
                     self.streams[adapter.account_id] = stream
                 except Exception as exc:  # noqa: BLE001
@@ -136,10 +677,14 @@ class TradingService:
                 self._conditional_loop(), name="conditional-monitor")
         self._started = True
         self.repo.record_audit("trading_service.start", detail="trading v1 started")
+        # Non-blocking: exchange accounts recover in the background, so a
+        # locked keyring or slow exchange never delays application startup.
+        await self.recovery.start()
 
     async def stop(self) -> None:
         if not self._started:
             return
+        await self.recovery.stop()
         for stream in self.streams.values():
             await stream.stop()
         self.streams.clear()
@@ -155,8 +700,14 @@ class TradingService:
             await self.reconciler.stop()
             self.reconciler = None
         await self.bus.stop()
-        for adapter in self.adapters.values():
-            await adapter.close()
+        for adapter in list(self.adapters.values()):
+            close = getattr(adapter, "close", None)
+            if close is not None:
+                try:
+                    await close()
+                except Exception:  # noqa: BLE001
+                    pass
+        self.adapters.clear()
         self.repo.close()
         self._started = False
 
@@ -167,15 +718,54 @@ class TradingService:
                     limit: int = 200) -> list[dict]:
         return self.repo.list_risk_events(account_id, limit)
 
+    def _refresh_account_health(self) -> None:
+        """Never keep READY when the private stream is down.
+
+        The account may still expose cached REST data, but writes are blocked
+        until a reconnect succeeds.
+        """
+        for account_id, state in self.account_states.items():
+            if state.status not in (AccountStatus.READY, AccountStatus.DEGRADED):
+                continue
+            stream = self.streams.get(account_id)
+            if stream is None:
+                continue
+            if stream.status.get("connected"):
+                # A stream that recovered after a transport loss can restore
+                # readiness only if the previous loss was the reason for DEGRADED.
+                if (state.status == AccountStatus.DEGRADED
+                        and state.last_error_code == "PRIVATE_WS_DOWN"):
+                    state.touch(status=AccountStatus.READY,
+                                connection_status="connected",
+                                trading_enabled=not state.read_only,
+                                last_error_code="", last_error="")
+                continue
+            if state.status == AccountStatus.READY:
+                state.touch(
+                    status=AccountStatus.DEGRADED,
+                    trading_enabled=False,
+                    connection_status="disconnected",
+                    last_error_code="PRIVATE_WS_DOWN",
+                    last_error="private stream disconnected; reconnect required",
+                )
+
     def status(self) -> dict:
+        self._refresh_account_health()
+        order = {"paper": 0, "okx-demo": 1, "binance-testnet": 2,
+                 "binance-readonly": 2}
+        states = sorted(self.account_states.values(),
+                        key=lambda s: (order.get(s.account_id, 9), s.account_id))
+        accounts = []
+        for state in states:
+            state.capabilities = self._capabilities_for(state)
+            accounts.append(state.to_dict())
+        # "enabled" means the OMS is configured; per-account readiness is
+        # reported by each account's status/trading_enabled fields.
+        enabled = bool(states)
         return {
             "quality": "ok",
-            "enabled": bool(self.adapters),
-            "accounts": [
-                {"account_id": a.account_id, "exchange": a.exchange,
-                 "mode": a.mode, "read_only": a.read_only}
-                for a in self.adapters.values()
-            ],
+            "enabled": enabled,
+            "accounts": accounts,
             "risk_limits": self.limits.to_dict(),
             "emergency_stop": self.limits.emergency_stop,
             "repository": self.repo.health(),
@@ -184,12 +774,30 @@ class TradingService:
             "credentials": self.credentials.status() if self.credentials else
             {"backend": "unavailable", "available": False, "env_fallback": True},
             "streams": {aid: s.status for aid, s in self.streams.items()},
+            "recovery": self.recovery.status(),
         }
 
     def _adapter(self, account_id: str) -> CcxtAdapter:
         adapter = self.adapters.get(account_id)
+        state = self.account_states.get(account_id)
         if adapter is None:
-            raise TradingServiceError(f"unknown account: {account_id}")
+            status = state.status if state is not None else "UNKNOWN"
+            raise TradingServiceError(f"account not ready: {account_id} ({status})")
+        if state is not None and not state.usable:
+            raise TradingServiceError(f"account not ready: {account_id} ({state.status})")
+        return adapter
+
+    def _require_trading(self, account_id: str, *, reduce_only: bool = False) -> CcxtAdapter:
+        self._refresh_account_health()
+        adapter = self._adapter(account_id)
+        state = self.account_states.get(account_id)
+        if state is None:
+            raise TradingServiceError(f"account state unavailable: {account_id}")
+        if adapter.read_only:
+            raise TradingServiceError(f"account is read-only: {account_id}")
+        if not reduce_only and not state.trading_enabled:
+            raise TradingServiceError(
+                f"trading not enabled: {account_id} ({state.status})")
         return adapter
 
     async def consistency(self, account_id: str) -> dict:
@@ -401,6 +1009,7 @@ class TradingService:
         return {"symbol": p.symbol, "qty": str(p.qty), "entry_price": str(p.entry_price),
                 "mark_price": None if p.mark_price is None else str(p.mark_price),
                 "contract_size": str(p.contract_size),
+                "position_side": p.position_side,
                 "leverage": str(p.leverage), "margin_mode": p.margin_mode.value,
                 "notional": str(notional), "margin": str(margin),
                 "roe": None if roe is None else str(roe),
@@ -451,6 +1060,7 @@ class TradingService:
             price = dec(payload.get("price")) if payload.get("price") not in (None, "") else None
             leverage = dec(payload.get("leverage") or 1)
             margin_mode = MarginMode(str(payload.get("margin_mode") or "cross"))
+            position_side = PositionSide(str(payload.get("position_side") or "both").lower())
             stop_loss = dec(payload.get("stop_loss")) if payload.get("stop_loss") not in (None, "") else None
             take_profit = dec(payload.get("take_profit")) if payload.get("take_profit") not in (None, "") else None
         except ValueError as exc:
@@ -461,7 +1071,7 @@ class TradingService:
             account_id=account_id, exchange=adapter.exchange,
             symbol=str(payload["symbol"]), side=side, order_type=order_type,
             qty=qty, price=price, leverage=leverage, margin_mode=margin_mode,
-            position_side=PositionSide.BOTH,
+            position_side=position_side,
             reduce_only=bool(payload.get("reduce_only", False)),
             time_in_force=TimeInForce(str(payload.get("time_in_force") or "GTC")),
             stop_loss=stop_loss, take_profit=take_profit,
@@ -469,6 +1079,7 @@ class TradingService:
             strategy_tag=str(payload.get("strategy_tag") or ""),
             reason=str(payload.get("reason") or ""),
         )
+        self._require_trading(account_id, reduce_only=intent.reduce_only)
         return adapter, intent
 
     async def _risk_context(self, adapter: CcxtAdapter, intent: OrderIntent) -> RiskContext:
@@ -501,8 +1112,8 @@ class TradingService:
                            positions=positions, realized_pnl_today=realized_today)
 
     async def market_depth(self, account_id: str, symbol: str, limit: int = 15) -> dict:
-        adapter = self._adapter(account_id)
         try:
+            adapter = self._adapter(account_id)
             await adapter.load_markets()
             book = await adapter.fetch_order_book(symbol, limit=limit)
             trades = await adapter.fetch_recent_trades(symbol, limit=min(limit, 30))
@@ -622,10 +1233,14 @@ class TradingService:
         return {"quality": quality, "order": self._order_dict(order)}
 
     def capabilities(self) -> list[dict]:
-        return [capabilities_for(a.exchange, a.mode) for a in self.adapters.values()]
+        rows = []
+        for state in self.account_states.values():
+            state.capabilities = self._capabilities_for(state)
+            rows.append(dict(state.capabilities))
+        return rows
 
     async def modify_order(self, account_id: str, local_id: str, payload: dict) -> dict:
-        adapter = self._adapter(account_id)
+        adapter = self._require_trading(account_id)
         order = self.repo.get_order(local_id)
         if order is None or order.account_id != account_id:
             raise TradingServiceError("order not found")
@@ -676,7 +1291,10 @@ class TradingService:
         adapter = self._adapter(account_id)
         await adapter.load_markets()
         positions = await adapter.fetch_positions()
-        pos = next((p for p in positions if p.symbol == symbol), None)
+        requested_side = str(payload.get("position_side") or "").lower()
+        pos = next((p for p in positions if p.symbol == symbol
+                    and (not requested_side
+                         or (p.position_side or "both") == requested_side)), None)
         if pos is None or pos.qty == 0:
             raise TradingServiceError(f"no open position: {symbol}")
         total = abs(pos.qty)
@@ -693,6 +1311,7 @@ class TradingService:
             "account_id": account_id, "symbol": symbol, "side": side.value,
             "type": "market", "qty": str(qty), "leverage": str(pos.leverage),
             "margin_mode": pos.margin_mode.value, "reduce_only": True,
+            "position_side": pos.position_side,
             "client_order_id": str(payload.get("client_order_id") or ""),
             "reason": "close_position" + ("" if qty == total else " partial"),
         }
@@ -709,7 +1328,9 @@ class TradingService:
         if not exchange_id:
             return
         local = self.repo.get_by_exchange_id(account_id, exchange_id)
-        adapter = self._adapter(account_id)
+        adapter = self.adapters.get(account_id)
+        if adapter is None:
+            return
         if local is not None:
             manager = OrderManager(self.repo, adapter, self.risk, self.bus)
             manager.apply_exchange_order(local, raw, reason="private websocket")
@@ -718,7 +1339,9 @@ class TradingService:
         # The periodic reconciler imports external orders in one account snapshot.
 
     async def _on_private_positions(self, account_id: str, rows: list[dict]) -> None:
-        adapter = self._adapter(account_id)
+        adapter = self.adapters.get(account_id)
+        if adapter is None:
+            return
         valid_rows = [row for row in rows if row.get("symbol")
                       and row.get("contracts", row.get("amount")) not in (None, "")]
         positions = positions_from_ccxt(account_id, adapter.exchange, valid_rows)
@@ -732,7 +1355,9 @@ class TradingService:
         local = self.repo.get_by_exchange_id(account_id, exchange_id)
         if local is not None:
             return local.local_id
-        adapter = self._adapter(account_id)
+        adapter = self.adapters.get(account_id)
+        if adapter is None:
+            return None
         symbol = str(trade.get("symbol") or "")
         amount = dec(trade.get("amount"))
         price = dec(trade.get("price"))
@@ -754,7 +1379,9 @@ class TradingService:
         return order.local_id
 
     async def sync_fills(self, account_id: str, limit: int = 100) -> int:
-        adapter = self._adapter(account_id)
+        return await self._sync_fills_adapter(account_id, self._adapter(account_id), limit)
+
+    async def _sync_fills_adapter(self, account_id: str, adapter, limit: int = 100) -> int:
         await adapter.load_markets()
         # OKX accepts limit <= 100; callers may ask for more local fills.
         trades = await adapter.fetch_my_trades(limit=max(1, min(int(limit), 100)))
@@ -985,21 +1612,30 @@ class TradingService:
             return {"backend": "unavailable", "available": False, "env_fallback": True}
         return self.credentials.status()
 
-    def set_credentials(self, account_id: str, payload: dict) -> None:
+    async def set_credentials(self, account_id: str, payload: dict) -> None:
         if self.credentials is None:
             raise TradingServiceError("OS credential backend unavailable")
         creds = CredentialSet(str(payload.get("api_key") or ""),
                               str(payload.get("secret") or ""),
                               str(payload.get("passphrase") or ""))
-        self.credentials.set(account_id, creds)
+        await asyncio.to_thread(self.credentials.set, account_id, creds)
+        self._disabled.discard(account_id)
+        self._deleted.discard(account_id)
+        self._save_account_metadata(account_id, disabled=False, deleted=False,
+                                    configured=True)
+        self._ensure_state(account_id)
+        self.recovery.cancel(account_id)
+        lock = self._account_locks.setdefault(account_id, asyncio.Lock())
+        async with lock:
+            await self.reset_account(account_id)
+        state = self.account_state(account_id)
+        if state is not None:
+            state.touch(status=AccountStatus.WAITING_CREDENTIALS,
+                        credential_status="OK", trading_enabled=False,
+                        last_error_code="", last_error="", next_retry_at=None)
+        self.recovery.schedule(account_id, immediate=True)
         self.repo.record_audit("trading.credentials.set", target=account_id,
                                detail="stored in OS credential backend")
-
-    def delete_credentials(self, account_id: str) -> None:
-        if self.credentials is None:
-            raise TradingServiceError("OS credential backend unavailable")
-        self.credentials.delete(account_id)
-        self.repo.record_audit("trading.credentials.delete", target=account_id)
 
     def notes(self, limit: int = 100) -> list[dict]:
         return self.repo.list_notes(limit)
@@ -1172,7 +1808,7 @@ class TradingService:
 
     async def create_conditional(self, payload: dict) -> dict:
         account_id = str(payload.get("account_id") or "okx-demo")
-        adapter = self._adapter(account_id)
+        adapter = self._require_trading(account_id)
         side = str(payload.get("side") or "").lower()
         if side not in ("buy", "sell"):
             raise TradingServiceError("side must be buy or sell")

@@ -29,9 +29,12 @@ def positions_from_ccxt(account_id: str, exchange: str, rows: list[dict]) -> lis
             continue
         side = str(row.get("side") or "long").lower()
         signed = -qty if side == "short" else qty
+        raw_side = str(row.get("positionSide") or row.get("posSide") or "").lower()
+        position_side = raw_side if raw_side in ("long", "short") else "both"
         out.append(PositionState(
             account_id=account_id, exchange=exchange,
             symbol=str(row.get("symbol") or ""), qty=signed,
+            position_side=position_side,
             entry_price=dec(row.get("entryPrice") or 0),
             mark_price=dec(row.get("markPrice") or 0) or None,
             contract_size=dec(row.get("contractSize") or 1),

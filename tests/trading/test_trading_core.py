@@ -421,3 +421,20 @@ async def test_partial_fills_persist_and_never_decrease(tmp_path):
         om.apply_exchange_order(order, {"status": "open", "filled": filled})
     assert repo.get_order(order.local_id).filled_qty == Decimal("0.6")
     repo.close()
+
+
+def test_hedge_positions_persist_both_sides(tmp_path):
+    repo = TradingRepository(tmp_path / "t.db")
+    long = PositionState(account_id="a", exchange="okx", symbol="BTC/USDT:USDT",
+                         qty=Decimal("1"), entry_price=Decimal("100"),
+                         position_side="long")
+    short = PositionState(account_id="a", exchange="okx", symbol="BTC/USDT:USDT",
+                          qty=Decimal("-1"), entry_price=Decimal("110"),
+                          position_side="short")
+    repo.save_positions("a", "okx", [long, short])
+    rows = repo.list_positions("a")
+    assert {r["position_side"] for r in rows} == {"long", "short"}
+    assert len(rows) == 2
+    repo.save_positions("a", "okx", [long])
+    assert [r["position_side"] for r in repo.list_positions("a")] == ["long"]
+    repo.close()
