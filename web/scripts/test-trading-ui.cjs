@@ -233,3 +233,17 @@ test("账户生命周期状态与手动重连接线", () => {
   assert.match(workspace, /enabled=\{tradingEnabled\}/);
   assert.match(useData, /msg\.type\?\.startsWith\("account\."\)/);
 });
+
+test("持仓 / 委托之间可手动调高度（空仓时也不能被压死）", () => {
+  // 分隔条必须存在且绑定了拖动
+  assert.match(workspace, /tw-splitter-h tw-splitter-inner/);
+  assert.match(workspace, /onPointerDown=\{startDragTables\}/);
+  // 比例必须显式 `0 0 X%`：`flex: X%` 会被解析成 `1 1 X%`，比例会漂移
+  assert.match(workspace, /`0 0 \$\{positionsPct\}%`/);
+  // 空仓压缩只在「用户没拖过」时生效，否则拖了没反应
+  assert.match(workspace, /const compactPositions = !hasPositions && !hideOrders && !tablesManual && !ratioTouched;/);
+  assert.match(workspace, /setTablesManual\(true\)/);
+  // 分隔条高度要够点得到（5px 时用户以为不能拖）
+  assert.match(css, /\.tw-splitter-h\.tw-splitter-inner \{\s*height: 7px;/);
+  assert.match(css, /\.tw-splitter-inner span \{/);
+});

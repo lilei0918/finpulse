@@ -104,6 +104,12 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
   const [pick, setPick] = useState<{ price: string; side: "buy" | "sell"; seq: number } | null>(null);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1100);
   const [reconnecting, setReconnecting] = useState(false);
+  /**
+   * 用户手动拖过「持仓 ↔ 委托」分隔条。
+   * 空仓时默认压到 108px 省空间，但一旦用户主动拖过，就必须按他拖的比例走，
+   * 否则看起来「拖不动」——这正是之前的 bug。
+   */
+  const [tablesManual, setTablesManual] = useState(false);
   // 交易通知偏好：桌面系统通知默认关（要用户授权），提示音默认开。
   const [notify, setNotify] = useState<NotifyPrefs>(() => readNotifyPrefs());
   const updateNotify = (next: NotifyPrefs) => { setNotify(next); writeNotifyPrefs(next); };
@@ -157,12 +163,17 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
    */
   const hasPositions = (account?.positions?.length ?? 0) > 0;
   const hasOrders = data.orders.length > 0 || data.conditionals.length > 0;
-  const compactPositions = !hasPositions && !hideOrders;
+  // 只有在「空仓且用户没手动拖过」时才压缩；拖过之后一律按比例。
+  // 比例本身偏离默认值 0.5 也视为"拖过"，这样重启后不会被压回 108px。
+  const ratioTouched = Math.abs(prefs.tablesRatio - DEFAULT_TRADING_PREFS.tablesRatio) > 0.001;
+  const compactPositions = !hasPositions && !hideOrders && !tablesManual && !ratioTouched;
   const posFlex = hideOrders
     ? 1
-    : hasPositions
-      ? `${positionsPct}%`
-      : "0 0 108px";
+    : compactPositions
+      ? "0 0 108px"
+      // 显式 `0 0 X%`：`flex: X%` 会被解析成 `1 1 X%`，自由空间按 grow 比例
+      // 再分一次，拖出来的比例会漂移，看起来像"拖了但没完全生效"。
+      : `0 0 ${positionsPct}%`;
 
   // 窗口很窄时自动收起委托面板，避免把持仓表与下方双图挤没；宽屏恢复用户设置。
   useEffect(() => {
@@ -271,6 +282,8 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
   /** 拖动「持仓 ↔ 委托」之间的分隔条：向下拖动持仓变高。 */
   const startDragTables = (event: React.PointerEvent) => {
     event.preventDefault();
+    // 一动手就退出「空仓压缩」，否则没有持仓时拖了也没反应。
+    setTablesManual(true);
     const startY = event.clientY;
     const base = prefs.tablesRatio;
     const total = event.currentTarget.parentElement?.getBoundingClientRect().height ?? 0;
@@ -547,7 +560,7 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
           <button className="tw-icon-btn" title="刷新全部数据" aria-label="刷新"
             onClick={() => { void data.reload(); void data.reloadDepth(); }}><RefreshCcw size={13} /></button>
           <button className="tw-icon-btn" title="恢复默认布局" aria-label="恢复默认布局"
-            onClick={() => commitPrefs({ ...DEFAULT_TRADING_PREFS })}>
+            onClick={() => { setTablesManual(false); commitPrefs({ ...DEFAULT_TRADING_PREFS }); }}>
             <LayoutGrid size={13} />
           </button>
           <button className="tw-icon-btn" title="关闭交易（Esc）" aria-label="关闭交易" onClick={onClose}><X size={14} /></button>

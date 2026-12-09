@@ -2214,7 +2214,22 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .tw-tables-bottom > .tw-pos-wrap,
 .tw-tables-bottom > .tw-orders-wrap { min-height: 0; flex: 1 1 0; }
-.tw-splitter-inner { height: 5px; }
+/* 持仓 / 委托之间的分隔条：只有 5px 且和表格边框同色时根本看不出来，
+   用户会以为「不能拖」。这里加高到 7px，并用一条常显的短横杠作为抓握提示。 */
+.tw-splitter-h.tw-splitter-h.tw-splitter-inner {
+  height: 7px;
+  background: var(--panel-2);
+  touch-action: none;
+  user-select: none;
+}
+.tw-splitter-inner span {
+  width: 48px;
+  height: 3px;
+  background: var(--line-3);
+  opacity: .9;
+}
+.tw-splitter-inner:hover span,
+.tw-splitter-inner:active span { background: var(--accent); opacity: 1; }
 
 /* 右栏：下单面板（占满剩余高度并内部滚动）+ 两个可折叠区。
    低频信息收起后，下单核心与提交按钮优先占空间。 */
@@ -2387,6 +2402,10 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   flex: none;
   height: 6px;
   cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  touch-action: none;
+  user-select: none;
   display: grid;
   place-items: center;
   background: var(--panel-2);
