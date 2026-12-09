@@ -148,17 +148,15 @@ class MarketDataEngine:
                 if fresh and not gap:
                     return [self._bar_from_row(row, interval, "kline-local")
                             for row in rows[-limit:]]
-        fetched = await self.adapter.fetch_bars(instrument, interval, limit=limit)
-        if fetched and self.kline_db is not None:
-            try:
-                rows = [self._row_from_bar(bar, interval) for bar in fetched]
-                await asyncio.to_thread(
-                    self.kline_db.stage_bars, instrument.native_symbol, interval,
-                    rows, source="ccxt", closed=None, market=market)
-                await asyncio.to_thread(self.kline_db.flush)
-            except Exception as exc:  # noqa: BLE001 - cache write must not break reads
-                log.debug("V2 bar cache write failed: %s", exc)
-        return fetched
+        # 不再用 CCXT 拉 K 线写库。
+        #
+        # 原因：CCXT 走自己的 HTTP 客户端，绕过了 app/binance_ratelimit 的
+        # 全局权重与 418 冷却，是限频封禁的另一半来源；而且它写进来的行
+        # 没有 quote_volume / trades / taker_buy 这些列，与 REST/归档的
+        # 同一条 K 线字段不等价，等于让一条序列有两个"生产路径"。
+        # 这里返回空 → 调用方回退到 V1 管线（REST + 归档 + 限频器 + 修复队列），
+        # 保证「一个标的、一个周期、一个写入者」。
+        return []
 
     @staticmethod
     def _bar_from_row(row: list, interval: str, source: str) -> Bar:

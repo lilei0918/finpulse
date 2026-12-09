@@ -14,6 +14,7 @@ import logging
 import time
 from typing import Awaitable, Callable, Optional
 
+from .kline_archive import ArchiveNotPublished
 from .binance_ratelimit import BinanceRateLimit
 from .kline_db import KlineStore
 
@@ -106,16 +107,9 @@ class KlineRepairQueue:
         while True:
             try:
                 if self.limiter.is_banned():
+                    # 不能直接 continue：REST 封禁时执行器会退到 S3 归档，
+                    # 早退会让缺口在整个封禁期（可能十几小时）完全停摆。
                     self.stats["skipped_banned"] += 1
-                    self._wake.clear()
-                    try:
-                        await asyncio.wait_for(
-                            self._wake.wait(),
-                            timeout=min(self.poll_interval, max(1.0, self.limiter.ban_remaining_s())),
-                        )
-                    except asyncio.TimeoutError:
-                        pass
-                    continue
 
                 task = self.db.next_repair()
                 if task is None:
@@ -145,6 +139,15 @@ class KlineRepairQueue:
                         else:
                             ok = await self._fetcher(
                                 symbol, interval, start_ts, end_ts)
+                    except ArchiveNotPublished as exc:
+                        # 归档还没发布（例如"今天"的数据）：等发布再来，
+                        # 用 1 小时长退避，避免对同一个 404 反复重试。
+                        self.db.finish_repair(
+                            task["id"], ok=False,
+                            next_ts=int((time.time() + 3600) * 1000),
+                            detail=f"等待归档发布：{exc}")
+                        self.stats["deferred"] = self.stats.get("deferred", 0) + 1
+                        continue
                     except Exception as exc:  # noqa: BLE001
                         detail = f"{type(exc).__name__}: {exc}"
 

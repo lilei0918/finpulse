@@ -68,9 +68,10 @@ async def test_feed_failure_does_not_break_reads():
     db = FakeKlineDb()
     engine = MarketDataEngine(adapter=FakeAdapter(), kline_db=db,
                               feeds=FakeFeeds(fail=True))
-    # 实时流挂了也必须能继续读（并回落到 REST 拉取）
+    # 实时流挂了也必须能继续读：V2 返回空，由调用方回退到 V1 管线（REST/归档）。
+    # V2 自己不再用 CCXT 拉取——那条路径绕过限频器，是 418 的另一半来源。
     assert await engine.bars(_instrument(), "5m", limit=10) == []
-    assert engine.adapter.fetched == 1
+    assert engine.adapter.fetched == 0
 
 
 @pytest.mark.asyncio

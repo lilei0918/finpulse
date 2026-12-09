@@ -547,6 +547,53 @@ async def lifespan(app: FastAPI):
     unban_task = asyncio.create_task(
         app.state.binance_limiter.unban_watch(), name="binance-unban-watch")
 
+    #: 尾部同步：高周期（1h/4h/1d）只有有人打开图表才会更新，
+    #: 没人看就一直停在旧时间。这里定期把「覆盖终点 → 现在」入队修复，
+    #: 启动时先跑一次，等于补齐停机期间的数据。
+    TAIL_INTERVALS = ("1m", "5m", "15m", "1h", "4h", "1d")
+
+    async def kline_tail_watch() -> None:
+        from .kline_integrity import INTERVAL_MS
+
+        while True:
+            try:
+                db: KlineStore = app.state.kline_db
+                items = list(app.state.store.config.items.values())
+                symbols = sorted({it.symbol for it in items
+                                  if it.source in ("binance_futures", "binance_tradifi")})
+                queued = 0
+                for symbol in symbols:
+                    for interval in TAIL_INTERVALS:
+                        step = INTERVAL_MS.get(interval)
+                        if not step:
+                            continue
+                        stats = await asyncio.to_thread(db.bar_stats, symbol, interval)
+                        if not stats["bars"] or stats["coverage_end"] is None:
+                            continue
+                        end = stats["coverage_end"]
+                        now_ms = int(time.time() * 1000)
+                        # 只在明显滞后时才入队，避免每轮都建任务。
+                        if now_ms - end < step * 2:
+                            continue
+                        gap_start = end + step
+                        gap_end = ((now_ms // step) - 1) * step
+                        if gap_end < gap_start:
+                            continue
+                        if await asyncio.to_thread(
+                                db.enqueue_repair, symbol, interval, gap_start, gap_end,
+                                # 优先级 0：尾部补齐不能抢占真正缺口的修复（1+）
+                                "tail", priority=0, detail="覆盖终点落后于当前时间",
+                                market="futures"):
+                            queued += 1
+                if queued:
+                    log.info("尾部同步：入队 %d 个缺口任务", queued)
+                    app.state.kline_repair.wake()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.warning("尾部同步失败: %s", exc)
+            await asyncio.sleep(600)
+
     async def kline_maintenance() -> None:
         """周期 checkpoint + 存储告警；不删除任何历史。"""
         while True:
@@ -567,6 +614,7 @@ async def lifespan(app: FastAPI):
                 log.warning("K 线存储维护失败: %s", exc)
 
     kline_task = asyncio.create_task(kline_maintenance(), name="kline-maintenance")
+    tail_task = asyncio.create_task(kline_tail_watch(), name="kline-tail-watch")
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
     app.state.started_at = time.time()
@@ -2113,6 +2161,82 @@ async def api_indicator_events(
         "completeness": report.completeness,
         "missing_count": report.missing_count,
         "events": [e.to_dict() for e in events],
+    })
+
+
+@app.get("/api/kline-health")
+async def api_kline_health(symbol: str, interval: str = "1m",
+                           market: str = "futures", days: int = 7):
+    """单条 K 线序列的完整体检：覆盖、缺口、尾部延迟、来源、修复任务。
+
+    预期根数 = 覆盖区间内按周期应有的根数（加密货币 24/7；TradFi 永续按
+    实际覆盖跨度计算，仅供参考，会明确标注 session_based）。
+    不以"看起来正常"为准：缺口段逐个返回，超过 1.5 个周期才算缺。
+    """
+    from .kline_integrity import INTERVAL_MS
+
+    store: KlineStore = app.state.kline_db
+    step = INTERVAL_MS.get(interval)
+    if step is None:
+        return JSONResponse({"error": f"unsupported interval {interval}"}, status_code=400)
+    days = max(1, min(int(days), 90))
+    now = int(time.time() * 1000)
+    stats = await asyncio.to_thread(store.bar_stats, symbol, interval, market)
+    if not stats["bars"]:
+        return JSONResponse({"quality": "empty", "symbol": symbol, "interval": interval,
+                             "market": market, "bars": 0,
+                             "detail": "该序列没有任何数据"})
+    start, end = stats["coverage_start"], stats["coverage_end"]
+    # 起点必须对齐到周期网格：missing_ranges 按 step 逐格比对，
+    # 未对齐的起点（如 07:05:23）会让每一格都对不上，整段被误判为缺失。
+    window_start = max(start, now - days * 86_400_000)
+    window_start = ((window_start + step - 1) // step) * step
+
+    item = next((it for it in app.state.store.config.items.values()
+                 if it.symbol == symbol), None)
+    source = getattr(item, "source", "") if item else ""
+    session_based = source in ("binance_tradifi", "global_stock", "cn_stock")
+
+    # 只在「已有数据的区间」里找缺口：覆盖终点之后属于"尾部滞后"，
+    # 混进缺口会算出 0% 这种没用又吓人的数字。
+    scan_end = min(now, end)
+    gaps: list[tuple[int, int]] = []
+    if scan_end > window_start:
+        raw = await asyncio.to_thread(store.missing_ranges, symbol, interval,
+                                      window_start, scan_end, market)
+        gaps = [(a, b) for a, b in raw if b - a >= step]
+    missing_bars = sum((b - a) // step + 1 for a, b in gaps)
+
+    slots = max(1, (scan_end - window_start) // step + 1)
+    coverage = max(0.0, min(1.0, (slots - missing_bars) / slots))
+    tail_delay_ms = now - end
+
+    tasks = await asyncio.to_thread(store.pending_repairs, symbol, 10)
+    rows = (app.state.kline_db._conn.execute(  # noqa: SLF001 - 只读统计
+        "SELECT source, COUNT(*) FROM bars WHERE symbol=? AND market=? AND interval=? "
+        "GROUP BY source", (symbol, market, interval)).fetchall())
+
+    return JSONResponse({
+        "quality": ("ok" if not gaps and tail_delay_ms < step * 2
+                    else "gap" if gaps and tail_delay_ms < step * 2
+                    else "stale" if not gaps
+                    else "gap+stale"),
+        "symbol": symbol, "interval": interval, "market": market,
+        "source": source, "session_based": session_based,
+        "bars": stats["bars"], "open_bars": stats["open_bars"],
+        "coverage_start": start, "coverage_end": end,
+        "window_days": days,
+        "expected_bars": slots, "missing_bars": missing_bars,
+        "coverage": round(coverage, 4),
+        "tail_delay_ms": tail_delay_ms,
+        "stale": tail_delay_ms > step * 2,
+        "gaps": [{"start": a, "end": b, "bars": (b - a) // step + 1} for a, b in gaps[:5]],
+        "gap_count": len(gaps),
+        "sources": {r[0]: r[1] for r in rows},
+        "repair_pending": len(tasks),
+        "repair_tasks": tasks[:5],
+        "note": ("TradFi 标的有交易时段，coverage 按实际覆盖跨度估算，仅供参考"
+                 if session_based else "24/7 市场，coverage 可直接对照"),
     })
 
 

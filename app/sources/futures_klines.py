@@ -531,8 +531,14 @@ class FuturesKlines:
         # 币安 REST 没有 1y 周期；年线统一由 1d 聚合，修复任务视为无需执行。
         if interval == "1y":
             return True
+        # REST 被限频封禁时改走 S3 归档（两套系统，归档不受权重封禁影响）。
+        # 不做这个兜底，封禁期间修复队列只会一直 skipped_banned，缺口永远补不上。
+        if self.limiter is not None and self.limiter.is_banned():
+            return await self.fetch_repair_from_archive(symbol, interval,
+                                                        start_ts, end_ts, market)
         if self.gateway is None and self.limiter is not None and not await self.limiter.wait_unavailable(max_wait_s=5.0):
-            return False
+            return await self.fetch_repair_from_archive(symbol, interval,
+                                                        start_ts, end_ts, market)
         is_spot = market == "spot"
         step = INTERVAL_MS.get(interval, 60_000)
         cursor = start_ts
@@ -571,7 +577,8 @@ class FuturesKlines:
                             getattr(response, "headers", None),
                             getattr(response, "text", ""))
                         if limited:
-                            return False
+                            return await self.fetch_repair_from_archive(
+                                symbol, interval, start_ts, end_ts, market)
                 response.raise_for_status()
                 data = response.json()
             except Exception as exc:  # noqa: BLE001
@@ -613,6 +620,37 @@ class FuturesKlines:
         self.stats["rest_filled"] += 1
         log.info("缺口修复完成 %s %s %s [%s,%s]：%d 根",
                  market, symbol, interval, start_ts, end_ts, len(collected))
+        return True
+
+    async def fetch_repair_from_archive(self, symbol: str, interval: str,
+                                        start_ts: int, end_ts: int,
+                                        market: str = "futures") -> bool:
+        """用 data.binance.vision 归档补齐区间；返回是否写入成功。"""
+        from ..kline_archive import fetch_range, supports
+
+        if self.db is None:
+            return False
+        if not supports(interval):
+            log.debug("归档不支持周期 %s，跳过 %s", interval, symbol)
+            return False
+        rows, problems = await fetch_range(self.client, symbol, interval,
+                                           start_ts, end_ts, market=market)
+        if problems:
+            log.info("归档补齐 %s %s 部分失败：%s", symbol, interval,
+                     "；".join(problems[:3]))
+        if not rows:
+            # 归档里也没有（未发布/上市前），交给调用方按原逻辑重试或判空。
+            return False
+        await asyncio.to_thread(
+            self.db.stage_bars, symbol, interval, rows,
+            source="vision", closed=None, market=market)
+        await asyncio.to_thread(self.db.flush)
+        if market != "spot":
+            cache = self.cache_for(symbol, interval)
+            cache.history.update({r[0]: r for r in rows})
+        self.stats["archive_filled"] = int(self.stats.get("archive_filled", 0)) + 1
+        log.info("归档补齐完成 %s %s %s [%s,%s]：%d 根", market, symbol, interval,
+                 start_ts, end_ts, len(rows))
         return True
 
     def detect_gaps(self, symbol: str, interval: str, *,

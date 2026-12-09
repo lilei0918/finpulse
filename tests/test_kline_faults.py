@@ -372,10 +372,16 @@ async def test_repair_runs_automatically_after_ban_lifted(tmp_path):
     queue.enqueue("BTCUSDT", "15m", BASE, BASE + 3 * STEP, reason="integrity", priority=1)
     await queue.start()
     await asyncio.sleep(0.1)
-    # 封禁期间不得发起修复请求。
-    assert calls == []
+    # 封禁期间执行器**仍会被调用**：它内部会退到 S3 归档（不受权重封禁影响）。
+    # 但封禁期间的这次调用必须失败（执行器自己判断 REST 不可用），任务保持待修。
+    assert calls, "封禁期间也要让执行器尝试归档兜底"
+    assert db.repair_stats()["done"] == 0, "封禁期间不应当把任务判为完成"
 
-    # 限频解除 → 队列自动继续。
+    # 限频解除 → 队列自动继续并真正写入。
+    # 第一次失败已进入退避，这里把 next_ts 归零模拟退避到期，避免测试等 30s。
+    db._conn.execute("UPDATE repair_tasks SET next_ts=0 WHERE status='pending'")  # noqa: SLF001
+    db._conn.commit()
+    calls.clear()
     limiter.clear_ban()
     await asyncio.sleep(0.3)
     assert calls, "限频解除后应自动执行修复"

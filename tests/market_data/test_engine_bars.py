@@ -39,7 +39,12 @@ async def test_engine_uses_local_kline_window(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_engine_fetches_and_caches_missing_window(tmp_path):
+async def test_engine_returns_empty_when_local_missing(tmp_path):
+    """本地缺失时返回空，交给 V1 管线（REST + 归档 + 限频器）去取。
+
+    历史上这里会用 CCXT 现拉现写，形成第二条生产路径：绕过限频器（418 诱因），
+    且写进来的行缺少 quote_volume/trades 等列，与同一条 K 线不等价。
+    """
     class Adapter:
         async def fetch_bars(self, instrument, interval, limit):
             now = int(time.time() * 1000) // 300_000 * 300_000
@@ -54,8 +59,8 @@ async def test_engine_fetches_and_caches_missing_window(tmp_path):
                               store=MarketDataV2Store(tmp_path / "v2.db"),
                               kline_db=db)
     out = await engine.bars(binance_instrument("BTCUSDT"), "5m", limit=5)
-    assert len(out) == 1
-    cached = db.load_recent("BTCUSDT", "5m", 5, market="futures")
-    assert cached
+    assert out == []
+    # 也不许悄悄写库（库的写入者只能是 V1 管线）
+    assert db.load_recent("BTCUSDT", "5m", 10) == {}
     engine.store.close()
     db.close()
