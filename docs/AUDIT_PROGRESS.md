@@ -15,8 +15,8 @@
 | 0 | 文档体系与证据口径 | ✅ 完成 | 本文件、`TRADING_AUDIT.md`、`TRADING_PRICE_SYNC.md`、`DATA_QUALITY_AUDIT.md` |
 | 1 | 交易与凭据（P0）：订单状态机、外部下单同步、UNKNOWN 恢复、密钥环启动竞态、存储身份 | ✅ 完成 | TR-01…TR-09 |
 | 2 | 行情数据（P1）：K 线合并/聚合、OI/CVD 口径、REST 覆盖 WS、缺口回填 | 🟡 进行中 | DQ-01（已修+已回填）、DQ-04（已修）、DQ-02/DQ-03（待定位） |
-| 3 | 异步与限频（P1）：事件循环阻塞、任务监管、429/418、客户端复用 | 🟡 进行中 | AR-01（已修）、AR-02（已修）、AR-03（已记） |
-| 4 | 性能与可观测（P2）：soak 基线、健康面板、结构化日志 | ⏳ 未开始 | — |
+| 3 | 异步与限频（P1）：事件循环阻塞、任务监管、429/418、客户端复用 | ✅ 完成 | AR-01/AR-02/AR-03 均已修 |
+| 4 | 性能与可观测（P2）：soak 基线、健康面板、结构化日志 | 🟡 进行中 | 短窗口基线 + `/api/health` 聚合已完成；≥24h 长跑待做 |
 | 5 | 安全与跨平台（P1/P2）：凭据边界、Electron、Windows/NixOS 差异 | ⏳ 未开始 | — |
 
 ## 重启验证（2026-12-09 12:14 / 12:18）
@@ -48,9 +48,55 @@ GET /api/trading/v1/status
 |---|---|---|---|---|
 | AR-01 | P1 | V2 行情不共享 V1 的币安封禁状态：V1 已知被封到某个时刻，V2 仍每 300s 继续请求，可能延长封禁 | `app/market_data/ccxt_adapter.py` 只依赖 ccxt 内部 limiter，未引用 `binance_ratelimit` | 已修：`CcxtAdapter(limiter=...)`，封禁窗口内直接抛 `RateLimited` 不发请求；撞 418/429 回喂共享限频器 |
 | AR-02 | P2 | 交易接口把「账户初始化中」当 502（网关错误），前端显示「数据异常」、运维误判 | 重启时 `GET /account/okx-demo` 连续 502 | 已修：`_trading_error()` 映射 not_ready→409；新增全局 `TradingServiceError` 处理器，未捕获也不再冒 500 |
-| AR-03 | P2 | 资讯源 429 无冷却：coindesk 每轮都请求、每轮都 429（10 分钟 6 次） | `app/news/feeds.py` 仅 `raise_for_status()`，无 Retry-After/冷却 | **未修**，列入下一轮 |
+| AR-03 | P2 | 资讯源 429 无冷却：coindesk 每轮都请求、每轮都 429（10 分钟 6 次） | `app/news/feeds.py` 仅 `raise_for_status()`，无 Retry-After/冷却 | 已修：`fetch_one` 入口检查冷却，429/403/503 解析 `Retry-After`（秒或 HTTP 日期）+ ±20% 抖动，默认 600s、上限 1h；冷却状态进 `/api/news/status.feed_cooldowns` |
 
 已核查、未发现问题：凭据读取 `resolve()` 走 `to_thread` + timeout（不阻塞事件循环）；调度器三个同步任务持有引用并各自兜异常；`_attach_source` 有内部 try/except；限频器本身（滚动 60s 权重、90% 余量、418/429/451 区分、Retry-After、解禁唤醒）实现完整。
+
+## 阶段 4 进展：可观测与基线
+
+### `/api/health` 聚合（新增字段）
+
+```json
+{
+  "problems": ["人类可读的跨模块故障，正常时为空"],
+  "trading": {"enabled": true,
+              "storage": {"db_path": "...", "degraded": false, "writable": true},
+              "accounts": [{"account_id": "okx-demo", "status": "READY", ...}],
+              "silent_streams": [], "reconciliation": {"runs": 4, "last_error": ""}},
+  "repair": {"pending": 0, "running": 0, "done": 21, "failed": 0, ...}
+}
+```
+
+反例记录（本轮踩到并修掉）：第一版把「私有流静默」直接写进 `problems`，安静行情下
+OKX 不推持仓变动 → 立刻出现 `私有流静默：okx-demo` 的假警（15/24 个样本命中）。
+现改为：流静默只作为**观察值**（`silent_streams`），是否算故障由
+`TradingService._stream_silent()`（静默 **且** 对账停摆）单独判定，账户状态只有
+`DEGRADED/CREDENTIAL_ERROR/KEYRING_LOCKED` 才进 `problems`。
+
+### 短窗口基线（`scripts/soak_probe.py`，真实执行，不是估算）
+
+环境：NixOS，单 uvicorn worker，重启后开始采样，`/proc/<pid>` 外部采样。
+
+| 窗口 | 时长 | RSS | 线程 | fd | health 中位 | trading 中位 |
+|---|---|---|---|---|---|---|
+| A 重启后立即 | 5.0 min | 503.8 → 657.7 MB（+154 MB） | 44 → 35 | 148 → 110 | 6 ms | 3 ms |
+| B 启动 7 分钟后 | 3.9 min | 657.8 → 667.9 MB（+10 MB） | 35 → 35 | 111 → 109 | 7 ms | 3.7 ms |
+
+判读（明确写清边界）：
+
+- **窗口 A 是预热期**：K 线历史装载、归档扫描、缓存填充，RSS 上升不代表泄漏。
+- **窗口 B 才接近稳态**：4 分钟 +10 MB，线程/fd 已平稳，`ws_clients=1` 不变。
+- 4 分钟不足以判定内存泄漏，**不能写成"无泄漏"**；需要 ≥24h 样本复核。
+- `health_ms` 偶发 262/277/350 ms 尖刺（约每 100 秒一次），中位 6–7 ms。尖刺出现在
+  周期任务做重活时，探活超时若设 1s 仍安全；是否值得优化留待长跑后判断。
+
+复现：
+
+```bash
+.venv/bin/python scripts/soak_probe.py --minutes 5 --interval 10 --json /tmp/soak.json
+```
+
+样本文件：`/tmp/soak-2026-12-09.json`（窗口 A）、`/tmp/soak-2.json`（窗口 B）。
 
 ## 阶段 1 已完成核查（含证据）
 
@@ -71,15 +117,15 @@ GET /api/trading/v1/status
 6. hedge 模式下单（见 `TRADING_AUDIT.md` 缺口 1）。
 7. 前端 `storage.degraded` 横幅只在代码层验证，未在真实降级环境下目视确认（本机便携盘正常）。
 
-## 下一轮入口（阶段 3 收尾 → 阶段 4）
+## 下一轮入口（阶段 4 收尾 → 阶段 5）
 
-1. AR-03：资讯源 429 冷却（`app/news/feeds.py` 无 Retry-After/冷却，coindesk 每轮必 429）。
-2. DQ-02：给 `MarketDataV2Engine.bars()` 加「最老返回时刻 / REST 排队耗时」埋点，
-   确认未收盘根滞后是排队还是 `fresh` 判定过宽。
-3. DQ-03：Vision 每日对账为什么全 error（读 `VisionGuard.compare` 与归档可用性）。
+1. 起一次 ≥24h soak（`scripts/soak_probe.py --minutes 1440`），用窗口 B 的斜率判断
+   RSS 是否真的收敛；顺带记录 health_ms 尖刺的周期性来源。
+2. DQ-02：`MarketDataV2Engine.bars()` 加「最老返回时刻 / REST 排队耗时」埋点
+   （根因已知：v2 无实时 K 线写入；A/B 方案待选）。
+3. DQ-03：Vision 每日对账全 error 的根因（读 `VisionGuard.compare` 与归档可用性）。
 4. OI / CVD / 主动成交量：逐交易所确认官方可用周期；1d/1w 双所边界对照。
-5. 阶段 4：建 soak 基线（内存/fd/任务数/事件循环延迟），把 `streams.silent`、
-   `storage.degraded`、`repair.failed` 接进健康面板。
+5. 阶段 5：安全（凭据不出后端、Electron contextIsolation、WS Origin）与跨平台。
 
 ## 已知的运维风险（记录，不在本轮修复）
 

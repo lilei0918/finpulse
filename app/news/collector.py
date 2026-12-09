@@ -87,6 +87,9 @@ class NewsCollector:
                         results = await fetcher.fetch_all()
                         await self._ingest(results)
                         self.last_error = None
+                        # 被限流的源会进入冷却；暴露出来便于健康面板观察，
+                        # 避免「某个源悄悄停了」只能靠翻日志发现。
+                        self.feed_cooldowns = fetcher.cooldowns()
                     except Exception as exc:  # noqa: BLE001 - 循环必须存活
                         self.last_error = f"{type(exc).__name__}: {exc}"
                         log.exception("资讯轮询异常")
@@ -135,6 +138,7 @@ class NewsCollector:
             "poll_seconds": self.poll_seconds,
             "feeds": [{"id": f.id, "name": f.name} for f in FEEDS],
             "feed_health": self.feed_health,
+            "feed_cooldowns": getattr(self, "feed_cooldowns", {}),
             "archive": self.archive_stats,
             **cov,
         }

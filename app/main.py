@@ -3984,8 +3984,62 @@ def _health_payload() -> dict:
         "realtime_status": realtime.snapshot() if realtime is not None else None,
         "history_guard": history_guard.snapshot() if history_guard is not None else None,
     }
+    # 跨模块问题汇总：单个模块自己「看起来正常」，但整体可能已经不该交易/不该相信。
+    # 这里只做聚合展示，不改变 status 语义（systemd/探活仍依赖它）。
+    problems: list[str] = []
+    trading_service = getattr(app.state, "trading_service", None)
+    trading_view = None
+    if trading_service is not None:
+        storage = getattr(trading_service, "storage", {}) or {}
+        if storage.get("degraded"):
+            problems.append(f"交易库降级：{storage.get('reason') or storage.get('db_path')}")
+        silent = [aid for aid, stream in trading_service.streams.items()
+                  if stream.status.get("last_message_ms")
+                  and time.time() * 1000 - stream.status["last_message_ms"] > 300_000]
+        # 注意：流静默只是「观察值」，不是故障。OKX 在仓位无变化时本来就不推消息，
+        # 真正的判定在 `TradingService._stream_silent()`（静默且对账也停摆）。
+        # 这里若把它写进 problems，安静行情下会一直误报，属于报警疲劳。
+        for account_id, state in trading_service.account_states.items():
+            if state.status in ("DEGRADED", "CREDENTIAL_ERROR", "KEYRING_LOCKED"):
+                problems.append(f"账户 {account_id} 状态 {state.status}")
+        reconcile = (trading_service.reconciler.last_report
+                     if trading_service.reconciler is not None else {})
+        if reconcile.get("last_error"):
+            problems.append(f"交易对账异常：{reconcile['last_error']}")
+        trading_view = {
+            "enabled": bool(getattr(trading_service, "_started", False)),
+            "storage": {
+                "db_path": storage.get("db_path"),
+                "portable_expected": storage.get("portable_expected"),
+                "degraded": bool(storage.get("degraded")),
+                "writable": storage.get("writable"),
+            },
+            "accounts": [
+                {"account_id": a.account_id, "status": a.status,
+                 "trading_enabled": bool(a.trading_enabled),
+                 "last_error_code": a.last_error_code}
+                for a in trading_service.account_states.values()
+            ],
+            "silent_streams": sorted(silent),
+            "reconciliation": {"runs": reconcile.get("runs"),
+                               "last_error": reconcile.get("last_error") or "",
+                               "last_run_ts": reconcile.get("last_run_ts")},
+        }
+    repair = getattr(app.state, "kline_repair", None)
+    repair_health = repair.health() if repair is not None else {}
+    # 注意：`failed` 是进程内累计计数（只增不减），不能当成「当前有故障」，
+    # 否则会永久报假警。这里只暴露数字，交给面板展示趋势。
+    vision = getattr(app.state, "market_data_v2_vision_guard", None)
+    if vision is not None:
+        last = (vision.snapshot() or {}).get("last_results") or []
+        if last and all((row or {}).get("quality") == "error" for row in last):
+            problems.append("Vision 每日对账全部失败")
+
     return {
         "status": "ok" if healthy else "degraded",
+        "problems": problems,
+        "trading": trading_view,
+        "repair": repair_health,
         "version": APP_VERSION,
         "build": APP_BUILD,
         "server_ts": snap["server_ts"],

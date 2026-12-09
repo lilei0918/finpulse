@@ -27,6 +27,32 @@ USER_AGENT = (
 )
 TIMEOUT = 12.0
 
+# 被上游限流时进入冷却：429/403/503 继续每轮重试只会延长对方的封禁，
+# 也会把日志刷满。冷却时长优先取 Retry-After，其次用默认值，并加抖动。
+COOLDOWN_CODES = (403, 429, 503)
+DEFAULT_COOLDOWN_S = 600.0
+MAX_COOLDOWN_S = 3_600.0
+
+
+def _retry_after_seconds(response: httpx.Response) -> float | None:
+    """解析 Retry-After（秒数或 HTTP 日期）。解析失败返回 None。"""
+    raw = (response.headers.get("Retry-After") or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+
 
 @dataclass(slots=True)
 class Feed:
@@ -253,6 +279,9 @@ class Fetcher:
     def __init__(self) -> None:
         self._client: httpx.AsyncClient | None = None
         self._cls_last_time = 0
+        # feed.id -> 冷却到期时刻（time.monotonic）。Fetcher 在整个采集循环里复用，
+        # 所以冷却状态能跨轮生效。
+        self._cooldown: dict[str, float] = {}
 
     async def __aenter__(self) -> "Fetcher":
         self._client = httpx.AsyncClient(
@@ -268,13 +297,38 @@ class Fetcher:
 
     async def fetch_one(self, feed: Feed) -> list[NewsItem]:
         assert self._client is not None
+        # 冷却期在入口处拦住：无论调用方是 fetch_all 还是单独抓某个源，
+        # 都不会在限流窗口里继续发请求。
+        if self.cooling_down(feed.id) > 0:
+            return []
         try:
             if feed.kind == "cls":
                 return await self._fetch_cls(feed)
             return await self._fetch_rss(feed)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in COOLDOWN_CODES:
+                wait = _retry_after_seconds(exc.response) or DEFAULT_COOLDOWN_S
+                wait = min(MAX_COOLDOWN_S, wait)
+                # ±20% 抖动，避免多个源在同一个时刻一起回来继续撞限流。
+                wait *= 1 + (hash(feed.id) % 40 - 20) / 100.0
+                self._cooldown[feed.id] = time.monotonic() + wait
+                log.warning("资讯源 %s 被限流 HTTP %s，冷却 %.0fs", feed.id, status, wait)
+            else:
+                log.warning("资讯源 %s 抓取失败: HTTP %s", feed.id, status)
+            return []
         except Exception as exc:  # noqa: BLE001 - 单源失败不影响整体
             log.warning("资讯源 %s 抓取失败: %s", feed.id, exc)
             return []
+
+    def cooling_down(self, feed_id: str) -> float:
+        """返回剩余冷却秒数（0 表示可以请求）。"""
+        until = self._cooldown.get(feed_id, 0.0)
+        return max(0.0, until - time.monotonic())
+
+    def cooldowns(self) -> dict[str, float]:
+        return {k: round(v, 1) for k, v in
+                ((k, self.cooling_down(k)) for k in self._cooldown) if v > 0}
 
     async def _fetch_rss(self, feed: Feed) -> list[NewsItem]:
         r = await self._client.get(feed.url)
