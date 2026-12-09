@@ -17,6 +17,7 @@ import {
 } from "./calc";
 import { fmtNum, fmtPct, fmtPrice, fmtQty, fmtSigned, toneClass } from "./format";
 import { RiskSizer } from "./RiskSizer";
+import { announceTrade } from "../../tradeNotify";
 import { tradingApi } from "./api";
 import { BOOK_STALE_MS, bookAgeMs, bookSkewMs, type LiveBook } from "./useLiveBook";
 import { useApp } from "../../store";
@@ -361,6 +362,8 @@ export function OrderTicket({
         client_order_id: uid(),
       });
       const order = body.order;
+      // 本机 toast 已经说明这次提交的结果，登记后 WS 不再重复播报。
+      if (order?.local_id && order?.status) announceTrade(order.local_id, order.status);
       if (body.quality === "unknown" || order?.status === "UNKNOWN") {
         onToast({
           kind: "warn",
@@ -368,6 +371,7 @@ export function OrderTicket({
           detail: "不要重复提交。点击「对账」向交易所核对后再决定。",
         });
       } else if (order?.status === "REJECTED") {
+        announceTrade(order.local_id, "REJECTED");
         onToast({ kind: "error", text: "下单被拒绝", detail: order.reason || "风控或交易所拒绝" });
       } else {
         onToast({

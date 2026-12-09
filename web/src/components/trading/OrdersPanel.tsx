@@ -7,6 +7,7 @@ import {
   isTerminalStatus, orderStatusLabel, orderStatusTone,
 } from "./format";
 import { tradingApi } from "./api";
+import { announceTrade } from "../../tradeNotify";
 import type { ConditionalOrder, FillRow, OmsOrder } from "./types";
 
 type Tab = "open" | "conditional" | "history" | "fills";
@@ -56,8 +57,13 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
     setBusy(`cancel-${o.local_id}`);
     try {
       const body = await tradingApi.cancel(accountId, o.local_id);
-      if (body.error) onToast({ kind: "error", text: "撤单失败", detail: body.error });
-      else onToast({ kind: "success", text: `已撤单 ${o.symbol}`, detail: orderStatusLabel(body.order?.status || "CANCELED") });
+      if (body.error) {
+        onToast({ kind: "error", text: "撤单失败", detail: body.error });
+      } else {
+        // 本机已提示过，登记后避免 WS 把同一次撤单再播一遍。
+        announceTrade(o.local_id, body.order?.status || "CANCELED");
+        onToast({ kind: "success", text: `已撤单 ${o.symbol}`, detail: orderStatusLabel(body.order?.status || "CANCELED") });
+      }
       onRefresh();
     } catch (exc) {
       onToast({ kind: "error", text: "撤单失败", detail: String((exc as Error)?.message || exc) });

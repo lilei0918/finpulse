@@ -11,8 +11,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  AlertTriangle, LayoutGrid, Link2, RefreshCcw,
-  ShieldOff, Unlink, Wallet, X,
+  AlertTriangle, Bell, BellOff, LayoutGrid, Link2, RefreshCcw,
+  ShieldOff, Unlink, Volume2, VolumeX, Wallet, X,
 } from "lucide-react";
 import { useApp } from "../../store";
 import { TradingApiError, tradingApi } from "./api";
@@ -32,6 +32,7 @@ import {
 import { PositionsTable } from "./PositionsTable";
 import { OrdersPanel } from "./OrdersPanel";
 import { useLiveBook } from "./useLiveBook";
+import { readNotifyPrefs, writeNotifyPrefs, type NotifyPrefs } from "../../tradeNotify";
 import type { LiveBook } from "./useLiveBook";
 import type { Toast, ToastKind, TradingStatus } from "./types";
 
@@ -103,6 +104,9 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
   const [pick, setPick] = useState<{ price: string; side: "buy" | "sell"; seq: number } | null>(null);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1100);
   const [reconnecting, setReconnecting] = useState(false);
+  // 交易通知偏好：桌面系统通知默认关（要用户授权），提示音默认开。
+  const [notify, setNotify] = useState<NotifyPrefs>(() => readNotifyPrefs());
+  const updateNotify = (next: NotifyPrefs) => { setNotify(next); writeNotifyPrefs(next); };
 
   // 行情「最新一帧」：ref 由 WS 回调同步写入，早于 React 渲染，下单时读它才不会用旧价。
   const liveBookRef = useRef<LiveBook | null>(null);
@@ -518,6 +522,28 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
             <i />{data.wsState === "open" ? "实时" : data.wsState === "connecting" ? "连接中" : "已断开"}
           </span>
           {emergencyStop && <span className="tw-stop-badge"><ShieldOff size={11} />已停止开仓</span>}
+          <button
+            className={`tw-icon-btn ${notify.sound ? "on" : ""}`}
+            title={notify.sound ? "交易提示音：开（点击关闭）" : "交易提示音：关（点击开启）"}
+            aria-label="交易提示音"
+            aria-pressed={notify.sound}
+            onClick={() => updateNotify({ ...notify, sound: !notify.sound })}
+          >{notify.sound ? <Volume2 size={13} /> : <VolumeX size={13} />}</button>
+          <button
+            className={`tw-icon-btn ${notify.desktop ? "on" : ""}`}
+            title={notify.desktop
+              ? "桌面通知：开（成交/撤单在被拒时弹系统通知）"
+              : "桌面通知：关。开启后需在系统弹窗里授权"}
+            aria-label="桌面通知"
+            aria-pressed={notify.desktop}
+            onClick={async () => {
+              const next = !notify.desktop;
+              updateNotify({ ...notify, desktop: next });
+              if (next && typeof Notification !== "undefined" && Notification.permission === "default") {
+                try { await Notification.requestPermission(); } catch { /* 用户拒绝就算了 */ }
+              }
+            }}
+          >{notify.desktop ? <Bell size={13} /> : <BellOff size={13} />}</button>
           <button className="tw-icon-btn" title="刷新全部数据" aria-label="刷新"
             onClick={() => { void data.reload(); void data.reloadDepth(); }}><RefreshCcw size={13} /></button>
           <button className="tw-icon-btn" title="恢复默认布局" aria-label="恢复默认布局"

@@ -15,6 +15,7 @@
     "src/components/trading/calc.ts",
     "src/components/trading/prefs.ts",
     "src/storage.ts",
-    "src/drawing/model.ts"
+    "src/drawing/model.ts",
+    "src/tradeNotify.ts"
   ]
 }

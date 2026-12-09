@@ -87,7 +87,18 @@ class OrderManager:
                             reason=reason, data=data)
         self._emit("order.status", {"local_id": order.local_id,
                                     "from": previous.value, "to": nxt.value,
-                                    "reason": reason})
+                                    "reason": reason,
+                                    # 通知需要「这是什么单」的上下文：只有 local_id 时
+                                    # 前端还得再查一次订单表，断线/关面板时就查不到。
+                                    "account_id": order.account_id,
+                                    "symbol": order.symbol,
+                                    "side": order.side.value,
+                                    "order_type": order.order_type.value,
+                                    "qty": str(order.qty),
+                                    "price": str(order.price) if order.price is not None else None,
+                                    "filled_qty": str(order.filled_qty),
+                                    "avg_price": (str(order.avg_price)
+                                                  if order.avg_price is not None else None)})
 
     async def submit(self, intent: OrderIntent, ctx: RiskContext) -> OrderState:
         client_id = intent.ensure_client_id()

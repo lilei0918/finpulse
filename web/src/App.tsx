@@ -36,6 +36,8 @@ const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => 
 const HeatmapSidebar = lazy(() => import("./components/HeatmapSidebar").then((m) => ({ default: m.HeatmapSidebar })));
 const CalendarPanel = lazy(() => import("./components/CalendarPanel").then((m) => ({ default: m.CalendarPanel })));
 import { HealthDashboard } from "./components/HealthDashboard";
+import { TradeNotices } from "./components/TradeNotices";
+import { startTradeNotifications } from "./tradeNotify";
 import { TradingDock } from "./components/TradingDock";
 import { OmsTradingDock } from "./components/OmsTradingDock";
 import type { PaletteActionId } from "./components/CommandPalette";
@@ -1819,6 +1821,9 @@ export default function App() {
     };
   }, [paletteOpen]);
 
+  // 交易通知：应用启动即订阅，交易面板关着也要能收到成交/撤单/被拒。
+  useEffect(() => startTradeNotifications(), []);
+
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
   useEffect(() => {
@@ -3124,6 +3129,7 @@ export default function App() {
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
       <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} ttsVoice={ttsVoice} setTtsVoice={setTtsVoice} ttsRate={ttsRate} setTtsRate={setTtsRate} />
       <NewsVoice enabled={voiceNews} voice={ttsVoice} rate={ttsRate} />
+      <TradeNotices />
       <div className="toasts">{toasts.map((t, i) => <Toast key={t.alert.id + i} alert={t.alert} value={t.value} onClose={() => setToasts((list) => list.filter((_, j) => j !== i))} />)}</div>
     </div>
   );

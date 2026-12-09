@@ -31,6 +31,24 @@
 
 ## 二、本轮新增
 
+### 交易动作通知（用户新增需求 + §10）
+
+覆盖「下单成功/失败/撤单」等所有交易状态变化：
+
+- **全局订阅**：App 启动即连 `/ws/trading`（交易面板关着也能收到）；
+  `order.status` 映射为「已挂单 / 部分成交 / 已成交 / 已撤销 / 被拒绝 / 已过期 / 状态未知」，
+  `order.external` 映射为「发现外部委托」。
+- **三路投递**：应用内通知栈（始终）+ 桌面系统通知（需授权，仅页面不在前台时弹）
+  + 提示音（成功两声上行、失败一声下行，WebAudio 合成，无音频资源）。
+- **去重**：本机动作（提交/撤单/改单）先 `announceTrade()` 登记，WS 同一条到达时抑制，
+  同一订单同一状态 60 秒内只播一次；`CREATED/VALIDATING/SUBMITTING/CANCEL_PENDING` 不打扰。
+- **可读性**：内部流程标记（`cancel response`、`private websocket`）不展示给用户。
+- **开关**：交易顶栏「提示音 / 桌面通知」两个按钮，偏好存 `finpulse_trade_notify_v1`。
+- **后端配合**：`order.status` 载荷补充 symbol/side/qty/price/avg_price/account_id
+  （原来只有 local_id，关面板时前端查不到上下文），向后兼容的加法。
+- 单测：`scripts/test-trade-notify.cjs` 5 条；实测：模拟盘下单 → 「已挂单」、
+  撤单 → 「已撤销 · 委托已从交易所撤下」，截图 `docs/shots/trade-notifications.png`。
+
 ### 图表绘图工具（任务书 §2）
 
 - 工具：**水平线 / 趋势线 / 射线 / 矩形 / 斐波那契回撤 / 两点测量**。
