@@ -2207,6 +2207,71 @@ async def api_kline_repair(payload: dict):
     return {"queued": queued, "gaps": len(gaps), "detail": f"已入队 {queued} 个区间"}
 
 
+@app.get("/api/kline-consistency")
+async def api_kline_consistency(symbol: str, interval: str = "15m",
+                                days: int = 3, base: str = "1m"):
+    """用 1m 聚合出 interval，与交易所原生逐桶对比。
+
+    回答的是"图上的高周期柱子值不值得信"：基础周期缺根时，
+    聚合结果必须标成不可验证，而不是算出一个漂亮的一致率。
+    """
+    from .kline_consistency import compare
+    from .kline_integrity import INTERVAL_MS
+
+    if interval not in INTERVAL_MS or base not in INTERVAL_MS:
+        return JSONResponse({"error": "invalid interval"}, status_code=400)
+    if INTERVAL_MS[interval] <= INTERVAL_MS[base]:
+        return JSONResponse({"error": "interval 必须大于 base"}, status_code=400)
+    db: KlineStore = app.state.kline_db
+    now = int(time.time() * 1000)
+    lo = now - max(1, min(int(days), 30)) * 86_400_000
+
+    def load(iv: str) -> list[list]:
+        cur = db._conn.execute(  # noqa: SLF001 - 只读
+            "SELECT ts,o,h,l,c,v,quote_volume,taker_buy_base,taker_buy_quote,trades "
+            "FROM bars WHERE symbol=? AND market='futures' AND interval=? AND ts BETWEEN ? AND ? "
+            "ORDER BY ts", (symbol, iv, lo, now))
+        return [[r[0], r[1], r[2], r[3], r[4], r[5], None, r[6], r[9], r[7], r[8], None]
+                for r in cur]
+
+    native = await asyncio.to_thread(load, interval)
+    source = await asyncio.to_thread(load, base)
+    result = compare(native, source, interval, base_interval=base, now_ms=now)
+    result.update({"symbol": symbol, "base": base, "window_days": days,
+                   "native_bars": len(native), "base_bars": len(source)})
+    return JSONResponse(result)
+
+
+@app.post("/api/kline-source-repair")
+async def api_kline_source_repair(payload: dict):
+    """把"低可信来源"占用的区间重新入队，让归档/REST 用更高优先级覆盖。
+
+    只重拉时间范围，不做删除：upsert 的 rank 守卫保证高优先级来源才能覆盖。
+    """
+    from .kline_integrity import INTERVAL_MS
+
+    symbol = str(payload.get("symbol") or "").strip()
+    interval = str(payload.get("interval") or "").strip()
+    market = str(payload.get("market") or "futures")
+    if not symbol or interval not in INTERVAL_MS:
+        return JSONResponse({"error": "symbol/interval invalid"}, status_code=400)
+    db: KlineStore = app.state.kline_db
+    rows = await asyncio.to_thread(lambda: db._conn.execute(  # noqa: SLF001 - 只读
+        "SELECT MIN(ts), MAX(ts), COUNT(*) FROM bars WHERE symbol=? AND market=? "
+        "AND interval=? AND source IN ('ccxt','ws','local')",
+        (symbol, market, interval)).fetchone())
+    low, high, count = rows if rows else (None, None, 0)
+    if not count or low is None:
+        return {"queued": 0, "detail": "该序列没有低可信来源的行"}
+    queued = await asyncio.to_thread(
+        db.enqueue_repair, symbol, interval, low, high, "source-audit", priority=4,
+        detail=f"用归档/REST 覆盖 {count} 根低可信来源行", market=market)
+    if queued:
+        app.state.kline_repair.wake()
+    return {"queued": 1 if queued else 0, "bars": int(count),
+            "range": [int(low), int(high)], "detail": "已入队重拉区间"}
+
+
 @app.get("/api/kline-health/summary")
 async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
                                    days: int = 7, limit: int = 300):

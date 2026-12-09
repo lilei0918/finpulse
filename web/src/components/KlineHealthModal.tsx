@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, RefreshCw, Wrench, X } from "lucide-react";
-import { fetchKlineHealthSummary, repairKlineSeries } from "../api";
+import { checkKlineConsistency, fetchKlineHealthSummary, repairKlineSeries } from "../api";
 
 type Row = {
   symbol: string;
@@ -82,6 +82,26 @@ export function KlineHealthModal({ open, onClose }: { open: boolean; onClose: ()
     const list = onlyProblems ? rows.filter((r) => r.gapped || r.stale) : rows;
     return list.slice(0, 200);
   }, [rows, onlyProblems]);
+
+  const verify = async (row: Row) => {
+    const key = `${row.symbol}|${row.interval}`;
+    if (row.interval === "1m") {
+      setNote("1m 是最小周期，没有更细的基础周期可比对");
+      return;
+    }
+    setBusy(`v:${key}`);
+    setNote("");
+    try {
+      const r = await checkKlineConsistency(row.symbol, row.interval, 2);
+      const pct = r.consistency == null ? "无可比桶" : `${(r.consistency * 100).toFixed(1)}%`;
+      setNote(`${row.symbol} ${row.interval}：可比 ${r.checked} 桶，一致 ${r.consistent}（${pct}）`
+        + `，基础不全 ${r.base_incomplete}，不一致 ${r.mismatch}`);
+    } catch (exc) {
+      setNote(`${row.symbol} ${row.interval} 校验失败：${String((exc as Error)?.message || exc)}`);
+    } finally {
+      setBusy("");
+    }
+  };
 
   const repair = async (row: Row) => {
     const key = `${row.symbol}|${row.interval}`;
@@ -167,6 +187,11 @@ export function KlineHealthModal({ open, onClose }: { open: boolean; onClose: ()
                     </td>
                     <td className="dim">{r.source || "—"}{r.session_based ? " · 时段" : ""}</td>
                     <td>
+                      <button className="health-fix" disabled={busy === `v:${key}`}
+                        title="用 1m 聚合结果与原生 K 线逐桶比对"
+                        onClick={() => void verify(r)}>
+                        <Activity size={11} /> {busy === `v:${key}` ? "校验中" : "校验"}
+                      </button>
                       <button className="health-fix" disabled={busy === key}
                         title="把该序列的缺口交给修复队列（自动选 REST 或归档）"
                         onClick={() => void repair(r)}>

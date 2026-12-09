@@ -455,3 +455,16 @@ export function repairKlineSeries(body: { symbol: string; interval: string; days
     body: JSON.stringify(body),
   });
 }
+
+export type KlineConsistency = {
+  symbol: string; interval: string; base: string;
+  buckets: number; checked: number; consistent: number;
+  consistency: number | null; missing_in_agg: number; base_incomplete: number;
+  mismatch: number; worst_price_dev: number; worst_volume_dev: number;
+  source_incomplete: boolean;
+};
+
+export function checkKlineConsistency(symbol: string, interval: string, days = 2) {
+  const q = new URLSearchParams({ symbol, interval, days: String(days) });
+  return json<KlineConsistency>(`/api/kline-consistency?${q.toString()}`, { cache: "no-store" });
+}

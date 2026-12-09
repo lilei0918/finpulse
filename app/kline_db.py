@@ -24,7 +24,15 @@ log = logging.getLogger(__name__)
 DB_FILE = "kline.db"
 
 # 来源权重：归档与 REST 的已收盘根优先级高于实时流。
-SOURCE_RANK = {"archive": 30, "ccxt": 20, "freqtrade": 20, "rest": 20, "ws": 10, "local": 0}
+# 来源可信度：归档（官方批量数据）> REST 官方接口 > ccxt 归一化 > WS 快照。
+#
+# "vision" 必须显式登记：`stage_bars` 用 `SOURCE_RANK.get(source, 0)`，
+# 漏登记就是 rank 0 —— upsert 守卫 `excluded.rank > bars.rank` 会让归档补的数据
+# 只能插新行、永远盖不掉已有的 ccxt 坏行。线上就踩过：归档补齐"成功"，
+# 但桶里的旧值纹丝不动，一致性校验依旧报错。
+SOURCE_RANK = {"archive": 30, "vision": 30,
+               "ccxt": 20, "freqtrade": 20, "rest": 20,
+               "ws": 10, "local": 0}
 
 # 可配置的分周期保留策略（单位：天）。默认不自动执行；
 # 必须显式 `apply_retention(confirm=True)` 才会删除，且只删已收盘根。

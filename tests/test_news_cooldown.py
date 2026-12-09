@@ -46,8 +46,9 @@ async def test_429_enters_cooldown_and_second_call_is_skipped(monkeypatch):
     first = await fetcher.fetch_one(feed)
     assert first == []
     remaining = fetcher.cooling_down(feed.id)
-    # Retry-After: 60 + ±20% 抖动
-    assert 48.0 <= remaining <= 72.0, remaining
+    # Retry-After: 60 + ±20% 抖动。上下留 1 秒余量：
+    # 断言与写入之间会走掉几毫秒，卡死 48.0 会偶发失败（实测出现过 47.99）。
+    assert 47.0 <= remaining <= 73.0, remaining
     assert calls["n"] == 1
 
     # 冷却期内再抓：不发请求
@@ -76,7 +77,8 @@ async def test_429_without_retry_after_uses_default_cooldown():
     fetcher._client = Client()  # type: ignore[assignment]
     assert await fetcher.fetch_one(feed) == []
     remaining = fetcher.cooling_down(feed.id)
-    assert DEFAULT_COOLDOWN_S * 0.8 <= remaining <= DEFAULT_COOLDOWN_S * 1.2, remaining
+    assert (DEFAULT_COOLDOWN_S * 0.8 - 1.0 <= remaining
+            <= DEFAULT_COOLDOWN_S * 1.2 + 1.0), remaining
 
 
 @pytest.mark.asyncio

@@ -79,3 +79,28 @@ async def test_fetch_range_keeps_partial_days_and_reports_missing():
                                        1765440000000, 1765440000000 + 86_400_000 * 2)
     assert rows_ok[0][0] == rows[0][0]
     assert any("未发布" in p for p in problems)
+
+
+def test_archive_source_can_overwrite_lower_rank_rows(tmp_path):
+    """归档写的行必须能覆盖 ccxt/ws 的旧行。
+
+    回归：`SOURCE_RANK` 里漏登记 "vision" 时 rank=0，upsert 守卫
+    `excluded.rank > bars.rank` 永远不成立 —— 归档"写入成功"但值不变，
+    一致性校验依旧报错。
+    """
+    from app.kline_db import SOURCE_RANK, KlineStore
+
+    assert SOURCE_RANK["vision"] >= SOURCE_RANK["ccxt"]
+    store = KlineStore(tmp_path / "k.db")
+    ts = 1765440000000
+    store.stage_bars("BTCUSDT", "5m", [[ts, 1, 2, 0.5, 1.5, 10.0]],
+                     source="ccxt", market="futures")
+    store.flush()
+    store.stage_bars("BTCUSDT", "5m", [[ts, 1, 3, 0.5, 2.5, 20.0]],
+                     source="vision", market="futures")
+    store.flush()
+    row = store._conn.execute(  # noqa: SLF001 - 验证落库值
+        "SELECT c, v, source FROM bars WHERE symbol='BTCUSDT' AND interval='5m' AND ts=?",
+        (ts,)).fetchone()
+    assert row[0] == 2.5 and row[1] == 20.0 and row[2] == "vision"
+    store.close()

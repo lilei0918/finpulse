@@ -75,6 +75,33 @@ FastAPI 先注册者胜出，健康徽标拿到的是单序列对象（没有 `i
 5. `GET /api/kline-health`：覆盖/缺口/尾部延迟/来源/待修复任务
 6. `MarketDataEngine.bars`：删除 ccxt 拉取与写库，缺失返回空由 V1 接管
 
+### 第三轮：聚合交叉校验 + 又一个真 bug（来源优先级漏登记）
+
+**新增能力**
+- `app/kline_consistency.py`：用 1m 聚合出 5m/15m/1h，与原生逐桶比对。
+  三类结论分开算：`mismatch`（两边都有但对不上）、`base_incomplete`
+  （基础 1m 缺根 → 不可验证）、`unfinished`（当前未走完的桶，不参与）。
+- `GET /api/kline-consistency?symbol&interval&days`
+- `POST /api/kline-source-repair`：把 `source in (ccxt,ws,local)` 占用的区间重拉，
+  靠 upsert 的 rank 守卫让归档覆盖
+- 健康中心每行新增「校验」按钮（1m 会直接提示"没有更细的基础周期"）
+
+**实测（BTCUSDT，近 2 天）**
+
+| 周期 | 可比桶 | 一致率 | 基础不全 | 不一致 |
+|---|---|---|---|---|
+| 5m | 457 | 99.1% | 107 | 4 |
+| 15m | 152 | 100% | 39 | 0 |
+| 1h | 37 | 97.3% | 3 | 1 |
+
+**顺带查出的第二个真 bug**：那 4 个不一致桶里，`source=ccxt` 的 1m 与 5m
+**自相矛盾**（同一桶成交量差 30%，收盘价差一根）——ccxt 历史行本身不可靠。
+
+而我新加的归档来源 `vision` 在 `SOURCE_RANK` 里**没有登记**，
+`stage_bars` 取到 rank 0，upsert 守卫 `excluded.rank > bars.rank` 永不成立：
+归档"写入成功"但桶里的旧值纹丝不动。已登记 `vision: 30`，
+并补单测锁住"归档必须能覆盖 ccxt 行"。
+
 ## 四、验证证据
 
 **故障注入（可重复）**
