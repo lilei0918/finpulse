@@ -17,6 +17,7 @@ class RiskLimits:
     max_open_orders: int = 20
     max_positions: int = 5
     max_daily_loss: Decimal = Decimal("500")
+    max_daily_loss_pct: Decimal = Decimal("0.20")
     max_margin_usage: Decimal = Decimal("0.8")  # fraction of equity
     max_price_age_ms: int = 30_000
     emergency_stop: bool = False
@@ -33,6 +34,7 @@ class RiskContext:
     open_orders: int = 0
     positions: list[PositionState] = field(default_factory=list)
     realized_pnl_today: Decimal = Decimal("0")
+    daily_loss: Decimal = Decimal("0")
 
 
 @dataclass
@@ -120,8 +122,16 @@ class RiskEngine:
             if intent.symbol not in existing:
                 return RiskDecision(False, "positions",
                                     f"持仓数已达上限 {L.max_positions}", notional, margin)
-        if L.max_daily_loss > 0 and ctx.realized_pnl_today <= -L.max_daily_loss:
-            return RiskDecision(False, "daily_loss", "当日亏损达到上限", notional, margin)
+        equity_now = ctx.account.total_equity
+        if L.max_daily_loss_pct > 0 and equity_now > 0:
+            daily_limit = equity_now * L.max_daily_loss_pct
+        else:
+            daily_limit = L.max_daily_loss
+        daily_loss = max(ctx.daily_loss, -ctx.realized_pnl_today)
+        if daily_limit > 0 and daily_loss >= daily_limit:
+            return RiskDecision(
+                False, "daily_loss",
+                f"当日亏损达到本金 {daily_limit} USDT 上限", notional, margin)
         equity = ctx.account.total_equity
         if not intent.reduce_only and (equity <= 0 or margin > ctx.account.available_balance):
             return RiskDecision(False, "available_margin", "可用保证金不足", notional, margin)

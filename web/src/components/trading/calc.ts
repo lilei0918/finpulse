@@ -186,8 +186,11 @@ export function triggerPrice(params: {
   contracts: number | null;
   contractSize: number | null;
   favorable: boolean;
+  /** 账户本金（总权益）；ROI% 以本金为基准，而不是保证金。 */
+  principal?: number | null;
 }): number | null {
-  const { mode, value, entry, side, leverage, contracts, contractSize, favorable } = params;
+  const { mode, value, entry, side, leverage, contracts, contractSize,
+          favorable, principal } = params;
   if (value == null || !Number.isFinite(value)) return null;
   if (mode === "price") return positive(value);
   if (!isPos(entry)) return null;
@@ -197,8 +200,17 @@ export function triggerPrice(params: {
     case "pct":
       // 价格百分比：止盈对多头是上涨，对空头是下跌。
       return priceFromMovePct(entry, favorable ? direction * magnitude : -direction * magnitude);
-    case "roe":
+    case "roe": {
+      // 默认以账户本金（总权益）为基准；缺少本金时才退回保证金/杠杆口径。
+      if (isPos(principal) && isPos(contracts) && isPos(contractSize)) {
+        const loss = principal * magnitude / 100;
+        const move = loss / (contracts * contractSize);
+        const signed = favorable ? direction * move : -direction * move;
+        const price = entry + signed;
+        return price > 0 ? price : null;
+      }
       return priceFromRoe(entry, side, favorable ? magnitude : -magnitude, leverage);
+    }
     case "pnl":
       return priceFromPnl(entry, side, favorable ? magnitude : -magnitude, contracts, contractSize);
     default: return null;

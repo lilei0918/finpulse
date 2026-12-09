@@ -20,6 +20,7 @@ const positionKey = (p: Position) => `${p.symbol}:${p.position_side || "both"}`;
 interface Props {
   accountId: string;
   mode: string;
+  principal: number | null;
   positions: Position[];
   conditionals: ConditionalOrder[];
   canNative: boolean;
@@ -62,7 +63,7 @@ function sortValue(p: Position, key: string): number | string | null {
 }
 
 export function PositionsTable({
-  accountId, mode, positions, conditionals, canNative, prefs, onPrefs, onToast, onRefresh, onSelectSymbol,
+  accountId, mode, principal, positions, conditionals, canNative, prefs, onPrefs, onToast, onRefresh, onSelectSymbol,
 }: Props) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -198,7 +199,7 @@ export function PositionsTable({
       mode: kind === "tp" ? tpMode : slMode,
       value: parseNumber(kind === "tp" ? tpValue : slValue),
       entry, side: posSide, leverage: lev, contracts: qty, contractSize: cs,
-      favorable: kind === "tp",
+      favorable: kind === "tp", principal,
     });
     if (price == null) {
       onToast({ kind: "warn", text: "无法计算触发价", detail: "请检查输入数值" });
@@ -455,14 +456,14 @@ export function PositionsTable({
                                   <span className="tw-trigger-price">
                                     {fmtPrice(triggerPrice({ mode: tpMode, value: parseNumber(tpValue), entry: parseNumber(p.entry_price),
                                       side: posSide, leverage: parseNumber(p.leverage), contracts: Math.abs(parseNumber(protectQty) ?? 0),
-                                      contractSize: parseNumber(p.contract_size), favorable: true }))}
+                                      contractSize: parseNumber(p.contract_size), favorable: true, principal }))}
                                   </span>
                                 </div>
                                 <p className="tw-sub">
                                   预计盈利 {fmtSigned(pnlAtPrice(parseNumber(p.entry_price),
                                     triggerPrice({ mode: tpMode, value: parseNumber(tpValue), entry: parseNumber(p.entry_price),
                                       side: posSide, leverage: parseNumber(p.leverage), contracts: Math.abs(parseNumber(protectQty) ?? 0),
-                                      contractSize: parseNumber(p.contract_size), favorable: true }),
+                                      contractSize: parseNumber(p.contract_size), favorable: true, principal }),
                                     p.qty, Math.abs(parseNumber(protectQty) ?? 0), parseNumber(p.contract_size)))} USDT
                                 </p>
                                 <button className="tw-btn" disabled={busy === `protect-${p.symbol}`}
@@ -484,14 +485,14 @@ export function PositionsTable({
                                   <span className="tw-trigger-price">
                                     {fmtPrice(triggerPrice({ mode: slMode, value: parseNumber(slValue), entry: parseNumber(p.entry_price),
                                       side: posSide, leverage: parseNumber(p.leverage), contracts: Math.abs(parseNumber(protectQty) ?? 0),
-                                      contractSize: parseNumber(p.contract_size), favorable: false }))}
+                                      contractSize: parseNumber(p.contract_size), favorable: false, principal }))}
                                   </span>
                                 </div>
                                 <p className="tw-sub">
                                   预计亏损 {fmtSigned(pnlAtPrice(parseNumber(p.entry_price),
                                     triggerPrice({ mode: slMode, value: parseNumber(slValue), entry: parseNumber(p.entry_price),
                                       side: posSide, leverage: parseNumber(p.leverage), contracts: Math.abs(parseNumber(protectQty) ?? 0),
-                                      contractSize: parseNumber(p.contract_size), favorable: false }),
+                                      contractSize: parseNumber(p.contract_size), favorable: false, principal }),
                                     p.qty, Math.abs(parseNumber(protectQty) ?? 0), parseNumber(p.contract_size)))} USDT
                                 </p>
                                 <button className="tw-btn danger" disabled={busy === `protect-${p.symbol}`}
@@ -525,10 +526,10 @@ export function PositionsTable({
                                   {(() => {
                                     const tp = triggerPrice({ mode: tpMode, value: parseNumber(tpValue), entry: parseNumber(p.entry_price),
                                       side: posSide, leverage: parseNumber(p.leverage), contracts: Math.abs(parseNumber(protectQty) ?? 0),
-                                      contractSize: parseNumber(p.contract_size), favorable: true });
+                                      contractSize: parseNumber(p.contract_size), favorable: true, principal });
                                     const sl = triggerPrice({ mode: slMode, value: parseNumber(slValue), entry: parseNumber(p.entry_price),
                                       side: posSide, leverage: parseNumber(p.leverage), contracts: Math.abs(parseNumber(protectQty) ?? 0),
-                                      contractSize: parseNumber(p.contract_size), favorable: false });
+                                      contractSize: parseNumber(p.contract_size), favorable: false, principal });
                                     const rr = riskReward(
                                       pnlAtPrice(parseNumber(p.entry_price), tp, p.qty, Math.abs(parseNumber(protectQty) ?? 0), parseNumber(p.contract_size)),
                                       pnlAtPrice(parseNumber(p.entry_price), sl, p.qty, Math.abs(parseNumber(protectQty) ?? 0), parseNumber(p.contract_size)));

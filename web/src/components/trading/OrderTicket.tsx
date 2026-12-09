@@ -79,17 +79,17 @@ export function OrderTicket({
   const [orderType, setOrderType] = useState<"limit" | "market">("limit");
   const [marginMode, setMarginMode] = useState<"cross" | "isolated">("cross");
   const [leverage, setLeverage] = useState("30");
-  const [priceMode, setPriceMode] = useState<"counterparty" | "mark" | "manual">("counterparty");
+  const [priceMode, setPriceMode] = useState<"bestBid" | "counterparty" | "mark" | "manual">("bestBid");
   const [priceInput, setPriceInput] = useState("");
   const [unit, setUnit] = useState<QtyUnit>("margin");
-  const [amount, setAmount] = useState("100");
-  const [sizePct, setSizePct] = useState<number | null>(null);
+  const [amount, setAmount] = useState("");
+  const [sizePct, setSizePct] = useState<number | null>(100);
   const [reduceOnly, setReduceOnly] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
+  const [advanced, setAdvanced] = useState(true);
   const [tpMode, setTpMode] = useState<TriggerMode>("pct");
   const [tpValue, setTpValue] = useState("");
-  const [slMode, setSlMode] = useState<TriggerMode>("pct");
-  const [slValue, setSlValue] = useState("");
+  const [slMode, setSlMode] = useState<TriggerMode>("roe");
+  const [slValue, setSlValue] = useState("-10");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState("");
   const [previewing, setPreviewing] = useState(false);
@@ -115,12 +115,14 @@ export function OrderTicket({
   // 换品种 / 换账户：清空与「上一个合约」绑定的参数，避免把 A 的价量带到 B。
   useEffect(() => {
     setPriceInput("");
-    setPriceMode("counterparty");
-    setAmount("100");
+    setPriceMode("bestBid");
+    setAmount("");
     setUnit("margin");
-    setSizePct(null);
+    setSizePct(100);
     setTpValue("");
-    setSlValue("");
+    setSlMode("roe");
+    setSlValue("-10");
+    setAdvanced(true);
     setPreview(null);
     setPreviewError("");
     setConfirmArmed(false);
@@ -145,13 +147,16 @@ export function OrderTicket({
   const markPrice = bestBid != null && bestAsk != null ? (bestBid + bestAsk) / 2 : livePrice;
   const counterparty = side === "buy" ? bestAsk : bestBid;
   const marketRef = counterparty ?? markPrice;
+  const principal = parseNumber(account?.total_equity ?? account?.available_balance ?? null);
 
   const entryPrice = useMemo(() => {
     if (orderType === "market") return marketRef;
     if (priceMode === "manual") return parseNumber(priceInput);
     if (priceMode === "mark") return markPrice;
+    if (priceMode === "bestBid") return bestBid ?? marketRef;
+    // 对手价：买用卖一，卖用买一。
     return marketRef;
-  }, [orderType, priceMode, priceInput, marketRef, markPrice]);
+  }, [orderType, priceMode, priceInput, marketRef, markPrice, bestBid]);
 
   const leverageNum = Math.max(1, Math.min(maxLeverage, Math.floor(parseNumber(leverage) ?? 0) || 1));
   const spec = useMemo(() => ({
@@ -177,13 +182,13 @@ export function OrderTicket({
 
   const tpPrice = useMemo(() => triggerPrice({
     mode: tpMode, value: parseNumber(tpValue), entry: entryPrice, side, leverage: leverageNum,
-    contracts, contractSize, favorable: true,
-  }), [tpMode, tpValue, entryPrice, side, leverageNum, contracts, contractSize]);
+    contracts, contractSize, favorable: true, principal,
+  }), [tpMode, tpValue, entryPrice, side, leverageNum, contracts, contractSize, principal]);
 
   const slPrice = useMemo(() => triggerPrice({
     mode: slMode, value: parseNumber(slValue), entry: entryPrice, side, leverage: leverageNum,
-    contracts, contractSize, favorable: false,
-  }), [slMode, slValue, entryPrice, side, leverageNum, contracts, contractSize]);
+    contracts, contractSize, favorable: false, principal,
+  }), [slMode, slValue, entryPrice, side, leverageNum, contracts, contractSize, principal]);
 
   const tpPnl = tpPrice != null && contracts > 0
     ? pnlAtPrice(entryPrice, tpPrice, side, contracts, contractSize) : null;
@@ -260,6 +265,14 @@ export function OrderTicket({
     const converted = contractsToAmount(target, unit, spec);
     if (converted != null) setAmount(String(Number(converted.toFixed(8))));
   };
+
+  // 默认使用 100% 可用保证金；等盘口/合约面值就绪后只自动填一次，之后不覆盖用户输入。
+  useEffect(() => {
+    if (amount === "" && sizePct === 100 && maxQty > 0) {
+      applyPct(100);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maxQty, entryPrice, accountId, symbol]);
 
   const applyMarginChip = (value: number) => {
     setUnit("margin");
@@ -378,6 +391,8 @@ export function OrderTicket({
             委托价
             {orderType === "limit" && (
               <span className="tw-price-modes">
+                <button className={priceMode === "bestBid" ? "on" : ""}
+                  onClick={() => setPriceMode("bestBid")}>买一价</button>
                 <button className={priceMode === "counterparty" ? "on" : ""}
                   onClick={() => setPriceMode("counterparty")}>对手价</button>
                 <button className={priceMode === "mark" ? "on" : ""}
@@ -394,7 +409,7 @@ export function OrderTicket({
               className="tw-num"
               value={orderType === "market" ? "市价" : priceMode === "manual" ? priceInput : fmtPrice(entryPrice)}
               disabled={orderType === "market"}
-              placeholder={orderType === "market" ? "市价" : fmtPrice(counterparty)}
+              placeholder={orderType === "market" ? "市价" : fmtPrice(entryPrice)}
               onFocus={() => {
                 if (orderType === "limit" && priceMode !== "manual") {
                   setPriceMode("manual");

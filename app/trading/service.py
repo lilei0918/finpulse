@@ -53,6 +53,7 @@ class TradingService:
             max_open_orders=int(env("TRADING_MAX_OPEN_ORDERS", "20")),
             max_positions=int(env("TRADING_MAX_POSITIONS", "5")),
             max_daily_loss=Decimal(env("TRADING_MAX_DAILY_LOSS", "500")),
+            max_daily_loss_pct=Decimal(env("TRADING_MAX_DAILY_LOSS_PCT", "0.20")),
             max_margin_usage=Decimal(env("TRADING_MAX_MARGIN_USAGE", "0.8")),
             emergency_stop=env("TRADING_EMERGENCY_STOP", "0") in ("1", "true", "yes"),
         )
@@ -1107,9 +1108,18 @@ class TradingService:
                                  Decimal("0"))
         except Exception as exc:
             raise TradingServiceError("daily risk history unavailable") from exc
+        try:
+            balances = [b for b in self.repo.list_balances(intent.account_id, limit=5000)
+                        if int(b.get("ts") or 0) >= today_start]
+            day_start_equity = (dec(balances[0]["total_equity"]) if balances
+                                else account.total_equity)
+            daily_loss = max(Decimal("0"), day_start_equity - account.total_equity)
+        except Exception:  # noqa: BLE001
+            daily_loss = Decimal("0")
         return RiskContext(account=account, quote_price=quote_price,
                            quote_ts=quote_ts, open_orders=len(open_orders),
-                           positions=positions, realized_pnl_today=realized_today)
+                           positions=positions, realized_pnl_today=realized_today,
+                           daily_loss=daily_loss)
 
     async def market_depth(self, account_id: str, symbol: str, limit: int = 15) -> dict:
         try:
@@ -1195,7 +1205,12 @@ class TradingService:
                 "liquidation_method": liquidation_method,
                 "maintenance_margin_rate": None if mmr_rate is None else str(mmr_rate),
                 "realized_pnl_today": str(ctx.realized_pnl_today),
-                "max_daily_loss": str(self.limits.max_daily_loss)}
+                "daily_loss": str(ctx.daily_loss),
+                "max_daily_loss": str(
+                    (ctx.account.total_equity * self.limits.max_daily_loss_pct)
+                    if self.limits.max_daily_loss_pct > 0 and ctx.account.total_equity > 0
+                    else self.limits.max_daily_loss),
+                "max_daily_loss_pct": str(self.limits.max_daily_loss_pct)}
 
     def _check_duplicate(self, intent: OrderIntent) -> None:
         try:

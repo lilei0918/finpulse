@@ -440,6 +440,7 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
               <PositionsTable
                 accountId={accountId}
                 mode={mode}
+                principal={parseNumber(account?.total_equity ?? account?.available_balance ?? null)}
                 positions={account?.positions || []}
                 conditionals={data.conditionals}
                 canNative={canNative}

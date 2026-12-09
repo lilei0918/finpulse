@@ -438,3 +438,16 @@ def test_hedge_positions_persist_both_sides(tmp_path):
     repo.save_positions("a", "okx", [long])
     assert [r["position_side"] for r in repo.list_positions("a")] == ["long"]
     repo.close()
+
+
+def test_risk_daily_loss_uses_20_percent_of_equity_by_default():
+    engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000"),
+                                   max_daily_loss=Decimal("500"),
+                                   max_daily_loss_pct=Decimal("0.20")))
+    context = ctx("1000")
+    context.realized_pnl_today = Decimal("-150")
+    assert engine.check(intent(), context).allowed is True
+    context.realized_pnl_today = Decimal("-250")
+    decision = engine.check(intent(), context)
+    assert decision.allowed is False
+    assert decision.rule == "daily_loss"

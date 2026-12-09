@@ -113,3 +113,23 @@ schema migration copy test         schema 7, counts preserved
 ```
 
 No live/real-money order was placed.
+
+## Follow-up UX/risk changes (same day)
+
+- Limit-order default price mode changed to **买一价 (best bid)**, not
+  counterparty/ask. Counterparty, mark and manual modes remain available.
+- Order ticket TP/SL section is expanded by default.
+- Default stop is **ROI -10% measured against account principal/equity**, not
+  price percentage and not position margin. Default take-profit is empty.
+- ROI conversion uses `principal * pct / (contracts * contractSize)` to derive
+  price distance.
+- Daily loss risk now defaults to **20% of current equity**, in addition to the
+  absolute `TRADING_MAX_DAILY_LOSS` override. It uses max(realized-day-loss,
+  day-start-equity minus current-equity) so unrealized drawdown counts.
+- TP/SL are submitted with the order as exchange-attached protective orders
+  (OKX `stopLoss`/`takeProfit` params); they are therefore not dependent on the
+  FinPulse frontend staying open. Paper adapter does not emulate exchange-side
+  persistence; this limitation remains.
+- Running service after restart: paper READY, okx-demo READY trading=true,
+  binance-readonly READY trading=false rest-only; risk preview reports
+  `max_daily_loss_pct=0.20`.

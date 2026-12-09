@@ -286,3 +286,12 @@
 2. 后端开放“调整保证金”接口后，前端只需移除禁用状态并接入 `tradingApi.adjustMargin`。
 3. 增加键盘快捷键（如 `Ctrl+B` 买、`Ctrl+S` 卖、`Esc` 关闭工作区）可进一步提升操作效率。
 4. 对 OKX/Binance 真实账户进行小单验证，确认交易所托管条件单与本地条件单行为一致。
+
+## Latest defaults (2026-12-09)
+
+- Default limit price: 买一价 (best bid), with 对手价/标记价/手动 still available.
+- TP/SL panel expanded by default.
+- Stop loss: ROI -10% of account principal/equity; take profit empty by default.
+- Quantity: 100% available margin (98% safety buffer).
+- Daily risk: 20% equity loss blocks new risk-increasing orders.
+- ROI trigger conversion uses principal, not position margin.
