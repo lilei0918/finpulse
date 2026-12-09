@@ -274,8 +274,16 @@ export function Header({ onMarketFocus, marketFocus }: {
   const alerts = useApp((s) => s.alerts);
   const setAlertsOpen = useApp((s) => s.setAlertsOpen);
   const tradingDockOpen = useApp((s) => s.tradingDockOpen);
+  const tradingVenue = useApp((s) => s.tradingVenue);
   const setTradingDockOpen = useApp((s) => s.setTradingDockOpen);
+  const openTradingDock = useApp((s) => s.openTradingDock);
   const enabledAlerts = alerts.filter((a) => a.enabled).length;
+  const omsOpen = tradingDockOpen && tradingVenue === "oms";
+  // 点击交易默认进入 OMS；已在 OMS 时再点一次收起。
+  const onTradingClick = () => {
+    if (omsOpen) setTradingDockOpen(false);
+    else openTradingDock();
+  };
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -289,9 +297,9 @@ export function Header({ onMarketFocus, marketFocus }: {
         <div className="topbar-actions">
           <button
             className={`action-btn ${tradingDockOpen ? "on" : ""}`}
-            aria-label={tradingDockOpen ? "收起交易面板" : "展开模拟交易面板"}
-            data-tip={tradingDockOpen ? "收起交易面板" : "展开模拟交易面板"}
-            onClick={() => setTradingDockOpen(!tradingDockOpen)}
+            aria-label={omsOpen ? "收起交易面板" : "打开 OMS 交易面板"}
+            data-tip={omsOpen ? "收起交易面板" : "打开 OMS 交易面板"}
+            onClick={onTradingClick}
           >
             <Briefcase size={14} />
             <span>交易</span>

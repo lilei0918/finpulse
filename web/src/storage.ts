@@ -23,6 +23,8 @@ export const STORAGE_KEYS = {
   palette: "finpulse_palette_v1",
   /** 市场状态条过滤焦点（Alt+点击持久化，读写统一走 uxPrefs.ts） */
   marketFocus: "finpulse_market_focus_v1",
+  /** 交易工作区布局偏好（读写统一走 components/trading/prefs.ts） */
+  tradingUi: "finpulse_trading_ui_v1",
 } as const;
 
 export function readJson<T>(key: string, fallback: T): T {

@@ -36,6 +36,7 @@ const HeatmapSidebar = lazy(() => import("./components/HeatmapSidebar").then((m)
 const CalendarPanel = lazy(() => import("./components/CalendarPanel").then((m) => ({ default: m.CalendarPanel })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradingDock } from "./components/TradingDock";
+import { OmsTradingDock } from "./components/OmsTradingDock";
 import type { PaletteActionId } from "./components/CommandPalette";
 import { setChartPrefs, useChartPrefs } from "./chartPrefs";
 import { FLAG_COLORS, useFlags, type FlagId } from "./flags";
@@ -1576,6 +1577,23 @@ function Toast({ alert, value, onClose }: { alert: Alert; value: number; onClose
   );
 }
 
+/**
+ * 主区容器：OMS 打开时把图表区域交给交易工作区，放到「持仓/委托」下方；
+ * 未打开时图表区域保持原样直接铺在主区。
+ */
+function TradingAreaWrap({ oms, onClose, children }: {
+  oms: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  if (!oms) return <>{children}</>;
+  return (
+    <div className="oms-workspace">
+      <OmsTradingDock onClose={onClose}>{children}</OmsTradingDock>
+    </div>
+  );
+}
+
 export default function App() {
   useRenderCount("App");
   const init = useApp((s) => s.init);
@@ -1584,6 +1602,9 @@ export default function App() {
   const theme = useApp((s) => s.theme);
   const updown = useApp((s) => s.updown);
   const tradingDockOpen = useApp((s) => s.tradingDockOpen);
+  const tradingVenue = useApp((s) => s.tradingVenue);
+  const setTradingDockOpen = useApp((s) => s.setTradingDockOpen);
+  const omsActive = tradingDockOpen && tradingVenue === "oms";
   const openTradingDock = useApp((s) => s.openTradingDock);
   const tab = useApp((s) => s.tab);
   const setTab = useApp((s) => s.setTab);
@@ -2561,7 +2582,8 @@ export default function App() {
           </div>
         </div>
 
-        <div className="terminal-layout">
+        <div className={`terminal-layout ${omsActive ? "oms-mode" : ""}`}>
+          <TradingAreaWrap oms={omsActive} onClose={() => setTradingDockOpen(false)}>
           {mode === "heatmap" ? (
             <div className="heatmap-workspace" style={{ "--heat-width": `${heatWidth}px` } as React.CSSProperties}>
               <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>
@@ -2671,9 +2693,12 @@ export default function App() {
             })}
           </div>
           )}
-          <div className="side-resizer" onPointerDown={resize("sidebar")} title="拖动调整侧栏宽度" />
+          </TradingAreaWrap>
+          {!omsActive && (
+            <>
+              <div className="side-resizer" onPointerDown={resize("sidebar")} title="拖动调整侧栏宽度" />
 
-          <aside className="watch-side" style={{ "--watch-width": `${sidebarWidth}px`, "--news-height": `${newsHeight}px`, "--dock-height": `${dockHeight}px` } as React.CSSProperties}>
+              <aside className="watch-side" style={{ "--watch-width": `${sidebarWidth}px`, "--news-height": `${newsHeight}px`, "--dock-height": `${dockHeight}px` } as React.CSSProperties}>
             <div className="watch-head">
               <div className="watch-tabs" role="group" aria-label="行情列表">
                 {PRIMARY_TABS.map(([id, label]) => (
@@ -2905,7 +2930,9 @@ export default function App() {
                 <LiveNews />
               </>
             )}
-          </aside>
+              </aside>
+            </>
+          )}
         </div>
       </div>
 

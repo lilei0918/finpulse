@@ -326,7 +326,7 @@ export const useApp = create<AppState>((set, get) => ({
   alertsOpen: false,
   healthOpen: false,
   healthPayload: null,
-  tradingDockOpen: true,
+  tradingDockOpen: false,
   tradingVenue: "oms",
   tradingDockSymbol: null,
   tradingDockSide: null,
