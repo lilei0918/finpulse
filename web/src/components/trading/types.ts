@@ -80,6 +80,15 @@ export interface Account {
   margin_ratio: string | null;
   unrealized_pnl?: string;
   positions: Position[];
+  /** 权益口径明细：写在界面上，用于解释"为什么和交易所 APP 不一样"。 */
+  equity_detail?: {
+    source?: string;
+    totalEq?: string | null;
+    adjEq?: string | null;
+    availEq?: string | null;
+    uTime?: string | number | null;
+    usdt?: { eq?: string | null; cashBal?: string | null; availBal?: string | null; eqUsd?: string | null } | null;
+  } | null;
   error?: string;
 }
 

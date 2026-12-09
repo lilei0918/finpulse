@@ -120,6 +120,21 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
   const data = useTradingData(accountId, symbol);
   const status = data.status;
   const account = data.account;
+  // 权益口径说明（title 提示）：USDT 权益含未实现盈亏；全币种折算是另一个更大的数。
+  const equityDetail = account?.equity_detail;
+  const equityTip = equityDetail
+    ? [
+        `USDT 权益 ${fmtNum(equityDetail.usdt?.eq ?? account?.total_equity)}（含未实现盈亏）`,
+        equityDetail.totalEq && equityDetail.usdt?.eq
+          && Number(equityDetail.totalEq) > Number(equityDetail.usdt.eq) * 1.01
+          ? `账户全币种折算 ${fmtNum(equityDetail.totalEq)}（OKX 首页"总资产"口径）`
+          : "",
+        `可用 ${fmtNum(equityDetail.usdt?.availBal ?? account?.available_balance)}`,
+        equityDetail.uTime ? `交易所快照 ${new Date(Number(equityDetail.uTime)).toLocaleTimeString("zh-CN", { hour12: false })}` : "",
+        equityDetail.source ? `来源 ${equityDetail.source}` : "",
+      ].filter(Boolean).join("\n")
+    : "权益口径：交易所返回的账户权益";
+
   const accounts = status?.accounts ?? EMPTY_ACCOUNTS;
   const selectedAccount = accounts.find((a) => a.account_id === accountId);
   const exchange = selectedAccount?.exchange || "okx";
@@ -524,8 +539,14 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
         </div>
 
         <div className="tw-metrics">
-          <div><span>可用</span><b>{fmtNum(account?.available_balance)}</b></div>
-          <div><span>权益</span><b>{fmtNum(account?.total_equity)}</b></div>
+          {/* 把口径写进 title：交易所的「权益」有多个定义（USDT 权益 / 全币种折算 / 现金余额），
+              数字不一致时用户第一反应是软件算错了。 */}
+          <div title={equityTip}>
+            <span>可用</span><b>{fmtNum(account?.available_balance)}</b>
+          </div>
+          <div title={equityTip}>
+            <span>权益</span><b>{fmtNum(account?.total_equity)}</b>
+          </div>
           <div><span>保证金率</span><b>{account?.margin_ratio == null ? "—" : fmtPct((parseNumber(account.margin_ratio) ?? 0) * 100, 1)}</b></div>
           <div><span>持仓</span><b>{account?.positions?.length ?? 0}</b></div>
         </div>

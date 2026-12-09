@@ -1102,8 +1102,24 @@ class TradingService:
         snap = await adapter.fetch_account()
         self.repo.record_balance(snap)
         self.repo.save_positions(account_id, adapter.exchange, snap.positions)
+        # 口径透明化：交易所的「账户权益」和我们算的可能不是一个东西，
+        # 把来源与组成一起返回，界面才能解释差异，而不是让用户怀疑算错了。
+        raw = snap.raw or {}
+        equity_detail = None
+        if isinstance(raw, dict) and raw.get("data"):
+            row = (raw.get("data") or [{}])[0] or {}
+            equity_detail = {
+                "source": str(raw.get("_equity_source") or ""),
+                "totalEq": row.get("totalEq"), "adjEq": row.get("adjEq"),
+                "availEq": row.get("availEq"), "uTime": row.get("uTime"),
+                "usdt": next(({"eq": d.get("eq"), "cashBal": d.get("cashBal"),
+                               "availBal": d.get("availBal"), "eqUsd": d.get("eqUsd")}
+                              for d in (row.get("details") or [])
+                              if str(d.get("ccy") or "").upper() == "USDT"), None),
+            }
         return {"quality": "ok", "account_id": account_id,
                 "exchange": adapter.exchange, "mode": adapter.mode,
+                "equity_detail": equity_detail,
                 "total_equity": str(snap.total_equity),
                 "available_balance": str(snap.available_balance),
                 "used_margin": str(snap.used_margin),

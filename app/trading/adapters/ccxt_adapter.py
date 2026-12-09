@@ -155,6 +155,30 @@ class CcxtAdapter:
     async def fetch_ticker(self, symbol: str) -> dict:
         return await self.client.fetch_ticker(symbol)
 
+    @staticmethod
+    def okx_account_metrics(raw: dict) -> dict:
+        """
+        从 OKX `/account/balance` 原始返回里取「账户权益」口径的字段。
+
+        为什么不能直接用 ccxt 的 `total['USDT']`：统一账户下那只是 **USDT 现金**，
+        而 OKX App 显示的「账户权益」是 totalEq —— 包含未实现盈亏和多币种折算，
+        两者能差几百 U，用户会以为软件算错了。
+        """
+        rows = (raw or {}).get("data") or []
+        row = rows[0] if rows else {}
+        details = row.get("details") or []
+        usdt = next((d for d in details if str(d.get("ccy") or "").upper() == "USDT"), {})
+        return {
+            "total_eq": dec(row.get("totalEq") or 0),
+            "adj_eq": dec(row.get("adjEq") or 0),
+            "avail_eq": dec(row.get("availEq") or 0),
+            "usdt_avail": dec(usdt.get("availBal") or usdt.get("availEq") or 0),
+            "usdt_cash": dec(usdt.get("cashBal") or 0),
+            "usdt_eq": dec(usdt.get("eq") or 0),
+            "u_time": int(row.get("uTime") or 0),
+            "details": details,
+        }
+
     async def fetch_account(self) -> AccountSnapshot:
         balance = await self.client.fetch_balance()
         positions = await self.fetch_positions()
@@ -162,6 +186,23 @@ class CcxtAdapter:
         total = dec(balance.get("total", {}).get("USDT", 0))
         free = dec(balance.get("free", {}).get("USDT", 0))
         used = dec(balance.get("used", {}).get("USDT", 0))
+        source = "ccxt.total.USDT"
+        if self.exchange == "okx":
+            metrics = self.okx_account_metrics(raw)
+            # 以 **USDT 权益** 为准（details[USDT].eq，含该币种未实现盈亏）。
+            # 不用 totalEq：它是全币种折算后的总权益（本例 61,278），
+            # 和用户在 OKX 里看到的 USDT 账户权益（3,038）不是一回事，
+            # 直接展示会变成"软件算错了"。
+            if metrics["usdt_eq"] > 0:
+                total = metrics["usdt_eq"]
+                source = "okx.USDT.eq"
+            elif metrics["total_eq"] > 0:
+                total = metrics["total_eq"]
+                source = "okx.totalEq(全币种)"
+            avail = metrics["usdt_avail"] or metrics["avail_eq"]
+            if avail > 0:
+                free = avail
+                source += "+USDT.availBal" if metrics["usdt_avail"] > 0 else "+availEq"
         maint = dec(raw.get("totalMaintMargin") or raw.get("mmr") or 0)
         ratio_raw = raw.get("mgnRatio") or raw.get("marginRatio")
         margin_ratio = None
@@ -178,7 +219,9 @@ class CcxtAdapter:
             used_margin=used, maintenance_margin=maint, margin_ratio=margin_ratio,
             unrealized_pnl=sum((p.unrealized_pnl or Decimal("0") for p in positions),
                                Decimal("0")),
-            positions=positions, raw=raw,
+            positions=positions,
+            # 把口径来源一起带出去，前端可以解释"为什么和交易所 APP 的数字不一样"。
+            raw={**raw, "_equity_source": source},
         )
 
     async def fetch_positions(self) -> list[PositionState]:

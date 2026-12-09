@@ -31,7 +31,20 @@
 
 ## 二、本轮新增
 
-### 「改完止损出现两条」的清理（本轮，用户反馈）
+### 权益口径对不上（本轮，用户反馈：FP 2864 / OKX 3038）
+
+- 原因：旧实现用 ccxt `balance['total']['USDT']`，那是 **USDT 现金口径**；
+  OKX 的「权益」是 `details[USDT].eq`，含未实现盈亏。两者差额正好等于持仓浮亏
+  （本例 174 U）。
+- 修法：`okx_account_metrics()` 解析 `/account/balance` 原始返回，
+  权益取 `USDT.eq`，可用取 `USDT.availBal`（缺失才退回 availEq），
+  并保留 `totalEq`（全币种折算，本例 61,280）作为另一个口径单独展示。
+- 界面：可用/权益加 title 说明「USDT 权益（含未实现盈亏）/ 全币种折算 / 快照时间 / 来源」，
+  数字不一致时用户能自己对齐，而不是以为算错。
+- 实测：FP 3,038.81 = OKX 3,038。截图 `docs/shots/equity-source.png`。
+- 测试：`tests/trading/test_equity_source.py` 3 条。
+
+### 「改完止损出现两条」的清理（上一轮，用户反馈）
 
 现象：持仓页改止损后看到两条 —— 一条「止盈止损」、一条「计划委托」。
 
