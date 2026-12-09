@@ -94,16 +94,39 @@ t=1796789322  1m 末根 1796789280000（与交易所一致）
 
 **均未实施**——A 涉及数据写入路径变更，B 会改变健康判定语义，都需要先确认。
 
-### DQ-03（P2）Vision 每日对账全部失败
+### DQ-03（P2，已修）Vision 每日对账形同虚设：永远扫「未发布」的那一天
+
+证据（直接探测官方归档，不经 FinPulse）：
 
 ```text
-GET /api/market-data/v2/vision/status
-  last_results[*].quality = "error"   （BTCUSDT / ETHUSDT / SOLUSDT …）
-  guard.runs = 1  last_finished_at=1796787046921
+HEAD .../BTCUSDT-5m-2026-12-07.zip → 200（14352 bytes）
+HEAD .../BTCUSDT-5m-2026-12-08.zip → 404
 ```
 
-每日「本地 vs 官方归档」对账没有跑出结果，等于数据质量的自检环节失效。
-本轮只记录，未定位（需要看 `VisionGuard` 的 compare 分支与归档可用性）。
+2026-12-09 04:43 UTC 时，昨天的日归档还没发布。而 `VisionGuard` 固定扫
+`today - 1`，每次都被判 `insufficient`（此前版本报 `error`），于是**每日自检
+从未真正比对过任何一天**。
+
+修复：`scan_once()` 在不指定日期时先 HEAD 探测，向前回退到最近一个已发布的日子
+（最多回看 3 天，可用 `max_lookback_days` 调）；探测本身失败（网络异常）不盲目回退。
+显式传 `day` 的调用保持原语义。
+
+修复后活体验证（重启服务）：
+
+```text
+BTCUSDT 5m 2026-12-07  quality=ok  compared=288  mismatch_count=0
+ETHUSDT 5m 2026-12-07  quality=insufficient  compared=0
+SOLUSDT 5m 2026-12-07  quality=insufficient  compared=0
+```
+
+两点结论：
+
+1. **BTCUSDT 5m 与官方归档逐字段一致（288 根 / 0 不一致）** —— 这是独立于 REST
+   的第二条验证路径，与 DQ-00 的 REST 交叉验证互相印证。
+2. ETHUSDT / SOLUSDT 当天 `compared=0`（本地该日无数据），说明这两个标的的历史
+   仍有空洞，**未修复**，列入下一轮。
+
+回归：`tests/test_vision_guard_fallback.py`。
 
 ### DQ-04（P2，已修）内存合并时 `closed` 会被回退
 

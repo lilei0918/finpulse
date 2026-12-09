@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 0 | 文档体系与证据口径 | ✅ 完成 | 本文件、`TRADING_AUDIT.md`、`SECURITY_AUDIT.md`、`TRADING_PRICE_SYNC.md`、`DATA_QUALITY_AUDIT.md` |
 | 1 | 交易与凭据（P0）：订单状态机、外部下单同步、UNKNOWN 恢复、密钥环启动竞态、存储身份 | ✅ 完成 | TR-01…TR-09 |
-| 2 | 行情数据（P1）：K 线合并/聚合、OI/CVD 口径、REST 覆盖 WS、缺口回填 | 🟡 进行中 | DQ-01（已修+已回填）、DQ-04（已修）、DQ-02/DQ-03（待定位） |
+| 2 | 行情数据（P1）：K 线合并/聚合、OI/CVD 口径、REST 覆盖 WS、缺口回填 | 🟡 进行中 | DQ-01/DQ-03/DQ-04 已修；DQ-02 已定位未修；OI/CVD 与双所边界未做 |
 | 3 | 异步与限频（P1）：事件循环阻塞、任务监管、429/418、客户端复用 | ✅ 完成 | AR-01/AR-02/AR-03 均已修 |
 | 4 | 性能与可观测（P2）：soak 基线、健康面板、结构化日志 | 🟡 进行中 | 短窗口基线 + `/api/health` 聚合已完成；≥24h 长跑待做 |
 | 5 | 安全与跨平台（P1/P2）：凭据边界、Electron、Windows/NixOS 差异 | 🟡 进行中 | SEC-02/SEC-03（已修）、SEC-01（待实机决策）、`SECURITY_AUDIT.md` |
