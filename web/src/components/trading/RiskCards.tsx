@@ -65,7 +65,11 @@ export function RiskLimitsCard({ status, emergencyStop, busy, onEmergencyStop }:
         <div><dt>单笔名义</dt><dd>{fmtNum(limits.max_order_notional, 0)}</dd></div>
         <div><dt>持仓名义</dt><dd>{fmtNum(limits.max_position_notional, 0)}</dd></div>
         <div><dt>最大杠杆</dt><dd>{String(limits.max_leverage ?? "—")}x</dd></div>
-        <div><dt>每日亏损</dt><dd>{fmtNum(limits.max_daily_loss, 0)}</dd></div>
+        <div><dt>每日亏损</dt><dd>
+          {Number(limits.max_daily_loss_pct ?? 0) > 0
+            ? fmtPct(Number(limits.max_daily_loss_pct) * 100, 0)
+            : fmtNum(limits.max_daily_loss, 0)}
+        </dd></div>
         <div><dt>未完成委托</dt><dd>{String(limits.max_open_orders ?? "—")}</dd></div>
         <div><dt>保证金占用</dt><dd>{limits.max_margin_usage == null ? "—" : fmtPct(Number(limits.max_margin_usage) * 100, 0)}</dd></div>
       </dl>
