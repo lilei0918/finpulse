@@ -24,6 +24,7 @@ import { IndicatorPicker } from "./components/IndicatorPicker";
 import { KlineHealthBadge } from "./components/KlineHealthBadge";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
 import { useChartPrefs } from "./chartPrefs";
+import { publishCrosshair, subscribeCrosshair } from "./chartSync";
 import { DrawOverlay, type Viewport } from "./drawing/DrawOverlay";
 import { DRAW_TOOLS, drawKey, loadDrawings, saveDrawings, type Drawing, type DrawKind } from "./drawing/model";
 
@@ -336,7 +337,7 @@ interface OmsMenuState {
   accountId: string; symbol: string; localId?: string; label: string;
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, onQuickTrade, note, onEditNote, slot, mode, showAllToken = 0, locateAtMs, locateToken = 0 }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, onQuickTrade, note, onEditNote, slot, mode, linkCrosshair = false, showAllToken = 0, locateAtMs, locateToken = 0 }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
   height?: number; mcap?: number;
   onQuickAlert?: (price: number) => void;
@@ -345,6 +346,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   onEditNote?: (key: string, text: string) => void;
   slot: number;
   mode: "monitor" | "analysis";
+  /** 跨图十字光标联动（由 App 的「联动」开关控制）。 */
+  linkCrosshair?: boolean;
   showAllToken?: number;
   locateAtMs?: number;
   locateToken?: number;
@@ -498,6 +501,43 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     setDrawings(next);
     saveDrawings(drawingKey, next);
   }, [drawingKey]);
+  // 跨图十字光标联动：发布本图光标位置，并接收其他图的。程序化 setCrosshair 会
+  // 再次触发 subscribeCrosshairMove，用 applyingRef 抑制，避免两图互相弹射。
+  const applyingCrosshair = useRef(false);
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = candleRef.current;
+    if (!chart || !series) return;
+    if (!linkCrosshair) {
+      chart.clearCrosshairPosition();
+      return;
+    }
+    chart.applyOptions({ crosshair: { mode: 0 } });
+    const onMove = (param: { time?: Time; seriesData?: Map<unknown, unknown> }) => {
+      if (applyingCrosshair.current) return;
+      if (param.time == null) return;
+      const bar = param.seriesData?.get(series) as { close?: number } | undefined;
+      const price = bar?.close ?? series.coordinateToPrice(0) ?? null;
+      if (price == null) return;
+      publishCrosshair({ slot, time: Number(param.time), price });
+    };
+    chart.subscribeCrosshairMove(onMove);
+    const off = subscribeCrosshair((event) => {
+      if (event.slot === slot) return;
+      applyingCrosshair.current = true;
+      try {
+        // 该图没有这个时间点（休市/不同周期）就不动，不伪造一根不存在的 K 线。
+        chart.setCrosshairPosition(event.price, event.time as Time, series);
+      } finally {
+        applyingCrosshair.current = false;
+      }
+    });
+    return () => {
+      off();
+      try { chart.unsubscribeCrosshairMove(onMove); } catch { /* 图表已销毁 */ }
+    };
+  }, [slot, linkCrosshair, item.key, interval]);
+
   // 缩放/滚动/改尺寸后重算投影：订阅可视范围变化 + ResizeObserver。
   useEffect(() => {
     const chart = chartRef.current;

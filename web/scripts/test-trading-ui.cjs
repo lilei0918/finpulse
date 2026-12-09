@@ -72,7 +72,9 @@ test("下单面板内部滚动、提交吸底、低频信息可折叠", () => {
 });
 
 test("交易模式只保留一张主 K 线", () => {
-  assert.match(app, /const slotHidden = omsActive \? idx > 0 :/);
+  // 交易模式固定 1 张：slotCount 为 1，idx>0 全部不挂载
+  assert.match(app, /const slotCount = omsActive \? 1 : LAYOUT_SLOTS\[chartLayout\];/);
+  assert.match(app, /const slotHidden = omsActive\n\s*\? idx > 0/);
   assert.match(css, /\.chart-grid\.oms-two \{[^}]*grid-template-columns: minmax\(0, 1fr\)/s);
   assert.match(css, /\.chart-grid\.oms-two \.chart-slot:nth-child\(n\+2\) \{ display: none; \}/);
 });

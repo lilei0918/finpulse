@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CalendarDays, Check, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { CalendarDays, Check, Crosshair, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -14,7 +14,8 @@ import { NewsVoice } from "./components/NewsVoice";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
 import { THEMES, readLastDark, themeLabel, type ThemeId, type Updown } from "./theme";
 import { tierFor } from "./thresholds";
-import { DOCK_MAX, DOCK_MIN, readWorkspace, writeWorkspace, type WorkspaceMode } from "./workspace";
+import { CHART_LAYOUTS, DOCK_MAX, DOCK_MIN, LAYOUT_SLOTS, readWorkspace, writeWorkspace,
+  type ChartLayout, type WorkspaceMode } from "./workspace";
 import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { EmptyState } from "./components/EmptyState";
@@ -1678,6 +1679,8 @@ export default function App() {
   const [activeChart, setActiveChart] = useState(initialUi.activeChart);
   const [slotPeriods, setSlotPeriods] = useState(initialUi.slotPeriods);
   const [singleChart, setSingleChart] = useState(initialWorkspace.singleChart);
+  const [chartLayout, setChartLayout] = useState<ChartLayout>(initialWorkspace.chartLayout);
+  const [crosshairLink, setCrosshairLink] = useState(initialWorkspace.crosshairLink);
   const [focusMode, setFocusMode] = useState(initialWorkspace.focusMode);
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
@@ -1820,10 +1823,12 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.updown = updown; }, [updown]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight, dockHeight, heatWidth, singleChart, focusMode });
+      writeWorkspace({ version: 1, mode, sidebarWidth, newsHeight, dockHeight, heatWidth,
+        singleChart, chartLayout, crosshairLink, focusMode });
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [mode, sidebarWidth, newsHeight, dockHeight, heatWidth, singleChart, focusMode]);
+  }, [mode, sidebarWidth, newsHeight, dockHeight, heatWidth, singleChart, chartLayout,
+      crosshairLink, focusMode]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       // ⌘K / Ctrl+K 必须在 INPUT 早退分支之前处理，否则在过滤框里按不出来。
@@ -2651,10 +2656,18 @@ export default function App() {
   const changeLayout = (next: "four" | "one") => {
     if (next === "one") {
       setSingleChart(true);
+      setChartLayout("1");
     } else {
       setSingleChart(false);
+      setChartLayout("4");
       if (analysisMode) setMode("monitor");
     }
+  };
+  /** 选布局预设：单图同时置位 singleChart（分析模式仍强制单图）。 */
+  const applyLayout = (next: ChartLayout) => {
+    setChartLayout(next);
+    setSingleChart(next === "1");
+    if (next !== "1" && analysisMode) setMode("monitor");
   };
 
   return (
@@ -2675,6 +2688,29 @@ export default function App() {
               <button aria-pressed={mode === "analysis"} className={mode === "analysis" ? "on" : ""} onClick={() => changeMode("analysis")}><ChartNoAxesCombined size={14} />分析</button>
               <button aria-pressed={mode === "heatmap"} className={mode === "heatmap" ? "on" : ""} onClick={() => changeMode("heatmap")}><LayoutGrid size={14} />热力</button>
             </div>
+            <div className="layout-presets seg" role="group" aria-label="多图布局"
+              data-tip="布局预设：单图 / 左右双图 / 上下双图 / 三图 / 四图；少挂的图不取数">
+              {CHART_LAYOUTS.map((value) => (
+                <button
+                  key={value}
+                  aria-pressed={!omsActive && chartLayout === value}
+                  className={!omsActive && chartLayout === value ? "on" : ""}
+                  title={
+                    value === "1" ? "单图" : value === "2h" ? "双图·左右"
+                      : value === "2v" ? "双图·上下" : value === "3" ? "三图（左大右二）" : "四图"
+                  }
+                  onClick={() => applyLayout(value)}
+                >{value === "1" ? "1" : value === "2h" ? "2∥" : value === "2v" ? "2=" : value}</button>
+              ))}
+            </div>
+            <button
+              className={crosshairLink ? "on" : ""}
+              aria-pressed={crosshairLink}
+              data-tip={crosshairLink
+                ? "十字光标已跨图联动：在一张图移动光标，其他图同步同一时间/价位；点此关闭"
+                : "十字光标跨图联动（可选）：打开后多图对齐同一时间点看盘"}
+              onClick={() => setCrosshairLink((v) => !v)}
+            ><Crosshair size={13} />联动</button>
             <div
               className="toolbar-periods"
               role="group"
@@ -2752,16 +2788,20 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className={`chart-grid ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""} ${omsActive ? "oms-two" : ""}`}>
+            <div className={`chart-grid layout-${omsActive ? "1" : chartLayout} ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""} ${omsActive ? "oms-two" : ""}`}>
             {chartKeys.map((key, idx) => {
               const item = chartItems[idx];
               // 交易工作区只保留一张主 K 线（第 2–4 张既不挂载也不取数），
               // 分析区全部给主图，便于短线/趋势看盘。
-              const slotHidden = omsActive ? idx > 0 : singleLayout && activeChart !== idx;
+              // 交易模式固定 1 张；否则按布局预设决定挂载几张（多出的不取数）。
+              const slotCount = omsActive ? 1 : LAYOUT_SLOTS[chartLayout];
+              const slotHidden = omsActive
+                ? idx > 0
+                : (singleLayout && activeChart !== idx) || idx >= slotCount;
               return (
                 <div
                   key={idx}
-                  className={`chart-slot ${activeChart === idx ? "active" : ""}`}
+                  className={`chart-slot ${activeChart === idx ? "active" : ""} ${slotHidden ? "is-hidden" : ""}`}
                   onClick={() => {
                     setActiveChart(idx);
                     if (key) selectKey(key);
@@ -2779,13 +2819,13 @@ export default function App() {
                       }} data-tip="为当前标的设置价格提醒">设提醒</button>
                     </div>
                   )}
-                  {item == null ? (
+                  {slotHidden ? null : item == null ? (
                     <div className="chart-placeholder">
                       <EmptyState icon={<ChartNoAxesCombined size={25} />} title={meta ? "选择图表标的" : "正在加载行情目录"}
                         hint={meta ? undefined : "目录就绪后可选择标的"}
                         action={meta ? { label: "选择标的", onClick: () => { setActiveChart(idx); setPaletteOpen(true); } } : undefined} />
                     </div>
-                  ) : slotHidden ? null : (
+                  ) : (
                     // 单图布局只挂载当前图：此前 3 张隐藏图仍在后台取 5000 根 K 线，
                     // 切一次周期会并发 4 份请求，既拖慢本次加载也占满后端。
                     <ErrorBoundary scope={item.symbol} compact>
@@ -2804,6 +2844,7 @@ export default function App() {
                           : undefined}
                         slot={idx}
                         mode={mode}
+                        linkCrosshair={crosshairLink && slotCount > 1}
                       />
                     </ErrorBoundary>
                   )}

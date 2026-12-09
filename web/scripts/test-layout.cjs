@@ -61,6 +61,8 @@ test("存储键保持不变，缺省值包含两个布局布尔字段", () => {
     dockHeight: 480,
     heatWidth: 240,
     singleChart: false,
+    chartLayout: "4",
+    crosshairLink: false,
     focusMode: false,
   });
   assert.equal(api.readWorkspace().singleChart, false);
