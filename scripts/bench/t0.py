@@ -4,7 +4,7 @@
     .venv/bin/python -m scripts.bench.t0 --seconds 60 --rounds 3
     .venv/bin/python -m scripts.bench.t0 --seconds 5 --rounds 1 --only 4-rest-normal
 
-结果写入 build/t0/t0-results.json。日志与临时文件在 /tmp/opencode 下。
+结果写入 build/t0/t0-results.json。日志写入测量目录，临时文件使用系统临时目录。
 """
 from __future__ import annotations
 
@@ -436,7 +436,7 @@ class Browser:
     async def start(self) -> None:
         if not CHROME:
             raise RuntimeError("找不到 google-chrome/chromium，可用 T0_CHROME 指定")
-        profile = Path(tempfile.mkdtemp(prefix="chrome-", dir="/tmp/opencode"))
+        profile = Path(tempfile.mkdtemp(prefix="finpulse-bench-chrome-"))
         log = open(self.log_path, "wb")
         args = [
             CHROME,
