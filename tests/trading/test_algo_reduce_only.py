@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +16,8 @@ import pytest
 from app.trading.adapters.ccxt_adapter import CcxtAdapter
 from app.trading.models import (MarginMode, OrderIntent, OrderType, PositionSide,
                                 Side, TimeInForce, dec)
+
+from test_conditional_feedback import RejectingAdapter as RejectingBase
 
 
 def intent(side=Side.SELL, position_side=PositionSide.BOTH) -> OrderIntent:
@@ -109,3 +112,38 @@ async def test_orphan_protection_canceled_when_position_gone(tmp_path):
     canceled = await svc.cancel_orphan_protection()
     assert canceled == 1
     assert repo.get_conditional("cond-orphan")["status"] == "CANCELED"
+
+
+@pytest.mark.asyncio
+async def test_definitive_rejection_marks_failed_not_unknown(tmp_path):
+    """交易所明确拒绝（带 sCode）要落成 FAILED；超时才留 UNKNOWN。
+
+    否则界面上会出现一个永远「未知」的幽灵条件单，和真正生效的止损混在一起，
+    用户以为设了两条止损。
+    """
+    from app.trading.repository import TradingRepository
+    from app.trading.service import (TradingService, TradingServiceError,
+                                     _is_definitive_rejection)
+
+    assert _is_definitive_rejection('okx {"sCode":"51205","sMsg":"Reduce Only is not available."}')
+    assert _is_definitive_rejection("InvalidOrder: 51008 保证金不足")
+    assert not _is_definitive_rejection("RequestTimeout: timed out")
+    assert not _is_definitive_rejection("")
+
+    class Rejecting(RejectingBase):
+        async def create_native_trigger(self, intent):
+            raise RuntimeError('okx {"code":"1","sCode":"51205","sMsg":"Reduce Only is not available."}')
+
+    svc = TradingService(repo=TradingRepository(tmp_path / "t.db"))
+    svc.risk.limits.max_order_notional = Decimal("1000000")
+    svc.risk.limits.max_position_notional = Decimal("10000000")
+    svc.register_adapter(Rejecting())
+    with pytest.raises(TradingServiceError):
+        await svc.create_conditional({
+            "account_id": "okx-demo", "symbol": "BTC/USDT:USDT", "side": "sell",
+            "type": "market", "qty": "1", "trigger_price": "47000",
+            "direction": "below", "reduce_only": False, "leverage": "10",
+            "margin_mode": "cross", "native": True, "kind": "trigger",
+        })
+    rows = svc.repo.list_conditionals(account_id="okx-demo")
+    assert rows and rows[0]["status"] == "FAILED", f"应为 FAILED，实际 {rows[0]['status']}"

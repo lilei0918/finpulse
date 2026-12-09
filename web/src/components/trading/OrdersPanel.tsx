@@ -140,7 +140,11 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
 
   const rowsOpen = openOrders.filter((o) => match(o.symbol));
   const rowsHistory = historyOrders.filter((o) => match(o.symbol));
-  const rowsCond = conditionals.filter((c) => match(c.symbol));
+  // 失败/未知的条件单不参与「正在生效」的展示：它们和真正挂在交易所上的单混在一起时，
+  // 用户会以为设了两条止损。用开关单独看。
+  const showFailedCond = false;
+  const rowsCond = conditionals.filter((c) => match(c.symbol)
+    && (showFailedCond || c.status === "ARMED" || c.status === "TRIGGERING"));
   const rowsFills = fills.filter((f) => match(f.symbol));
 
   return (
@@ -273,7 +277,11 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
               <tbody>
                 {rowsCond.length === 0 && (
                   <tr className="tw-empty-row">
-                    <td colSpan={8}>没有条件委托 · 在持仓行内设置止盈/止损后会出现在这里</td>
+                    <td colSpan={8}>
+                      没有正在生效的条件委托 · 在持仓行内设置止盈/止损后会出现在这里
+                      {conditionals.some((c) => c.status === "FAILED" || c.status === "UNKNOWN")
+                        && ` · 另有 ${conditionals.filter((c) => c.status === "FAILED" || c.status === "UNKNOWN").length} 条失败记录未显示`}
+                    </td>
                   </tr>
                 )}
                 {rowsCond.map((c) => (
@@ -299,7 +307,11 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
                       <span className={`tw-status ${c.status === "ARMED" ? "open" : c.status === "FAILED" ? "error" : "muted"}`}>
                         {conditionalStatusLabel(c.status)}
                       </span>
-                      {c.error && <span className="tw-error-inline" title={c.error}>!</span>}
+                      {c.error && (
+                        <span className="tw-error-inline" title={c.error}>
+                          {c.status === "FAILED" ? "交易所未接受" : "!"}
+                        </span>
+                      )}
                     </td>
                     <td className="tw-muted">{fmtTime(c.created_at)}</td>
                     <td className="c-actions">

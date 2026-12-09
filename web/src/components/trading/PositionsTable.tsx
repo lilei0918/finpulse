@@ -131,22 +131,27 @@ export function PositionsTable({
     const armed = mine.filter((c) => c.status === "ARMED");
     // 非 ARMED（UNKNOWN/FAILED）说明交易所没接单：必须显示出来，
     // 否则用户以为挂上了止损，其实裸奔。
-    // 只看最近 24 小时的失败：历史失败挂在表上永远飘红，会让人以为当前没保护。
-    const dayAgo = Date.now() - 24 * 3_600_000;
-    const broken = mine.filter((c) => (c.status === "UNKNOWN" || c.status === "FAILED")
-      && (!c.created_at || c.created_at >= dayAgo));
     // 多空必须按数量的正负判断：p.qty 是 "1" 这类数字字符串，
     // isLongSide("1") 恒为 false，会把多头当成空头 → TP/SL 标签整个反过来。
     const long = (parseNumber(p.qty) ?? 0) > 0;
+    // 触发价在入场价哪一侧 → 止盈还是止损（与后端 attach_protection 同一规则）
+    const kindOf = (c: ConditionalOrder): "tp" | "sl" => {
+      const trigger = parseNumber(c.trigger_price) ?? 0;
+      const above = trigger > entry;
+      return (long ? above : !above) ? "tp" : "sl";
+    };
     let tp: ConditionalOrder | null = null;
     let sl: ConditionalOrder | null = null;
     for (const c of armed) {
-      const trigger = parseNumber(c.trigger_price) ?? 0;
-      const above = trigger > entry;
-      const isTp = long ? above : !above;
-      if (isTp && !tp) tp = c;
-      else if (!isTp && !sl) sl = c;
+      if (kindOf(c) === "tp") { if (!tp) tp = c; }
+      else if (!sl) sl = c;
     }
+    // 失败提示只在「这一侧确实没有保护」时才有意义：已经挂上有效止损了，
+    // 还一直提示上次失败，只会让人以为设了两条或当前没保护。
+    const dayAgo = Date.now() - 24 * 3_600_000;
+    const broken = mine.filter((c) => (c.status === "UNKNOWN" || c.status === "FAILED")
+      && (!c.created_at || c.created_at >= dayAgo)
+      && (kindOf(c) === "tp" ? !tp : !sl));
     return { tp, sl, count: armed.length, broken };
   };
 
@@ -390,10 +395,10 @@ export function PositionsTable({
                               {prot.sl && <span className="tw-tag sl" title={`止损触发 ${prot.sl.trigger_price}`}>SL {fmtPrice(prot.sl.trigger_price)}</span>}
                               {prot.broken.length > 0 && (
                                 <span className="tw-tag broken"
-                                  title={prot.broken
-                                    .map((c) => `${c.trigger_price}: ${c.error || "未知原因"}`)
+                                  title={"这些设置没有生效（当前这一侧没有有效保护）：\n" + prot.broken
+                                    .map((c) => `· ${c.trigger_price}: ${c.error || "未知原因"}`)
                                     .join("\n")}>
-                                  设置失败{prot.broken.length > 1 ? ` ×${prot.broken.length}` : ""}
+                                  ⚠ {prot.broken.length} 条未生效
                                 </span>
                               )}
                               {!prot.tp && !prot.sl && prot.broken.length === 0

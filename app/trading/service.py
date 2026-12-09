@@ -46,6 +46,17 @@ class TradingServiceError(RuntimeError):
     pass
 
 
+def _is_definitive_rejection(message: str) -> bool:
+    """交易所是否明确拒绝了这笔条件单（而不是"未知是否成功"）。"""
+    text = (message or "").lower()
+    if not text:
+        return False
+    if "timeout" in text or "timed out" in text or "connection" in text:
+        return False
+    return ("scode" in text or "okx {" in text or "invalidorder" in text
+            or "rejected" in text or "insufficient" in text)
+
+
 class TradingService:
     def __init__(self, repo: Optional[TradingRepository] = None,
                  limits: Optional[RiskLimits] = None, price_provider=None, *,
@@ -2011,6 +2022,14 @@ class TradingService:
                 try:
                     raw = await adapter.fetch_native_by_client_id(row["id"])
                 except Exception:
+                    # 交易所查不到 = 这单从来没建成。超过 2 分钟仍没有 algo_id 就判失败，
+                    # 否则会永远挂在「未知」里，和真正生效的止损混在一起看不清。
+                    age = int(time.time() * 1000) - int(row.get("created_at") or 0)
+                    if row["status"] == "UNKNOWN" and age > 120_000:
+                        self.repo.update_conditional(
+                            row["id"], status="FAILED",
+                            error=row.get("error") or "exchange never accepted this order")
+                        log.info("条件单 %s 交易所查不到且有 2 分钟，判定失效", row["id"])
                     continue
                 row["algo_id"] = str(raw["algoId"])
                 self.repo.update_conditional(row["id"], algo_id=row["algo_id"])
@@ -2137,7 +2156,12 @@ class TradingService:
                 # 交易所拒绝时必须让调用方看到失败：此前只把状态存成 UNKNOWN 就返回，
                 # 前端拿到"没有 error"的响应便提示「已设置」，用户以为挂上了，实际没有。
                 message = str(exc) or type(exc).__name__
-                self.repo.update_conditional(row["id"], error=message[:200])
+                # 明确的拒绝（带交易所错误码/InvalidOrder）→ FAILED；
+                # 只有超时/网络这类"不知道有没有成功"才留在 UNKNOWN。
+                definitive = _is_definitive_rejection(message)
+                self.repo.update_conditional(
+                    row["id"], error=message[:200],
+                    status="FAILED" if definitive else "UNKNOWN")
                 saved = self.repo.get_conditional(row["id"]) or row
                 raise TradingServiceError(
                     f"交易所拒绝该条件单：{message[:160]}") from exc
