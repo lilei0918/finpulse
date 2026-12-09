@@ -2358,7 +2358,7 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 
 /* ---- 盘口 ---- */
 .tw-book { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tw-left-info > .tw-book { flex: none; min-height: 280px; }
+.tw-left-info > .tw-book { flex: none; min-height: 280px; background: var(--panel); }
 .tw-panel-head {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px;
   height: 26px; padding: 0 8px; border-bottom: 1px solid var(--line);
@@ -2651,6 +2651,8 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   display: flex;
   background: var(--panel);
 }
+/* 收藏 ↔ 双图之间的竖向分隔条：flex 布局里必须显式给宽度，否则宽 0 拖不到。 */
+.tw-right-bottom > .tw-splitter-v { flex: 0 0 6px; align-self: stretch; }
 .tw-right-bottom > .tw-charts {
   flex: 1;
   min-width: 0;

@@ -68,8 +68,8 @@ const ACCOUNT_STATUS_HINT: Record<string, string> = {
   DISABLED: "账户已被禁用，不会自动恢复",
 };
 
-/** 持仓 + 委托区域总高度：至少给下方两张 K 线留 260px，两张表各至少 100px。 */
-const TABLES_MIN = 160;
+/** 持仓 + 委托区域总高度：两张表各留 ~100px，且给下方两张 K 线留 260px。 */
+const TABLES_MIN = 210;
 const TABLES_MAX = 420;
 const CHARTS_MIN = 260;
 
@@ -132,9 +132,10 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
    * 窄屏收起委托时，持仓独占整个表格区。
    */
   const tablesHeight = Math.max(TABLES_MIN, Math.min(TABLES_MAX, prefs.bottomHeight));
+  // 两张表 + 1px 分隔线要严格落在 tablesHeight 内，否则会盖住下面的分隔条。
   const tableHeight = hideOrders
-    ? Math.max(120, tablesHeight)
-    : Math.max(100, Math.round(tablesHeight / 2));
+    ? tablesHeight
+    : Math.max(88, Math.floor((tablesHeight - 1) / 2));
 
   // 窗口很窄时自动收起委托面板，避免把持仓表与下方双图挤没；宽屏恢复用户设置。
   useEffect(() => {

@@ -124,6 +124,8 @@ test("面板尺寸可拖动并持久化", () => {
   assert.match(prefs, /FAV_MAX = 560/);
   assert.match(workspace, /onPointerDown=\{startDragFav\}/);
   assert.match(workspace, /writeTradingPrefs/);
+  // flex 容器里的分隔条必须显式给宽度，否则宽 0 拖不到
+  assert.match(css, /\.tw-right-bottom > \.tw-splitter-v \{ flex: 0 0 6px;/);
 });
 
 test("点击交易默认打开 OMS，并收起 FP 自选面板", () => {
