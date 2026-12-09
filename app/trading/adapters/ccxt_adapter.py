@@ -360,10 +360,10 @@ class CcxtAdapter:
         }
         if intent.time_in_force != TimeInForce.GTC:
             params["timeInForce"] = intent.time_in_force.value
-        if intent.stop_loss is not None:
-            params["stopLoss"] = {"triggerPrice": float(intent.stop_loss), "type": "market"}
-        if intent.take_profit is not None:
-            params["takeProfit"] = {"triggerPrice": float(intent.take_profit), "type": "market"}
+        # 不在下单时附带 stopLoss/takeProfit：那会让 OKX 生成一组 attachAlgoOrds，
+        # 与之后 attach_protection 建的条件单并存 —— 交易所上出现"计划委托 + 止盈止损"
+        # 两条，而我们只能撤掉自己那条，用户在 FP 里点了撤销、OKX 上依然在。
+        # 保护单统一由 attach_protection 建，只有一处真实来源。
         try:
             order = await self.client.create_order(
                 intent.symbol, intent.order_type.value, intent.side.value,
@@ -519,7 +519,39 @@ class CcxtAdapter:
             raise SubmitRejected("只读/未授权模式禁止撤单")
         response = await self.client.privatePostTradeCancelAlgos(
             [{"instId": inst_id, "algoId": algo_id}])
+        # OKX 撤单失败也返回 HTTP 200，只有 data[].sCode 非 0 才表示失败。
+        # 不检查就会把"撤单被拒"当成功，本地标 CANCELED、交易所还挂着。
+        rows = (response or {}).get("data") or []
+        failed = [r for r in rows if str(r.get("sCode") or "0") not in ("0", "")]
+        if failed:
+            row = failed[0]
+            raise AdapterError(f"{row.get('sCode')}: {row.get('sMsg') or '取消算法单失败'}")
         return response
+
+    async def cancel_order_attached_algo(self, symbol: str, exchange_order_id: str,
+                                         kind: str) -> str:
+        """
+        撤掉订单上「附带」的止盈/止损（OKX attachAlgoOrds）。
+
+        历史数据里有这类单：下单时我们把 SL/TP 传给了交易所，OKX 把它们挂成
+        跟随订单的算法单。它们不在我们的条件单表里，用户点撤销只撤到本地那条，
+        OKX 上仍显示——这就是"FP 提示成功、网页还在"的原因。
+        """
+        if self.read_only:
+            raise SubmitRejected("只读/未授权模式禁止撤单")
+        raw = await self.client.fetch_order(exchange_order_id, symbol)
+        info = raw.get("info") or {}
+        attached = info.get("attachAlgoOrds") or []
+        target = "slTriggerPx" if kind == "stop" else "tpTriggerPx"
+        algo_id = ""
+        for row in attached:
+            if str(row.get(target) or "").strip():
+                algo_id = str(row.get("attachAlgoId") or row.get("algoId") or "")
+                break
+        if not algo_id:
+            return ""
+        await self.cancel_native_algo(self.market(symbol)["id"], algo_id)
+        return algo_id
 
     async def cancel_order(self, exchange_order_id: str, symbol: Optional[str] = None) -> dict:
         if self.read_only:

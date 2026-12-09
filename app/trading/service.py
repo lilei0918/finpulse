@@ -2271,11 +2271,38 @@ class TradingService:
             adapter = self._adapter(row["account_id"])
             if not isinstance(adapter, CcxtAdapter):
                 raise TradingServiceError("native algo adapter unavailable")
+            if not row.get("algo_id"):
+                raise TradingServiceError("该条件单缺少交易所 algoId，无法在交易所撤销")
             await adapter.cancel_native_algo(
                 adapter.market(row["symbol"])["id"], row["algo_id"])
+        else:
+            # 本地条件单只在内存/库里，但**历史订单**可能在交易所上还挂着附带的
+            # 止盈止损（attachAlgoOrds）。只更新本地状态就会出现"FP 说撤了、
+            # OKX 网页还在"。这里把它一并撤掉，撤不掉就报错、不改状态。
+            await self._cancel_attached_algo(row)
         self.repo.update_conditional(cid, status="CANCELED")
         self.repo.record_audit("trading.conditional.cancel", target=cid)
         return self.repo.get_conditional(cid) or row
+
+    async def _cancel_attached_algo(self, row: dict) -> None:
+        """撤掉订单在交易所上附带的止盈/止损（如有）。"""
+        order = (self.repo.get_order(row["linked_local_id"])
+                 if row.get("linked_local_id") else None)
+        if order is None or not order.exchange_order_id:
+            return
+        adapter = self.adapters.get(row["account_id"])
+        if adapter is None or not hasattr(adapter, "cancel_order_attached_algo"):
+            return
+        kind = "stop" if row.get("trigger_direction") == (
+            "below" if row.get("side") == "sell" else "above") else "take"
+        try:
+            await adapter.cancel_order_attached_algo(
+                row["symbol"], order.exchange_order_id, kind)
+        except TradingServiceError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise TradingServiceError(
+                f"交易所附带的条件单撤销失败：{exc}") from exc
 
     async def reconcile_accounts(self, account_id: Optional[str] = None) -> dict:
         if self.reconciler is None:
