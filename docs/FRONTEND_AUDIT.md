@@ -1,0 +1,95 @@
+# 前端功能审计（2026-12-09）
+
+> 逐条对照任务书，只写实际查到的结果。**已实现**=能在源码与运行界面找到；
+> **部分**=有壳但缺关键能力；**缺失**=没有。涉及后端的「缺失」在末尾单列。
+
+## 一、已实现（保留，不动）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 十字光标 / OHLC 读数 | `Chart.tsx` | `crosshair: mode 0` + 顶部 OHLC 行（含涨跌、量、额） |
+| 缩放 / 拖动 / 时间轴 | `Chart.tsx` | 原生手势；`subscribeVisibleLogicalRangeChange` 驱动 |
+| 对数坐标 | `Chart.tsx:1690` | `PriceScaleMode.Logarithmic` 切换 |
+| 自动价格轴缩放 | `Chart.tsx` | `rightPriceScale.autoScale` |
+| 全部历史 / 自适应当前窗口 | `Chart.tsx` `toggleShowAll` | |
+| 实时最新价线 + 已收盘价线 | `Chart.tsx` `livePriceLineRef` | tick 驱动，不随 K 线滞后 |
+| 技术指标（叠加 + 副图） | `indicators/*` | 注册表 + 面板管理，参数与显隐可配置，`IndicatorPicker` |
+| 指标读数与图例 | `Chart.tsx` `legendItems` | |
+| 盘前/盘后/夜盘分隔与标签 | `sessionBoundaries.ts` | 美股时段正确处理 |
+| 图表健康徽标 | `KlineHealthBadge` | 缺口/来源/质量 |
+| 交易叠加：持仓均价、强平、委托、止盈、止损 | `Chart.tsx` `omsLinesRef` | |
+| 拖动委托线改单 | `Chart.tsx` `dragOrderRef` | 本地预览 → 松手 PATCH `/modify` |
+| 点击盘口/图表填价 | `OrderBook` → `pick` | 不成交、只填价 |
+| 多图（2×2 / 单图）+ 四图周期联动 | `App.tsx` `chart-grid`、`linkedPeriod` | |
+| 表格列显隐 / 排序 | `PositionsTable`、`prefs.ts` | |
+| 虚拟滚动 | `LiveNews`、列表 | `@tanstack/react-virtual` |
+| 命令面板 | `CommandPalette` | Ctrl/⌘+K |
+| 提醒 | `AlertModal` + `AlertManager` | 价格类提醒、声音、桌面通知 |
+| 收藏 / 全部 / TradFi / 分组 / 批量 / 备注 / 颜色 | `App.tsx` + `groups.ts` | |
+| 系统健康面板 | `HealthDashboard`、`/api/health` | 含 DQ/修复队列/交易账户/problems |
+| 交易工作区（下单/持仓/委托/盘口/风控） | `components/trading/*` | 上一轮已完成布局 v3 |
+
+## 二、本轮新增
+
+### 图表绘图工具（任务书 §2）
+
+- 工具：**水平线 / 趋势线 / 射线 / 矩形 / 斐波那契回撤 / 两点测量**。
+- 交互：点一次落点（两点工具点两次）；`tool=null` 时为选择模式，点中对象选中并可拖动；
+  `Delete/Backspace` 删除选中对象（锁定对象不删）；再点同一工具取消。
+- 存储：**按「交易所@标的@周期」隔离**，切换品种/周期不会串图；
+  只存 `{t(秒), p}` 数据点，窗口缩放后自动重算像素；坏数据整条丢弃（不半渲染）。
+- 显示：SVG 覆盖层，默认 `pointer-events: none`（不抢图表的缩放拖动），
+  只有正在画或已选中时才接管指针。
+- 工具栏常驻在周期条下方，不塞进「指标」菜单。
+- 单测：`web/scripts/test-drawing.cjs`（8 条：key 隔离、坏数据、点数校验、斐波那契、
+  测量、射线、命中距离、空文档），纳入 `npm run test:trading`。
+- 实测（Electron 真实渲染）：5 种图形全部落库
+  `finpulse_drawings_v1|binance_futures@BTCUSDT@15m`，刷新后仍在。
+  截图 `docs/shots/drawing-tools.png`。
+
+## 三、部分实现（有壳缺能力）
+
+| 能力 | 现状 | 缺口 |
+|---|---|---|
+| 图表截图 | 有 `capturePage` 能力但未接 UI | 缺「导出 PNG」按钮与剪贴板 |
+| 图表最大化 | 只有分析区双击 | 单图没有独立最大化按钮/快捷键 |
+| 周期联动 | 只有四图联动周期 | 无「标的联动 / 十字光标联动 / 可视范围联动」开关 |
+| 指标联动 | 各图独立配置 | 无「把当前图指标套用到全部」 |
+| 提醒 | 价格提醒完整 | 无成交量/OI/资金费率/RSI/EMA 条件、无冷却与有效期、无提醒中心与历史 |
+| 工作区 | 单一 `Workspace`（布局尺寸） | 无多命名工作区、无导入导出 |
+| 复盘统计 | 有 `fills`/`orders` 接口 | 无胜率/盈亏比/回撤/日历等统计视图 |
+
+## 四、缺失（本轮未做）
+
+1. 绘图对象的**平行通道、时间测量、风险收益比测量**；对象属性面板（颜色/线宽/隐藏/锁定 UI）。
+2. 多图布局预设（双图横/竖、三图、自定义）与图间十字光标联动。
+3. 交易复盘与账户统计（§11）。
+4. 命名工作区管理（§12）。
+5. 交易辅助计算器 UI（§8）——注意：`calc.ts` 已有纯函数（张数/保证金/盈亏/强平距离），
+   缺的是「风险金额反算仓位」的表单与「填入草稿」。
+6. 收藏列表的异动高亮、列宽拖拽、多条件筛选（§4）。
+7. 跨市场相关性/相对强弱（§6）。
+8. 资讯与图表的双向联动、事件标记（§15）。
+9. 统一金融格式化模块（§17）：`components/trading/format.ts` 已可用，
+   但全局仍有零散 `toFixed`，未收敛成单一入口。
+
+## 五、缺失的后端能力（前端无法自造）
+
+| 需求 | 缺什么 |
+|---|---|
+| 交易复盘 | 无「按日/按周聚合的已实现盈亏」接口；`/fills` 需前端全量拉取再算，长历史不可行 |
+| 资金流水（充值/提现/资金费） | 无接口；无法区分盈亏与出入金 |
+| 多空比 / 清算历史 | 后端 capability 标记为仅 WS/不支持，无历史序列接口 |
+| OI 分钟级历史 | Binance 原生 `openInterestHist` 仅 30 天，且后端只落了 5m |
+| 财经事件/财报日历 | 无数据源接口 |
+| 提醒的后端持久化 | 提醒目前只在前端运行期间生效 |
+
+## 六、性能与验证
+
+- 绘图覆盖层不引入新依赖（原生 SVG），不重建图表实例：`DrawOverlay` 只读
+  `timeToCoordinate/coordinateToTime/priceToCoordinate/coordinateToPrice`，
+  缩放时通过 `subscribeVisibleLogicalRangeChange` + `ResizeObserver` 触发重算。
+- 投影函数**在调用时读 ref**（踩过的坑：写进 `useMemo` 会把图表创建前的 `null`
+  缓存住，导致永远算不出坐标、画不出任何东西）。
+- 回归：`node --test scripts/*.cjs` **249 pass**（新增 8 条绘图逻辑）；
+  `tsc -b` + `vite build` 通过。

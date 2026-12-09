@@ -2826,6 +2826,60 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .chart-grid.oms-two .chart-slot { display: flex; }
 .chart-grid.oms-two .chart-slot:nth-child(n+2) { display: none; }
+/* 绘图工具条：常驻在周期条下面一行，不塞进「指标」菜单，免得找不到。 */
+.chart-drawtools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+.chart-drawtools button {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--dim);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+.chart-drawtools button:hover { color: var(--text); background: var(--panel-2); }
+.chart-drawtools button.on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.chart-drawtools button.danger { color: var(--status-error); }
+
+/* 绘图覆盖层：默认不吃指针事件（Chart 可自由缩放拖动），
+   只有「正在画」或「已选中对象」时才接管，见 DrawOverlay 的内联 pointerEvents。 */
+.chart-draw {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: visible;
+}
+.chart-draw .draw-label {
+  font: 10px var(--mono);
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+.chart-draw .draw-label.center { text-anchor: middle; }
+.chart-draw .draw-obj { pointer-events: none; }
+.draw-tools { display: inline-flex; align-items: center; gap: 2px; }
+.draw-tools::before {
+  content: "";
+  width: 1px;
+  height: 12px;
+  background: var(--line-2);
+  margin: 0 3px;
+}
+
 /* 实时延迟徽标：数字每秒变（9ms → 37ms → 412ms），若宽度随数字变化，
    会把同一行的「对手价 / 排队价 / 标记价 / 手动」按钮挤得左右抖动。
    定宽 + 右对齐 + 等宽数字，数字再变也不影响同行按钮位置。 */

@@ -11,5 +11,10 @@
     "outDir": ".tmp-trading-tests",
     "rootDir": "src"
   },
-  "include": ["src/components/trading/calc.ts", "src/components/trading/prefs.ts", "src/storage.ts"]
+  "include": [
+    "src/components/trading/calc.ts",
+    "src/components/trading/prefs.ts",
+    "src/storage.ts",
+    "src/drawing/model.ts"
+  ]
 }

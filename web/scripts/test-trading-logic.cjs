@@ -130,8 +130,10 @@ test("平仓方向与触发方向", () => {
   assert.equal(calc.triggerDirection("sell", false), "above");
 });
 
-test("布局偏好收敛：越界值被夹紧、非法列被丢弃", () => {
-  const p = prefs.clampPrefs({
+test("布局偏好：旧版本迁移只重置尺寸，当前版本按上下限收敛", () => {
+  // v1/v2 的像素宽度在新布局里没有意义，迁移时只重置尺寸与比例，
+  // 列显隐、排序、折叠等用户偏好必须保留。
+  const legacy = prefs.clampPrefs({
     ticketWidth: 9999,
     riskWidth: 10,
     bottomHeight: -20,
@@ -140,14 +142,24 @@ test("布局偏好收敛：越界值被夹紧、非法列被丢弃", () => {
     positionsSort: { key: "pnl", dir: "asc" },
     ordersSort: { key: "", dir: "desc" },
   });
-  assert.equal(p.ticketWidth, prefs.TICKET_MAX);
-  assert.equal(p.riskWidth, prefs.RISK_MIN);
-  assert.equal(p.bottomHeight, prefs.BOTTOM_MIN);
-  assert.equal(p.showRisk, false);
-  assert.deepEqual(p.hiddenPositionColumns, ["roe"]);
-  assert.deepEqual(p.positionsSort, { key: "pnl", dir: "asc" });
-  assert.equal(p.ordersSort, null);
-  assert.equal(p.version, 1);
+  assert.equal(legacy.ticketWidth, 0, "旧版本尺寸回到自适应");
+  assert.equal(legacy.analysisRatio, prefs.DEFAULT_TRADING_PREFS.analysisRatio);
+  assert.equal(legacy.riskWidth, prefs.RISK_MIN);
+  assert.equal(legacy.showRisk, false);
+  assert.deepEqual(legacy.hiddenPositionColumns, ["roe"]);
+  assert.deepEqual(legacy.positionsSort, { key: "pnl", dir: "asc" });
+  assert.equal(legacy.ordersSort, null);
+  assert.equal(legacy.version, 3);
+
+  // 当前版本：越界值按 min/max 夹紧，非法列被丢弃
+  const current = prefs.clampPrefs({
+    version: 3, ticketWidth: 9999, favWidth: 10,
+    analysisRatio: 9, tablesRatio: 0.01,
+  });
+  assert.equal(current.ticketWidth, prefs.TICKET_MAX);
+  assert.equal(current.favWidth, prefs.FAV_MIN);
+  assert.equal(current.analysisRatio, 0.85);
+  assert.equal(current.tablesRatio, 0.30);
 });
 
 test("偏好缺省与排序切换", () => {

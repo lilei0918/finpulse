@@ -24,6 +24,8 @@ import { IndicatorPicker } from "./components/IndicatorPicker";
 import { KlineHealthBadge } from "./components/KlineHealthBadge";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
 import { useChartPrefs } from "./chartPrefs";
+import { DrawOverlay, type Viewport } from "./drawing/DrawOverlay";
+import { DRAW_TOOLS, drawKey, loadDrawings, saveDrawings, type Drawing, type DrawKind } from "./drawing/model";
 
 const SESSION_TAG: Record<string, string> = { pre: "盘前", open: "盘中", close: "收盘", post: "盘后", night: "夜盘" };
 
@@ -454,6 +456,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     return () => { alive = false; };
   }, [hasOiPane, item.symbol, interval]);
   const [logScale, setLogScale] = useState(false);
+  // 绘图对象：按「交易所@标的@周期」分别保存，换品种不会串图（任务书 §2）。
+  const [drawTool, setDrawTool] = useState<DrawKind | null>(null);
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [selectedDraw, setSelectedDraw] = useState<string | null>(null);
+  const [viewportTick, setViewportTick] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const showAllPending = useRef(false);
   // 自动跟随最新 K 线；用户向左滚动后暂停跟随，回到最右侧时恢复。
@@ -461,6 +468,47 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const theme = useApp((s) => s.theme);
   const chartPrefs = useChartPrefs();
   const [extremes, setExtremes] = useState<{ high: number; low: number; highY: number | null; lowY: number | null } | null>(null);
+  const drawingKey = drawKey(item.source || "unknown", item.symbol, interval);
+  // 换「交易所@标的@周期」就重新加载；同名但不同交易所的合约互不影响。
+  useEffect(() => {
+    setDrawings(loadDrawings(drawingKey));
+    setSelectedDraw(null);
+  }, [drawingKey]);
+  const commitDrawings = useCallback((next: Drawing[]) => {
+    setDrawings(next);
+    saveDrawings(drawingKey, next);
+  }, [drawingKey]);
+  // 缩放/滚动/改尺寸后重算投影：订阅可视范围变化 + ResizeObserver。
+  useEffect(() => {
+    const chart = chartRef.current;
+    const el = host.current;
+    if (!chart) return;
+    const bump = () => setViewportTick((v) => v + 1);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(bump);
+    const ro = new ResizeObserver(bump);
+    if (el) ro.observe(el);
+    return () => {
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(bump);
+      ro.disconnect();
+    };
+  }, [item.key, interval]);
+  // 投影函数在「调用时」读 ref：不能在 useMemo 里把 chart/series 闭包住，
+  // 否则会缓存图表创建之前的 null，之后所有换算恒为 null（表现为画不出任何东西）。
+  const drawingViewport: Viewport = {
+    width: host.current?.clientWidth ?? 0,
+    height: host.current?.clientHeight ?? 0,
+    timeToX: (t) => {
+      const x = chartRef.current?.timeScale().timeToCoordinate(t as Time);
+      return x == null ? null : x;
+    },
+    xToTime: (x) => {
+      const t = chartRef.current?.timeScale().coordinateToTime(x);
+      return t == null ? null : Number(t);
+    },
+    priceToY: (price) => candleRef.current?.priceToCoordinate(price) ?? null,
+    yToPrice: (y) => candleRef.current?.coordinateToPrice(y) ?? null,
+  };
+
   const [sessionLines, setSessionLines] = useState<{ x: number; kind: string }[]>([]);
   const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
   const extendedLineRef = useRef<IPriceLine | null>(null);
@@ -1661,6 +1709,24 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           >{INTERVAL_LABEL[value] || value}</button>
         ))}
       </div>
+      <div className="chart-drawtools" role="group" aria-label="绘图工具">
+        {DRAW_TOOLS.map((tool) => (
+          <button
+            key={tool.kind}
+            className={drawTool === tool.kind ? "on" : ""}
+            title={tool.hint}
+            aria-pressed={drawTool === tool.kind}
+            onClick={() => {
+              setDrawTool((prev) => (prev === tool.kind ? null : tool.kind));
+              setSelectedDraw(null);
+            }}
+          >{tool.label}</button>
+        ))}
+        {drawings.length > 0 && (
+          <button className="danger" title="删除本图全部绘图对象"
+            onClick={() => { commitDrawings([]); setSelectedDraw(null); }}>清除 {drawings.length}</button>
+        )}
+      </div>
       {menu === "指标" && <div className="chart-indicators">
         {indicatorConfig.overlays.map((overlay) => (
           <button
@@ -1688,11 +1754,24 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         ))}
         <button className="ci-log" title="添加或管理指标" onClick={() => setPickerOpen(true)}><Plus size={12} />指标</button>
         <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
+
         <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
       </div>}
       {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}><RefreshCw size={12} />重试</button></div>}
       <div className="chart-body">
         <div className="chart-host" ref={host} style={height ? { height } : undefined} />
+        <DrawOverlay
+          items={drawings}
+          tool={drawTool}
+          color="#4da3ff"
+          viewport={drawingViewport}
+          selectedId={selectedDraw}
+          onCommit={commitDrawings}
+          onSelect={setSelectedDraw}
+          onToolDone={() => setDrawTool(null)}
+          formatPrice={(value) => fmtPrice(value)}
+          stepMs={INTERVAL_MS[interval] ?? 60_000}
+        />
         {sessionLines.length > 0 && (
           <div className="session-lines" aria-hidden="true">
             {sessionLines.map((line, index) => {
