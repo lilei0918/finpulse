@@ -26,6 +26,7 @@ const types = read("web/src/components/trading/types.ts");
 const useData = read("web/src/components/trading/useTradingData.ts");
 const prefs = read("web/src/components/trading/prefs.ts");
 const css = read("web/src/styles.css");
+const ticket = read("web/src/components/trading/OrderTicket.tsx");
 
 const idxOf = (source, needle) => {
   const i = source.indexOf(needle);
@@ -165,6 +166,17 @@ test("盘口阶梯标为 REST 快照，点旧档位给出提醒", () => {
   const workspaceSrc = read("web/src/components/trading/TradingWorkspace.tsx");
   assert.match(book, /快照 \$\{fmtClock\(depthUpdate\)\}/);
   assert.match(workspaceSrc, /该档位来自 \$\{\(age \/ 1000\)\.toFixed\(1\)\}s 前的盘口快照/);
+});
+
+test("毫秒延迟数字不能挤动同行的价格模式按钮", () => {
+  // 「本机 37ms 前收到」「WS 逐笔 37ms」每秒都在变；若宽度随数字变化，
+  // 同一行的对手价/排队价/标记价/手动会左右抖动。
+  assert.match(ticket, /className="tw-age-num"/);
+  assert.ok((ticket.match(/tw-age-num/g) || []).length >= 2, "两处毫秒数都要包进定宽 span");
+  assert.match(css, /\.tw-live-book \{[^}]*min-width/s);
+  assert.match(css, /\.tw-live-book \{[^}]*tabular-nums/s);
+  assert.match(css, /\.tw-age-num \{[^}]*min-width/s);
+  assert.match(css, /\.tw-age-num \{[^}]*tabular-nums/s);
 });
 
 test("交易库降级时前端要说明原因，而不是只让按钮变灰", () => {

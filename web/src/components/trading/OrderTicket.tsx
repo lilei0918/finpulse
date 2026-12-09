@@ -467,7 +467,10 @@ export function OrderTicket({
                   title={wsFresh
                     ? `OKX 公共 ${liveBook.channel ?? "ws"} · 本机收到该帧 ${Math.round(bookAge)}ms 前`
                     : "实时盘口已断流或不新鲜（下单已被禁用，不会用滞后价格成交）"}>
-                  {wsFresh ? `WS ${liveBook.channel === "bbo-tbt" ? "逐笔" : "快照"} ${Math.round(bookAge)}ms` : "WS 断开"}
+                  {wsFresh
+                    ? <>WS {liveBook.channel === "bbo-tbt" ? "逐笔" : "快照"}{" "}
+                      <span className="tw-age-num">{Math.round(bookAge)}ms</span></>
+                    : "WS 断开"}
                 </span>
               </span>
             )}
@@ -492,7 +495,8 @@ export function OrderTicket({
           </div>
           <span className="tw-sub">
             {bestBid != null && bestAsk != null
-              ? `买一 ${fmtPrice(bestBid)} · 卖一 ${fmtPrice(bestAsk)} · 本机 ${Math.round(bookAge)}ms 前收到`
+              ? <>买一 {fmtPrice(bestBid)} · 卖一 {fmtPrice(bestAsk)} · 本机{" "}
+                <span className="tw-age-num">{Math.round(bookAge)}ms</span> 前收到</>
               : `无盘口 · 参考价 ${fmtPrice(livePrice)}（模拟盘按行情快照成交）`}
           </span>
           <span className="tw-sub">
