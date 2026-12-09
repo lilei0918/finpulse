@@ -34,60 +34,56 @@ const idxOf = (source, needle) => {
   return i;
 };
 
-test("OMS 主区：左侧一列（下单+风控+盘口）；右上持仓/委托；右下收藏+双图", () => {
-  assert.match(workspace, /className="tw-left-col"/);
-  assert.match(workspace, /className="tw-left-ticket"/);
-  assert.match(workspace, /className="tw-tables-top"/);
-  assert.match(workspace, /className="tw-pos-wrap"/);
-  assert.match(workspace, /className="tw-fav-slot"/);
-  assert.match(workspace, /className="tw-right-bottom"/);
-  assert.match(workspace, /className="tw-charts"/);
-  // 旧的「底部信息条」布局已撤回，四张卡片回到左栏
-  assert.doesNotMatch(workspace, /tw-bottom/);
-  assert.match(css, /\.tw-right-bottom\s*\{/);
-  assert.match(css, /\.tw-right-bottom > \.tw-fav-slot\s*\{/);
+test("OMS 主区：左（分析 + 持仓）/ 右（独立下单）", () => {
+  assert.match(workspace, /className="tw-workspace"/);
+  assert.match(workspace, /className="tw-analysis"/);
+  assert.match(workspace, /className="tw-tables-bottom"/);
+  assert.match(workspace, /className="tw-ticket-col"/);
+  assert.match(css, /\.tw-workspace \{/);
+  assert.match(css, /\.tw-analysis \{/);
+  assert.match(css, /\.tw-tables-bottom \{/);
+  assert.match(css, /\.tw-ticket-col \{/);
+  // 下单面板必须在最右一列：1fr | 分隔条 | 下单列
+  assert.match(workspace, /gridTemplateColumns: `minmax\(0,1fr\) 6px \$\{ticketCol\}`/);
 });
 
-test("左栏顺序：下单 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口，整列滚动", () => {
-  const left = workspace.slice(
-    idxOf(workspace, 'className="tw-left-col"'),
-    idxOf(workspace, 'className="tw-splitter-v"'),
-  );
-  const order = ["tw-left-ticket", "ConnectionSyncCard", "LiquidationRiskCard",
-    "AccountFundsCard", "RiskLimitsCard", "<OrderBook"];
-  let prev = -1;
-  for (const needle of order) {
-    const i = left.indexOf(needle);
-    assert.notEqual(i, -1, `左栏缺少 ${needle}`);
-    assert.ok(i > prev, `${needle} 在左栏里的顺序不对`);
-    prev = i;
-  }
-  // 整列滚动，下单面板不再套一层内滚动
-  const leftCol = css.slice(idxOf(css, ".tw-left-col {"), idxOf(css, ".tw-left-ticket {"));
-  assert.match(leftCol, /overflow-y: auto/);
-  assert.match(leftCol, /flex-direction: column/);
-});
-
-test("右上持仓/委托，右下左收藏右双图", () => {
-  const tables = idxOf(workspace, 'className="tw-tables-top"');
-  const rightBottom = idxOf(workspace, 'className="tw-right-bottom"');
-  const fav = idxOf(workspace, 'className="tw-fav-slot"');
+test("左栏顺序：主 K 线 → 收藏 → 持仓 → 委托", () => {
   const charts = idxOf(workspace, 'className="tw-charts"');
-  assert.ok(tables < rightBottom, "持仓/委托必须在右栏上方");
-  assert.ok(rightBottom < fav && fav < charts, "收藏面板必须在两张 K 线左侧");
-  const chartBlock = workspace.slice(charts, charts + 160);
-  assert.match(chartBlock, /\{children\}/, "图表区仍由 App 作为 children 传入");
-  // 表格区与下方之间的横向分隔条可拖动
-  assert.match(workspace, /className="tw-splitter-h"/);
+  const fav = idxOf(workspace, 'className="tw-fav-slot"');
+  const pos = idxOf(workspace, 'className="tw-pos-wrap"');
+  const orders = idxOf(workspace, 'className="tw-orders-wrap"');
+  assert.ok(charts < fav, "收藏面板必须在主 K 线右侧");
+  assert.ok(fav < pos, "持仓/委托必须在分析区下方");
+  assert.ok(pos < orders, "委托在持仓下方");
+  assert.match(workspace, /onPointerDown=\{startDragAnalysis\}/);
   assert.match(workspace, /onPointerDown=\{startDragTables\}/);
 });
 
-test("两张 K 线：固定并排，第 3、4 张不挂载也不占位", () => {
-  assert.match(app, /chart-grid [^`]*\$\{omsActive \? "oms-two" : ""\}/);
-  assert.match(app, /const slotHidden = omsActive \? idx > 1 : singleLayout && activeChart !== idx;/);
-  assert.match(app, /slotHidden \? null :/);
-  assert.match(css, /\.chart-grid\.oms-two \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(css, /\.chart-grid\.oms-two \.chart-slot:nth-child\(n\+3\) \{ display: none; \}/);
+test("下单面板内部滚动、提交吸底、低频信息可折叠", () => {
+  assert.match(css, /\.tw-ticket-scroll > \.tw-submit \{[^}]*position: sticky/s);
+  // 静态面板不得用投影（DESIGN.md §5）
+  assert.doesNotMatch(css, /\.tw-ticket-scroll > \.tw-submit \{[^}]*box-shadow/s);
+  assert.match(workspace, /<details className="tw-fold"/);
+  assert.match(workspace, /ConnectionSyncCard/);
+  // 重大风险提示仍在顶部横幅，不随折叠隐藏
+  assert.match(workspace, /tw-banner-account/);
+  // 空持仓压到紧凑高度，不白占半屏
+  assert.match(workspace, /maxHeight: compactPositions \? 120 : undefined/);
+});
+
+test("交易模式只保留一张主 K 线", () => {
+  assert.match(app, /const slotHidden = omsActive \? idx > 0 :/);
+  assert.match(css, /\.chart-grid\.oms-two \{[^}]*grid-template-columns: minmax\(0, 1fr\)/s);
+  assert.match(css, /\.chart-grid\.oms-two \.chart-slot:nth-child\(n\+2\) \{ display: none; \}/);
+});
+
+test("图表与下单联动：可解除，解除后只切图并提示差异", () => {
+  assert.match(workspace, /linkChart/);
+  assert.match(workspace, /onSelectChartSymbol\?\.\(rawSymbol\)/);
+  assert.match(workspace, /className="tw-symbol-split"/);
+  // 不可交易的标的只切图，不改下单品种
+  assert.match(workspace, /probeTradable/);
+  assert.match(workspace, /在当前账户不可交易/);
 });
 
 test("收藏面板与未打开交易时的收藏同一套渲染", () => {
@@ -186,14 +182,23 @@ test("交易库降级时前端要说明原因，而不是只让按钮变灰", ()
   assert.match(workspace, /平仓仍可执行/);
   assert.match(css, /\.tw-banner-storage \{/);
 });
-test("面板尺寸可拖动并持久化", () => {
+test("面板尺寸可拖动并持久化（宽度 + 比例都进 localStorage）", () => {
   assert.match(prefs, /favWidth: number/);
-  assert.match(prefs, /FAV_MIN = 300/);
-  assert.match(prefs, /FAV_MAX = 560/);
+  assert.match(prefs, /FAV_MIN = 260/);
+  assert.match(prefs, /FAV_MAX = 620/);
+  assert.match(prefs, /TICKET_MAX = 720/);
+  assert.match(prefs, /analysisRatio: number/);
+  assert.match(prefs, /tablesRatio: number/);
+  // 三个方向的拖动都要在，且都会写回偏好
+  assert.match(workspace, /onPointerDown=\{startDragLeft\}/);
   assert.match(workspace, /onPointerDown=\{startDragFav\}/);
+  assert.match(workspace, /onPointerDown=\{startDragAnalysis\}/);
+  assert.match(workspace, /onPointerDown=\{startDragTables\}/);
   assert.match(workspace, /writeTradingPrefs/);
-  // flex 容器里的分隔条必须显式给宽度，否则宽 0 拖不到
-  assert.match(css, /\.tw-right-bottom > \.tw-splitter-v \{ flex: 0 0 6px;/);
+  // 默认按比例自适应（0 = 自动），不是写死的像素
+  assert.match(prefs, /ticketWidth: 0/);
+  assert.match(prefs, /favWidth: 0/);
+  assert.match(workspace, /clamp\(\$\{TICKET_MIN\}px, 30vw, \$\{TICKET_MAX\}px\)/);
 });
 
 test("点击交易默认打开 OMS，并收起 FP 自选面板", () => {

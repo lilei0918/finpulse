@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Bell, Briefcase, ChevronDown, Moon, Server, Sun } from "lucide-react";
 import { useApp } from "../store";
 import { readLastDark } from "../theme";
@@ -264,10 +264,12 @@ function ClockHub() {
   );
 }
 
-export function Header({ onMarketFocus, marketFocus }: {
+export function Header({ onMarketFocus, marketFocus, tools }: {
   /** 胶囊点击回调：`solo` 为 true 表示 Alt+点击（只保留该市场并持久化）。 */
   onMarketFocus: (market: RibbonMarket, solo: boolean) => void;
   marketFocus: MarketFocus | null;
+  /** 搜索框与命令/扫描/日历/设置等工具按钮，由 App 注入，统一收进顶栏。 */
+  tools?: ReactNode;
 }) {
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
@@ -293,6 +295,7 @@ export function Header({ onMarketFocus, marketFocus }: {
         <MarketRibbon focus={marketFocus} onFocus={onMarketFocus} />
       </div>
       <div className="topbar-right">
+        {tools && <div className="topbar-tools">{tools}</div>}
         <ClockHub />
         <div className="topbar-actions">
           <button

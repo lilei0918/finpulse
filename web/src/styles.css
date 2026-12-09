@@ -178,6 +178,19 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 @keyframes pulseSkeleton { 0%, 100% { opacity: .42; } 50% { opacity: .72; } }
 
 .toolbar-right { justify-self: end; display: flex; align-items: center; gap: 7px; }
+/* 顶栏工具区：搜索 + 命令/扫描/日历/设置。放在时钟左侧，避免和主工具栏挤一行。 */
+.topbar-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.topbar-tools .search { width: clamp(150px, 16vw, 230px); height: 27px; }
+.topbar-tools .search-pop { top: 30px; right: 0; }
+.topbar-tools .command-launch, .topbar-tools .icon-btn { height: 27px; }
+@media (max-width: 1399px) {
+  /* 窄屏优先保住行情胶囊与时钟，搜索框收窄而不是把按钮挤掉。 */
+  .topbar-tools .search { width: 150px; }
+  .topbar-tools .command-launch span { display: none; }
+}
+@media (max-width: 1100px) {
+  .topbar-tools .search { width: 120px; }
+}
 .search, .alert-form input, .alert-form select, .setting-row select {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 5px 8px; font-size: var(--text-sm); outline: none; color: var(--text);
 }
@@ -214,9 +227,9 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 /* workspace */
 .split { flex: 1; min-height: 0; display: flex; gap: 8px; }
 .terminal-layout { flex: 1; min-height: 0; min-width: 0; display: flex; gap: 8px; }
-/* 交易终端：左侧自选+OMS，右侧 K 线。 */
-.terminal-layout > .watch-side { order: -2; }
-.terminal-layout > .side-resizer { order: -1; }
+/* 非交易模式：左侧四图、右侧标的列表。
+   DOM 顺序本来就是「图表 → 分隔条 → 侧栏」，之前用 order:-2 把侧栏提到最左，
+   这里不再重排 order，直接让四图区占主位。 */
 /* OMS 交易模式：交易工作区铺满主区，自选面板收起。
    内部布局：左侧下单 + 账户信息；右侧上方持仓/委托，下方 4 个 K 线窗口。 */
 .terminal-layout > .oms-workspace {
@@ -2149,6 +2162,133 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .tw-splitter-v { cursor: col-resize; background: var(--line); opacity: .6; }
 .tw-splitter-v:hover, .tw-splitter-v:active { background: var(--accent); opacity: 1; }
 
+/* ---- 交易工作区 v2：左（分析 + 持仓） / 右（独立下单） ---- */
+/* 左栏整体：上方分析区（主 K 线 + 收藏），下方持仓/委托，用 flex-basis 百分比分段。
+   百分比而不是像素 —— 窗口变化时比例保持，不会被挤到 0。 */
+.tw-workspace {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+.tw-analysis {
+  flex: 0 0 65%;
+  min-width: 0;
+  min-height: 200px;
+  display: flex;
+  gap: 1px;
+  background: var(--line);
+}
+.tw-analysis .tw-charts { flex: 1 1 auto; min-width: 0; }
+.tw-fav-slot {
+  min-width: 240px;
+  max-width: 62%;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--panel);
+}
+.tw-tables-bottom {
+  flex: 1 1 auto;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+.tw-tables-bottom > .tw-pos-wrap,
+.tw-tables-bottom > .tw-orders-wrap { min-height: 0; flex: 1 1 0; }
+.tw-splitter-inner { height: 5px; }
+
+/* 右栏：下单面板（占满剩余高度并内部滚动）+ 两个可折叠区。
+   低频信息收起后，下单核心与提交按钮优先占空间。 */
+.tw-ticket-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+.tw-ticket-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+.tw-ticket-body > .tw-ticket { flex: 1; min-height: 0; }
+/* 提交按钮吸底：票据内部滚动时也要始终够得着，不能靠滚动才能提交。
+   用实底 + 上边框分隔（静态面板不用投影，见 DESIGN.md §5）。 */
+.tw-ticket-scroll > .tw-submit {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  border-top: 1px solid var(--line);
+}
+
+.tw-fold { flex: none; background: var(--panel); }
+.tw-fold > summary {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-2xs);
+  border-top: 1px solid var(--line);
+  user-select: none;
+}
+.tw-fold > summary::-webkit-details-marker { display: none; }
+.tw-fold > summary::before { content: "▸"; color: var(--dim); }
+.tw-fold[open] > summary::before { content: "▾"; }
+.tw-fold > summary:hover { color: var(--text); }
+.tw-fold-hint {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font: var(--text-2xs) var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.tw-fold-body { max-height: 38vh; overflow-y: auto; }
+.tw-fold-body .tw-info-grid { gap: 0; }
+.tw-fold-book { max-height: 30vh; }
+
+/* 顶栏「图表 ↔ 下单」联动开关，以及未联动时的双品种提示。 */
+.tw-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--dim);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+.tw-link.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.tw-symbol-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--status-warn) 12%, transparent);
+  color: var(--status-warn);
+  font: var(--text-2xs) var(--mono);
+  white-space: nowrap;
+}
+.tw-symbol-split b { font-weight: 600; }
+
 /* 左栏：一整列滚动（下单 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口）。
    下单面板按内容自然高度，不再单独内层滚动，避免嵌套滚动条。 */
 .tw-left-col {
@@ -2679,13 +2819,13 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .om-fav-panel .watch-head { flex: none; }
 .om-fav-count { color: var(--dim); font: var(--text-2xs) var(--mono); white-space: nowrap; }
 
-/* 交易工作区固定两张 K 线：并排一行；第 3、4 张既不挂载也不占位。 */
+/* 交易工作区只保留一张主 K 线：占满分析区，第 2–4 张既不挂载也不占位。 */
 .chart-grid.oms-two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 .chart-grid.oms-two .chart-slot { display: flex; }
-.chart-grid.oms-two .chart-slot:nth-child(n+3) { display: none; }
+.chart-grid.oms-two .chart-slot:nth-child(n+2) { display: none; }
 /* 实时延迟徽标：数字每秒变（9ms → 37ms → 412ms），若宽度随数字变化，
    会把同一行的「对手价 / 排队价 / 标记价 / 手动」按钮挤得左右抖动。
    定宽 + 右对齐 + 等宽数字，数字再变也不影响同行按钮位置。 */

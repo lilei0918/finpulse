@@ -1581,18 +1581,22 @@ function Toast({ alert, value, onClose }: { alert: Alert; value: number; onClose
  * 主区容器：OMS 打开时把图表区域交给交易工作区，放到「持仓/委托」下方；
  * 未打开时图表区域保持原样直接铺在主区。
  */
-function TradingAreaWrap({ oms, onClose, favoritesPanel, onPickWatchKey, children }: {
+function TradingAreaWrap({ oms, onClose, favoritesPanel, onPickWatchKey,
+  onSelectChartSymbol, chartSymbol, children }: {
   oms: boolean;
   onClose: () => void;
   favoritesPanel?: (onSelect: (key: string, symbol: string) => void) => React.ReactNode;
   onPickWatchKey: (key: string) => void;
+  onSelectChartSymbol?: (symbol: string) => void;
+  chartSymbol?: string;
   children: React.ReactNode;
 }) {
   if (!oms) return <>{children}</>;
   return (
     <div className="oms-workspace">
       <OmsTradingDock onClose={onClose} favoritesPanel={favoritesPanel}
-        onPickWatchKey={onPickWatchKey}>
+        onPickWatchKey={onPickWatchKey} onSelectChartSymbol={onSelectChartSymbol}
+        chartSymbol={chartSymbol}>
         {children}
       </OmsTradingDock>
     </div>
@@ -1858,7 +1862,8 @@ export default function App() {
     const startDock = dockHeight;
     const move = (e: PointerEvent) => {
       if (kind === "sidebar") {
-        setSidebarWidth(Math.max(320, Math.min(600, startSidebar + (e.clientX - startX))));
+        // 侧栏现在在右侧：向左拖（dx<0）变宽，所以符号取反。
+        setSidebarWidth(Math.max(320, Math.min(600, startSidebar - (e.clientX - startX))));
       } else if (kind === "news") {
         setNewsHeight(Math.max(140, Math.min(620, startNews - (e.clientY - startY))));
       } else {
@@ -2420,10 +2425,23 @@ export default function App() {
     pushRecentKey(key);
   }, [selectKey]);
 
-  // 交易工作区只展示 1、2 号图。进入 OMS 时把活动图收回到可见槽位，
-  // 否则点收藏是「载入活动图」，会写进看不见的 3、4 号图，界面毫无反应。
+  /**
+   * 只切换主 K 线、不动下单品种（解除联动时用）。
+   * 优先按标的代码在元数据里找 key，找不到就什么都不做——宁可不动，
+   * 也不能把图表悄悄切到别的品种上。
+   */
+  const selectChartBySymbol = useCallback((symbol: string) => {
+    if (!meta) return;
+    const hit = Object.values(meta.items).find(
+      (item) => item && item.symbol === symbol && !item.hidden,
+    );
+    if (hit) openCard(hit.key);
+  }, [meta, openCard]);
+
+  // 交易工作区只展示 1 号主图。进入 OMS 时把活动槽收回到 0，
+  // 否则点收藏是「载入活动图」，会写进看不见的 2–4 号图，界面毫无反应。
   useEffect(() => {
-    if (omsActive && activeChart > 1) setActiveChart(0);
+    if (omsActive && activeChart > 0) setActiveChart(0);
   }, [omsActive, activeChart]);
 
   /**
@@ -2641,7 +2659,14 @@ export default function App() {
 
   return (
     <div className={`app ${focusMode ? "focus-mode" : ""}`}>
-      <Header onMarketFocus={handleMarketFocus} marketFocus={marketFocus} />
+      <Header onMarketFocus={handleMarketFocus} marketFocus={marketFocus}
+        tools={<>
+          <SearchBox onPick={() => setQuery("")} />
+          <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
+          <button className="icon-btn" aria-label="扫描器：正股溢价与涨跌排行" data-tip="扫描器：正股溢价与涨跌排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
+          <button className="icon-btn" aria-label="Google 日历" data-tip="Google 日历：只读日程" onClick={() => setCalendarOpen(true)}><CalendarDays size={14} /></button>
+          <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
+        </>} />
       <div className="page">
         <div className="toolbar">
           <div className="chart-controls">
@@ -2668,19 +2693,13 @@ export default function App() {
             <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）"><Focus size={14} />专注</button>
           </div>
           <SpotTicker onOpen={openCard} motion={motion} />
-          <div className="toolbar-right">
-
-            <SearchBox onPick={() => setQuery("")} />
-            <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
-            <button className="icon-btn" aria-label="扫描器：正股溢价与涨跌排行" data-tip="扫描器：正股溢价与涨跌排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
-            <button className="icon-btn" aria-label="Google 日历" data-tip="Google 日历：只读日程" onClick={() => setCalendarOpen(true)}><CalendarDays size={14} /></button>
-            <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
-          </div>
         </div>
 
         <div className={`terminal-layout ${omsActive ? "oms-mode" : ""}`}>
           <TradingAreaWrap oms={omsActive} onClose={() => setTradingDockOpen(false)}
-            favoritesPanel={renderFavoritesPanel} onPickWatchKey={openCard}>
+            favoritesPanel={renderFavoritesPanel} onPickWatchKey={openCard}
+            onSelectChartSymbol={selectChartBySymbol}
+            chartSymbol={chartItems[omsActive ? 0 : activeChart]?.symbol}>
           {mode === "heatmap" ? (
             <div className="heatmap-workspace" style={{ "--heat-width": `${heatWidth}px` } as React.CSSProperties}>
               <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>
@@ -2736,8 +2755,9 @@ export default function App() {
             <div className={`chart-grid ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""} ${omsActive ? "oms-two" : ""}`}>
             {chartKeys.map((key, idx) => {
               const item = chartItems[idx];
-              // 交易工作区固定只显示前两张图（第 3、4 张既不显示也不挂载，避免多取两份 K 线）。
-              const slotHidden = omsActive ? idx > 1 : singleLayout && activeChart !== idx;
+              // 交易工作区只保留一张主 K 线（第 2–4 张既不挂载也不取数），
+              // 分析区全部给主图，便于短线/趋势看盘。
+              const slotHidden = omsActive ? idx > 0 : singleLayout && activeChart !== idx;
               return (
                 <div
                   key={idx}
