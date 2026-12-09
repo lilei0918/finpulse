@@ -140,3 +140,12 @@ OMS workspace now renders `[order ticket] [watch board] [single chart]`; connect
 risk, funds, orderbook and positions/orders moved to a bottom strip (default 200px),
 so the order ticket is fully visible. Screenshot:
 `docs/trading-screenshots/oms-watchboard-1920.png`.
+
+## Follow-up price/layout correction
+
+- OMS grid is now: left order ticket; right-top positions/orders; right-bottom
+  watch board + single chart; bottom connection/risk/funds/orderbook.
+- Limit price comes from OKX public `books5` WebSocket (best bid) with source
+  badge and stale-quote submission block; top quote and ticket share one hook.
+- Watch board uses FP favorites/all lists and switches both ticket symbol and
+  active chart on click.

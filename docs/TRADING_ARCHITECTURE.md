@@ -887,3 +887,19 @@ OMS 快捷下单：
 
 - `docs/trading-ui/after-left-layout-1920.png`
 - `docs/trading-ui/after-left-layout-2560.png`
+
+## 实时买一价（OKX public books5）
+
+OMS 下单面板不把 2 秒 REST 盘口当作执行价格。它直接连接 OKX 公共
+`wss://ws.okx.com:8443/ws/v5/public` 的 `books5` 频道：
+
+- 买一价 = OKX books5 的 best bid；默认限价使用买一价
+- 页面显示 `WS 实时` 或 `REST` 来源标记与数据时间
+- WS 超过 3 秒无数据或断开时，前端拒绝使用滞后 REST 价格下单
+- 点击开多/开空时使用当前 WS 快照；同一浏览器内下单面板与 K 线头部共用
+  同一 `useLiveBook` 状态，避免两个不同步的价格
+- 这是与 OKX 网页同一个公共行情源，但独立连接仍存在毫秒级网络/刷新延迟，
+  不能承诺与网页在同一毫秒完全相同；界面明确显示时间和来源
+
+后端仍然独立做行情新鲜度校验（ticker 时间戳/风控），并只用限价单提交用户
+确认的价格。

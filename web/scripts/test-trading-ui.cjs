@@ -31,40 +31,43 @@ const idxOf = (source, needle) => {
   return i;
 };
 
-test("OMS 主区：下单 | 自选看板 | K线，信息与持仓下移", () => {
+test("OMS 主区：左侧下单；右上持仓/委托；右下自选与单图 K线", () => {
   assert.match(workspace, /className="tw-left-col"/);
   assert.match(workspace, /className="tw-left-ticket"/);
+  assert.match(workspace, /className="tw-tables-top"/);
+  assert.match(workspace, /className="tw-pos-wrap"/);
+  assert.match(workspace, /className="tw-right-bottom"/);
   assert.match(workspace, /<WatchBoard/);
-  assert.match(workspace, /className="tw-chart-col"/);
   assert.match(workspace, /className="tw-charts tw-charts-single"/);
-  assert.match(workspace, /className="tw-bottom"/);
   assert.match(workspace, /className="tw-bottom-info"/);
-  assert.match(workspace, /className="tw-bottom-tables"/);
-  assert.doesNotMatch(workspace, /className="tw-right-col"/);
-  assert.doesNotMatch(workspace, /className="tw-tables-top"/);
+  assert.doesNotMatch(workspace, /className="tw-bottom-tables"/);
+  assert.match(css, /\.tw-right-bottom\s*\{/);
   assert.match(css, /\.tw-watchboard\s*\{/);
   assert.match(css, /\.tw-charts-single/);
 });
 
-test("下单 → 自选 → K线顺序固定，连接/风控在底部", () => {
+test("订单面板在左，持仓/委托在右上，自选/图表在右下，信息在底部", () => {
   const ticket = idxOf(workspace, 'className="tw-left-ticket"');
+  const tables = idxOf(workspace, 'className="tw-tables-top"');
+  const rightBottom = idxOf(workspace, 'className="tw-right-bottom"');
   const watch = idxOf(workspace, '<WatchBoard');
-  const chart = idxOf(workspace, 'className="tw-chart-col"');
-  const bottom = idxOf(workspace, 'className="tw-bottom"');
-  assert.ok(ticket < watch && watch < chart && chart < bottom);
-  const bottomBody = workspace.slice(bottom);
+  const chart = idxOf(workspace, 'className="tw-charts tw-charts-single"');
+  const info = idxOf(workspace, 'className="tw-bottom-info"');
+  assert.ok(ticket < tables && tables < rightBottom);
+  assert.ok(rightBottom < watch && watch < chart && chart < info);
+  const infoBody = workspace.slice(info);
   for (const needle of ["ConnectionSyncCard", "LiquidationRiskCard", "AccountFundsCard",
                          "RiskLimitsCard", "<OrderBook"]) {
-    assert.notEqual(bottomBody.indexOf(needle), -1, `底部缺少 ${needle}`);
+    assert.notEqual(infoBody.indexOf(needle), -1, `底部缺少 ${needle}`);
   }
 });
 
-test("持仓与委托在底部左右并列", () => {
-  const bottom = workspace.slice(idxOf(workspace, 'className="tw-bottom"'));
-  assert.match(bottom, /className="tw-bottom-tables"/);
-  assert.match(bottom, /<PositionsTable/);
-  assert.match(bottom, /<OrdersPanel/);
-  assert.match(css, /\.tw-bottom-tables\s*\{/);
+test("自选看板读取 FP 收藏与全部列表", () => {
+  assert.match(workspace, /watchKeys=\{watchKeys\}/);
+  assert.match(workspace, /favKeys=\{favKeys\}/);
+  assert.match(read("web/src/components/trading/WatchBoard.tsx"), /收藏/);
+  assert.match(read("web/src/components/trading/WatchBoard.tsx"), /全部/);
+  assert.match(css, /\.tw-watch-tabs/);
 });
 
 test("只渲染当前一张 K 线", () => {
@@ -85,7 +88,7 @@ test("点击交易默认打开 OMS，并收起 FP 自选面板", () => {
   assert.match(header, /const openTradingDock = useApp\(\(s\) => s\.openTradingDock\)/);
   assert.match(header, /if \(omsOpen\) setTradingDockOpen\(false\);\s*else openTradingDock\(\);/);
   assert.match(app, /const omsActive = tradingDockOpen && tradingVenue === "oms"/);
-  assert.match(app, /<TradingAreaWrap oms=\{omsActive\} onClose=\{\(\) => setTradingDockOpen\(false\)\}>/);
+  assert.match(app, /<TradingAreaWrap oms=\{omsActive\} onClose=\{\(\) => setTradingDockOpen\(false\)\}/);
   assert.match(app, /className="oms-workspace"/);
   assert.match(app, /\{!omsActive && \(/);
   const watchBranch = app.slice(idxOf(app, "{!omsActive && ("));

@@ -26,6 +26,7 @@ import {
 import { PositionsTable } from "./PositionsTable";
 import { OrdersPanel } from "./OrdersPanel";
 import { WatchBoard } from "./WatchBoard";
+import { useLiveBook } from "./useLiveBook";
 import type { Toast, ToastKind, TradingStatus } from "./types";
 
 const DEFAULT_SYMBOL: Record<string, string> = {
@@ -75,7 +76,14 @@ let toastSeq = 0;
 /** 状态未到达时的稳定空数组，避免 effect 依赖每次渲染都变化。 */
 const EMPTY_ACCOUNTS: TradingStatus["accounts"] = [];
 
-export function TradingWorkspace({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
+export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = [],
+  onPickWatchKey }: {
+  onClose: () => void;
+  children?: ReactNode;
+  watchKeys?: string[];
+  favKeys?: string[];
+  onPickWatchKey?: (key: string) => void;
+}) {
   const setVenue = useApp((s) => s.setTradingVenue);
   const [prefs, setPrefs] = useState<TradingPrefs>(() => readTradingPrefs());
   const [accountId, setAccountId] = useState("okx-demo");
@@ -95,6 +103,7 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
   const selectedAccount = accounts.find((a) => a.account_id === accountId);
   const exchange = selectedAccount?.exchange || "okx";
   const mode = selectedAccount?.mode || account?.mode || "demo";
+  const liveBook = useLiveBook(exchange, symbol);
   const accountStatus = selectedAccount?.status || "";
   /** paper 没有外部连接；其他账户必须完成初始化/同步后才允许下单。 */
   const accountReady = !selectedAccount
@@ -286,8 +295,10 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
     } finally { setStopBusy(false); }
   };
 
-  const bid = parseNumber(data.depth?.bids?.[0]?.[0] ?? null);
-  const ask = parseNumber(data.depth?.asks?.[0]?.[0] ?? null);
+  const depthBid = parseNumber(data.depth?.bids?.[0]?.[0] ?? null);
+  const depthAsk = parseNumber(data.depth?.asks?.[0]?.[0] ?? null);
+  const bid = liveBook.connected && liveBook.bid != null ? liveBook.bid : depthBid;
+  const ask = liveBook.connected && liveBook.ask != null ? liveBook.ask : depthAsk;
   const last = bid != null && ask != null ? (bid + ask) / 2 : null;
 
   return (
@@ -392,7 +403,7 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
       )}
 
       <div className="tw-main"
-        style={{ gridTemplateColumns: `${prefs.ticketWidth}px 6px 224px 6px minmax(0,1fr)` }}>
+        style={{ gridTemplateColumns: `${prefs.ticketWidth}px 6px minmax(0,1fr)` }}>
         <div className="tw-left-col">
           <div className="tw-left-ticket">
             <OrderTicket
@@ -402,6 +413,7 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
               symbol={symbol}
               account={account}
               depth={data.depth}
+              liveBook={liveBook}
               enabled={tradingEnabled}
               emergencyStop={emergencyStop}
               initialSide={initialSide}
@@ -417,14 +429,45 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
         <div className="tw-splitter-v" role="separator" aria-orientation="vertical"
           onPointerDown={startDragLeft} title="拖动调整下单面板宽度" />
 
-        <WatchBoard activeSymbol={symbol} exchange={exchange}
-          onPick={(next) => applySymbol(next)} />
+        <div className="tw-right-col">
+          <div className="tw-tables-top" style={{ height: tablesHeight }}>
+            <div className="tw-pos-wrap" style={{ height: hideOrders ? "100%" : tableHeight }}>
+              <PositionsTable
+                accountId={accountId}
+                mode={mode}
+                principal={parseNumber(account?.total_equity ?? account?.available_balance ?? null)}
+                positions={account?.positions || []}
+                conditionals={data.conditionals}
+                canNative={canNative}
+                prefs={prefs}
+                onPrefs={updatePrefs}
+                onToast={pushToast}
+                onRefresh={() => void data.reload()}
+                onSelectSymbol={(next) => applySymbol(next)}
+              />
+            </div>
+            {!hideOrders && (
+              <div className="tw-orders-wrap" style={{ height: tableHeight }}>
+                <OrdersPanel
+                  accountId={accountId}
+                  orders={data.orders}
+                  conditionals={data.conditionals}
+                  fills={data.fills}
+                  onToast={pushToast}
+                  onRefresh={() => void data.reload()}
+                />
+              </div>
+            )}
+          </div>
 
-        <div className="tw-splitter-v tw-splitter-static" aria-hidden="true" />
-
-        <div className="tw-chart-col">
-          <div className="tw-charts tw-charts-single" aria-label="K 线图表">
-            {children}
+          <div className="tw-right-bottom">
+            <WatchBoard activeSymbol={symbol} exchange={exchange} watchKeys={watchKeys}
+              favKeys={favKeys}
+              onPick={(next, key) => { applySymbol(next); onPickWatchKey?.(key); }} />
+            <div className="tw-splitter-v tw-splitter-static" aria-hidden="true" />
+            <div className="tw-charts tw-charts-single" aria-label="K 线图表">
+              {children}
+            </div>
           </div>
         </div>
       </div>
@@ -448,36 +491,6 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
           </div>
           <OrderBook depth={data.depth} depthUpdate={data.depthUpdate}
             onPick={(price, side) => setPick({ price, side, seq: Date.now() })} />
-        </div>
-
-        <div className="tw-bottom-tables">
-          <div className="tw-bottom-table">
-            <PositionsTable
-              accountId={accountId}
-              mode={mode}
-              principal={parseNumber(account?.total_equity ?? account?.available_balance ?? null)}
-              positions={account?.positions || []}
-              conditionals={data.conditionals}
-              canNative={canNative}
-              prefs={prefs}
-              onPrefs={updatePrefs}
-              onToast={pushToast}
-              onRefresh={() => void data.reload()}
-              onSelectSymbol={(next) => applySymbol(next)}
-            />
-          </div>
-          {!hideOrders && (
-            <div className="tw-bottom-table">
-              <OrdersPanel
-                accountId={accountId}
-                orders={data.orders}
-                conditionals={data.conditionals}
-                fills={data.fills}
-                onToast={pushToast}
-                onRefresh={() => void data.reload()}
-              />
-            </div>
-          )}
         </div>
       </div>
 

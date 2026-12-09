@@ -1581,15 +1581,21 @@ function Toast({ alert, value, onClose }: { alert: Alert; value: number; onClose
  * 主区容器：OMS 打开时把图表区域交给交易工作区，放到「持仓/委托」下方；
  * 未打开时图表区域保持原样直接铺在主区。
  */
-function TradingAreaWrap({ oms, onClose, children }: {
+function TradingAreaWrap({ oms, onClose, watchKeys, favKeys, onPickWatchKey, children }: {
   oms: boolean;
   onClose: () => void;
+  watchKeys: string[];
+  favKeys: string[];
+  onPickWatchKey: (key: string) => void;
   children: React.ReactNode;
 }) {
   if (!oms) return <>{children}</>;
   return (
     <div className="oms-workspace">
-      <OmsTradingDock onClose={onClose}>{children}</OmsTradingDock>
+      <OmsTradingDock onClose={onClose} watchKeys={watchKeys} favKeys={favKeys}
+        onPickWatchKey={onPickWatchKey}>
+        {children}
+      </OmsTradingDock>
     </div>
   );
 }
@@ -2583,7 +2589,8 @@ export default function App() {
         </div>
 
         <div className={`terminal-layout ${omsActive ? "oms-mode" : ""}`}>
-          <TradingAreaWrap oms={omsActive} onClose={() => setTradingDockOpen(false)}>
+          <TradingAreaWrap oms={omsActive} onClose={() => setTradingDockOpen(false)}
+            watchKeys={watchKeys} favKeys={favKeys} onPickWatchKey={openCard}>
           {mode === "heatmap" ? (
             <div className="heatmap-workspace" style={{ "--heat-width": `${heatWidth}px` } as React.CSSProperties}>
               <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>

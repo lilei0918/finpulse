@@ -17,6 +17,7 @@ import {
 } from "./calc";
 import { fmtNum, fmtPct, fmtPrice, fmtQty, fmtSigned, toneClass } from "./format";
 import { tradingApi } from "./api";
+import type { LiveBook } from "./useLiveBook";
 import { useApp } from "../../store";
 import type { Account, Depth, Preview } from "./types";
 
@@ -27,6 +28,7 @@ interface Props {
   symbol: string;
   account: Account | null;
   depth: Depth | null;
+  liveBook: LiveBook;
   enabled: boolean;
   emergencyStop: boolean;
   initialSide: "buy" | "sell";
@@ -72,7 +74,7 @@ function uid(): string {
 }
 
 export function OrderTicket({
-  accountId, exchange, mode, symbol, account, depth, enabled, emergencyStop, initialSide,
+  accountId, exchange, mode, symbol, account, depth, liveBook, enabled, emergencyStop, initialSide,
   maxLeverage, maxNotional, pick, onToast, onRefresh,
 }: Props) {
   const [side, setSide] = useState<"buy" | "sell">(initialSide);
@@ -130,8 +132,10 @@ export function OrderTicket({
 
   const bids = depth?.bids || [];
   const asks = depth?.asks || [];
-  const bestBid = parseNumber(bids[0]?.[0] ?? null);
-  const bestAsk = parseNumber(asks[0]?.[0] ?? null);
+  const restBid = parseNumber(bids[0]?.[0] ?? null);
+  const restAsk = parseNumber(asks[0]?.[0] ?? null);
+  const bestBid = liveBook.connected && liveBook.bid != null ? liveBook.bid : restBid;
+  const bestAsk = liveBook.connected && liveBook.ask != null ? liveBook.ask : restAsk;
   // 模拟盘没有真实盘口：合约面值固定为 1，价格回落到本机行情快照。
   const meta = useApp((s) => s.meta);
   const tickKey = useMemo(() => {
@@ -200,6 +204,12 @@ export function OrderTicket({
     if (!enabled) return "交易 OMS 未启用";
     if (emergencyStop) return "紧急停止已开启，仅允许平仓";
     if (!symbol) return "请选择交易品种";
+    if (exchange === "okx") {
+      const age = liveBook.ts == null ? Infinity : Date.now() - liveBook.ts;
+      if (!liveBook.connected || age > 3000) {
+        return "OKX 实时盘口未连接，禁止使用滞后的 REST 价格下单";
+      }
+    }
     if (!contractSizeKnown) return "合约面值未知（盘口未就绪），无法计算数量";
     if (entryPrice == null || entryPrice <= 0) return "没有可用价格，请等待盘口或手动填价";
     if (orderType === "limit" && priceMode === "manual" && !(parseNumber(priceInput) ?? 0)) return "请输入委托价";
@@ -209,7 +219,8 @@ export function OrderTicket({
     if (slPrice != null && !(side === "buy" ? slPrice < entryPrice : slPrice > entryPrice)) return "止损价方向错误";
     if (preview && !preview.decision.allowed) return preview.decision.detail;
     return "";
-  }, [enabled, emergencyStop, symbol, contractSizeKnown, entryPrice, orderType, priceMode,
+  }, [enabled, emergencyStop, symbol, exchange, liveBook.connected, liveBook.ts,
+      contractSizeKnown, entryPrice, orderType, priceMode,
       priceInput, contracts, contractSize, notional, tpPrice, slPrice, side, preview, maxNotional]);
 
   // 服务端权威预览：只在参数变化后 600ms 触发一次，不跟随每次行情跳动。
@@ -399,6 +410,10 @@ export function OrderTicket({
                   onClick={() => setPriceMode("mark")}>标记价</button>
                 <button className={priceMode === "manual" ? "on" : ""}
                   onClick={() => setPriceMode("manual")}>手动</button>
+                <span className={`tw-live-book ${liveBook.connected ? "" : "off"}`}
+                  title={liveBook.connected ? "OKX public books5 WebSocket" : "REST 2 秒轮询（WS 未连接）"}>
+                  {liveBook.connected ? "WS 实时" : "REST"}
+                </span>
               </span>
             )}
           </span>
@@ -422,7 +437,7 @@ export function OrderTicket({
           </div>
           <span className="tw-sub">
             {bestBid != null && bestAsk != null
-              ? `买一 ${fmtPrice(bestBid)} · 卖一 ${fmtPrice(bestAsk)}${orderType === "limit" && priceMode !== "manual" ? " · 点击盘口可填价" : ""}`
+              ? `买一 ${fmtPrice(bestBid)} · 卖一 ${fmtPrice(bestAsk)}${liveBook.ts ? ` · ${new Date(liveBook.ts).toLocaleTimeString("zh-CN", { hour12: false })}` : ""}${orderType === "limit" && priceMode !== "manual" ? " · 点击盘口可填价" : ""}`
               : `无盘口 · 参考价 ${fmtPrice(livePrice)}（模拟盘按行情快照成交）`}
           </span>
         </label>

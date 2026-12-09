@@ -9,6 +9,18 @@
 import type { ReactNode } from "react";
 import { TradingWorkspace } from "./trading/TradingWorkspace";
 
-export function OmsTradingDock({ onClose, children }: { onClose: () => void; children?: ReactNode }) {
-  return <TradingWorkspace onClose={onClose}>{children}</TradingWorkspace>;
+export function OmsTradingDock({ onClose, children, watchKeys = [], favKeys = [],
+  onPickWatchKey }: {
+  onClose: () => void;
+  children?: ReactNode;
+  watchKeys?: string[];
+  favKeys?: string[];
+  onPickWatchKey?: (key: string) => void;
+}) {
+  return (
+    <TradingWorkspace onClose={onClose} watchKeys={watchKeys} favKeys={favKeys}
+      onPickWatchKey={onPickWatchKey}>
+      {children}
+    </TradingWorkspace>
+  );
 }
