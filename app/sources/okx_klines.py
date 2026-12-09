@@ -111,7 +111,18 @@ async def _get(client: httpx.AsyncClient, path: str, params: dict) -> list:
 
 async def fetch(client: httpx.AsyncClient, symbol: str, interval: str,
                 limit: int, *, swap: bool = True) -> list:
-    """抓取最多 5000 根 OKX K 线；失败或标的不存在时返回空列表。"""
+    """抓取最多 5000 根 OKX K 线；失败或标的不存在时返回空列表。
+
+    日线及以上**直接拒绝**：实测 OKX 的 1D/1W 起点是 UTC+8 零点
+    （2026-11-27 16:00:00 UTC = 香港时间 11-28 00:00），而全项目按 UTC 分桶
+    （`kline_integrity.period_start`）。两套边界混用会让「同一根日线」跨所错位，
+    且日线无法被无损拆成两根 UTC 日线（OHLC/成交量都拆不开），所以只能在源头拦住。
+    分钟级（1m–12h）在 UTC 与 UTC+8 下起点一致，可以正常使用。
+    """
+    if interval in {"1d", "3d", "1w", "1M", "1y"}:
+        log.debug("OKX K 线不支持 %s：日线及以上按 UTC+8 分桶，与项目的 UTC 口径冲突",
+                  interval)
+        return []
     if interval == "1y":
         bar, group_ms = "1M", None
         target = min(max(int(limit) * 12, 12), MAX_BARS)

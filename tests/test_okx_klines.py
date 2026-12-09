@@ -74,3 +74,31 @@ def test_parse_rows_uses_swap_base_volume():
         "1m", True,
     )[0]
     assert row[:6] == [1800000000000, 1.0, 2.0, 0.5, 1.5, 7.0]
+
+
+@pytest.mark.asyncio
+async def test_daily_and_above_are_refused_due_to_utc8_boundary():
+    """OKX 日线按 UTC+8 分桶（实测 16:00 UTC 起），与项目 UTC 口径冲突。
+
+    日线无法无损拆分成 UTC 日线，所以必须在源头拒绝，而不是悄悄混进 UTC 序列。
+    """
+    from app.sources import okx_klines
+
+    calls = []
+
+    class Client:
+        async def get(self, url, params=None, timeout=None):
+            calls.append(params)
+
+            class R:
+                status_code = 200
+
+                @staticmethod
+                def json():
+                    return {"code": "0", "data": []}
+
+            return R()
+
+    for interval in ("1d", "3d", "1w", "1M", "1y"):
+        assert await okx_klines.fetch(Client(), "BTCUSDT", interval, 10) == []
+    assert calls == [], "日线及以上不应发出任何请求"

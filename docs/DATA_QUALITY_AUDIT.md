@@ -146,6 +146,51 @@ buf.merge([row2], source="rest", closed=False)
 `tests/test_kline_merge.py::test_closed_flag_is_monotonic_and_cannot_be_reopened_by_rest`。
 注：SQLite 侧的 `BARS_UPSERT` 本来就有 `WHERE bars.closed = 0 OR ...` 守卫，未受影响。
 
+## OI / CVD / 双所周期边界（2026-12-09 实测）
+
+脚本：`scripts/audit_exchange_boundaries.py`（只读，直接打两家官方 REST）。
+
+### 边界：OKX 日线及以上按 UTC+8 分桶，与项目 UTC 口径冲突（已拦）
+
+```text
+1d  Binance 12 根全部 00:00 UTC；OKX 12 根全部 16:00 UTC（= UTC+8 00:00）
+    完全重合 0 根
+1w  Binance 周一 00:00 UTC；OKX 周日 16:00 UTC（= 周一 00:00 UTC+8）
+```
+
+判定：OKX 的 `1D/1W/1M` 以香港时间零点为起点（官方口径），本项目全部按 UTC
+（`kline_integrity.period_start`）。**日线无法无损拆成两根 UTC 日线**（OHLC 与成交量
+都拆不开），所以：
+
+- 现状是安全的：`app/sources/okx_klines.py` 目前**没有被任何生产代码引用**
+  （只有测试引用），`/api/klines` 对币安标的明确禁止用 OKX K 线替代。
+- 已加源头守卫：`fetch()` 对 `1d/3d/1w/1M/1y` 直接返回空，不再发请求，避免将来
+  有人接上备用源时把 UTC+8 的日线混进 UTC 序列。分钟级（1m–12h）两套时区起点一致，
+  不受影响。
+- 回归：`tests/test_okx_klines.py::test_daily_and_above_are_refused_due_to_utc8_boundary`。
+
+### OI 粒度
+
+```text
+Binance openInterestHist：5m / 15m / 1h / 4h / 1d 均可用，1d 回溯约 29 天
+OKX rubik open-interest-volume：period=5m 返回 code=0（支持分钟级）
+```
+
+与 `capabilities.py` 的声明一致（Binance `oi_history_days=30`、OI 为交易所原生采样，
+不做插值）。结论：**OI 不需要伪造频率**，两家都有原生采样点。
+
+### CVD（主动成交）
+
+```text
+Binance K 线：taker_buy_base=61.148 / taker_buy_quote=2906417.69（总量 118.102，主动买 51.8%）
+  → CVD = Σ(2×taker_buy_base − volume)，可直接算
+OKX K 线：9 个字段 [ts,o,h,l,c,vol,volCcy,volCcyQuote,confirm]，**无买卖方向拆分**
+  → OKX 侧 CVD 只能标 insufficient，禁止用「收盘>开盘」之类的价格推断代替
+```
+
+与 `capabilities.py` 的 `native_taker_buy` 标志一致：Binance 为 true，OKX 为 false。
+本轮未发现用价格推断主动成交的实现。
+
 ## 尚未验证（不得当成已通过）
 
 1. OI / CVD / 主动成交量的口径与可用周期（`sync_oi` 是否按交易所真实周期落库）。
