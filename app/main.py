@@ -13,6 +13,7 @@ import threading
 import time
 from collections import deque
 from contextlib import asynccontextmanager
+import contextlib
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from types import SimpleNamespace
@@ -579,7 +580,10 @@ async def lifespan(app: FastAPI):
                 kline_db=getattr(app.state, "kline_db", None),
                 # 与 V1 共用同一个 Binance 限频器：封禁状态必须共享，
                 # 否则 V2 会在封禁窗口里继续发请求。
-                adapter=V2CcxtAdapter(limiter=getattr(app.state, "binance_limiter", None)))
+                adapter=V2CcxtAdapter(limiter=getattr(app.state, "binance_limiter", None)),
+                # 方案 A：权威库的实时写入复用 V1 的 K 线 WS feed（同库同表，
+                # 已具备断线回补与订阅上限），V2 不再只有「请求时补」。
+                feeds=getattr(app.state, "contract_klines", None))
             app.state.market_data_v2_scheduler = None
             log.info("Market Data V2 已初始化: mode=%s", app.state.market_data_v2.mode)
         except Exception as exc:  # noqa: BLE001 - V1 remains usable
@@ -705,6 +709,26 @@ async def lifespan(app: FastAPI):
             app.state.market_data_v2, _v2_perp_instruments)
         await app.state.market_data_v2_scheduler.start()
         log.info("Market Data V2 后台同步标的: %s", sorted(allowed))
+
+        # 预热：给后台同步的标的挂上 5m 实时 K 线流，让权威库在没有打开图表时
+        # 也是更新的（否则 /api/kline-health 会把「没人请求的那几分钟」报成缺口）。
+        # 订阅有 LRU 上限，这里只预热后台同步的那几只，不铺满全部自选。
+        async def _prewarm_kline_feeds() -> None:
+            feeds = getattr(app.state, "contract_klines", None)
+            if feeds is None:
+                return
+            while True:
+                for inst in _v2_perp_instruments()[:6]:
+                    try:
+                        # 幂等：feed 因空闲被回收后会在这里重新挂上，
+                        # 保证「没打开图表时权威库也在更新」。
+                        await feeds.ensure_feed(inst.native_symbol, "5m")
+                    except Exception as exc:  # noqa: BLE001 - 预热失败不影响主流程
+                        log.debug("预热 K 线 WS 失败 %s: %s", inst.native_symbol, exc)
+                await asyncio.sleep(90)
+
+        app.state.v2_kline_prewarm = asyncio.create_task(
+            _prewarm_kline_feeds(), name="v2-kline-prewarm")
 
     app.state.market_data_v2_history_guard = None
     if (app.state.market_data_v2 is not None
@@ -874,6 +898,11 @@ async def lifespan(app: FastAPI):
         app.state.news_ready = False
         if getattr(app.state, "market_data_v2_vision_guard", None) is not None:
             await app.state.market_data_v2_vision_guard.stop()
+        prewarm = getattr(app.state, "v2_kline_prewarm", None)
+        if prewarm is not None:
+            prewarm.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await prewarm
         if getattr(app.state, "market_data_v2_history_guard", None) is not None:
             await app.state.market_data_v2_history_guard.stop()
         if getattr(app.state, "market_data_v2_realtime", None) is not None:

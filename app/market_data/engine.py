@@ -86,10 +86,14 @@ def compare_bars(v1: Iterable[Bar], v2: Iterable[Bar], *, symbol: str,
 class MarketDataEngine:
     def __init__(self, *, adapter: Optional[CcxtAdapter] = None,
                  store: Optional[MarketDataV2Store] = None,
-                 kline_db: Optional[Any] = None) -> None:
+                 kline_db: Optional[Any] = None,
+                 feeds: Optional[Any] = None) -> None:
         self.adapter = adapter or CcxtAdapter()
         self.store = store or MarketDataV2Store()
         self.kline_db = kline_db
+        # 实时写入器：复用 V1 的 `FuturesKlines.ensure_feed()`（带 LRU 上限、
+        # 断线回补、120s 空闲释放）。V2 自己不做第二套 WS 客户端。
+        self.feeds = feeds
         self.mode = engine_mode()
         self.last_error = ""
         self._lock = asyncio.Lock()
@@ -113,6 +117,16 @@ class MarketDataEngine:
         """
         limit = max(1, min(int(limit), 20_000))
         market = "spot" if instrument.market_type == "spot" else "futures"
+        # 方案 A：先确保这条序列有实时 WS 写入，再读本地库。
+        # 否则本地库只有「请求时有 REST 补一下」，末根会滞后几分钟，
+        # 健康检查也会把没人请求的那几分钟误报成缺口。
+        # 首次读取仍可能不新鲜，下面的 REST 兜底照常生效，不改变正确性。
+        if self.feeds is not None and market == "futures" and interval != "1y":
+            try:
+                await self.feeds.ensure_feed(instrument.native_symbol, interval)
+            except Exception as exc:  # noqa: BLE001 - 实时流失败不能挡住读盘
+                log.debug("V2 启动 K 线 WS 失败 %s %s: %s",
+                          instrument.native_symbol, interval, exc)
         if self.kline_db is not None:
             try:
                 local = await asyncio.to_thread(

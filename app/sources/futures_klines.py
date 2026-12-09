@@ -942,8 +942,14 @@ class ContractFeed:
                     self.owner.detect_gaps(self.symbol, self.interval, priority=1)
                 # 有新数据且没有待重试分片时，30 分钟内不必再扫归档；
                 # 404/失败分片保持每分钟巡检（实际请求由退避间隔控制）。
-                for _ in range(30 if history and not has_pending else 1):
+                cycles = 30 if history and not has_pending else 1
+                for _ in range(cycles):
                     await asyncio.sleep(60)
+                    # 每分钟把暂存行落盘。原先这里 30 分钟才 flush 一次，对 V1 无感
+                    # （图表直接读内存），但 V2 的权威库只有落盘后才可见——
+                    # 不落盘就等于「没有实时写入」（DQ-02）。
+                    if self.owner.db is not None and self.owner.db.staged_count:
+                        await asyncio.to_thread(self.owner.db.flush)
                     if time.monotonic() - self.last_use > 120:
                         return
         finally:

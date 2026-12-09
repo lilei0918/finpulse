@@ -55,7 +55,7 @@ GET /api/kline-health?symbol=BTCUSDT&interval=1m
 （BTCUSDT 1m 1796731980000..1796785620000），第一次尝试即 `done`；
 只读复核原缺口区间现有 **895 行**，空洞消失。
 
-### DQ-02（P1，已定位未修复）v2 权威 K 线库没有实时写入，只靠「请求时补」
+### DQ-02（P1，已修：方案 A）v2 权威 K 线库没有实时写入
 
 证据（同一分钟内多次采样 /api/klines 与交易所 REST）：
 
@@ -65,34 +65,34 @@ t=1796789353  1m 末根 1796789160000（落后 3 个桶，约 190s）
 t=1796789322  1m 末根 1796789280000（与交易所一致）
 ```
 
-同一时刻 15m 未收盘根本地 `H/L/V = 47442.9 / 47414.3 / 86.095`，本地 1m 聚合为
-`47487.6 / 47336.2 / 1110.492`，交易所为 `47487.6 / 47336.2 / 1189.369`。
+根本原因（读码确认）：
 
-根本原因（读码确认，非猜测）：
+- v2 的实时通道 `realtime_shadow` 自述 shadow、"deliberately does not write raw
+  trades into the authoritative store yet"，且默认关闭。
+- 因此权威库只有 `Engine.bars()` 的**按需 REST 抓取**一条写入路径；没人请求时库停住，
+  `/api/kline-health` 把「没人请求的那几分钟」报成尾部缺口，`quality` 长期 partial。
+- 另一层：V1 `ContractFeed.maintain()` 的 flush 节奏是 **30 分钟一次**
+  （`for _ in range(30): sleep(60)`，flush 只在循环顶部），即使 WS 收到数据，也要
+  半小时才落盘；V1 图表读内存所以无感，v2 读库就直接滞后。
 
-- v2 的实时通道 `app/market_data/realtime_shadow.py` 自述是 **shadow**，
-  "deliberately does not write raw trades into the authoritative store yet"，
-  且默认不启用（需 `FINPULSE_MARKET_DATA_V2_REALTIME=shadow`）。
-- 因此 v2 权威 K 线库只有两条写入路径：`Engine.bars()` 的**按需 REST 抓取**，
-  以及 scheduler 的 OI/ratio/funding（不含 OHLCV）。
-- `bars()` 里 `fresh = max(local) + step + 30s >= now` 命中就直接返回库里数据；
-  不命中才抓 REST。所以「有没有最新根」取决于**最近有没有人请求过**。
+修复（方案 A，用户选定）：
 
-表现：
+1. `Engine.bars()` 在读取前 `await feeds.ensure_feed(native_symbol, interval)`，
+   复用 V1 `FuturesKlines` 的 K 线 WS（带订阅上限 32、LRU 淘汰、断线回填、
+   120s 空闲释放），**不另写第二套 WS 客户端**；现货与 1y 不走该流。
+2. 落盘节奏 30 分钟 → **1 分钟**（`maintain()` 每轮检查 `staged_count` 再 flush）。
+3. 启动后预热后台同步标的的 5m 流，并每 90s 幂等保活，保证没开图表时库也在更新。
 
-1. `/api/klines` 的返回通常是对的（不新鲜会现场抓），但抓取有共享 semaphore +
-   `to_thread` 排队，高峰期响应会晚到，看起来就是「末根滞后几分钟」。
-2. `/api/kline-health` 读的是库，于是把「还没人请求过的那几分钟」报成尾部缺口
-   （实测 `gaps=[[1796789340000,1796790000000]]`，11 根），quality 长期 `partial`。
+活体验证（重启后，不请求 /api/klines）：
 
-修复方向（未做，需要设计决策）：
+```text
+BTCUSDT 5m 未收盘根
+  t0      close=47496.0 volume=303.895 source=ws closed=0 落盘 age 0s
+  t+25s   close=47503.1 volume=334.699 source=ws closed=0 落盘 age 7s
+  /api/kline-health BTCUSDT 5m → missing=0 quality=ok（此前长期 partial）
+```
 
-- 方案 A：给 v2 正式接入 K 线 WS 写入（复用 V1 `contract_klines` 的 kline 流），
-  库与服务端就都实时了；代价是新增一条持续写入路径。
-- 方案 B：保持 REST-on-demand，但健康检查对「尾根」加宽限（例如只对
-  `now - 2*step` 之前判缺口），把健康指标从「尾根噪声」里解放出来。
-
-**均未实施**——A 涉及数据写入路径变更，B 会改变健康判定语义，都需要先确认。
+回归：`tests/test_kline_realtime_ingest.py`（3 条：先挂流再读库、流挂掉仍可读、现货/1y 不挂流）。
 
 ### DQ-03（P2，已修）Vision 每日对账形同虚设：永远扫「未发布」的那一天
 
