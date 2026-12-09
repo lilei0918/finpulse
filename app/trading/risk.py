@@ -44,18 +44,26 @@ class RiskDecision:
     detail: str = ""
     notional: Decimal = Decimal("0")
     margin_required: Decimal = Decimal("0")
+    # 非阻断提示：模拟盘触碰风控阈值时只提示，不拦单。
+    warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"allowed": self.allowed, "rule": self.rule, "detail": self.detail,
-                "notional": str(self.notional), "margin_required": str(self.margin_required)}
+                "notional": str(self.notional), "margin_required": str(self.margin_required),
+                "warnings": list(self.warnings)}
 
 
 class RiskEngine:
     def __init__(self, limits: RiskLimits) -> None:
         self.limits = limits
 
+    #: 这些 mode 是模拟/纸交易，钱不是真的：风控阈值只提示，不拦开仓。
+    SIMULATED_MODES = frozenset({"demo", "paper", "sim", "simulated", "testnet"})
+
     def check(self, intent: OrderIntent, ctx: RiskContext) -> RiskDecision:
         L = self.limits
+        # 账户模式以账户快照为准（okx-demo=demo、本地纸交易=paper、实盘=live）。
+        simulated = str(ctx.account.mode or "").strip().lower() in self.SIMULATED_MODES
         if L.emergency_stop and not intent.reduce_only:
             return RiskDecision(False, "emergency_stop", "紧急停止开仓已开启")
         inputs = (intent.qty, intent.price, intent.leverage, intent.stop_loss, intent.take_profit,
@@ -129,9 +137,19 @@ class RiskEngine:
             daily_limit = L.max_daily_loss
         daily_loss = max(ctx.daily_loss, -ctx.realized_pnl_today)
         if daily_limit > 0 and daily_loss >= daily_limit:
-            return RiskDecision(
-                False, "daily_loss",
-                f"当日亏损达到本金 {daily_limit} USDT 上限", notional, margin)
+            text = f"当日亏损 {daily_loss:.2f} 已达上限 {daily_limit:.2f} USDT"
+            if intent.reduce_only:
+                # 平仓永远放行：亏损时更要允许减仓，拦平仓只会把风险锁在账户里。
+                pass
+            elif simulated:
+                # 模拟盘：只提示，不限制开仓（用户明确要求）。
+                return RiskDecision(True, "daily_loss_warn",
+                                    f"{text}（模拟盘仅提示，不限制开仓）",
+                                    notional, margin,
+                                    [f"{text}；模拟盘仅提示，不限制开仓"])
+            else:
+                return RiskDecision(
+                    False, "daily_loss", text, notional, margin)
         equity = ctx.account.total_equity
         if not intent.reduce_only and (equity <= 0 or margin > ctx.account.available_balance):
             return RiskDecision(False, "available_margin", "可用保证金不足", notional, margin)

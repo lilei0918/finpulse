@@ -174,6 +174,8 @@ export interface PreviewDecision {
   detail: string;
   notional: string;
   margin_required: string;
+  /** 非阻断提示：模拟盘触碰亏损上限等只提示不拦单。 */
+  warnings?: string[];
 }
 
 export interface Preview {

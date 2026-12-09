@@ -31,6 +31,21 @@
 
 ## 二、本轮新增
 
+### 模拟盘亏损上限：只提示、不拦开仓（本轮，用户要求）
+
+- 后端 `RiskEngine` 增加 `SIMULATED_MODES`（demo/paper/sim/testnet）：亏损触顶时
+  返回 `allowed=True, rule="daily_loss_warn"` + `warnings`，不再 `daily_loss` 拒绝；
+  实盘（live）行为不变，仍然拦截。
+- **顺带修掉一个更危险的行为**：原实现把「减仓/平仓」也一起拦了——账户亏到上限时
+  连平仓都不允许，风险被锁死。现在 `reduce_only` 一律放行。
+- 前端：警告随提交按钮钉在底部（`.tw-submit-dock`），滚到按钮时必定看到；
+  提示文案写明「当日亏损 X 已达上限 Y（模拟盘仅提示，不限制开仓）」。
+- 实测：okx-demo 账户当前 亏损 919.98 / 上限 739.52，预览返回 allowed=true + 警告，
+  开多按钮仍可点。截图 `docs/shots/demo-loss-warning.png`。
+- 测试：`test_risk_daily_loss_blocks_new_orders_in_live`、
+  `test_risk_daily_loss_only_warns_in_simulated_accounts`、
+  `test_risk_daily_loss_never_blocks_closing`。
+
 ### 提醒中心补全（§10，本轮）
 
 - **有效期**：新建时可设 永不 / 1h / 24h / 3d / 7d；后端校验必须未来、上限 1 年，

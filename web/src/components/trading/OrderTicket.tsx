@@ -691,16 +691,21 @@ export function OrderTicket({
           <div><span>止损亏损</span><b className={toneClass(slPnl)}>{slPnl != null ? fmtSigned(slPnl) : "—"}</b><em>USDT</em></div>
         </div>
 
-        <div className={`tw-risk ${preview && !preview.decision.allowed ? "bad" : validation ? "warn" : "ok"}`}>
+        <div className={`tw-risk ${
+          preview && !preview.decision.allowed ? "bad"
+            : (preview?.decision.warnings?.length || validation) ? "warn" : "ok"}`}>
           {previewing ? <Loader2 size={12} className="spin" />
             : preview && !preview.decision.allowed ? <AlertTriangle size={12} />
-              : <ShieldCheck size={12} />}
+              : preview?.decision.warnings?.length ? <AlertTriangle size={12} />
+                : <ShieldCheck size={12} />}
           <span>
             {previewing ? "正在做风控校验…"
               : preview && !preview.decision.allowed ? `风控拦截：${preview.decision.detail}`
-                : preview ? `风控通过 · 可用 ${fmtNum(preview.available_balance)} · 今日已实现 ${fmtNum(preview.realized_pnl_today)} / 限额 ${fmtNum(preview.max_daily_loss)}`
-                  : previewError ? `预览失败：${previewError}（提交时后端仍会校验）`
-                    : validation || "等待参数完整后自动校验"}
+                : preview?.decision.warnings?.length
+                  ? `${preview.decision.warnings.join("；")}（仍可提交）`
+                  : preview ? `风控通过 · 可用 ${fmtNum(preview.available_balance)} · 今日已实现 ${fmtNum(preview.realized_pnl_today)} / 限额 ${fmtNum(preview.max_daily_loss)}`
+                    : previewError ? `预览失败：${previewError}（提交时后端仍会校验）`
+                      : validation || "等待参数后自动校验"}
           </span>
         </div>
 
@@ -718,14 +723,23 @@ export function OrderTicket({
           </div>
         )}
 
-        <button className={`tw-submit ${long ? "long" : "short"}`} disabled={disabled} onClick={() => void submit()}>
-          {submitting ? "提交中…"
-            : confirmArmed ? "再次点击确认"
-              : `${long ? "开多" : "开空"} ${contracts > 0 ? `${contracts} 张` : ""} · ${fmtNum(notional)} USDT`}
-        </button>
-        <p className="tw-shortcuts">
-          Ctrl/⌘+Enter 提交 · 点击盘口填价 · {mode === "demo" || mode === "paper" ? "模拟盘虚拟资金" : "实盘账户，需二次确认"}
-        </p>
+        {/* 提交区钉在底部：非阻断警告也放在这里，否则用户滚到按钮时看不到提示。 */}
+        <div className="tw-submit-dock">
+          {preview?.decision.warnings?.length ? (
+            <div className="tw-submit-warn" role="status">
+              <AlertTriangle size={11} />
+              <span>{preview.decision.warnings.join("；")}（仍可提交）</span>
+            </div>
+          ) : null}
+          <button className={`tw-submit ${long ? "long" : "short"}`} disabled={disabled} onClick={() => void submit()}>
+            {submitting ? "提交中…"
+              : confirmArmed ? "再次点击确认"
+                : `${long ? "开多" : "开空"} ${contracts > 0 ? `${contracts} 张` : ""} · ${fmtNum(notional)} USDT`}
+          </button>
+          <p className="tw-shortcuts">
+            Ctrl/⌘+Enter 提交 · 点击盘口填价 · {mode === "demo" || mode === "paper" ? "模拟盘虚拟资金" : "实盘账户，需二次确认"}
+          </p>
+        </div>
       </div>
     </section>
   );

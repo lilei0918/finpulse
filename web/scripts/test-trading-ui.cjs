@@ -60,9 +60,9 @@ test("左栏顺序：主 K 线 → 收藏 → 持仓 → 委托", () => {
 });
 
 test("下单面板内部滚动、提交吸底、低频信息可折叠", () => {
-  assert.match(css, /\.tw-ticket-scroll > \.tw-submit \{[^}]*position: sticky/s);
+  assert.match(css, /\.tw-submit-dock \{[^}]*position: sticky/s);
   // 静态面板不得用投影（DESIGN.md §5）
-  assert.doesNotMatch(css, /\.tw-ticket-scroll > \.tw-submit \{[^}]*box-shadow/s);
+  assert.doesNotMatch(css, /\.tw-submit-dock \{[^}]*box-shadow/s);
   assert.match(workspace, /<details className="tw-fold"/);
   assert.match(workspace, /ConnectionSyncCard/);
   // 重大风险提示仍在顶部横幅，不随折叠隐藏

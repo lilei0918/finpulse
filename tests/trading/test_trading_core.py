@@ -14,8 +14,8 @@ from app.trading.repository import TradingRepository
 from app.trading.risk import RiskContext, RiskEngine, RiskLimits
 
 
-def ctx(equity="1000"):
-    acct = AccountSnapshot(account_id="a1", exchange="okx", mode="demo",
+def ctx(equity="1000", mode="demo"):
+    acct = AccountSnapshot(account_id="a1", exchange="okx", mode=mode,
                            total_equity=dec(equity), available_balance=dec(equity))
     return RiskContext(account=acct, quote_price=Decimal("100"), quote_ts=None,
                        positions=[])
@@ -286,14 +286,47 @@ async def test_external_fill_creates_local_order(tmp_path):
     repo.close()
 
 
-def test_risk_daily_loss_blocks_new_orders():
+def test_risk_daily_loss_blocks_new_orders_in_live():
+    """实盘：亏损触顶必须拦住开仓。"""
     engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000"),
                                    max_daily_loss=Decimal("500")))
-    context = ctx()
+    context = ctx(mode="live")
     context.realized_pnl_today = Decimal("-600")
     decision = engine.check(intent(), context)
     assert decision.allowed is False
     assert decision.rule == "daily_loss"
+
+
+def test_risk_daily_loss_only_warns_in_simulated_accounts():
+    """模拟盘：亏损触顶只提示，不限制开仓（用户明确要求）。"""
+    engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000"),
+                                   max_daily_loss=Decimal("500"),
+                                   max_daily_loss_pct=Decimal("0")))
+    for mode in ("demo", "paper", "testnet"):
+        context = ctx(mode=mode)
+        context.realized_pnl_today = Decimal("-600")
+        decision = engine.check(intent(), context)
+        assert decision.allowed is True, f"{mode} 不该拦开仓"
+        assert decision.rule == "daily_loss_warn"
+        assert decision.warnings, f"{mode} 必须给出提示"
+        assert "不限制开仓" in decision.warnings[0]
+        assert "500" in decision.warnings[0]
+
+
+def test_risk_daily_loss_never_blocks_closing():
+    """亏损时更要允许减仓：拦平仓只会把风险锁死在账户里。"""
+    engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000"),
+                                   max_daily_loss=Decimal("500")))
+    for mode in ("live", "demo"):
+        context = ctx(mode=mode)
+        context.realized_pnl_today = Decimal("-600")
+        context.positions = [PositionState(account_id="a1", exchange="okx",
+                                           symbol="BTC/USDT:USDT", qty=Decimal("1"),
+                                           entry_price=Decimal("100"),
+                                           contract_size=Decimal("1"))]
+        decision = engine.check(intent(side=Side.SELL, reduce_only=True), context)
+        assert decision.allowed is True, f"{mode} 平仓被拦了"
+        assert decision.rule != "daily_loss"
 
 
 @pytest.mark.asyncio
@@ -444,7 +477,7 @@ def test_risk_daily_loss_uses_20_percent_of_equity_by_default():
     engine = RiskEngine(RiskLimits(max_order_notional=Decimal("10000"),
                                    max_daily_loss=Decimal("500"),
                                    max_daily_loss_pct=Decimal("0.20")))
-    context = ctx("1000")
+    context = ctx("1000", mode="live")
     context.realized_pnl_today = Decimal("-150")
     assert engine.check(intent(), context).allowed is True
     context.realized_pnl_today = Decimal("-250")
