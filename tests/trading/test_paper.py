@@ -129,3 +129,19 @@ async def test_local_conditional_risk_rejection_marks_failed(tmp_path):
     assert row["status"] == "FAILED"
     assert "REJECTED" in row["error"]
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_resting_reduce_only_cannot_reverse_position(tmp_path):
+    repo = TradingRepository(tmp_path / "paper.db")
+    adapter = PaperAdapter(repo, lambda _: (Decimal("100"), 1))
+    await adapter.create_order(intent(Side.BUY, "2"))
+    stop = intent(Side.SELL, "2", "105", OrderType.LIMIT)
+    stop.reduce_only = True
+    raw = await adapter.create_order(stop)
+    await adapter.create_order(intent(Side.SELL, "1"))
+    adapter.price_provider = lambda _: (Decimal("106"), 2)
+    await adapter.poll_fills()
+    assert await adapter.fetch_positions() == []
+    assert raw["filled"] == "1" and raw["status"] == "canceled"
+    repo.close()

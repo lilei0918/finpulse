@@ -36,8 +36,8 @@ class PaperAdapter:
         if raw:
             try:
                 return json.loads(raw)
-            except json.JSONDecodeError:
-                pass
+            except json.JSONDecodeError as exc:
+                raise AdapterError("stored paper account is unreadable") from exc
         return {"balance": str(initial), "initial_balance": str(initial),
                 "realized": "0", "positions": {}, "open_orders": {},
                 "orders": {}, "trades": []}
@@ -119,6 +119,13 @@ class PaperAdapter:
                                                            "leverage": order.get("leverage", "1")})
         current = dec(slot["qty"])
         signed = qty if order["side"] == "buy" else -qty
+        if order.get("reduceOnly"):
+            if current * signed >= 0:
+                order["status"] = "canceled"
+                self.state["open_orders"].pop(order["id"], None)
+                return
+            qty = min(qty, abs(current))
+            signed = qty if signed > 0 else -qty
         fee = qty * price * self.fee_rate
         if current == 0 or (current > 0) == (signed > 0):
             self.state["balance"] = str(dec(self.state["balance"]) - fee)
@@ -135,6 +142,8 @@ class PaperAdapter:
             slot["qty"] = str(current + signed)
             if dec(slot["qty"]) == 0:
                 slot["avg"] = "0"
+            elif closing < qty:
+                slot["avg"] = str(price)
         trade = {"id": f"pfill-{uuid.uuid4().hex}", "order": order["id"],
                  "symbol": symbol, "side": order["side"], "amount": str(qty),
                  "price": str(price), "fee": {"cost": str(fee), "currency": "USDT"},
@@ -142,10 +151,11 @@ class PaperAdapter:
                  "contract_size": "1"}
         self.state["trades"].append(trade)
         self.state["trades"] = self.state["trades"][-1000:]
-        order["status"] = "closed"
+        remainder = dec(order["amount"]) - qty
+        order["status"] = "closed" if remainder == 0 else "canceled"
         order["filled"] = str(qty)
         order["average"] = str(price)
-        order["remaining"] = "0"
+        order["remaining"] = str(remainder)
         self.state["orders"][order["id"]] = order
         self.state["open_orders"].pop(order["id"], None)
 
@@ -184,6 +194,8 @@ class PaperAdapter:
                 current, _ = await self._price(order["symbol"])
             except Exception:  # noqa: BLE001
                 continue
+            if order["id"] not in self.state["open_orders"]:
+                continue
             price = dec(order["price"])
             if (order["side"] == "buy" and current <= price) or (
                     order["side"] == "sell" and current >= price):
@@ -197,6 +209,8 @@ class PaperAdapter:
         order = (self.state.get("orders") or {}).get(exchange_order_id)
         if order is None:
             raise AdapterError("paper order not found")
+        if order["status"] != "open":
+            return order
         order["status"] = "canceled"
         self.state["open_orders"].pop(exchange_order_id, None)
         self._save()
