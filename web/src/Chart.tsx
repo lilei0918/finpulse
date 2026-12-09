@@ -468,6 +468,26 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const theme = useApp((s) => s.theme);
   const chartPrefs = useChartPrefs();
   const [extremes, setExtremes] = useState<{ high: number; low: number; highY: number | null; lowY: number | null } | null>(null);
+  /**
+   * 导出 PNG。用图表自带的 takeScreenshot：只含 canvas（K 线 + 指标），
+   * 不含 SVG 绘图层与 DOM 图例 —— 截图用途是"发给别人看行情"，
+   * 绘图对象属于个人标注，混进去反而误导。
+   */
+  const saveScreenshot = useCallback(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    try {
+      const canvas = chart.takeScreenshot();
+      const name = `${item.symbol.replace(/[^A-Za-z0-9.-]/g, "_")}_${interval}_${new Date()
+        .toISOString().slice(0, 19).replace(/[:T]/g, "")}.png`;
+      const link = document.createElement("a");
+      link.href = canvas.toDataURL("image/png");
+      link.download = name;
+      link.click();
+    } catch {
+      /* 浏览器不支持 canvas 导出时静默放弃，不打断看盘 */
+    }
+  }, [item.symbol, interval]);
   const drawingKey = drawKey(item.source || "unknown", item.symbol, interval);
   // 换「交易所@标的@周期」就重新加载；同名但不同交易所的合约互不影响。
   useEffect(() => {
@@ -1726,6 +1746,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           <button className="danger" title="删除本图全部绘图对象"
             onClick={() => { commitDrawings([]); setSelectedDraw(null); }}>清除 {drawings.length}</button>
         )}
+        <button className="chart-shot" title="导出当前图表为 PNG（含指标，不含绘图对象）"
+          onClick={saveScreenshot}>截图</button>
       </div>
       {menu === "指标" && <div className="chart-indicators">
         {indicatorConfig.overlays.map((overlay) => (
