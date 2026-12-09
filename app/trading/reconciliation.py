@@ -13,6 +13,7 @@ import uuid
 from typing import Optional
 
 from .adapters.base import Adapter, SubmitUnknown
+from .adapters.ccxt_adapter import CcxtAdapter
 from .events import EventBus, TradingEvent
 from .models import (MarginMode, OrderState, OrderStatus, OrderType, Side,
                      TimeInForce, dec)
@@ -64,11 +65,13 @@ class ReconciliationEngine:
 
     async def reconcile_all(self) -> dict:
         results = {}
-        for account_id, adapter in self.adapters.items():
+        for account_id, adapter in tuple(self.adapters.items()):
             try:
                 results[account_id] = await self.reconcile_account(account_id)
             except Exception as exc:  # noqa: BLE001
-                results[account_id] = {"quality": "error", "error": str(exc)}
+                if isinstance(adapter, CcxtAdapter):
+                    adapter.record_reconciliation(False)
+                results[account_id] = {"quality": "error", "error": type(exc).__name__}
         self.last_report.update({
             "runs": int(self.last_report.get("runs", 0)) + 1,
             "last_run_ts": int(time.time() * 1000),
@@ -83,6 +86,8 @@ class ReconciliationEngine:
         report = {"quality": "ok", "account_id": account_id, "positions": 0,
                   "open_orders": 0, "imported_external": 0, "resolved": 0,
                   "unresolved": [], "errors": []}
+        if isinstance(adapter, CcxtAdapter):
+            await adapter.fetch_permissions()
         snapshot = await adapter.fetch_account()
         self.repo.record_balance(snapshot)
         self.repo.save_positions(account_id, adapter.exchange, snapshot.positions)
@@ -107,8 +112,17 @@ class ReconciliationEngine:
                     report["errors"].append({"local_id": local.local_id, "error": str(exc)})
                 continue
             if not local.exchange_order_id:
-                report["unresolved"].append({"local_id": local.local_id,
-                                             "reason": "missing exchange id"})
+                try:
+                    if (local.status not in (OrderStatus.UNKNOWN, OrderStatus.SUBMITTING)
+                            or not hasattr(adapter, "fetch_by_client_id")):
+                        raise SubmitUnknown("missing exchange id")
+                    raw = await adapter.fetch_by_client_id(local.client_order_id, local.symbol)
+                    manager.apply_exchange_order(local, raw, reason="client id reconciliation")
+                    local_by_exchange[local.exchange_order_id] = local
+                    report["resolved"] += 1
+                except Exception as exc:
+                    report["unresolved"].append({"local_id": local.local_id,
+                                                 "reason": type(exc).__name__})
                 continue
             try:
                 raw = await adapter.fetch_order(local.exchange_order_id, local.symbol)
@@ -117,14 +131,6 @@ class ReconciliationEngine:
             except SubmitUnknown as exc:
                 report["unresolved"].append({"local_id": local.local_id, "reason": str(exc)})
             except Exception as exc:  # noqa: BLE001 - keep UNKNOWN, do not guess
-                if local.status != OrderStatus.UNKNOWN:
-                    previous = local.status
-                    local.status = OrderStatus.UNKNOWN
-                    local.updated_at = int(time.time() * 1000)
-                    self.repo.save_order(local)
-                    self.repo.add_event(local.local_id, previous.value,
-                                        OrderStatus.UNKNOWN.value,
-                                        reason=f"reconcile failed: {exc}")
                 report["unresolved"].append({"local_id": local.local_id, "reason": str(exc)})
 
         for exchange_id, raw in open_by_id.items():
@@ -133,6 +139,10 @@ class ReconciliationEngine:
             self._import_external(account_id, adapter.exchange, raw)
             report["imported_external"] += 1
 
+        if report["errors"] or report["unresolved"]:
+            report["quality"] = "partial"
+        if isinstance(adapter, CcxtAdapter):
+            adapter.record_reconciliation(report["quality"] == "ok")
         self.repo.record_audit("trading.reconcile", target=account_id,
                                detail="account snapshot reconciled",
                                payload={"open_orders": report["open_orders"],

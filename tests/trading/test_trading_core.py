@@ -326,7 +326,10 @@ def test_emergency_stop_allows_reduce_only():
                                    emergency_stop=True))
     assert engine.check(intent(), ctx()).rule == "emergency_stop"
     reduce_only = intent(reduce_only=True)
-    assert engine.check(reduce_only, ctx()).allowed is True
+    context = ctx()
+    assert engine.check(reduce_only, context).rule == "reduce_only"
+    context.positions = [PositionState("a1", "okx", reduce_only.symbol, dec("-1"), dec("100"))]
+    assert engine.check(reduce_only, context).allowed
 
 
 def test_risk_position_notional_uses_contract_size():
@@ -388,4 +391,33 @@ async def test_consistency_detects_exchange_only_order(tmp_path):
     ready = await svc.live_readiness()
     assert ready["ready"] is False
     assert "live adapter not enabled" in ready["blockers"]
+    repo.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("reply", "expected"), [
+    ({"id": "ex-1"}, OrderStatus.CANCEL_PENDING),
+    ({"id": "ex-1", "status": "closed", "filled": "1"}, OrderStatus.FILLED),
+])
+async def test_cancel_requires_exchange_confirmation(tmp_path, reply, expected):
+    adapter = FakeAdapter()
+    async def cancel(exchange_id, symbol):
+        return reply
+    adapter.cancel_order = cancel
+    repo = TradingRepository(tmp_path / "orders.db")
+    om = OrderManager(repo, adapter, RiskEngine(RiskLimits()))
+    order = await om.submit(intent(), ctx())
+    await om.cancel(order.local_id)
+    assert repo.get_order(order.local_id).status == expected
+    repo.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_fills_persist_and_never_decrease(tmp_path):
+    repo = TradingRepository(tmp_path / "orders.db")
+    om = OrderManager(repo, FakeAdapter(), RiskEngine(RiskLimits()))
+    order = await om.submit(intent(), ctx())
+    for filled in ("0.2", "0.6", "0.3"):
+        om.apply_exchange_order(order, {"status": "open", "filled": filled})
+    assert repo.get_order(order.local_id).filled_qty == Decimal("0.6")
     repo.close()

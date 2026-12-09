@@ -23,7 +23,7 @@ class OrderManagerError(RuntimeError):
 
 def _exchange_status(raw: dict, order: OrderState) -> OrderStatus:
     status = str(raw.get("status") or "").lower()
-    filled = dec(raw.get("filled") or raw.get("amount") or 0)
+    filled = max(order.filled_qty, dec(raw.get("filled")))
     if status in ("closed", "filled"):
         return OrderStatus.FILLED
     if status in ("canceled", "cancelled"):
@@ -108,7 +108,7 @@ class OrderManager:
                                                 intent.margin_mode.value)
             except Exception as exc:  # noqa: BLE001
                 self._transition(order, OrderStatus.REJECTED,
-                                 f"set leverage failed: {type(exc).__name__}: {exc}")
+                                 f"set leverage failed: {type(exc).__name__}")
                 return order
 
         self._transition(order, OrderStatus.SUBMITTING)
@@ -125,8 +125,8 @@ class OrderManager:
             self._transition(order, OrderStatus.REJECTED, str(exc))
             return order
         except Exception as exc:  # noqa: BLE001 - adapter must not leave local state guessing
-            log.exception("order submission failed")
-            self._transition(order, OrderStatus.UNKNOWN, f"{type(exc).__name__}: {exc}")
+            log.warning("order submission failed: %s", type(exc).__name__)
+            self._transition(order, OrderStatus.UNKNOWN, type(exc).__name__)
             return order
 
         self._apply_exchange_order(order, raw, reason="submitted")
@@ -136,23 +136,40 @@ class OrderManager:
         self._apply_exchange_order(order, raw, reason)
 
     def _apply_exchange_order(self, order: OrderState, raw: dict, reason: str = "") -> None:
-        order.exchange_order_id = str(raw.get("id") or raw.get("orderId") or order.exchange_order_id or "") or None
-        order.raw = raw
-        filled = dec(raw.get("filled") or 0)
-        if filled > 0:
-            order.filled_qty = filled
-        avg = raw.get("average") or raw.get("avgPrice")
-        if avg is not None:
-            order.avg_price = dec(avg)
+        # REST and private-stream updates can complete in either order.
+        latest = self.repo.get_order(order.local_id)
+        if latest is not None:
+            order.__dict__.update(vars(latest))
         nxt = _exchange_status(raw, order)
+        if order.is_terminal and nxt != order.status:
+            return
+        if order.status == OrderStatus.CANCEL_PENDING and nxt in (
+                OrderStatus.OPEN, OrderStatus.ACKNOWLEDGED):
+            nxt = OrderStatus.CANCEL_PENDING
+        order.exchange_order_id = str(raw.get("id") or raw.get("orderId") or order.exchange_order_id or "") or None
+        previous_data = (order.raw, order.filled_qty, order.avg_price,
+                         latest.exchange_order_id if latest else None)
+        filled = dec(raw.get("filled") or 0)
+        if filled < order.filled_qty and nxt == order.status:
+            return
+        order.raw = raw
+        order.filled_qty = max(order.filled_qty, filled)
+        avg = raw.get("average") or raw.get("avgPrice")
+        if avg is not None and filled >= order.filled_qty:
+            order.avg_price = dec(avg)
         if order.status == OrderStatus.SUBMITTING:
             nxt = OrderStatus.ACKNOWLEDGED if nxt in (OrderStatus.OPEN, OrderStatus.ACKNOWLEDGED) else nxt
+        if order.status == nxt:
+            if previous_data != (order.raw, order.filled_qty, order.avg_price, order.exchange_order_id):
+                order.updated_at = utc_ms()
+                self.repo.save_order(order)
+            return
         self._transition(order, nxt, reason, {"raw": raw})
 
     async def modify(self, local_id: str, *, price: Decimal,
                      qty: Decimal) -> OrderState:
         order = self.repo.get_order(local_id)
-        if order is None:
+        if order is None or order.account_id != self.adapter.account_id:
             raise OrderManagerError("order not found")
         if order.is_terminal:
             raise OrderManagerError("terminal order cannot be modified")
@@ -178,7 +195,7 @@ class OrderManager:
 
     async def reconcile(self, local_id: str) -> OrderState:
         order = self.repo.get_order(local_id)
-        if order is None:
+        if order is None or order.account_id != self.adapter.account_id:
             raise OrderManagerError("order not found")
         if not order.exchange_order_id:
             # UNKNOWN without exchange id requires account/open-order reconciliation.
@@ -189,23 +206,23 @@ class OrderManager:
 
     async def cancel(self, local_id: str) -> OrderState:
         order = self.repo.get_order(local_id)
-        if order is None:
+        if order is None or order.account_id != self.adapter.account_id:
             raise OrderManagerError("order not found")
         if order.is_terminal:
             return order
-        if order.exchange_order_id and can_transition(order.status, OrderStatus.CANCEL_PENDING):
+        if not order.exchange_order_id or order.status == OrderStatus.CANCEL_PENDING:
+            return order
+        if can_transition(order.status, OrderStatus.CANCEL_PENDING):
             self._transition(order, OrderStatus.CANCEL_PENDING, "cancel requested")
         try:
             raw = await self.adapter.cancel_order(order.exchange_order_id or "",
                                                   order.symbol)
-        except SubmitUnknown as exc:
-            self._transition(order, OrderStatus.UNKNOWN, f"cancel unknown: {exc}")
-            return order
-        except Exception as exc:  # noqa: BLE001
-            self._transition(order, OrderStatus.UNKNOWN, f"cancel failed: {exc}")
-            return order
-        order.raw = raw or order.raw
-        self._transition(order, OrderStatus.CANCELED, "canceled")
+        except Exception as exc:
+            latest = self.repo.get_order(local_id) or order
+            if not latest.is_terminal:
+                self._transition(latest, OrderStatus.UNKNOWN, f"cancel: {type(exc).__name__}")
+            return latest
+        self._apply_exchange_order(order, raw or {}, reason="cancel response")
         return order
 
     def list_orders(self, **kwargs) -> list[OrderState]:

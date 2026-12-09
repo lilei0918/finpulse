@@ -1,13 +1,14 @@
 """Unified CCXT execution adapter.
 
 Default modes are demo/testnet or read-only.  Live order submission is refused
-unless explicitly constructed with allow_live=True; the service never does so
-until the user has completed the separate live-trading authorization flow.
+on every production exchange connection.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import time
 from decimal import Decimal
 from typing import Any, Optional
 
@@ -50,7 +51,14 @@ class CcxtAdapter:
         self.account_id = account_id
         self.exchange = exchange
         self.mode = mode
-        self.allow_live = allow_live
+        if allow_live:
+            raise AdapterError("production trading is disabled")
+        if ((account_id == "okx-demo" and (exchange != "okx" or mode not in ("demo", "testnet")))
+                or (account_id == "binance-readonly" and mode != "readonly")):
+            raise AdapterError("account mode conflicts with reserved account identity")
+        self.allow_live = False
+        self._trade_permission = False
+        self._last_complete_sync = None
         self.credentials = dict(credentials or {})
         self._closed = False
         creds = credentials or {}
@@ -83,12 +91,20 @@ class CcxtAdapter:
 
     @property
     def read_only(self) -> bool:
-        return self.mode not in ("demo", "testnet") and not self.allow_live
+        return self.mode not in ("demo", "testnet") or not self._trade_permission
+
+    def record_reconciliation(self, complete: bool) -> None:
+        self._last_complete_sync = time.monotonic() if complete else None
+
+    @property
+    def can_submit(self) -> bool:
+        return (not self.read_only and self._last_complete_sync is not None
+                and time.monotonic() - self._last_complete_sync <= 120)
 
     async def set_leverage(self, symbol: str, leverage: Decimal,
                            margin_mode: str = "cross") -> dict:
-        if self.read_only:
-            raise SubmitRejected("只读/未授权模式禁止修改杠杆")
+        if not self.can_submit:
+            raise SubmitRejected("交易权限或近期对账未确认，禁止修改杠杆")
         if self.exchange == "okx":
             return await self.client.set_leverage(int(leverage), symbol,
                                                   {"marginMode": margin_mode})
@@ -101,19 +117,23 @@ class CcxtAdapter:
             if self.exchange == "okx":
                 response = await self.client.privateGetAccountConfig()
                 data = (response.get("data") or [{}])[0]
+                self._trade_permission = "trade" in str(data.get("perm", "")).split(",")
                 return {"perm": data.get("perm", ""), "acctLv": data.get("acctLv", ""),
                         "posMode": data.get("posMode", "")}
             if self.exchange in ("binance", "binanceusdm"):
                 try:
                     response = await self.client.sapiGetAccountApiRestrictions()
                     data = response or {}
+                    self._trade_permission = data.get("enableFutures") is True
                     return {"enableReading": data.get("enableReading"),
                             "enableFutures": data.get("enableFutures"),
                             "enableWithdrawals": data.get("enableWithdrawals")}
-                except Exception:  # noqa: BLE001
-                    return {}
+                except Exception as exc:
+                    self._trade_permission = False
+                    return {"error": type(exc).__name__}
         except Exception as exc:  # noqa: BLE001
-            return {"error": f"{type(exc).__name__}: {exc}"}
+            self._trade_permission = False
+            return {"error": type(exc).__name__}
         return {}
 
     async def load_markets(self) -> dict:
@@ -192,16 +212,29 @@ class CcxtAdapter:
         try:
             return await self.client.fetch_order(exchange_order_id, symbol)
         except ccxt.OrderNotFound as exc:
-            raise AdapterError(str(exc)) from exc
+            raise AdapterError(type(exc).__name__) from None
+
+    @staticmethod
+    def exchange_client_id(account_id: str, client_id: str) -> str:
+        # Both exchanges accept 32 alphanumeric characters. UI keys may contain hyphens.
+        return hashlib.sha256(f"{account_id}\0{client_id}".encode()).hexdigest()[:32]
+
+    async def fetch_by_client_id(self, client_id: str, symbol: str) -> dict:
+        key = self.exchange_client_id(self.account_id, client_id)
+        raw = await self.client.fetch_order(None, symbol, {"clientOrderId": key})
+        if raw.get("clientOrderId") != key or not raw.get("id") or raw.get("symbol") != symbol:
+            raise AdapterError("exchange did not confirm client order identity")
+        return raw
 
     async def create_order(self, intent: OrderIntent) -> dict:
-        if self.read_only:
-            raise SubmitRejected("只读/未授权模式禁止下单")
+        if not self.can_submit:
+            raise SubmitRejected("交易权限或近期对账未确认，禁止下单")
         if not getattr(self.client, "apiKey", ""):
             raise SubmitRejected("交易所 API Key 未配置")
         params: dict[str, Any] = {
             "marginMode": intent.margin_mode.value,
             "reduceOnly": intent.reduce_only,
+            "clientOrderId": self.exchange_client_id(self.account_id, intent.ensure_client_id()),
         }
         if intent.time_in_force != TimeInForce.GTC:
             params["timeInForce"] = intent.time_in_force.value
@@ -210,30 +243,26 @@ class CcxtAdapter:
         if intent.take_profit is not None:
             params["takeProfit"] = {"triggerPrice": float(intent.take_profit), "type": "market"}
         try:
-            market = self.client.market(intent.symbol)
-            if market.get("swap") or market.get("future"):
-                await self.client.set_leverage(float(intent.leverage), intent.symbol,
-                                               {"marginMode": intent.margin_mode.value})
             order = await self.client.create_order(
                 intent.symbol, intent.order_type.value, intent.side.value,
                 float(intent.qty), float(intent.price) if intent.price is not None else None,
                 params)
         except ccxt.RequestTimeout as exc:
-            raise SubmitUnknown(str(exc)) from exc
+            raise SubmitUnknown(type(exc).__name__) from None
         except ccxt.NetworkError as exc:
             # Network errors after send are ambiguous; never retry blindly.
-            raise SubmitUnknown(str(exc)) from exc
+            raise SubmitUnknown(type(exc).__name__) from None
         except (ccxt.InsufficientFunds, ccxt.InvalidOrder, ccxt.BadRequest,
                 ccxt.AuthenticationError, ccxt.PermissionDenied) as exc:
-            raise SubmitRejected(str(exc)) from exc
+            raise SubmitRejected(type(exc).__name__) from None
         except ccxt.BaseError as exc:
-            raise SubmitUnknown(str(exc)) from exc
+            raise SubmitUnknown(type(exc).__name__) from None
         return order
 
     async def edit_order(self, order: OrderState, *, price: Decimal,
                         qty: Decimal) -> dict:
-        if self.read_only:
-            raise SubmitRejected("只读/未授权模式禁止改单")
+        if not self.can_submit:
+            raise SubmitRejected("交易权限或近期对账未确认，禁止改单")
         try:
             return await self.client.edit_order(
                 order.exchange_order_id or "", order.symbol,
@@ -242,9 +271,9 @@ class CcxtAdapter:
                 {"marginMode": order.margin_mode.value},
             )
         except (ccxt.InvalidOrder, ccxt.BadRequest) as exc:
-            raise SubmitRejected(str(exc)) from exc
+            raise SubmitRejected(type(exc).__name__) from None
         except ccxt.NetworkError as exc:
-            raise SubmitUnknown(str(exc)) from exc
+            raise SubmitUnknown(type(exc).__name__) from None
 
     async def cancel_all_orders(self, symbol: Optional[str] = None) -> list[dict]:
         if self.read_only:
@@ -255,11 +284,12 @@ class CcxtAdapter:
             return []
 
     async def create_native_trigger(self, intent: OrderIntent) -> dict:
-        if self.read_only:
-            raise SubmitRejected("只读/未授权模式禁止条件单")
+        if not self.can_submit:
+            raise SubmitRejected("交易权限或近期对账未确认，禁止条件单")
         if self.exchange != "okx":
             raise SubmitRejected("native trigger currently supports OKX only")
         params = {
+            "algoClOrdId": self.exchange_client_id(self.account_id, intent.ensure_client_id()),
             "triggerPrice": float(intent.stop_loss if intent.stop_loss is not None
                                   else intent.reference_price),
             "orderPx": float(intent.price) if intent.price is not None else -1,
@@ -268,22 +298,31 @@ class CcxtAdapter:
         }
         if intent.position_side.value != "both":
             params["positionSide"] = intent.position_side.value
-        return await self.client.create_order(intent.symbol, "trigger", intent.side.value,
-                                              float(intent.qty), None, params)
+        return await self.client.create_order(intent.symbol, intent.order_type.value, intent.side.value,
+                                              float(intent.qty), intent.price, params)
 
     async def create_native_trailing(self, intent: OrderIntent, callback_ratio: float) -> dict:
-        if self.read_only:
-            raise SubmitRejected("只读/未授权模式禁止移动止损")
+        if not self.can_submit:
+            raise SubmitRejected("交易权限或近期对账未确认，禁止移动止损")
         if self.exchange != "okx":
             raise SubmitRejected("native trailing currently supports OKX only")
         params = {
-            "callbackRatio": str(callback_ratio),
+            "algoClOrdId": self.exchange_client_id(self.account_id, intent.ensure_client_id()),
+            "trailingPercent": str(Decimal(str(callback_ratio)) * 100),
             "marginMode": intent.margin_mode.value,
             "reduceOnly": intent.reduce_only,
         }
-        return await self.client.create_order(intent.symbol, "move_order_stop",
+        return await self.client.create_order(intent.symbol, "market",
                                               intent.side.value, float(intent.qty),
                                               None, params)
+
+    async def fetch_native_by_client_id(self, local_id: str) -> dict:
+        key = self.exchange_client_id(self.account_id, local_id)
+        response = await self.client.privateGetTradeOrderAlgo({"algoClOrdId": key})
+        for item in response.get("data") or []:
+            if item.get("algoClOrdId") == key and item.get("algoId"):
+                return item
+        raise AdapterError("exchange did not confirm algo identity")
 
     async def fetch_native_algo_orders(self, ord_type: str) -> list[dict]:
         if self.exchange != "okx":

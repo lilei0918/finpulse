@@ -69,3 +69,40 @@ async def test_reconcile_updates_local_and_imports_external(tmp_path):
                for o in external)
     assert repo.health()["counts"]["orders"] == 2
     repo.close()
+
+
+@pytest.mark.asyncio
+async def test_unknown_after_restart_recovers_by_client_id(tmp_path):
+    repo = TradingRepository(tmp_path / "trading.db")
+    order = OrderState(local_id="o1", account_id="a1", exchange="okx", symbol="BTC/USDT:USDT",
+                       client_order_id="stable", side=Side.BUY, order_type=OrderType.LIMIT,
+                       qty=dec("1"), price=dec("1"), status=OrderStatus.UNKNOWN)
+    repo.save_order(order)
+    repo.close()
+    repo = TradingRepository(tmp_path / "trading.db")
+
+    class Accepted(FakeAdapter):
+        async def fetch_by_client_id(self, client_id, symbol):
+            assert (client_id, symbol) == ("stable", order.symbol)
+            return self.orders["ex1"]
+
+    report = await ReconciliationEngine(repo, {"a1": Accepted()}, RiskEngine(RiskLimits())).reconcile_account("a1")
+    assert repo.get_order("o1").exchange_order_id == "ex1"
+    assert report["resolved"] == 1 and report["imported_external"] == 1
+    repo.close()
+
+
+def test_position_snapshot_rollback_and_delta(tmp_path):
+    import sqlite3
+    from app.trading.models import PositionState
+
+    repo = TradingRepository(tmp_path / "positions.db")
+    btc = PositionState(account_id="a1", exchange="okx", symbol="BTC", qty=dec("1"), entry_price=dec("10"))
+    eth = PositionState(account_id="a1", exchange="okx", symbol="ETH", qty=dec("2"), entry_price=dec("20"))
+    repo.save_positions("a1", "okx", [btc, eth])
+    with pytest.raises(sqlite3.IntegrityError):
+        repo.save_positions("a1", "okx", [btc, btc])
+    assert len(repo.list_positions("a1")) == 2
+    repo.save_positions("a1", "okx", [], updated_symbols={"BTC"})
+    assert [r["symbol"] for r in repo.list_positions("a1")] == ["ETH"]
+    repo.close()

@@ -3239,8 +3239,9 @@ async def api_trading_v1_create_conditional(payload: dict, request: Request):
     _trading_guard(request)
     service = _trading_service()
     try:
-        return JSONResponse({"quality": "ok",
-                             "conditional": await service.create_conditional(payload)})
+        row = await service.create_conditional(payload)
+        return JSONResponse({"quality": "unknown" if row["status"] == "UNKNOWN" else "ok",
+                             "conditional": row})
     except TradingServiceError as exc:
         return JSONResponse({"quality": "rejected", "error": str(exc)}, status_code=400)
 

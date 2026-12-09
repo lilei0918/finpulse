@@ -439,10 +439,15 @@ class TradingRepository:
 
     # ---------------------------------------------------------------- positions
     def save_positions(self, account_id: str, exchange: str,
-                       positions: Iterable[PositionState]) -> None:
+                       positions: Iterable[PositionState], *,
+                       updated_symbols: Optional[set[str]] = None) -> None:
         now = int(time.time() * 1000)
-        with self._lock:
-            self._conn.execute("DELETE FROM positions WHERE account_id=?", (account_id,))
+        with self._lock, self._conn:
+            if updated_symbols is None:
+                self._conn.execute("DELETE FROM positions WHERE account_id=?", (account_id,))
+            else:
+                self._conn.executemany("DELETE FROM positions WHERE account_id=? AND symbol=?",
+                                       ((account_id, symbol) for symbol in updated_symbols))
             for p in positions:
                 self._conn.execute("""
                     INSERT INTO positions(account_id, exchange, symbol, qty, entry_price,
@@ -455,7 +460,6 @@ class TradingRepository:
                       None if p.unrealized_pnl is None else str(p.unrealized_pnl),
                       None if p.liquidation_price is None else str(p.liquidation_price),
                       _json(p.raw), now))
-            self._conn.commit()
 
     def list_positions(self, account_id: Optional[str] = None) -> list[dict]:
         sql = "SELECT * FROM positions"

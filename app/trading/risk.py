@@ -56,6 +56,11 @@ class RiskEngine:
         L = self.limits
         if L.emergency_stop and not intent.reduce_only:
             return RiskDecision(False, "emergency_stop", "紧急停止开仓已开启")
+        inputs = (intent.qty, intent.price, intent.leverage, intent.stop_loss, intent.take_profit,
+                  ctx.quote_price, intent.reference_price, ctx.account.total_equity,
+                  ctx.account.available_balance, ctx.account.used_margin)
+        if any(value is not None and not value.is_finite() for value in inputs):
+            return RiskDecision(False, "invalid_number", "交易参数或账户数据含非有限值")
         if intent.qty <= 0:
             return RiskDecision(False, "qty", "数量必须大于 0")
         if intent.order_type.value == "limit" and (intent.price is None or intent.price <= 0):
@@ -72,6 +77,13 @@ class RiskEngine:
             if age > L.max_price_age_ms:
                 return RiskDecision(False, "stale_quote", f"行情已过期 {age}ms")
         contract_size = dec(intent.metadata.get("contract_size", "1"), "1")
+        if not contract_size.is_finite() or contract_size <= 0:
+            return RiskDecision(False, "contract_size", "缺少有效的合约乘数")
+        if intent.reduce_only:
+            matching = [p for p in ctx.positions if p.symbol == intent.symbol]
+            if (len(matching) != 1 or (matching[0].qty > 0) != (intent.side == Side.SELL)
+                    or intent.qty > abs(matching[0].qty)):
+                return RiskDecision(False, "reduce_only", "方向或数量与当前可平仓位不符")
         notional = intent.qty * contract_size * price
         margin = notional / max(Decimal("1"), intent.leverage)
         if intent.stop_loss is not None:
@@ -111,6 +123,8 @@ class RiskEngine:
         if L.max_daily_loss > 0 and ctx.realized_pnl_today <= -L.max_daily_loss:
             return RiskDecision(False, "daily_loss", "当日亏损达到上限", notional, margin)
         equity = ctx.account.total_equity
+        if not intent.reduce_only and (equity <= 0 or margin > ctx.account.available_balance):
+            return RiskDecision(False, "available_margin", "可用保证金不足", notional, margin)
         if equity > 0:
             used = ctx.account.used_margin + margin
             if used / equity > L.max_margin_usage and not intent.reduce_only:

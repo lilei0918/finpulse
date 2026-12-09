@@ -474,24 +474,28 @@ class TradingService:
     async def _risk_context(self, adapter: CcxtAdapter, intent: OrderIntent) -> RiskContext:
         await adapter.load_markets()
         market = adapter.market(intent.symbol)
+        if market.get("contract") and not market.get("contractSize"):
+            raise TradingServiceError("contract size unavailable")
         intent.metadata["contract_size"] = str(market.get("contractSize") or 1)
         account = await adapter.fetch_account()
-        positions = await adapter.fetch_positions()
-        open_orders = await adapter.fetch_open_orders(intent.symbol)
+        positions = account.positions
+        open_orders = await adapter.fetch_open_orders()
         quote_price = intent.price
         quote_ts = None
         if quote_price is None:
             ticker = await adapter.fetch_ticker(intent.symbol)
             quote_price = dec(ticker.get("last"))
             quote_ts = ticker.get("timestamp")
+            if quote_ts is None:
+                raise TradingServiceError("quote timestamp unavailable")
         today_start = int((time.time() // 86400) * 86400 * 1000)
         try:
             today_fills = [f for f in self.repo.list_account_fills(
                 intent.account_id, limit=5000) if int(f.get("ts") or 0) >= today_start]
             realized_today = sum((leg["pnl"] for leg in closed_legs(today_fills)),
                                  Decimal("0"))
-        except Exception:  # noqa: BLE001
-            realized_today = Decimal("0")
+        except Exception as exc:
+            raise TradingServiceError("daily risk history unavailable") from exc
         return RiskContext(account=account, quote_price=quote_price,
                            quote_ts=quote_ts, open_orders=len(open_orders),
                            positions=positions, realized_pnl_today=realized_today)
@@ -606,8 +610,11 @@ class TradingService:
 
     async def submit(self, payload: dict) -> dict:
         adapter, intent = self._parse_intent(payload)
-        self._check_duplicate(intent)
         ctx = await self._risk_context(adapter, intent)
+        if self._adapter(intent.account_id) is not adapter:
+            raise TradingServiceError("account changed during risk evaluation")
+        if not self.repo.get_by_client_id(intent.account_id, intent.client_order_id):
+            self._check_duplicate(intent)
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         order = await om.submit(intent, ctx)
         quality = ("rejected" if order.status == OrderStatus.REJECTED
@@ -620,7 +627,7 @@ class TradingService:
     async def modify_order(self, account_id: str, local_id: str, payload: dict) -> dict:
         adapter = self._adapter(account_id)
         order = self.repo.get_order(local_id)
-        if order is None:
+        if order is None or order.account_id != account_id:
             raise TradingServiceError("order not found")
         try:
             price = dec(payload.get("price") or order.price)
@@ -653,7 +660,7 @@ class TradingService:
             log.info("exchange cancel_all unsupported, using per-order: %s", exc)
         local_orders = self.repo.list_orders(
             account_id=account_id,
-            statuses=["ACKNOWLEDGED", "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING"])
+            symbol=symbol, statuses=["ACKNOWLEDGED", "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING"])
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         for order in local_orders:
             if order.exchange_order_id:
@@ -674,7 +681,7 @@ class TradingService:
             raise TradingServiceError(f"no open position: {symbol}")
         total = abs(pos.qty)
         try:
-            fraction = dec(payload.get("fraction") or 1)
+            fraction = dec(payload.get("fraction", 1))
             explicit = payload.get("qty")
             qty = dec(explicit) if explicit not in (None, "") else total * fraction
         except ValueError as exc:
@@ -708,13 +715,15 @@ class TradingService:
             manager.apply_exchange_order(local, raw, reason="private websocket")
             return
         # An order created outside FinPulse: import via REST reconciliation.
-        if self.reconciler is not None:
-            asyncio.create_task(self.reconciler.reconcile_account(account_id))
+        # The periodic reconciler imports external orders in one account snapshot.
 
     async def _on_private_positions(self, account_id: str, rows: list[dict]) -> None:
         adapter = self._adapter(account_id)
-        positions = positions_from_ccxt(account_id, adapter.exchange, rows)
-        self.repo.save_positions(account_id, adapter.exchange, positions)
+        valid_rows = [row for row in rows if row.get("symbol")
+                      and row.get("contracts", row.get("amount")) not in (None, "")]
+        positions = positions_from_ccxt(account_id, adapter.exchange, valid_rows)
+        self.repo.save_positions(account_id, adapter.exchange, positions,
+                                 updated_symbols={row["symbol"] for row in valid_rows})
 
     def _ensure_external_order(self, account_id: str, trade: dict) -> Optional[str]:
         exchange_id = str(trade.get("order") or "")
@@ -1067,6 +1076,8 @@ class TradingService:
                 if asyncio.iscoroutine(result):
                     result = await result
                 price = dec(result[0] if isinstance(result, (tuple, list)) else result)
+                if not price.is_finite() or price <= 0:
+                    continue
                 trigger = dec(row["trigger_price"])
                 hit = (row["trigger_direction"] == "above" and price >= trigger) or (
                     row["trigger_direction"] == "below" and price <= trigger)
@@ -1080,11 +1091,14 @@ class TradingService:
                     "price": row.get("limit_price") or None,
                     "reduce_only": bool(row["reduce_only"]),
                     "reason": f"conditional {row['id']}",
+                    "client_order_id": row["id"],
                 }
                 order_result = await self.submit(payload)
                 order = order_result.get("order") or {}
                 rejected = order.get("status") in ("REJECTED", "EXPIRED", "CANCELED")
                 status = "FAILED" if rejected or not order.get("local_id") else "TRIGGERED"
+                if order.get("status") == "UNKNOWN":
+                    status = "UNKNOWN"
                 self.repo.update_conditional(
                     row["id"], status=status,
                     linked_local_id=order.get("local_id"),
@@ -1106,7 +1120,7 @@ class TradingService:
         by_account: dict[str, list[dict]] = {}
         for row in rows:
             by_account.setdefault(row["account_id"], []).append(row)
-        pending_ids: set[str] = set()
+        pending_ids: set[tuple[str, str]] = set()
         for account_id in by_account:
             adapter = self.adapters.get(account_id)
             if not isinstance(adapter, CcxtAdapter) or adapter.exchange != "okx":
@@ -1114,20 +1128,32 @@ class TradingService:
             for ord_type in ("trigger", "move_order_stop"):
                 try:
                     for raw in await adapter.fetch_native_algo_orders(ord_type):
-                        pending_ids.add(str(raw.get("algoId") or ""))
+                        pending_ids.add((account_id, str(raw.get("algoId") or "")))
                 except Exception as exc:  # noqa: BLE001
                     log.debug("native algo sync %s %s: %s", account_id, ord_type, exc)
         for row in rows:
-            if not row.get("algo_id") or row["algo_id"] in pending_ids:
-                continue
             adapter = self.adapters.get(row["account_id"])
+            if not isinstance(adapter, CcxtAdapter):
+                continue
+            if not row.get("algo_id"):
+                try:
+                    raw = await adapter.fetch_native_by_client_id(row["id"])
+                except Exception:
+                    continue
+                row["algo_id"] = str(raw["algoId"])
+                self.repo.update_conditional(row["id"], algo_id=row["algo_id"])
+            if (row["account_id"], row["algo_id"]) in pending_ids:
+                if row["status"] == "UNKNOWN":
+                    self.repo.update_conditional(row["id"], status="ARMED", error="")
+                continue
             state = ""
             if isinstance(adapter, CcxtAdapter):
                 try:
                     history = await adapter.fetch_native_algo_history(
                         "move_order_stop" if row.get("kind") == "trailing" else "trigger",
                         row["algo_id"])
-                    state = str((history[0] if history else {}).get("state") or "")
+                    match = next((item for item in history if str(item.get("algoId")) == row["algo_id"]), {})
+                    state = str(match.get("state") or "")
                 except Exception as exc:  # noqa: BLE001
                     log.debug("algo history %s: %s", row["algo_id"], exc)
             if state in ("effective", "partially_effective"):
@@ -1185,8 +1211,14 @@ class TradingService:
             trigger = trigger or Decimal("0")
         elif trigger <= 0:
             raise TradingServiceError("trigger_price must be positive")
+        request_id = str(payload.get("client_order_id") or "")
+        cid = (f"cond-{CcxtAdapter.exchange_client_id(account_id, request_id)}"
+               if request_id else f"cond-{uuid.uuid4().hex}")
+        existing = self.repo.get_conditional(cid)
+        if existing:
+            return existing
         row = {
-            "id": f"cond-{uuid.uuid4().hex}", "account_id": account_id,
+            "id": cid, "account_id": account_id,
             "symbol": str(payload.get("symbol") or ""), "side": side,
             "qty": str(qty), "trigger_price": str(trigger),
             "trigger_direction": direction, "order_type": order_type,
@@ -1208,7 +1240,7 @@ class TradingService:
                 leverage=dec(payload.get("leverage") or 1),
                 reduce_only=row["reduce_only"],
                 stop_loss=None,
-                reference_price=trigger,
+                reference_price=trigger, client_order_id=row["id"],
             )
             ctx = await self._risk_context(adapter, intent)
             decision = self.risk.check(intent, ctx)
@@ -1216,19 +1248,25 @@ class TradingService:
                                         decision.rule, decision.detail, decision.to_dict())
             if not decision.allowed:
                 raise TradingServiceError(f"risk rejected: {decision.detail}")
+            if kind != "trailing" and not intent.reduce_only:
+                await adapter.set_leverage(intent.symbol, intent.leverage, intent.margin_mode.value)
+            existing = self.repo.get_conditional(cid)
+            if existing:
+                return existing
+            row["status"] = "UNKNOWN"
+            self.repo.save_conditional(row)
             try:
                 if kind == "trailing":
                     raw = await adapter.create_native_trailing(intent, float(callback_ratio))
                 else:
-                    if hasattr(adapter, "set_leverage"):
-                        await adapter.set_leverage(intent.symbol, intent.leverage,
-                                                   intent.margin_mode.value)
                     raw = await adapter.create_native_trigger(intent)
-            except Exception as exc:  # noqa: BLE001
-                raise TradingServiceError(f"native algo rejected: {exc}") from exc
+            except Exception as exc:
+                self.repo.update_conditional(row["id"], error=type(exc).__name__)
+                return self.repo.get_conditional(row["id"])
             algo_id = str((raw or {}).get("id") or ((raw or {}).get("info") or {}).get("algoId") or "")
             if not algo_id:
-                raise TradingServiceError("native algo returned no algo id")
+                return row
+            row["status"] = "ARMED"
             row["algo_id"] = algo_id
         self.repo.save_conditional(row)
         self.repo.record_audit("trading.conditional.create", target=row["id"],

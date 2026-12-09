@@ -74,6 +74,7 @@ TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     OrderStatus.VALIDATING: {OrderStatus.SUBMITTING, OrderStatus.REJECTED, OrderStatus.UNKNOWN},
     OrderStatus.SUBMITTING: {OrderStatus.ACKNOWLEDGED, OrderStatus.OPEN,
                               OrderStatus.PARTIALLY_FILLED, OrderStatus.FILLED,
+                              OrderStatus.CANCELED, OrderStatus.EXPIRED,
                               OrderStatus.REJECTED, OrderStatus.UNKNOWN},
     OrderStatus.ACKNOWLEDGED: {OrderStatus.OPEN, OrderStatus.PARTIALLY_FILLED,
                                 OrderStatus.FILLED, OrderStatus.CANCEL_PENDING,
