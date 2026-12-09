@@ -13,6 +13,7 @@ import logging
 import time
 from typing import Any, Iterable, Optional
 
+from ..kline_integrity import expected_next
 from .capabilities import BINANCE_OI_INTERVALS, capability_for
 from .model import (
     Bar, FundingPoint, Instrument, OpenInterestPoint, RatioPoint, as_float,
@@ -102,7 +103,7 @@ class CcxtAdapter:
             end_time: Optional[int] = None
             remaining = limit
             while remaining > 0:
-                page = min(1500, remaining)
+                page = min(1500 if instrument.is_perp else 1000, remaining)
                 params = {"symbol": instrument.native_symbol, "interval": interval,
                           "limit": page}
                 if since is not None:
@@ -133,7 +134,7 @@ class CcxtAdapter:
                                 timeframe=interval, since=since, limit=limit)
         return [Bar(ts=utc_ms(row[0]), open=as_float(row[1]), high=as_float(row[2]),
                     low=as_float(row[3]), close=as_float(row[4]),
-                    volume=as_float(row[5]), closed=True,
+                    volume=as_float(row[5]), closed=expected_next(utc_ms(row[0]), interval) <= now_ms,
                     source="ccxt-ohlcv", raw=list(row))
                 for row in rows or []]
 

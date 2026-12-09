@@ -49,7 +49,7 @@ def compare_local_to_vision(local: dict[int, list], vision: list[Bar], *,
                             tolerance: float = 1e-9) -> dict:
     local_ts = set(int(ts) for ts in local)
     vision_ts = {bar.ts for bar in vision}
-    common = sorted(local_ts & vision_ts)
+    common = local_ts & vision_ts
     mismatches = []
     for bar in vision:
         if bar.ts not in common:
@@ -71,7 +71,8 @@ def compare_local_to_vision(local: dict[int, list], vision: list[Bar], *,
                 mismatches.append({"ts": bar.ts, "field": name, "vision": left,
                                    "local": right})
     return {
-        "quality": "ok" if not mismatches and not (local_ts - vision_ts) else "partial",
+        "quality": ("insufficient" if not common else
+                    "ok" if not mismatches and local_ts == vision_ts else "partial"),
         "local_count": len(local_ts), "vision_count": len(vision_ts),
         "compared": len(common), "only_local": len(local_ts - vision_ts),
         "only_vision": len(vision_ts - local_ts),
@@ -81,10 +82,10 @@ def compare_local_to_vision(local: dict[int, list], vision: list[Bar], *,
 
 async def validate_day(client: httpx.AsyncClient, db, symbol: str, interval: str,
                        day: date, market: str = "futures") -> dict:
-    local = await asyncio.to_thread(db.load_bars, symbol, interval, market=market)
     day_start = int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp() * 1000)
     day_end = day_start + 86_400_000
-    local_day = {ts: row for ts, row in local.items() if day_start <= ts < day_end}
+    local_day = await asyncio.to_thread(db.load_bars, symbol, interval,
+                                        start_ts=day_start, end_ts=day_end - 1, market=market)
     vision = await fetch_vision_bars(client, symbol, interval, day)
     if vision is None:
         return {"quality": "insufficient", "reason": "Vision archive not published",

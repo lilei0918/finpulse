@@ -42,3 +42,10 @@ def test_funding_seconds_are_normalised():
     point = binance_funding({"fundingTime": 1796601600000, "fundingRate": "0.0001"})
     assert point.ts == 1796601600000
     assert point.rate == 0.0001
+
+
+def test_archive_microsecond_close_time_and_truncated_current_bar():
+    start = 1796601600000
+    row = [start * 1000, "1", "3", "0.5", "2", "10", (start + 60000) * 1000 - 1]
+    assert binance_bar(row, "1m", now_ms=start + 60000).closed
+    assert not binance_bar(row[:6], "1m", now_ms=start + 10).closed

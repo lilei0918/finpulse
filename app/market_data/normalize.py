@@ -4,15 +4,10 @@ from __future__ import annotations
 import time
 from typing import Any, Optional
 
+from ..kline_integrity import expected_next
 from .model import (
     Bar, FundingPoint, OpenInterestPoint, RatioPoint, as_float, as_int, utc_ms,
 )
-
-
-def _closed(close_ms: Optional[int], now_ms: Optional[int] = None) -> bool:
-    if close_ms is None:
-        return True
-    return close_ms < (now_ms if now_ms is not None else int(time.time() * 1000))
 
 
 def binance_bar(row: Any, interval: str, *, source: str = "binance-rest",
@@ -21,7 +16,9 @@ def binance_bar(row: Any, interval: str, *, source: str = "binance-rest",
     if not isinstance(row, (list, tuple)) or len(row) < 6:
         raise ValueError(f"invalid Binance kline: {row!r}")
     ts = utc_ms(row[0])
-    close_ms = as_int(row[6]) if len(row) > 6 else None
+    close_ms = (utc_ms(row[6]) if len(row) > 6 and row[6] not in (None, "")
+                else expected_next(ts, interval) - 1)
+    now = now_ms if now_ms is not None else int(time.time() * 1000)
     return Bar(
         ts=ts,
         open=as_float(row[1]), high=as_float(row[2]), low=as_float(row[3]),
@@ -30,7 +27,7 @@ def binance_bar(row: Any, interval: str, *, source: str = "binance-rest",
         trades=as_int(row[8]) if len(row) > 8 else None,
         taker_buy_base=as_float(row[9]) if len(row) > 9 else None,
         taker_buy_quote=as_float(row[10]) if len(row) > 10 else None,
-        closed=_closed(close_ms, now_ms), source=source, raw=list(row),
+        closed=close_ms < now, source=source, raw=list(row),
     )
 
 

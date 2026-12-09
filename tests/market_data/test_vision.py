@@ -43,3 +43,9 @@ def test_compare_reports_field_mismatch():
 def test_vision_url_shape():
     assert vision_url("BTCUSDT", "5m", dt.date(2026, 12, 6)).endswith(
         "/BTCUSDT/5m/BTCUSDT-5m-2026-12-06.zip")
+
+
+def test_vision_quality_requires_full_local_coverage():
+    bars = [Bar(ts=i, open=1, high=2, low=1, close=2, volume=1) for i in range(2)]
+    assert compare_local_to_vision({}, bars)["quality"] == "insufficient"
+    assert compare_local_to_vision({0: [0, 1, 2, 1, 2, 1]}, bars)["quality"] == "partial"
