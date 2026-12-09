@@ -35,7 +35,7 @@ test("非法输入返回 null，绝不用 0 冒充", () => {
 
 test("最大可开张数含 2% 手续费缓冲", () => {
   const n = calc.maxContracts(4719.331637566, SPEC);
-  assert.equal(n, Math.floor((4719.331637566 * 30 * 0.98) / (47000 * 0.01)));
+  assert.equal(n, Math.floor((4719.331637566 * 30 * calc.SIZE_BUFFER) / (47000 * 0.01)));
   assert.equal(calc.maxContracts(0, SPEC), 0);
 });
 

@@ -21,7 +21,12 @@ export interface ContractSpec {
 }
 
 /** 下单缓冲：预留 2% 给手续费与维持保证金，避免「100% 仓位」被交易所拒绝。 */
-export const SIZE_BUFFER = 0.98;
+/**
+ * 「最大」按钮的安全余量。不能用 100%：30x 下手续费本身就占保证金的约 1.5%
+ * （0.05% × 名义 ÷ 保证金 = 0.05% × 30），再叠加撮合价相对盘口价的小幅漂移，
+ * 100% 仓位基本必然被交易所以 InsufficientFunds 拒掉（实测 262 张连续三笔）。
+ */
+export const SIZE_BUFFER = 0.95;
 
 /** 吃单费率（与后端 preview 的 0.0005 保持一致）。 */
 export const TAKER_FEE_RATE = 0.0005;
