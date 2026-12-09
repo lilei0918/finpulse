@@ -260,3 +260,10 @@ assert(!isAllowedExternalUrl("file:///etc/passwd"), "bad protocol file");
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_trading_browser_origin_policy():
+    from app.main import _trading_origin_allowed
+    assert _trading_origin_allowed({"host": "127.0.0.1:8765", "origin": "http://localhost:5173"})
+    assert not _trading_origin_allowed({"host": "localhost", "origin": "null"})
+    assert not _trading_origin_allowed({"host": "example.org"})

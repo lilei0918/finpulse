@@ -2945,7 +2945,19 @@ async def api_real_positions():
         return JSONResponse({"error": str(e), "code": e.code}, status_code=502)
 
 
+def _trading_origin_allowed(headers) -> bool:
+    origin = headers.get("origin", "")
+    try:
+        return (_host_allowed(headers.get("host", ""))
+                and (not origin or (urlsplit(origin).scheme in ("http", "https")
+                                    and _origin_allowed(origin))))
+    except ValueError:
+        return False
+
+
 def _trading_guard(request: Request) -> None:
+    if not _trading_origin_allowed(request.headers):
+        raise HTTPException(status_code=403, detail="untrusted trading API origin")
     client = request.client
     if client is not None and client.host not in ("127.0.0.1", "::1", "localhost"):
         raise HTTPException(status_code=403, detail="trading API is local-only")
@@ -2965,7 +2977,8 @@ def _trading_service():
 async def websocket_trading(websocket: WebSocket):
     service = getattr(app.state, "trading_service", None)
     client = websocket.client
-    if service is None or (client is not None and client.host not in ("127.0.0.1", "::1", "localhost")):
+    if (service is None or not _trading_origin_allowed(websocket.headers)
+            or client is None or client.host not in ("127.0.0.1", "::1", "localhost")):
         await websocket.close(code=1008)
         return
     token = env("TRADING_API_TOKEN", "")
