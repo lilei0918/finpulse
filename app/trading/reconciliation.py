@@ -147,17 +147,22 @@ class ReconciliationEngine:
                         report["expired_phantom"] = int(report.get("expired_phantom", 0)) + 1
                         report["resolved"] += 1
                     else:
-                        report["unresolved"].append({"local_id": local.local_id,
-                                                     "reason": type(exc).__name__})
+                        report["unresolved"].append({
+                            "local_id": local.local_id, "reason": type(exc).__name__,
+                            "age_ms": age_ms})
                 continue
             try:
                 raw = await adapter.fetch_order(local.exchange_order_id, local.symbol)
                 manager.apply_exchange_order(local, raw, reason="reconcile fetch")
                 report["resolved"] += 1
             except SubmitUnknown as exc:
-                report["unresolved"].append({"local_id": local.local_id, "reason": str(exc)})
+                report["unresolved"].append({
+                    "local_id": local.local_id, "reason": str(exc),
+                    "age_ms": int(time.time() * 1000) - local.created_at})
             except Exception as exc:  # noqa: BLE001 - keep UNKNOWN, do not guess
-                report["unresolved"].append({"local_id": local.local_id, "reason": str(exc)})
+                report["unresolved"].append({
+                    "local_id": local.local_id, "reason": str(exc),
+                    "age_ms": int(time.time() * 1000) - local.created_at})
 
         for exchange_id, raw in open_by_id.items():
             if exchange_id in local_by_exchange:
@@ -167,15 +172,27 @@ class ReconciliationEngine:
 
         if report["errors"] or report["unresolved"]:
             report["quality"] = "partial"
+        # 刚提交的单在交易所可能还没索引到（按 client id 查不到），这属于正常时序，
+        # 不该把下单闸门关掉——否则连下两单就必然撞上「对账未确认」。
+        # 只有「超过宽限期（60s）仍卡住」或本地应用出错，才算真的不完整。
+        blocking = [u for u in report["unresolved"]
+                    if int(u.get("age_ms") or 0) >= PHANTOM_GRACE_MS]
+        report["pending"] = len(report["unresolved"]) - len(blocking)
         if isinstance(adapter, CcxtAdapter):
-            complete = report["quality"] == "ok"
+            complete = (report["quality"] == "ok"
+                        or (not report["errors"] and not blocking))
             adapter.record_reconciliation(complete)
-            if not complete and report["unresolved"]:
+            if not complete and blocking:
                 # 对账不完整会直接关掉下单闸门；必须说清是哪几笔卡住了，
                 # 否则用户只看到「对账未确认」，运维也查不到。
-                log.warning("[%s] 对账不完整，暂停下单：%s", account_id,
+                log.warning("[%s] 对账不完整（%d 笔超过 %ds 仍未知），暂停下单：%s",
+                            account_id, len(blocking), PHANTOM_GRACE_MS // 1000,
                             ", ".join(item.get("local_id", "?")[:14]
-                                      for item in report["unresolved"][:5]))
+                                      for item in blocking[:5]))
+            elif report["unresolved"]:
+                # 只是时序问题：等下一轮对账即可，保持闸门开启。
+                log.info("[%s] 对账等待交易所索引（%d 笔，仍在宽限期内）",
+                         account_id, len(report["unresolved"]))
         self.repo.record_audit("trading.reconcile", target=account_id,
                                detail="account snapshot reconciled",
                                payload={"open_orders": report["open_orders"],

@@ -108,10 +108,14 @@ class CcxtAdapter:
     async def set_leverage(self, symbol: str, leverage: Decimal,
                            margin_mode: str = "cross") -> dict:
         if not self.can_submit:
-            # 说清是哪一种「不能下单」：权限、还是对账过期。
+            # 说清是哪一种「不能下单」：权限、还是对账过期，并把"多久没对上"写出来。
+            age = (None if self._last_complete_sync is None
+                   else int(time.monotonic() - self._last_complete_sync))
+            detail = ("从未完成过账户对账" if age is None
+                      else f"最近一次成功对账在 {age}s 前（阈值 120s）")
             raise SubmitRejected(
-                "对账未确认：最近一次账户对账未成功（或已超过 120s），"
-                "已禁止改杠杆/下单；等待对账恢复或点「重新连接」")
+                f"对账未确认：{detail}，已暂停改杠杆/下单；"
+                "通常几秒内自动恢复，持续不恢复可点「重新连接」")
         try:
             if self.exchange == "okx":
                 return await self.client.set_leverage(int(leverage), symbol,
