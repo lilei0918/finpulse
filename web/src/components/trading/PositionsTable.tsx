@@ -33,9 +33,15 @@ interface Props {
 }
 
 const COLUMN_LABEL: Record<PositionColumn, string> = {
-  symbol: "品种", side: "方向", leverage: "杠杆", qty: "数量(张)", entry: "开仓均价",
-  mark: "标记价", margin: "保证金", notional: "名义价值", pnl: "未实现盈亏", roe: "ROI",
+  symbol: "品种", side: "方向", leverage: "杠杆", qty: "数量", entry: "开仓价",
+  mark: "标记价", margin: "保证金", notional: "名义", pnl: "盈亏", roe: "ROI",
   liq: "强平价", liqDist: "距强平", protection: "止盈止损",
+};
+/** 表头缩写的全称，放 title 里，鼠标悬停仍能看到完整含义。 */
+export const COLUMN_HINT: Record<PositionColumn, string> = {
+  symbol: "品种", side: "方向", leverage: "杠杆", qty: "数量（张）", entry: "开仓均价",
+  mark: "标记价", margin: "保证金", notional: "名义价值", pnl: "未实现盈亏", roe: "收益率",
+  liq: "强平价", liqDist: "距强平距离", protection: "止盈止损",
 };
 
 const TRIGGER_MODES: Array<{ value: TriggerMode; label: string }> = [
@@ -271,7 +277,7 @@ export function PositionsTable({
   };
 
   const visible = POSITION_COLUMNS.filter((c) => !hidden.includes(c));
-  const colSpan = visible.length + 1;
+  const colSpan = visible.length + 2;  // + 占位列 + 操作列
 
   return (
     <div className="tw-table-wrap">
@@ -287,7 +293,7 @@ export function PositionsTable({
               {POSITION_COLUMNS.map((key) => (
                 <label key={key}>
                   <input type="checkbox" checked={!hidden.includes(key)} onChange={() => toggleColumn(key)} />
-                  {COLUMN_LABEL[key]}
+                  {COLUMN_HINT[key]}
                 </label>
               ))}
               <button className="tw-pop-close" onClick={() => setPickerOpen(false)}>完成</button>
@@ -301,7 +307,10 @@ export function PositionsTable({
           <table className="tw-table tw-pos-table">
             <thead>
               <tr>
-                {visible.map((key) => <th key={key} className={`c-${key}`}>{COLUMN_LABEL[key]}</th>)}
+                {visible.map((key) => (
+                  <th key={key} className={`c-${key}`} title={COLUMN_HINT[key]}>{COLUMN_LABEL[key]}</th>
+                ))}
+                <th className="c-filler" />
                 <th className="c-actions">操作</th>
               </tr>
             </thead>
@@ -329,6 +338,7 @@ export function PositionsTable({
                     {sort?.key === key && <i className="tw-sort">{sort.dir === "asc" ? "↑" : "↓"}</i>}
                   </th>
                 ))}
+                <th className="c-filler" />
                 <th className="c-actions">操作</th>
               </tr>
             </thead>
@@ -402,6 +412,7 @@ export function PositionsTable({
                           default: return null;
                         }
                       })}
+                      <td className="c-filler" />
                       <td className="c-actions">
                         <button className="tw-mini danger"
                           onClick={() => { setExpanded(open && action === "close" ? null : pk); setAction("close"); }}>

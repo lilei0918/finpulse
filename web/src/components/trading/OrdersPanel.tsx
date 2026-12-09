@@ -184,15 +184,17 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
                       checked={rowsOpen.length > 0 && rowsOpen.every((o) => selected.includes(o.local_id))}
                       onChange={(e) => setSelected(e.target.checked ? rowsOpen.map((o) => o.local_id) : [])} />
                   </th>
-                  <th>时间</th><th className="c-left">品种</th><th>方向</th><th>类型</th>
+                  <th>时间</th><th className="c-left c-symbol">品种</th><th>方向</th><th>类型</th>
                   <th>委托价</th><th>数量</th><th>已成交</th><th>剩余</th><th className="c-left">状态</th>
+                  {/* 占位列：吸收剩余宽度，让数据列贴合内容（否则 100% 宽度会平摊到每列） */}
+                  <th className="c-filler" />
                   <th className="c-actions">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {rowsOpen.length === 0 && (
                   <tr className="tw-empty-row">
-                    <td colSpan={11}>没有未完成委托 · 限价单挂出后会出现在这里，可改单或撤单</td>
+                    <td colSpan={12}>没有未完成委托 · 限价单挂出后会出现在这里，可改单或撤单</td>
                   </tr>
                 )}
                 {rowsOpen.map((o) => {
@@ -220,6 +222,7 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
                         <td className="c-left">
                           <span className={`tw-status ${orderStatusTone(o.status)}`}>{orderStatusLabel(o.status)}</span>
                         </td>
+                        <td className="c-filler" />
                         <td className="c-actions">
                           <button className="tw-mini danger" disabled={busy === `cancel-${o.local_id}`}
                             onClick={() => guard(`cancel-${o.local_id}`, () => void cancelOne(o))}>
@@ -242,7 +245,7 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
                       </tr>
                       {isEditing && (
                         <tr key={`${o.local_id}-edit`} className="tw-edit-row">
-                          <td colSpan={11}>
+                          <td colSpan={12}>
                             <div className="tw-inline">
                               <span className="tw-muted">改单 {o.symbol}</span>
                               <input className="tw-num" inputMode="decimal" value={editPrice}
@@ -269,15 +272,15 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
             <table className="tw-table">
               <thead>
                 <tr>
-                  <th className="c-left">品种</th><th>方向</th><th className="c-left">触发条件</th>
+                  <th className="c-left c-symbol">品种</th><th>方向</th><th className="c-left">触发条件</th>
                   <th>数量</th><th className="c-left">执行方式</th><th className="c-left">状态</th>
-                  <th>创建时间</th><th className="c-actions">操作</th>
+                  <th>创建时间</th><th className="c-filler" /><th className="c-actions">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {rowsCond.length === 0 && (
                   <tr className="tw-empty-row">
-                    <td colSpan={8}>
+                    <td colSpan={9}>
                       没有正在生效的条件委托 · 在持仓行内设置止盈/止损后会出现在这里
                       {conditionals.some((c) => c.status === "FAILED" || c.status === "UNKNOWN")
                         && ` · 另有 ${conditionals.filter((c) => c.status === "FAILED" || c.status === "UNKNOWN").length} 条失败记录未显示`}
@@ -314,6 +317,7 @@ export function OrdersPanel({ accountId, orders, conditionals, fills, onToast, o
                       )}
                     </td>
                     <td className="tw-muted">{fmtTime(c.created_at)}</td>
+                    <td className="c-filler" />
                     <td className="c-actions">
                       {c.status === "ARMED" && (
                         <button className="tw-mini danger" disabled={busy === `cc-${c.id}`}

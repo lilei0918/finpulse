@@ -2674,6 +2674,11 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 
 .tw-table-scroll { flex: 1; min-height: 0; overflow: auto; }
 .tw-table { width: 100%; border-collapse: separate; border-spacing: 0; font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; }
+/* 列宽自适应内容：每列收缩到「表头 / 数字里较长者」，
+   剩余宽度全部给占位列 .c-filler（否则 width:100% 会把多余空间平摊到每一列，
+   看起来每列都很空 —— 这正是用户说的"固定宽度太宽"）。 */
+.tw-table th, .tw-table td { width: 1px; }
+.tw-table .c-filler { width: 100%; padding: 0; }
 .tw-table th {
   position: sticky; top: 0; z-index: 2;
   height: 24px; padding: 0 6px; text-align: right; white-space: nowrap;
@@ -2691,21 +2696,23 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .tw-table .down { color: var(--down); }
 .tw-table .warn { color: var(--amber); }
 .tw-table th.c-actions, .tw-table td.c-actions {
-  position: sticky; right: 0; width: 126px; text-align: right;
+  position: sticky; right: 0; width: 1%; white-space: nowrap; text-align: right;
   background: var(--panel); border-left: 1px solid var(--line-2);
 }
-/* 列宽下限：宁可横向滚动，也不把价格压成看不清的一团。 */
-.tw-pos-table .c-symbol { min-width: 112px; text-align: left; }
-.tw-pos-table .c-side { min-width: 40px; }
-.tw-pos-table .c-leverage { min-width: 44px; }
-.tw-pos-table .c-qty { min-width: 58px; }
-.tw-pos-table .c-entry, .tw-pos-table .c-mark { min-width: 76px; }
-.tw-pos-table .c-margin, .tw-pos-table .c-notional { min-width: 70px; }
-.tw-pos-table .c-pnl { min-width: 74px; }
-.tw-pos-table .c-roe { min-width: 56px; }
-.tw-pos-table .c-liq { min-width: 72px; }
-.tw-pos-table .c-liqDist { min-width: 56px; }
-.tw-pos-table .c-protection { min-width: 148px; text-align: left; white-space: nowrap; }
+/* 列宽交给内容：之前每列写死下限（品种 112 / 止盈止损 148 / 操作 126），
+   12 列加起来超过面板宽度 → 恒定横向滚动，且数字列被撑得很空。
+   现在只保留「不塌陷」的极小下限，宽度由表头 + 数字实际长度决定。 */
+.tw-pos-table .c-symbol { min-width: 0; text-align: left; }
+.tw-pos-table .c-side { min-width: 28px; }
+.tw-pos-table .c-leverage { min-width: 30px; }
+.tw-pos-table .c-qty { min-width: 34px; }
+.tw-pos-table .c-entry, .tw-pos-table .c-mark { min-width: 52px; }
+.tw-pos-table .c-margin, .tw-pos-table .c-notional { min-width: 48px; }
+.tw-pos-table .c-pnl { min-width: 52px; }
+.tw-pos-table .c-roe { min-width: 40px; }
+.tw-pos-table .c-liq { min-width: 46px; }
+.tw-pos-table .c-liqDist { min-width: 40px; }
+.tw-pos-table .c-protection { min-width: 0; text-align: left; white-space: nowrap; }
 /* 止盈/止损标签并排时要有间距，否则「TP 50,637.70SL 47,716.30」粘成一串看不清。 */
 .tw-pos-table .c-protection .tw-tag { margin-right: 4px; }
 .tw-pos-table .c-symbol .tw-muted { margin-left: 4px; }
