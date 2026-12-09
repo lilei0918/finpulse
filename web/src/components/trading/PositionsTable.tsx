@@ -225,18 +225,13 @@ export function PositionsTable({
     const direction = triggerDirection(p.qty, kind === "tp");
     setBusy(`protect-${p.symbol}`);
     try {
-      // 先撤旧的同类保护单：否则「修改止损」会变成再挂一条，
-      // 交易所上留两条止损，先触发哪条完全看运气。
-      const existing = protectionFor(p);
-      const stale = kind === "tp" ? existing.tp : existing.sl;
-      if (stale) {
-        try { await tradingApi.cancelConditional(stale.id); }
-        catch { /* 撤不掉就继续创建，下面会提示实际状态 */ }
-      }
+      // 「修改」必须是替换：交给后端在同一事务里先撤旧的再建新的。
+      // 之前在前端各自撤单、失败就静默继续，结果交易所上留下两条止损。
       const body = await tradingApi.createConditional({
         account_id: accountId, symbol: p.symbol, side: closingSide(p.qty), type: "market",
         qty: String(qty), trigger_price: String(price), direction, reduce_only: true,
         leverage: p.leverage, margin_mode: p.margin_mode, native, kind: "trigger",
+        replace_existing: true,
       });
       const label = kind === "tp" ? "止盈" : "止损";
       // 只有 ARMED 才算真的挂上了：交易所拒绝时后端会返回错误，

@@ -333,7 +333,8 @@ interface OmsChartSnapshot {
   orders: Array<{ local_id: string; account_id: string; side: string; price: string | null;
     qty: string; stop_loss?: string | null; take_profit?: string | null }>;
   conditionals: Array<{ id: string; account_id: string; symbol: string; side: string;
-    trigger_price: string; direction: string; kind: string; native: number; status?: string }>;
+    trigger_price: string; direction: string; kind: string; native: number;
+    status?: string; created_at?: number }>;
 }
 interface OmsMenuState {
   x: number; y: number; kind: "order" | "position";
@@ -1173,7 +1174,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             qty: string; status: string; stop_loss?: string | null;
             take_profit?: string | null }>;
           conditionals?: Array<{ id: string; account_id: string; symbol: string; side: string;
-            trigger_price: string; direction: string; kind: string; native: number; status?: string }>;
+            trigger_price: string; direction: string; kind: string; native: number;
+            status?: string; created_at?: number }>;
         };
         const series = candleRef.current;
         if (!alive || !series) return;
@@ -1226,7 +1228,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             }));
           }
         }
-        for (const cond of data.conditionals || []) {
+        // 同一「止损/止盈」只画最新的一条：历史遗留或重复挂单时，
+        // 图上出现两条重叠的止损线会让人以为改了没生效。
+        const seenKind = new Set<string>();
+        const ordered = [...(data.conditionals || [])].sort(
+          (a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+        for (const cond of ordered) {
           const price = Number(cond.trigger_price);
           if (!Number.isFinite(price) || price <= 0) continue;
           // 只有 ARMED 才是交易所真正接了的单；UNKNOWN/失败的不画，
@@ -1239,6 +1246,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           const isStop = entry > 0 ? (long ? !above : above) : cond.side === "sell";
           const trailing = cond.kind === "trailing";
           const title = trailing ? "移动止损" : isStop ? "止损" : "止盈";
+          const kindKey = `${cond.symbol}|${trailing ? "trail" : isStop ? "sl" : "tp"}`;
+          if (seenKind.has(kindKey)) continue;   // 同类只保留最新
+          seenKind.add(kindKey);
           omsLinesRef.current.push(series.createPriceLine({
             price, color: isStop ? p.error : p.info,
             lineWidth: 1, lineStyle: LineStyle.Dashed,

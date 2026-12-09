@@ -1830,7 +1830,8 @@ class TradingService:
                                   "trigger_price": c["trigger_price"],
                                   "direction": c["trigger_direction"],
                                   "kind": c["kind"], "native": c["native"],
-                                  "status": c.get("status")}
+                                  "status": c.get("status"),
+                                  "created_at": c.get("created_at")}
                                  for c in conditionals]}
 
     async def _paper_loop(self) -> None:
@@ -1883,9 +1884,12 @@ class TradingService:
             close_side = "sell" if long else "buy"
             caps = getattr(adapter, "capabilities", {}) or {}
             native = bool(caps.get("native_trigger")) and isinstance(adapter, CcxtAdapter)
+            # 去重范围必须是「同账户同标的的全部保护单」，不能只看 linked_local_id：
+            # 用户在持仓页手动改止损时新单没有 linked_local_id，若只看它，
+            # 下一轮循环就会把订单原来那 -10% 又挂回来 —— 交易所上出现两条止损。
             existing = [c for c in self.repo.list_conditionals(
                 account_id=order.account_id, statuses=["ARMED", "TRIGGERING"])
-                if c.get("linked_local_id") == order.local_id]
+                if c.get("symbol") == order.symbol and c.get("reduce_only")]
             entry = order.avg_price or order.price or Decimal("0")
 
             def kind_of(row: dict) -> str:
@@ -1978,6 +1982,26 @@ class TradingService:
                                              error=f"{type(exc).__name__}: {exc}",
                                              triggered_at=int(time.time() * 1000))
         return triggered
+
+    async def _cancel_same_kind(self, account_id: str, symbol: str, side: str,
+                                direction: str, reduce_only: bool) -> int:
+        """
+        撤掉「同账户 + 同标的 + 同方向 + 同 side」的已有保护单。
+
+        同一仓位的止损/止盈方向必然相反（多头止损在下、止盈在上），
+        所以 (side, direction) 就能唯一区分是止损还是止盈，不需要猜。
+        撤单失败直接抛出：调用方据此中止创建，避免留下两条。
+        """
+        rows = [c for c in self.repo.list_conditionals(
+            account_id=account_id, statuses=["ARMED", "TRIGGERING"])
+            if c.get("symbol") == symbol and c.get("side") == side
+            and c.get("trigger_direction") == direction
+            and bool(c.get("reduce_only")) == reduce_only]
+        canceled = 0
+        for row in rows:
+            await self.cancel_conditional(row["id"])
+            canceled += 1
+        return canceled
 
     async def cancel_orphan_protection(self, grace_ms: int = 60_000) -> int:
         """
@@ -2139,6 +2163,11 @@ class TradingService:
         }
         if not row["symbol"]:
             raise TradingServiceError("symbol required")
+        if payload.get("replace_existing"):
+            # 「修改止损」= 替换，不是追加。旧的那条撤不掉就不要建新的，
+            # 否则交易所上会同时存在两条止损（此前正是这个原因出现两个）。
+            await self._cancel_same_kind(account_id, row["symbol"], side,
+                                         direction, bool(row["reduce_only"]))
         if native:
             intent = OrderIntent(
                 account_id=account_id, exchange=adapter.exchange,
