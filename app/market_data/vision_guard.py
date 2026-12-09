@@ -120,9 +120,10 @@ class VisionGuard:
             return "unknown"
         if response.status_code == 200:
             return "published"
-        if response.status_code in (403, 404):
-            return "missing"
-        return "unknown"
+        # 非 200 一律视为「这天还没有」：403/404 是未发布或未授权，
+        # 5xx 是上游抖动 —— 两种情况都应该继续往前找已发布的那天，
+        # 而不是停在原地让每日对账报 error。
+        return "missing"
 
     def snapshot(self) -> dict:
         return dict(self.status)
