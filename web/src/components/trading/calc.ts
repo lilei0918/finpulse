@@ -31,6 +31,26 @@ export const SIZE_BUFFER = 0.95;
 /** 吃单费率（与后端 preview 的 0.0005 保持一致）。 */
 export const TAKER_FEE_RATE = 0.0005;
 
+/**
+ * 各交易所 U 本位永续的费率（VIP0 / 普通用户，不含 BNB/OKB 抵扣）。
+ *
+ * 挂单(maker) 0.02%，吃单(taker) 0.05%。用户默认"开仓限价、平仓市价"，
+ * 所以一次完整交易的费率是 maker + taker，不能都用 taker 估。
+ */
+export const FEE_RATES: Record<string, { maker: number; taker: number }> = {
+  okx: { maker: 0.0002, taker: 0.0005 },
+  binance: { maker: 0.0002, taker: 0.0005 },
+  binanceusdm: { maker: 0.0002, taker: 0.0005 },
+  paper: { maker: 0.0002, taker: 0.0005 },
+};
+
+/** 取费率；未知交易所按 taker 0.05% 保守估计。 */
+export function feeRateFor(exchange: string, role: "maker" | "taker"): number {
+  const row = FEE_RATES[(exchange || "").toLowerCase()];
+  if (!row) return TAKER_FEE_RATE;
+  return role === "maker" ? row.maker : row.taker;
+}
+
 export function parseNumber(value: string | number | null | undefined): number | null {
   if (value == null || value === "") return null;
   const n = typeof value === "number" ? value : Number(String(value).replace(/,/g, "").trim());
@@ -415,8 +435,22 @@ export function symbolQuote(symbol: string): string {
 }
 
 /** 止损/止盈方向：多头止损在下、止盈在上；空头相反。 */
-export function triggerDirection(side: string, favorable: boolean): "above" | "below" {
-  const long = isLongSide(side);
+/**
+ * 是否多头。既接受 "buy"/"long"/"多" 这类方向字符串，
+ * 也接受 "3.000" / "-2" 这类**持仓数量**字符串（按正负判断）。
+ *
+ * 为什么必须支持后者：持仓接口给的是 qty 而不是 side，
+ * 直接把它喂给 isLongSide 恒为 false —— 空头判定会污染方向、TP/SL 甚至撤单。
+ */
+export function isLongPosition(value: string | number | null | undefined): boolean {
+  const num = parseNumber(value ?? null);
+  if (num != null) return num > 0;
+  return isLongSide(String(value ?? "").toLowerCase());
+}
+
+export function triggerDirection(side: string | number,
+                                favorable: boolean): "above" | "below" {
+  const long = isLongPosition(side);
   if (favorable) return long ? "above" : "below";
   return long ? "below" : "above";
 }

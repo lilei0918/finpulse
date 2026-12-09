@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, Loader2, ShieldCheck } from "lucide-react";
 import {
-  amountToContracts, contractsToAmount, convertAmount, isPos, liquidationDistancePct,
+  amountToContracts, contractsToAmount, convertAmount, feeRateFor, isPos, liquidationDistancePct,
   maxContracts, notionalFromContracts, parseNumber, pnlAtPrice, riskReward, symbolBase,
   sizeBufferFor, triggerPrice, type QtyUnit, type TriggerMode,
 } from "./calc";
@@ -104,8 +104,9 @@ export function OrderTicket({
   const [sizePct, setSizePct] = useState<number | null>(100);
   const [reduceOnly, setReduceOnly] = useState(false);
   const [advanced, setAdvanced] = useState(true);
-  const [tpMode, setTpMode] = useState<TriggerMode>("pct");
-  const [tpValue, setTpValue] = useState("");
+  // 默认止盈/止损都用 ROI 10%（对称），改价更直观；用户可切到 %/USDT/价格
+  const [tpMode, setTpMode] = useState<TriggerMode>("roe");
+  const [tpValue, setTpValue] = useState("10");
   const [slMode, setSlMode] = useState<TriggerMode>("roe");
   const [slValue, setSlValue] = useState("-10");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -138,7 +139,9 @@ export function OrderTicket({
     setAmount("");
     setUnit("margin");
     setSizePct(100);
-    setTpValue("");
+    // 换品种/账户后恢复默认的对称止盈止损：ROI +10% / -10%
+    setTpMode("roe");
+    setTpValue("10");
     setSlMode("roe");
     setSlValue("-10");
     setAdvanced(true);
@@ -228,6 +231,37 @@ export function OrderTicket({
   const slPnl = slPrice != null && contracts > 0
     ? pnlAtPrice(entryPrice, slPrice, side, contracts, contractSize) : null;
   const rr = riskReward(tpPnl, slPnl);
+
+  /**
+   * 手续费与净盈亏。
+   *
+   * 用户默认「开仓限价(maker) + 平仓市价(taker)」，一次完整交易是 maker+taker，
+   * 不能都按 taker 估（会高估 60%）。这里算三笔钱：
+   *   开仓费 = 名义 × maker
+   *   平仓费 = 平仓价名义 × taker
+   *   净盈亏 = 价差盈亏 − 开仓费 − 平仓费
+   */
+  const entryFeeRole: "maker" | "taker" = orderType === "limit" ? "maker" : "taker";
+  const entryFeeRate = feeRateFor(exchange, entryFeeRole);
+  const exitFeeRate = feeRateFor(exchange, "taker");
+  const entryFee = notional != null ? notional * entryFeeRate : null;
+  const exitNotionalAt = (price: number | null) =>
+    price != null && contracts > 0 ? price * contracts * (contractSize ?? 1) : null;
+  const exitFeeAt = (price: number | null) => {
+    const n = exitNotionalAt(price);
+    return n != null ? n * exitFeeRate : null;
+  };
+  const exitFeeNow = exitFeeAt(entryPrice);
+  /** 开+平（按当前价平）的总手续费，用于「预估手续费」这一格。 */
+  const roundTripFee = entryFee != null && exitFeeNow != null
+    ? entryFee + exitFeeNow : null;
+  const netAt = (price: number | null, gross: number | null) => {
+    const fee = exitFeeAt(price);
+    if (gross == null || fee == null || entryFee == null) return null;
+    return gross - entryFee - fee;
+  };
+  const tpNet = netAt(tpPrice, tpPnl);
+  const slNet = netAt(slPrice, slPnl);
 
   /**
    * 一键止盈 / 止损 = **立即市价全平**。
@@ -734,7 +768,9 @@ export function OrderTicket({
             <span>预计保证金</span><b>{fmtNum(marginRequired)}</b><em>USDT</em>
           </div>
           <div><span>名义价值</span><b>{fmtNum(notional)}</b><em>USDT</em></div>
-          <div><span>预估手续费</span><b>{fmtNum(notional != null ? notional * 0.0005 : null, 3)}</b><em>USDT</em></div>
+          <div title={`开仓 ${entryFeeRole === "maker" ? "挂单 maker" : "吃单 taker"} ${(entryFeeRate * 100).toFixed(3)}% + 平仓 taker ${(exitFeeRate * 100).toFixed(3)}%（按交易所费率表）`}>
+            <span>预估手续费</span><b>{fmtNum(roundTripFee, 3)}</b><em>USDT</em>
+          </div>
           <div>
             <span>强平价</span>
             <b className={liqDistance != null && liqDistance < 5 ? "warn" : ""}>
@@ -744,8 +780,14 @@ export function OrderTicket({
               {liqDistance != null ? `距 ${fmtPct(liqDistance, 1)}` : previewing ? "计算中" : "—"}
             </em>
           </div>
-          <div><span>止盈收益</span><b className={toneClass(tpPnl)}>{tpPnl != null ? fmtSigned(tpPnl) : "—"}</b><em>USDT</em></div>
-          <div><span>止损亏损</span><b className={toneClass(slPnl)}>{slPnl != null ? fmtSigned(slPnl) : "—"}</b><em>USDT</em></div>
+          <div title={`毛 ${tpPnl != null ? fmtSigned(tpPnl) : "—"} − 手续费 ${entryFee != null ? fmtNum((entryFee + (exitFeeAt(tpPrice) ?? 0)), 3) : "—"}`}>
+            <span>止盈净收益</span>
+            <b className={toneClass(tpNet)}>{tpNet != null ? fmtSigned(tpNet) : "—"}</b><em>USDT</em>
+          </div>
+          <div title={`毛 ${slPnl != null ? fmtSigned(slPnl) : "—"} − 手续费 ${entryFee != null ? fmtNum((entryFee + (exitFeeAt(slPrice) ?? 0)), 3) : "—"}`}>
+            <span>止损净亏损</span>
+            <b className={toneClass(slNet)}>{slNet != null ? fmtSigned(slNet) : "—"}</b><em>USDT</em>
+          </div>
         </div>
 
         <div className={`tw-risk ${

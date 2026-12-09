@@ -265,3 +265,42 @@ test("缓冲后的最大张数：保证金不超过 可用 × 缓冲", () => {
   const margin = (qty * spec.contractSize * spec.price) / spec.leverage;
   assert.ok(margin <= 3038.81 * calc.sizeBufferFor(10) + 1e-6, "保证金必须落在缓冲内");
 });
+
+test("方向判定：持仓数量字符串按正负判断，否则多头会被当成空头", () => {
+  const { isLongPosition, triggerDirection } = calc;
+  // "3.000" 这类数量：正=多、负=空
+  assert.equal(isLongPosition("3.000"), true);
+  assert.equal(isLongPosition("-2"), false);
+  assert.equal(isLongPosition(1), true);
+  // 方向字符串仍然可用
+  assert.equal(isLongPosition("buy"), true);
+  assert.equal(isLongPosition("sell"), false);
+
+  // 多头：止盈在上、止损在下
+  assert.equal(triggerDirection("3.000", true), "above");
+  assert.equal(triggerDirection("3.000", false), "below");
+  // 空头：止盈在下、止损在上
+  assert.equal(triggerDirection("-3.000", true), "below");
+  assert.equal(triggerDirection("-3.000", false), "above");
+});
+
+test("手续费按 maker/taker 分别取，净盈亏要扣掉双边", () => {
+  const { feeRateFor, FEE_RATES } = calc;
+  assert.equal(feeRateFor("okx", "maker"), 0.0002);
+  assert.equal(feeRateFor("okx", "taker"), 0.0005);
+  assert.equal(feeRateFor("binanceusdm", "maker"), 0.0002);
+  // 未知交易所按 taker 保守估
+  assert.equal(feeRateFor("unknown-x", "maker"), 0.0005);
+
+  // 限价开 + 市价平：0.02% + 0.05% = 0.07%
+  const notional = 10000;
+  const entryFee = notional * feeRateFor("okx", "maker");
+  const exitFee = notional * feeRateFor("okx", "taker");
+  close(entryFee, 2, 1e-9);
+  close(exitFee, 5, 1e-9);
+
+  // 毛利润 100 → 净 93
+  const gross = 100;
+  close(gross - entryFee - exitFee, 93, 1e-9);
+  assert.ok(Object.keys(FEE_RATES).includes("okx"));
+});

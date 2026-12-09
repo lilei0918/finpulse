@@ -122,8 +122,8 @@ test("绿涨红跌作用于 K 线与成交量，价格线颜色走 palette 语�
   for (const hex of ["#50d2c1", "#657072", "#5ab8ff", "#ff5a5a"]) {
     assert.ok(!chartSource.includes(`color: "${hex}"`), `价格线不得再硬编码 ${hex}`);
   }
-  // 提醒线改成橙色点线（与强平的琥珀长虚线、止盈红/止损绿区分开）
-  assert.match(chartSource, /const tone = a\.enabled \? p\.tangerine : p\.dim/, "提醒线用语义色 tangerine/dim");
+  // 提醒线用最浅一档（dim）：图上 6 类线，提醒属于背景信息，不该抢眼
+  assert.match(chartSource, /const tone = p\.dim/, "提醒线用浅色 dim");
   assert.match(chartSource, /color: p\.side === "buy" \? colors\.info : colors\.violet/, "成本线按多空用 info/violet");
   assert.match(chartSource, /color: colors\.warn,/, "爆仓线用语义色 warn（琥珀），不能和红色止损撞色");
   // 六类线必须"颜色 + 线型"双重区分，避免叠在一起看不清

@@ -157,7 +157,10 @@ class OrderManager:
             self._transition(order, OrderStatus.REJECTED, str(exc))
             return order
         except Exception as exc:  # noqa: BLE001 - adapter must not leave local state guessing
-            log.warning("order submission failed: %s", type(exc).__name__)
+            # 只打类型根本查不出问题（线上就吃过一次 AttributeError 的亏），
+            # 这里连堆栈一起记，UNKNOWN 单才能被追到底。
+            log.warning("order submission failed: %s: %s", type(exc).__name__, exc,
+                        exc_info=True)
             self._transition(order, OrderStatus.UNKNOWN, type(exc).__name__)
             return order
 

@@ -1135,16 +1135,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     if (!series || price == null || !Number.isFinite(Number(price))) return;
     const p = palette(theme);
     const value = Number(price);
-    // 现价固定用亮白：涨跌色要留给止盈(红)/止损(绿)，
-    // 否则行情下跌时"现价"和"止损"是同一个颜色，根本分不出来。
-    const color = p.strong;
+    // 现价：红色虚线（用户指定），和止盈同色但线型不同（止盈是短虚线+细线）
+    const color = p.up;
     if (!livePriceLineRef.current) {
       livePriceLineRef.current = series.createPriceLine({
         price: value,
         color,
-        lineWidth: 2,
-        // 现价用实线加粗：止盈/止损/强平都是虚线，靠线型就能分开
-        lineStyle: LineStyle.Solid,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
         title: "现价",
         axisLabelColor: color,
@@ -1236,7 +1234,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             // 多蓝 / 空紫：之前两个方向都用蓝色，看标签才知道是谁。
             omsLinesRef.current.push(addLine(
               entry, isLong ? "多 持仓成本" : "空 持仓成本",
-              isLong ? p.info : p.violet, LineStyle.Solid, 2));
+              isLong ? p.info : p.violet, LineStyle.Dashed, 1));
           }
           const liq = Number(pos.liquidation_price);
           if (Number.isFinite(liq) && liq > 0) {
@@ -1311,7 +1309,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     linesRef.current = [];
     for (const a of priceAlerts) {
       if (!Number.isFinite(a.threshold)) continue;
-      const tone = a.enabled ? p.tangerine : p.dim;
+      // 提醒线用最浅的一档：图上有 6 类线，提醒是"背景信息"，不该抢眼
+      const tone = p.dim;
       linesRef.current.push(candles.createPriceLine({
         price: a.threshold,
         color: tone,
@@ -1342,8 +1341,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       positionLinesRef.current.push(candles.createPriceLine({
         price: p.avg_price,
         color: p.side === "buy" ? colors.info : colors.violet,
-        lineWidth: 2,
-        lineStyle: LineStyle.Solid,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
         axisLabelColor: p.side === "buy" ? colors.info : colors.violet,
         axisLabelTextColor: colors.bg,
