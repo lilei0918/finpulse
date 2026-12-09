@@ -52,7 +52,10 @@ export function OrderBook({ depth, depthUpdate, onPick }: Props) {
     <section className="tw-book" aria-label="盘口">
       <header className="tw-panel-head">
         <span>盘口</span>
-        <span className="tw-muted">{`${asks.length}/${bids.length} 档 · ${fmtClock(depthUpdate)}`}</span>
+        <span className="tw-muted"
+          title="REST 快照（2 秒轮询，单次往返 0.6–2 秒）；票面买卖一用的是 WS 实时价，不是这份快照">
+          {`${asks.length}/${bids.length} 档 · 快照 ${fmtClock(depthUpdate)}`}
+        </span>
       </header>
       <div className="tw-book-cols">
         <span>价格(USDT)</span><span>数量(张)</span><span>累计(张)</span>

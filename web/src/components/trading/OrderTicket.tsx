@@ -17,9 +17,18 @@ import {
 } from "./calc";
 import { fmtNum, fmtPct, fmtPrice, fmtQty, fmtSigned, toneClass } from "./format";
 import { tradingApi } from "./api";
-import type { LiveBook } from "./useLiveBook";
+import { BOOK_STALE_MS, bookAgeMs, bookSkewMs, type LiveBook } from "./useLiveBook";
 import { useApp } from "../../store";
 import type { Account, Depth, Preview } from "./types";
+
+type PriceMode = "aggressive" | "passive" | "mark" | "manual";
+
+const PRICE_MODE_HINT: Record<PriceMode, string> = {
+  aggressive: "吃对手盘，按卖一/买一立即成交",
+  passive: "挂在买一/卖一排队，价格回来才成交",
+  mark: "交易所标记价，通常介于买卖价之间，可能不成交",
+  manual: "手动填写的限价",
+};
 
 interface Props {
   accountId: string;
@@ -29,6 +38,8 @@ interface Props {
   account: Account | null;
   depth: Depth | null;
   liveBook: LiveBook;
+  /** WS 回调同步写入的最新一帧，下单瞬间取它，避免用上一帧渲染的买一/卖一。 */
+  liveBookRef?: { current: LiveBook | null };
   enabled: boolean;
   emergencyStop: boolean;
   initialSide: "buy" | "sell";
@@ -74,14 +85,15 @@ function uid(): string {
 }
 
 export function OrderTicket({
-  accountId, exchange, mode, symbol, account, depth, liveBook, enabled, emergencyStop, initialSide,
+  accountId, exchange, mode, symbol, account, depth, liveBook, liveBookRef, enabled, emergencyStop, initialSide,
   maxLeverage, maxNotional, pick, onToast, onRefresh,
 }: Props) {
   const [side, setSide] = useState<"buy" | "sell">(initialSide);
   const [orderType, setOrderType] = useState<"limit" | "market">("limit");
   const [marginMode, setMarginMode] = useState<"cross" | "isolated">("cross");
   const [leverage, setLeverage] = useState("30");
-  const [priceMode, setPriceMode] = useState<"bestBid" | "counterparty" | "mark" | "manual">("bestBid");
+  const [priceMode, setPriceMode] = useState<PriceMode>("aggressive");
+  const [tif, setTif] = useState<"GTC" | "IOC">("GTC");
   const [priceInput, setPriceInput] = useState("");
   const [unit, setUnit] = useState<QtyUnit>("margin");
   const [amount, setAmount] = useState("");
@@ -117,7 +129,8 @@ export function OrderTicket({
   // 换品种 / 换账户：清空与「上一个合约」绑定的参数，避免把 A 的价量带到 B。
   useEffect(() => {
     setPriceInput("");
-    setPriceMode("bestBid");
+    setPriceMode("aggressive");
+    setTif("GTC");
     setAmount("");
     setUnit("margin");
     setSizePct(100);
@@ -134,8 +147,12 @@ export function OrderTicket({
   const asks = depth?.asks || [];
   const restBid = parseNumber(bids[0]?.[0] ?? null);
   const restAsk = parseNumber(asks[0]?.[0] ?? null);
-  const bestBid = liveBook.connected && liveBook.bid != null ? liveBook.bid : restBid;
-  const bestAsk = liveBook.connected && liveBook.ask != null ? liveBook.ask : restAsk;
+  const bookAge = bookAgeMs(liveBook);
+  const bookSkew = bookSkewMs(liveBook);
+  /** WS 帧还在新鲜窗口内才用它的价；否则宁可退回 REST 并由校验拦住下单。 */
+  const wsFresh = bookAge < BOOK_STALE_MS;
+  const bestBid = wsFresh && liveBook.bid != null ? liveBook.bid : restBid;
+  const bestAsk = wsFresh && liveBook.ask != null ? liveBook.ask : restAsk;
   // 模拟盘没有真实盘口：合约面值固定为 1，价格回落到本机行情快照。
   const meta = useApp((s) => s.meta);
   const tickKey = useMemo(() => {
@@ -148,19 +165,24 @@ export function OrderTicket({
   const depthContractSize = parseNumber(depth?.contract_size ?? null);
   const contractSize = depthContractSize ?? (exchange === "paper" ? 1 : null);
   const contractSizeKnown = isPos(contractSize);
-  const markPrice = bestBid != null && bestAsk != null ? (bestBid + bestAsk) / 2 : livePrice;
-  const counterparty = side === "buy" ? bestAsk : bestBid;
-  const marketRef = counterparty ?? markPrice;
+  const midPrice = bestBid != null && bestAsk != null ? (bestBid + bestAsk) / 2 : null;
+  // 标记价优先用交易所 markPx；拿不到才退回本地中点，并在 UI 上标明是估算。
+  const markPrice = liveBook.mark ?? midPrice ?? livePrice;
+  const markIsExchange = liveBook.mark != null;
+  /** 吃单方向：买用卖一、卖用买一 —— 立刻成交。 */
+  const aggressivePx = side === "buy" ? bestAsk : bestBid;
+  /** 排队方向：买用买一、卖用卖一 —— 挂在盘口上等。 */
+  const passivePx = side === "buy" ? bestBid : bestAsk;
+  const marketRef = aggressivePx ?? markPrice;
   const principal = parseNumber(account?.total_equity ?? account?.available_balance ?? null);
 
   const entryPrice = useMemo(() => {
     if (orderType === "market") return marketRef;
     if (priceMode === "manual") return parseNumber(priceInput);
     if (priceMode === "mark") return markPrice;
-    if (priceMode === "bestBid") return bestBid ?? marketRef;
-    // 对手价：买用卖一，卖用买一。
-    return marketRef;
-  }, [orderType, priceMode, priceInput, marketRef, markPrice, bestBid]);
+    if (priceMode === "passive") return passivePx ?? marketRef;
+    return aggressivePx ?? marketRef;
+  }, [orderType, priceMode, priceInput, marketRef, markPrice, aggressivePx, passivePx]);
 
   const leverageNum = Math.max(1, Math.min(maxLeverage, Math.floor(parseNumber(leverage) ?? 0) || 1));
   const spec = useMemo(() => ({
@@ -205,10 +227,14 @@ export function OrderTicket({
     if (emergencyStop) return "紧急停止已开启，仅允许平仓";
     if (!symbol) return "请选择交易品种";
     if (exchange === "okx") {
-      const age = liveBook.ts == null ? Infinity : Date.now() - liveBook.ts;
-      if (!liveBook.connected || age > 3000) {
-        return "OKX 实时盘口未连接，禁止使用滞后的 REST 价格下单";
+      // 新鲜度必须用「本机收到该帧的时刻」判断：拿交易所 ts 减本机 Date.now()
+      // 会被时钟偏移污染——本机偏快会永远判过期，偏慢则把过期数据判成新鲜。
+      if (bookAge > BOOK_STALE_MS) {
+        return bookAge === Infinity
+          ? "OKX 实时盘口未连接，禁止使用滞后的 REST 价格下单"
+          : `OKX 实时盘口已 ${Math.round(bookAge / 100) / 10}s 没有更新，禁止用滞后价格下单`;
       }
+      if (bestBid == null || bestAsk == null) return "买一/卖一尚未就绪，请等待实时盘口";
     }
     if (!contractSizeKnown) return "合约面值未知（盘口未就绪），无法计算数量";
     if (entryPrice == null || entryPrice <= 0) return "没有可用价格，请等待盘口或手动填价";
@@ -219,7 +245,7 @@ export function OrderTicket({
     if (slPrice != null && !(side === "buy" ? slPrice < entryPrice : slPrice > entryPrice)) return "止损价方向错误";
     if (preview && !preview.decision.allowed) return preview.decision.detail;
     return "";
-  }, [enabled, emergencyStop, symbol, exchange, liveBook.connected, liveBook.ts,
+  }, [enabled, emergencyStop, symbol, exchange, bookAge, bestBid, bestAsk,
       contractSizeKnown, entryPrice, orderType, priceMode,
       priceInput, contracts, contractSize, notional, tpPrice, slPrice, side, preview, maxNotional]);
 
@@ -243,6 +269,7 @@ export function OrderTicket({
           price: orderType === "limit" ? entryPrice ?? undefined : undefined,
           leverage: String(leverageNum), margin_mode: marginMode, reduce_only: reduceOnly,
           stop_loss: slPrice ?? undefined, take_profit: tpPrice ?? undefined,
+          time_in_force: orderType === "limit" ? tif : undefined,
         });
         if (seq !== previewSeq.current) return;
         setPreview(body);
@@ -257,7 +284,7 @@ export function OrderTicket({
     }, 600);
     return () => window.clearTimeout(timer);
   }, [accountId, symbol, side, orderType, marginMode, leverageNum, contracts, entryPrice,
-      tpPrice, slPrice, reduceOnly, contractSizeKnown]);
+      tpPrice, slPrice, reduceOnly, contractSizeKnown, tif]);
 
   const applyUnit = (next: QtyUnit) => {
     if (next === unit) return;
@@ -294,6 +321,26 @@ export function OrderTicket({
   const submit = useCallback(async () => {
     if (inFlight.current) return;
     if (validation) { onToast({ kind: "warn", text: validation }); return; }
+    // 下单瞬间再取一次最新一帧：React 渲染到点击之间可能已经过去几十毫秒，
+    // 而这几十毫秒足够买一/卖一换一次。用 ref 里的价格才是「此刻」的价格。
+    const snapshot = liveBookRef?.current ?? liveBook;
+    if (exchange === "okx") {
+      const age = bookAgeMs(snapshot);
+      if (age > BOOK_STALE_MS) {
+        onToast({
+          kind: "warn",
+          text: "盘口刚刚断流，已阻止下单",
+          detail: age === Infinity ? "实时买一/卖一不可用" : `${Math.round(age)}ms 没有新行情，避免用滞后价格成交`,
+        });
+        return;
+      }
+    }
+    // 限价单按当前盘口重新定价（吃单/排队），不用渲染时算出的旧价。
+    let sendPrice = entryPrice;
+    if (orderType === "limit" && snapshot.bid != null && snapshot.ask != null) {
+      if (priceMode === "aggressive") sendPrice = side === "buy" ? snapshot.ask : snapshot.bid;
+      else if (priceMode === "passive") sendPrice = side === "buy" ? snapshot.bid : snapshot.ask;
+    }
     const isDemo = mode === "demo" || mode === "paper";
     if (!isDemo && !confirmArmed) {
       setConfirmArmed(true);
@@ -306,9 +353,10 @@ export function OrderTicket({
     try {
       const body = await tradingApi.submit({
         account_id: accountId, symbol, side, type: orderType, qty: String(contracts),
-        price: orderType === "limit" ? entryPrice ?? undefined : undefined,
+        price: orderType === "limit" ? sendPrice ?? undefined : undefined,
         leverage: String(leverageNum), margin_mode: marginMode, reduce_only: reduceOnly,
         stop_loss: slPrice ?? undefined, take_profit: tpPrice ?? undefined,
+        time_in_force: orderType === "limit" ? tif : undefined,
         client_order_id: uid(),
       });
       const order = body.order;
@@ -324,7 +372,7 @@ export function OrderTicket({
         onToast({
           kind: "success",
           text: `${side === "buy" ? "开多" : "开空"} ${contracts} 张已提交`,
-          detail: `${symbol} · ${order?.status || "已受理"} · 名义 ${fmtNum(notional)} USDT`,
+          detail: `${symbol} · ${order?.status || "已受理"} · 委托价 ${fmtPrice(sendPrice ?? null)} · 名义 ${fmtNum(notional)} USDT`,
         });
         setSizePct(null);
       }
@@ -341,8 +389,9 @@ export function OrderTicket({
       inFlight.current = false;
       setSubmitting(false);
     }
-  }, [validation, mode, confirmArmed, accountId, symbol, side, orderType, contracts, entryPrice,
-      leverageNum, marginMode, reduceOnly, slPrice, tpPrice, onToast, onRefresh, notional]);
+  }, [validation, mode, confirmArmed, accountId, exchange, symbol, side, orderType, contracts,
+      entryPrice, leverageNum, marginMode, reduceOnly, slPrice, tpPrice, onToast, onRefresh,
+      notional, priceMode, tif, liveBook, liveBookRef]);
 
   // Ctrl/Cmd + Enter 提交；输入框内同样生效。
   useEffect(() => {
@@ -402,17 +451,23 @@ export function OrderTicket({
             委托价
             {orderType === "limit" && (
               <span className="tw-price-modes">
-                <button className={priceMode === "bestBid" ? "on" : ""}
-                  onClick={() => setPriceMode("bestBid")}>买一价</button>
-                <button className={priceMode === "counterparty" ? "on" : ""}
-                  onClick={() => setPriceMode("counterparty")}>对手价</button>
+                <button className={priceMode === "aggressive" ? "on" : ""}
+                  title={PRICE_MODE_HINT.aggressive}
+                  onClick={() => setPriceMode("aggressive")}>对手价</button>
+                <button className={priceMode === "passive" ? "on" : ""}
+                  title={PRICE_MODE_HINT.passive}
+                  onClick={() => setPriceMode("passive")}>排队价</button>
                 <button className={priceMode === "mark" ? "on" : ""}
+                  title={markIsExchange ? PRICE_MODE_HINT.mark : "交易所标记价未就绪，当前是最优买卖中点估算"}
                   onClick={() => setPriceMode("mark")}>标记价</button>
                 <button className={priceMode === "manual" ? "on" : ""}
+                  title={PRICE_MODE_HINT.manual}
                   onClick={() => setPriceMode("manual")}>手动</button>
-                <span className={`tw-live-book ${liveBook.connected ? "" : "off"}`}
-                  title={liveBook.connected ? "OKX public books5 WebSocket" : "REST 2 秒轮询（WS 未连接）"}>
-                  {liveBook.connected ? "WS 实时" : "REST"}
+                <span className={`tw-live-book ${wsFresh ? "" : "off"}`}
+                  title={wsFresh
+                    ? `OKX 公共 ${liveBook.channel ?? "ws"} · 本机收到该帧 ${Math.round(bookAge)}ms 前`
+                    : "实时盘口已断流或不新鲜（下单已被禁用，不会用滞后价格成交）"}>
+                  {wsFresh ? `WS ${liveBook.channel === "bbo-tbt" ? "逐笔" : "快照"} ${Math.round(bookAge)}ms` : "WS 断开"}
                 </span>
               </span>
             )}
@@ -437,10 +492,39 @@ export function OrderTicket({
           </div>
           <span className="tw-sub">
             {bestBid != null && bestAsk != null
-              ? `买一 ${fmtPrice(bestBid)} · 卖一 ${fmtPrice(bestAsk)}${liveBook.ts ? ` · ${new Date(liveBook.ts).toLocaleTimeString("zh-CN", { hour12: false })}` : ""}${orderType === "limit" && priceMode !== "manual" ? " · 点击盘口可填价" : ""}`
+              ? `买一 ${fmtPrice(bestBid)} · 卖一 ${fmtPrice(bestAsk)} · 本机 ${Math.round(bookAge)}ms 前收到`
               : `无盘口 · 参考价 ${fmtPrice(livePrice)}（模拟盘按行情快照成交）`}
           </span>
+          <span className="tw-sub">
+            {orderType === "market"
+              ? "市价单按对手盘成交，成交价取决于撮合瞬间的盘口，可能有滑点"
+              : priceMode === "aggressive"
+                ? `限价 ${fmtPrice(entryPrice)} = 对手价，可立即成交（吃单）`
+                : priceMode === "passive"
+                  ? `限价 ${fmtPrice(entryPrice)} = 同向价，挂在盘口等待成交`
+                  : priceMode === "mark"
+                    ? `限价 ${fmtPrice(entryPrice)} = 标记价${markIsExchange ? "" : "（中点估算）"}，通常不会立即成交`
+                    : `限价 ${fmtPrice(entryPrice)} = 手动价`}
+            {bookSkew != null && Math.abs(bookSkew) > 2000
+              ? ` · 本机时钟与交易所相差 ${Math.round(bookSkew / 1000)}s，建议校时` : ""}
+          </span>
         </label>
+
+        {orderType === "limit" && (
+          <div className="tw-row">
+            <div className="tw-seg" role="group" aria-label="成交方式">
+              <button className={tif === "GTC" ? "on" : ""} onClick={() => setTif("GTC")}
+                title="GTC：挂单等待，未成交会一直留在盘口">挂单 GTC</button>
+              <button className={tif === "IOC" ? "on" : ""} onClick={() => setTif("IOC")}
+                title="IOC：立即成交可成交部分，剩余由交易所撤销，不会留在盘口">立即 IOC</button>
+            </div>
+            <span className="tw-sub">
+              {tif === "IOC"
+                ? "成交不了的剩余部分由交易所立即撤销，价格跑掉时不会挂单等待"
+                : "未成交部分留在盘口，可随时撤单"}
+            </span>
+          </div>
+        )}
 
         <div className="tw-leverage">
           <span className="tw-label">杠杆</span>

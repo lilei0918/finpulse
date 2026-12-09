@@ -118,6 +118,55 @@ test("盘口不再渲染最新成交", () => {
   assert.doesNotMatch(book, /fills:\s*FillRow\[\]/);
 });
 
+test("票面买一/卖一走逐笔 WS，且新鲜度用本机接收时间判断", () => {
+  const live = read("web/src/components/trading/useLiveBook.ts");
+  const ticket = read("web/src/components/trading/OrderTicket.tsx");
+  // 逐笔最优买卖价 + 标记价；books5 只作为回退
+  assert.match(live, /subscribe\("bbo-tbt"\)/);
+  assert.match(live, /subscribe\("mark-price"\)/);
+  assert.match(live, /subscribe\("books5"\)/);
+  assert.match(live, /BBO_FALLBACK_MS/);
+  // 交易所 ts 与本机 recvAt 分开记录：age 用 recvAt，skew 用两者差值
+  assert.match(live, /const recvAt = Date\.now\(\)/);
+  assert.match(live, /export function bookAgeMs/);
+  assert.match(live, /export function bookSkewMs/);
+  assert.match(live, /latestRef/);
+  // 不能用「交易所 ts - Date.now()」判新鲜度（会被本机时钟偏移污染）
+  assert.doesNotMatch(ticket, /Date\.now\(\) - liveBook\.ts/);
+  assert.match(ticket, /bookAgeMs\(liveBook\)/);
+  assert.match(ticket, /bookAge > BOOK_STALE_MS/);
+});
+
+test("下单瞬间重取最新一帧，并用对手价/排队价区分成交方式", () => {
+  const ticket = read("web/src/components/trading/OrderTicket.tsx");
+  const types = read("web/src/components/trading/types.ts");
+  // 价格模式：吃单 / 挂单 / 标记价 / 手动
+  for (const label of ["对手价", "排队价", "标记价", "手动"]) {
+    assert.match(ticket, new RegExp(label), `缺少 ${label}`);
+  }
+  assert.match(ticket, /side === "buy" \? bestAsk : bestBid/, "吃单方向必须是买用卖一、卖用买一");
+  assert.match(ticket, /side === "buy" \? bestBid : bestAsk/, "排队方向必须是买用买一、卖用卖一");
+  // 点击下单时从 ref 取最新一帧，不用上一帧渲染的价格
+  assert.match(ticket, /const snapshot = liveBookRef\?\.current \?\? liveBook/);
+  assert.match(ticket, /sendPrice = side === "buy" \? snapshot\.ask : snapshot\.bid/);
+  // IOC 生效方式透传到后端
+  assert.match(ticket, /time_in_force: orderType === "limit" \? tif : undefined/);
+  assert.match(types, /time_in_force\?: "GTC" \| "IOC"/);
+});
+
+test("标记价用交易所 markPx，不用买卖中点冒充", () => {
+  const ticket = read("web/src/components/trading/OrderTicket.tsx");
+  assert.match(ticket, /const markPrice = liveBook\.mark \?\? midPrice \?\? livePrice/);
+  assert.match(ticket, /markIsExchange/);
+  assert.match(read("web/src/components/trading/useLiveBook.ts"), /markPx/);
+});
+
+test("盘口阶梯标为 REST 快照，点旧档位给出提醒", () => {
+  const workspaceSrc = read("web/src/components/trading/TradingWorkspace.tsx");
+  assert.match(book, /快照 \$\{fmtClock\(depthUpdate\)\}/);
+  assert.match(workspaceSrc, /该档位来自 \$\{\(age \/ 1000\)\.toFixed\(1\)\}s 前的盘口快照/);
+});
+
 test("面板尺寸可拖动并持久化", () => {
   assert.match(prefs, /favWidth: number/);
   assert.match(prefs, /FAV_MIN = 300/);

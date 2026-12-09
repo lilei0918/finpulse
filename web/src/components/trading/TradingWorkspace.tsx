@@ -7,7 +7,7 @@
  *   右栏下方：左为「收藏」面板（与未开交易时的收藏完全同源、同一套行组件），右为两张 K 线。
  * 所有面板尺寸可拖动并持久化。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AlertTriangle, LayoutGrid, RefreshCcw,
@@ -29,6 +29,7 @@ import {
 import { PositionsTable } from "./PositionsTable";
 import { OrdersPanel } from "./OrdersPanel";
 import { useLiveBook } from "./useLiveBook";
+import type { LiveBook } from "./useLiveBook";
 import type { Toast, ToastKind, TradingStatus } from "./types";
 
 const DEFAULT_SYMBOL: Record<string, string> = {
@@ -101,6 +102,9 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1100);
   const [reconnecting, setReconnecting] = useState(false);
 
+  // 行情「最新一帧」：ref 由 WS 回调同步写入，早于 React 渲染，下单时读它才不会用旧价。
+  const liveBookRef = useRef<LiveBook | null>(null);
+
   const data = useTradingData(accountId, symbol);
   const status = data.status;
   const account = data.account;
@@ -108,7 +112,7 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
   const selectedAccount = accounts.find((a) => a.account_id === accountId);
   const exchange = selectedAccount?.exchange || "okx";
   const mode = selectedAccount?.mode || account?.mode || "demo";
-  const liveBook = useLiveBook(exchange, symbol);
+  const liveBook = useLiveBook(exchange, symbol, liveBookRef);
   const accountStatus = selectedAccount?.status || "";
   /** paper 没有外部连接；其他账户必须完成初始化/同步后才允许下单。 */
   const accountReady = !selectedAccount
@@ -444,6 +448,7 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
               account={account}
               depth={data.depth}
               liveBook={liveBook}
+              liveBookRef={liveBookRef}
               enabled={tradingEnabled}
               emergencyStop={emergencyStop}
               initialSide={initialSide}
@@ -472,7 +477,19 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
               />
             </div>
             <OrderBook depth={data.depth} depthUpdate={data.depthUpdate}
-              onPick={(price, side) => setPick({ price, side, seq: Date.now() })} />
+              onPick={(price, side) => {
+                // 盘口阶梯是 REST 快照（2 秒轮询 + 单次往返 0.6–2 秒），点到的档位可能已过期；
+                // 填价照填，但必须告诉用户这是几秒前的价格，别当成实时买卖一。
+                const age = data.depthUpdate ? Date.now() - data.depthUpdate : null;
+                setPick({ price, side, seq: Date.now() });
+                if (age != null && age > 1500) {
+                  pushToast({
+                    kind: "warn",
+                    text: "已填入快照价",
+                    detail: `该档位来自 ${(age / 1000).toFixed(1)}s 前的盘口快照，下单前请核对实时买一/卖一`,
+                  });
+                }
+              }} />
           </div>
         </div>
 

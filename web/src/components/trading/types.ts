@@ -193,6 +193,8 @@ export interface OrderPayload {
   stop_loss?: number;
   take_profit?: number;
   client_order_id?: string;
+  /** 限价单生效方式：GTC 挂单等待 / IOC 立即成交（未成交部分由交易所撤销）。 */
+  time_in_force?: "GTC" | "IOC";
 }
 
 export type ToastKind = "success" | "error" | "warn" | "info" | "pending";

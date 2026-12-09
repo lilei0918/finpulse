@@ -5,7 +5,7 @@ import pytest
 
 from app.trading.adapters.ccxt_adapter import CcxtAdapter
 from app.trading.adapters.base import AdapterError
-from app.trading.models import OrderIntent, OrderType, Side, dec
+from app.trading.models import OrderIntent, OrderType, Side, TimeInForce, dec
 
 
 @pytest.mark.asyncio
@@ -34,6 +34,44 @@ async def test_verified_permissions_and_stable_exchange_identity(monkeypatch):
     assert adapter.read_only
     with pytest.raises(AdapterError):
         CcxtAdapter("binance-readonly", "binance", allow_live=True)
+
+
+@pytest.mark.asyncio
+async def test_okx_limit_ioc_sends_ioc_ordtype_with_price(monkeypatch):
+    """IOC 限价单必须带 px 且 ordType=ioc —— 这是「点一下就按当前盘口成交」的唯一可靠方式。
+
+    GTC 限价单在价格跑掉时会留在盘口，用户以为平了其实没成交；IOC 由交易所把
+    未成交部分直接撤销，不会留下幽灵挂单。
+    """
+    import ccxt.async_support as ccxt
+
+    client = ccxt.okx()
+    symbol = "BTC/USDT:USDT"
+    client.set_markets([dict(id="BTC-USDT-SWAP", symbol=symbol, type="swap", swap=True,
+                             contract=True, linear=True, spot=False, future=False, option=False,
+                             base="BTC", quote="USDT", settle="USDT", contractSize=0.01,
+                             precision={"amount": 1, "price": 0.1})])
+    client.apiKey = "mock-key"
+    monkeypatch.setattr(CcxtAdapter, "_make_client", staticmethod(lambda *_: client))
+    adapter = CcxtAdapter("okx-demo", "okx")
+    client.privateGetAccountConfig = AsyncMock(return_value={"data": [{"perm": "trade"}]})
+    await adapter.fetch_permissions()
+    adapter.record_reconciliation(True)
+    client.create_order = AsyncMock(side_effect=client.create_order_request)
+
+    def intent(tif):
+        return OrderIntent("okx-demo", "okx", symbol, Side.BUY, OrderType.LIMIT,
+                           dec("1"), price=dec("47205.8"), time_in_force=tif,
+                           client_order_id=f"ui-{tif.value}")
+
+    ioc = await adapter.create_order(intent(TimeInForce.IOC))
+    gtc = await adapter.create_order(intent(TimeInForce.GTC))
+    assert ioc["ordType"] == "ioc"
+    assert float(ioc["px"]) == pytest.approx(47205.8)
+    assert ioc["sz"] == "1"
+    assert gtc["ordType"] == "limit"
+    assert float(gtc["px"]) == pytest.approx(47205.8)
+    await adapter.close()
 
 
 @pytest.mark.asyncio
