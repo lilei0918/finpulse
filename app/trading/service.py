@@ -1808,14 +1808,30 @@ class TradingService:
                                detail="enabled" if enabled else "disabled")
         return {"quality": "ok", "emergency_stop": self.limits.emergency_stop}
 
-    def chart_snapshot(self, symbol: str) -> dict:
-        positions = [p for p in self.repo.list_positions() if p["symbol"] == symbol]
+    def chart_snapshot(self, symbol: str, account_id: Optional[str] = None) -> dict:
+        """
+        图表上的持仓/委托/条件单。
+
+        account_id 为 None 时返回所有账户（老行为）；给定时只返回该账户。
+        前端应传当前选中的账户：否则「当前委托」里空空如也，K 线上却画着
+        另一个账户（比如纸交易）的挂单，用户会以为图上的线是幽灵。
+        """
+        def keep_dict(row: dict) -> bool:
+            return (row.get("symbol") == symbol
+                    and (account_id is None or row.get("account_id") == account_id))
+
+        def keep_order(row) -> bool:
+            # 注意：list_orders 返回的是 OrderState 对象，不是 dict。
+            return (row.symbol == symbol
+                    and (account_id is None or row.account_id == account_id))
+
+        positions = [p for p in self.repo.list_positions() if keep_dict(p)]
         open_statuses = ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED",
                          "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"]
         orders = [o for o in self.repo.list_orders(statuses=open_statuses, limit=500)
-                  if o.symbol == symbol]
+                  if keep_order(o)]
         conditionals = [c for c in self.repo.list_conditionals(statuses=["ARMED", "TRIGGERING"])
-                        if c["symbol"] == symbol]
+                        if keep_dict(c)]
         return {"quality": "ok", "symbol": symbol,
                 "positions": [{"account_id": p["account_id"], "symbol": p["symbol"],
                                "qty": p["qty"],

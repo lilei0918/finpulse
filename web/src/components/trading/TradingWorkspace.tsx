@@ -33,6 +33,7 @@ import { PositionsTable } from "./PositionsTable";
 import { OrdersPanel } from "./OrdersPanel";
 import { useLiveBook } from "./useLiveBook";
 import { readNotifyPrefs, writeNotifyPrefs, type NotifyPrefs } from "../../tradeNotify";
+import { setTradingAccount } from "../../tradingAccount";
 import type { LiveBook } from "./useLiveBook";
 import type { Toast, ToastKind, TradingStatus } from "./types";
 
@@ -116,6 +117,9 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
 
   // 行情「最新一帧」：ref 由 WS 回调同步写入，早于 React 渲染，下单时读它才不会用旧价。
   const liveBookRef = useRef<LiveBook | null>(null);
+
+  // 账户选择同步给 K 线：图表只画当前账户的持仓/委托线。
+  useEffect(() => { setTradingAccount(accountId); }, [accountId]);
 
   const data = useTradingData(accountId, symbol);
   const status = data.status;

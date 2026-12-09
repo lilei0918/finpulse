@@ -40,6 +40,7 @@ import { TradeNotices } from "./components/TradeNotices";
 import { startTradeNotifications } from "./tradeNotify";
 import { TradingDock } from "./components/TradingDock";
 import { OmsTradingDock } from "./components/OmsTradingDock";
+import { useTradingAccount } from "./tradingAccount";
 import type { PaletteActionId } from "./components/CommandPalette";
 import { setChartPrefs, useChartPrefs } from "./chartPrefs";
 import { FLAG_COLORS, useFlags, type FlagId } from "./flags";
@@ -1617,6 +1618,10 @@ export default function App() {
   const tradingVenue = useApp((s) => s.tradingVenue);
   const setTradingDockOpen = useApp((s) => s.setTradingDockOpen);
   const omsActive = tradingDockOpen && tradingVenue === "oms";
+  // 交易坞打开时，K 线只画当前交易账户的持仓/委托线，避免别的账户（如纸交易）
+  // 的挂单变成图上"没有对应订单"的幽灵线。
+  const tradingAccount = useTradingAccount();
+  const omsAccountId = omsActive ? tradingAccount : undefined;
   const openTradingDock = useApp((s) => s.openTradingDock);
   const tab = useApp((s) => s.tab);
   const setTab = useApp((s) => s.setTab);
@@ -2765,6 +2770,7 @@ export default function App() {
                         : undefined}
                       slot={activeChart}
                       mode="monitor"
+                      omsAccountId={omsAccountId}
                       showAllToken={heatShowAllToken}
                       locateAtMs={newsLocate?.ts}
                       locateToken={newsLocate?.token ?? 0}
@@ -2849,6 +2855,7 @@ export default function App() {
                           : undefined}
                         slot={idx}
                         mode={mode}
+                        omsAccountId={omsAccountId}
                         linkCrosshair={crosshairLink && slotCount > 1}
                       />
                     </ErrorBoundary>

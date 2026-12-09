@@ -3477,10 +3477,12 @@ async def api_trading_v1_export(account_id: str, request: Request,
 
 
 @app.get("/api/trading/v1/chart")
-async def api_trading_v1_chart(symbol: str, request: Request):
+async def api_trading_v1_chart(symbol: str, request: Request,
+                                account_id: str | None = None):
     _trading_guard(request)
     service = _trading_service()
-    return JSONResponse(service.chart_snapshot(symbol))
+    # account_id 可选：前端传当前账户，避免把别的账户挂单画到同一张图上。
+    return JSONResponse(service.chart_snapshot(symbol, account_id=account_id))
 
 
 @app.post("/api/trading/v1/reconcile")

@@ -341,7 +341,7 @@ interface OmsMenuState {
   accountId: string; symbol: string; localId?: string; label: string;
 }
 
-function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, onQuickTrade, note, onEditNote, slot, mode, linkCrosshair = false, showAllToken = 0, locateAtMs, locateToken = 0 }: {
+function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, height, mcap, onQuickAlert, onQuickTrade, note, onEditNote, slot, mode, omsAccountId, linkCrosshair = false, showAllToken = 0, locateAtMs, locateToken = 0 }: {
   item: MetaItem; alerts: Alert[]; interval: string; onZoom: () => void; onIntervalChange?: (interval: string) => void;
   height?: number; mcap?: number;
   onQuickAlert?: (price: number) => void;
@@ -350,6 +350,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   onEditNote?: (key: string, text: string) => void;
   slot: number;
   mode: "monitor" | "analysis";
+  /** 只画这个账户的持仓/委托/条件单；不传则画所有账户（老行为）。 */
+  omsAccountId?: string;
   /** 跨图十字光标联动（由 App 的「联动」开关控制）。 */
   linkCrosshair?: boolean;
   showAllToken?: number;
@@ -1162,11 +1164,24 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     const omsSymbol = item.source === "binance_spot"
       ? `${base}/USDT` : `${base}/USDT:USDT`;
     let alive = true;
+    // 先清空再取数：请求失败/后端重启期间不能把上一轮的委托线留在图上，
+    // 否则用户看到"没有订单却有委托线"。
+    const clearLines = () => {
+      const series = candleRef.current;
+      for (const line of omsLinesRef.current) {
+        try { series?.removePriceLine(line); } catch { /* ignore */ }
+      }
+      omsLinesRef.current = [];
+    };
     const draw = async () => {
       try {
-        const response = await fetch(`/api/trading/v1/chart?symbol=${encodeURIComponent(omsSymbol)}`,
+        const accountQuery = omsAccountId ? `&account_id=${encodeURIComponent(omsAccountId)}` : "";
+        const response = await fetch(`/api/trading/v1/chart?symbol=${encodeURIComponent(omsSymbol)}${accountQuery}`,
                                      { cache: "no-store" });
-        if (!response.ok) return;
+        if (!response.ok) {
+          clearLines();   // 拿不到数据就不要显示旧线
+          return;
+        }
         const data = await response.json() as {
           positions?: Array<{ account_id: string; symbol: string; qty: string; entry_price: string;
             liquidation_price: string | null }>;
@@ -1184,10 +1199,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           orders: data.orders || [],
           conditionals: data.conditionals || [],
         };
-        for (const line of omsLinesRef.current) {
-          try { series.removePriceLine(line); } catch { /* ignore */ }
-        }
-        omsLinesRef.current = [];
+        clearLines();
         const p = palette(useApp.getState().theme);
         for (const pos of data.positions || []) {
           const entry = Number(pos.entry_price);
@@ -1269,7 +1281,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       }
       omsLinesRef.current = [];
     };
-  }, [item.key, item.symbol, item.source]);
+  }, [item.key, item.symbol, item.source, omsAccountId]);
 
   // price alert horizontal lines
   useEffect(() => {
