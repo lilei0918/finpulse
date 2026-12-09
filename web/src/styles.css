@@ -2622,3 +2622,123 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 @media (min-resolution: 1.5dppx) {
   .tw-table td { height: 25px; }
 }
+
+/* ---- 2026-12-09 交易工作区：下单 | 自选 | K线，信息/持仓下移 ---- */
+.tw-main {
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+.tw-main > .tw-watchboard,
+.tw-main > .tw-chart-col { min-height: 0; }
+.tw-left-col { min-height: 0; }
+.tw-left-ticket {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+.tw-chart-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+.tw-chart-col > .tw-charts { flex: 1; min-height: 0; }
+.tw-splitter-static { cursor: default; opacity: .35; }
+.tw-splitter-static:hover { background: var(--line); opacity: .35; }
+
+/* 自选看板：高度由主区拉伸，与 K 线一致 */
+.tw-watchboard {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+}
+.tw-watchboard-cols,
+.tw-watch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 58px;
+  gap: 4px;
+  align-items: center;
+  padding: 0 7px;
+  min-width: 0;
+}
+.tw-watchboard-cols {
+  height: 20px;
+  flex: none;
+  color: var(--dim);
+  font: var(--text-2xs) var(--mono);
+  border-bottom: 1px solid var(--line);
+}
+.tw-watchboard-cols span:nth-child(n+2) { text-align: right; }
+.tw-watchboard-list { flex: 1; min-height: 0; overflow: auto; }
+.tw-watch-row {
+  width: 100%;
+  height: 27px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  font: var(--text-xs) var(--mono);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.tw-watch-row:hover { background: var(--panel-2); }
+.tw-watch-row.active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.tw-watch-name { display: flex; flex-direction: column; line-height: 1.08; min-width: 0; }
+.tw-watch-name b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-watch-name em { color: var(--dim); font: var(--text-2xs) var(--ui); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-watch-price, .tw-watch-chg { text-align: right; white-space: nowrap; }
+.tw-watch-chg.up { color: var(--up); }
+.tw-watch-chg.down { color: var(--down); }
+
+/* 底部：连接/风控/盘口在左，持仓/委托在右 */
+.tw-bottom {
+  flex: none;
+  min-height: 0;
+  display: flex;
+  gap: 1px;
+  background: var(--line);
+  border-top: 1px solid var(--line);
+}
+.tw-bottom-info {
+  flex: 0 0 360px;
+  min-width: 300px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: auto;
+  background: var(--line);
+}
+.tw-bottom-info .tw-info-grid { flex: none; }
+.tw-bottom-tables {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  gap: 1px;
+  background: var(--line);
+}
+.tw-bottom-table {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: var(--panel);
+  overflow: hidden;
+}
+.tw-bottom-table > * { flex: 1; min-width: 0; min-height: 0; }
+
+/* OMS 模式只保留当前（默认 BTCUSDT）一张 K 线 */
+.tw-charts-single > .chart-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.tw-charts-single > .chart-grid .chart-slot:not(.active) { display: none; }

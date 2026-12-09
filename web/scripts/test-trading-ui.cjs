@@ -31,59 +31,47 @@ const idxOf = (source, needle) => {
   return i;
 };
 
-test("OMS 主区是左/右两栏，右栏再拆表格与图表", () => {
+test("OMS 主区：下单 | 自选看板 | K线，信息与持仓下移", () => {
   assert.match(workspace, /className="tw-left-col"/);
-  assert.match(workspace, /className="tw-right-col"/);
-  assert.match(workspace, /className="tw-tables-top"/);
-  assert.match(workspace, /className="tw-pos-wrap"/);
-  assert.match(workspace, /className="tw-charts"/);
-  assert.doesNotMatch(workspace, /className="tw-center"/);
-  assert.doesNotMatch(workspace, /<RiskPanel/);
-  assert.match(css, /\.tw-left-col\s*\{/);
-  assert.match(css, /\.tw-right-col\s*\{/);
-  assert.match(css, /\.tw-tables-top\s*\{/);
-  assert.match(css, /\.tw-charts\s*\{/);
+  assert.match(workspace, /className="tw-left-ticket"/);
+  assert.match(workspace, /<WatchBoard/);
+  assert.match(workspace, /className="tw-chart-col"/);
+  assert.match(workspace, /className="tw-charts tw-charts-single"/);
+  assert.match(workspace, /className="tw-bottom"/);
+  assert.match(workspace, /className="tw-bottom-info"/);
+  assert.match(workspace, /className="tw-bottom-tables"/);
+  assert.doesNotMatch(workspace, /className="tw-right-col"/);
+  assert.doesNotMatch(workspace, /className="tw-tables-top"/);
+  assert.match(css, /\.tw-watchboard\s*\{/);
+  assert.match(css, /\.tw-charts-single/);
 });
 
-test("左栏自上而下顺序固定", () => {
-  // 从 JSX 左栏起点开始找，避免命中文件顶部的 import 语句。
-  const body = workspace.slice(idxOf(workspace, 'className="tw-left-ticket"'));
-  const order = [
-    "tw-left-ticket",
-    "ConnectionSyncCard",
-    "LiquidationRiskCard",
-    "AccountFundsCard",
-    "RiskLimitsCard",
-    "<OrderBook",
-  ];
-  let prev = -1;
-  for (const needle of order) {
-    const i = body.indexOf(needle);
-    assert.notEqual(i, -1, `左栏缺少 ${needle}`);
-    assert.ok(i > prev, `${needle} 位置应在上一项之后`);
-    prev = i;
+test("下单 → 自选 → K线顺序固定，连接/风控在底部", () => {
+  const ticket = idxOf(workspace, 'className="tw-left-ticket"');
+  const watch = idxOf(workspace, '<WatchBoard');
+  const chart = idxOf(workspace, 'className="tw-chart-col"');
+  const bottom = idxOf(workspace, 'className="tw-bottom"');
+  assert.ok(ticket < watch && watch < chart && chart < bottom);
+  const bottomBody = workspace.slice(bottom);
+  for (const needle of ["ConnectionSyncCard", "LiquidationRiskCard", "AccountFundsCard",
+                         "RiskLimitsCard", "<OrderBook"]) {
+    assert.notEqual(bottomBody.indexOf(needle), -1, `底部缺少 ${needle}`);
   }
 });
 
-test("持仓与委托各占表格区高度的一半", () => {
-  assert.match(workspace, /const tablesHeight = Math\.max\(TABLES_MIN, Math\.min\(TABLES_MAX, prefs\.bottomHeight\)\)/);
-  assert.match(workspace, /Math\.round\(tablesHeight \/ 2\)/);
-  assert.match(workspace, /className="tw-pos-wrap" style=\{\{ height: tableHeight \}\}/);
-  assert.match(workspace, /className="tw-orders-wrap" style=\{\{ height: tableHeight \}\}/);
+test("持仓与委托在底部左右并列", () => {
+  const bottom = workspace.slice(idxOf(workspace, 'className="tw-bottom"'));
+  assert.match(bottom, /className="tw-bottom-tables"/);
+  assert.match(bottom, /<PositionsTable/);
+  assert.match(bottom, /<OrdersPanel/);
+  assert.match(css, /\.tw-bottom-tables\s*\{/);
 });
 
-test("表格区与 4 图之间可拖动调整高度", () => {
-  assert.match(workspace, /const startDragTables = \(event: React\.PointerEvent\)/);
-  assert.match(workspace, /className="tw-splitter-h"/);
-  assert.match(workspace, /onPointerDown=\{startDragTables\}/);
-  assert.match(css, /\.tw-splitter-h\s*\{/);
-  assert.match(css, /cursor: row-resize/);
-});
-
-test("右栏下方渲染 App 传入的 4 图图表区", () => {
-  const right = workspace.slice(idxOf(workspace, 'className="tw-charts"'));
-  assert.match(right.slice(0, 200), /\{children\}/);
-  assert.match(workspace, /children\?: ReactNode/);
+test("只渲染当前一张 K 线", () => {
+  assert.match(workspace, /tw-charts-single/);
+  assert.match(css, /\.tw-charts-single > \.chart-grid\s*\{/);
+  const chart = workspace.slice(idxOf(workspace, 'className="tw-charts tw-charts-single"'));
+  assert.match(chart.slice(0, 200), /\{children\}/);
 });
 
 test("盘口不再渲染最新成交", () => {

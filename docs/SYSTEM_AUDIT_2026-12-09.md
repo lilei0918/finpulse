@@ -133,3 +133,10 @@ No live/real-money order was placed.
 - Running service after restart: paper READY, okx-demo READY trading=true,
   binance-readonly READY trading=false rest-only; risk preview reports
   `max_daily_loss_pct=0.20`.
+
+## Follow-up layout change
+
+OMS workspace now renders `[order ticket] [watch board] [single chart]`; connection,
+risk, funds, orderbook and positions/orders moved to a bottom strip (default 200px),
+so the order ticket is fully visible. Screenshot:
+`docs/trading-screenshots/oms-watchboard-1920.png`.

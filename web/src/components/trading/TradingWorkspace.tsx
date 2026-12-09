@@ -25,6 +25,7 @@ import {
 } from "./RiskCards";
 import { PositionsTable } from "./PositionsTable";
 import { OrdersPanel } from "./OrdersPanel";
+import { WatchBoard } from "./WatchBoard";
 import type { Toast, ToastKind, TradingStatus } from "./types";
 
 const DEFAULT_SYMBOL: Record<string, string> = {
@@ -65,8 +66,8 @@ const ACCOUNT_STATUS_HINT: Record<string, string> = {
 };
 
 /** 持仓 + 委托区域总高度：至少给 4 图留 220px，两张表各至少 100px。 */
-const TABLES_MIN = 240;
-const TABLES_MAX = 620;
+const TABLES_MIN = 160;
+const TABLES_MAX = 200;
 const CHARTS_MIN = 220;
 
 let toastSeq = 0;
@@ -355,7 +356,7 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
           <button className="tw-icon-btn" title="刷新全部数据" aria-label="刷新"
             onClick={() => { void data.reload(); void data.reloadDepth(); }}><RefreshCcw size={13} /></button>
           <button className="tw-icon-btn" title="恢复默认布局" aria-label="恢复默认布局"
-            onClick={() => commitPrefs({ ...prefs, ticketWidth: 336, bottomHeight: 300 })}>
+            onClick={() => commitPrefs({ ...prefs, ticketWidth: 336, bottomHeight: 200 })}>
             <LayoutGrid size={13} />
           </button>
           <button className="tw-icon-btn" title="关闭交易（Esc）" aria-label="关闭交易" onClick={onClose}><X size={14} /></button>
@@ -390,7 +391,8 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
         </div>
       )}
 
-      <div className="tw-main" style={{ gridTemplateColumns: `${prefs.ticketWidth}px 6px minmax(0,1fr)` }}>
+      <div className="tw-main"
+        style={{ gridTemplateColumns: `${prefs.ticketWidth}px 6px 224px 6px minmax(0,1fr)` }}>
         <div className="tw-left-col">
           <div className="tw-left-ticket">
             <OrderTicket
@@ -410,70 +412,72 @@ export function TradingWorkspace({ onClose, children }: { onClose: () => void; c
               onRefresh={() => { void data.reload(); }}
             />
           </div>
-
-          <div className="tw-left-info">
-            <div className="tw-info-grid">
-              <ConnectionSyncCard status={status} lastUpdate={data.lastUpdate} wsState={data.wsState} />
-              <LiquidationRiskCard account={account} portfolio={data.portfolio} status={status} />
-              <AccountFundsCard account={account} portfolio={data.portfolio} status={status}>
-                <button className="tw-icon-btn" aria-label="刷新账户" title="刷新" onClick={() => void data.reload()}>
-                  <RefreshCcw size={11} />
-                </button>
-              </AccountFundsCard>
-              <RiskLimitsCard
-                status={status}
-                emergencyStop={emergencyStop}
-                busy={stopBusy}
-                onEmergencyStop={() => void toggleEmergency()}
-              />
-            </div>
-            <OrderBook depth={data.depth} depthUpdate={data.depthUpdate} onPick={(price, side) => setPick({ price, side, seq: Date.now() })} />
-          </div>
         </div>
 
         <div className="tw-splitter-v" role="separator" aria-orientation="vertical"
-          onPointerDown={startDragLeft} title="拖动调整左栏宽度" />
+          onPointerDown={startDragLeft} title="拖动调整下单面板宽度" />
 
-        <div className="tw-right-col">
-          <div className="tw-tables-top">
-            <div className="tw-pos-wrap" style={{ height: tableHeight }}>
-              <PositionsTable
-                accountId={accountId}
-                mode={mode}
-                principal={parseNumber(account?.total_equity ?? account?.available_balance ?? null)}
-                positions={account?.positions || []}
-                conditionals={data.conditionals}
-                canNative={canNative}
-                prefs={prefs}
-                onPrefs={updatePrefs}
-                onToast={pushToast}
-                onRefresh={() => void data.reload()}
-                onSelectSymbol={(next) => applySymbol(next)}
-              />
-            </div>
+        <WatchBoard activeSymbol={symbol} exchange={exchange}
+          onPick={(next) => applySymbol(next)} />
 
-            {!hideOrders && (
-              <div className="tw-orders-wrap" style={{ height: tableHeight }}>
-                <OrdersPanel
-                  accountId={accountId}
-                  orders={data.orders}
-                  conditionals={data.conditionals}
-                  fills={data.fills}
-                  onToast={pushToast}
-                  onRefresh={() => void data.reload()}
-                />
-              </div>
-            )}
-          </div>
+        <div className="tw-splitter-v tw-splitter-static" aria-hidden="true" />
 
-          <div className="tw-splitter-h" role="separator" aria-orientation="horizontal"
-            onPointerDown={startDragTables} title="拖动调整持仓/委托与 K 线高度">
-            <span />
-          </div>
-
-          <div className="tw-charts" aria-label="K 线图表">
+        <div className="tw-chart-col">
+          <div className="tw-charts tw-charts-single" aria-label="K 线图表">
             {children}
           </div>
+        </div>
+      </div>
+
+      <div className="tw-bottom" style={{ height: tablesHeight }}>
+        <div className="tw-bottom-info">
+          <div className="tw-info-grid">
+            <ConnectionSyncCard status={status} lastUpdate={data.lastUpdate} wsState={data.wsState} />
+            <LiquidationRiskCard account={account} portfolio={data.portfolio} status={status} />
+            <AccountFundsCard account={account} portfolio={data.portfolio} status={status}>
+              <button className="tw-icon-btn" aria-label="刷新账户" title="刷新" onClick={() => void data.reload()}>
+                <RefreshCcw size={11} />
+              </button>
+            </AccountFundsCard>
+            <RiskLimitsCard
+              status={status}
+              emergencyStop={emergencyStop}
+              busy={stopBusy}
+              onEmergencyStop={() => void toggleEmergency()}
+            />
+          </div>
+          <OrderBook depth={data.depth} depthUpdate={data.depthUpdate}
+            onPick={(price, side) => setPick({ price, side, seq: Date.now() })} />
+        </div>
+
+        <div className="tw-bottom-tables">
+          <div className="tw-bottom-table">
+            <PositionsTable
+              accountId={accountId}
+              mode={mode}
+              principal={parseNumber(account?.total_equity ?? account?.available_balance ?? null)}
+              positions={account?.positions || []}
+              conditionals={data.conditionals}
+              canNative={canNative}
+              prefs={prefs}
+              onPrefs={updatePrefs}
+              onToast={pushToast}
+              onRefresh={() => void data.reload()}
+              onSelectSymbol={(next) => applySymbol(next)}
+            />
+          </div>
+          {!hideOrders && (
+            <div className="tw-bottom-table">
+              <OrdersPanel
+                accountId={accountId}
+                orders={data.orders}
+                conditionals={data.conditionals}
+                fills={data.fills}
+                onToast={pushToast}
+                onRefresh={() => void data.reload()}
+              />
+            </div>
+          )}
         </div>
       </div>
 

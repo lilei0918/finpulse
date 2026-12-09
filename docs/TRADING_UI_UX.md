@@ -295,3 +295,16 @@
 - Quantity: 100% available margin (98% safety buffer).
 - Daily risk: 20% equity loss blocks new risk-increasing orders.
 - ROI trigger conversion uses principal, not position margin.
+
+## 2026-12-09 layout revision
+
+```text
+交易工作区：
+[开多/开空下单面板] [自选看板，高度与 K 线一致] [单张 K 线，默认 BTCUSDT]
+底部：连接与同步 / 强平风险 / 账户资金 / 风控限额 / 盘口 | 当前持仓 / 当前委托
+```
+
+- 自选看板点击行切换交易面板品种（图表联动仍需下一轮把 chart key 一并切换）。
+- 底部面板高度默认 200px，保证下单面板完整显示；表格式信息不再占用下单面板高度。
+- OMS 模式只显示当前一张 K 线，避免 4 图后台加载。
+- 截图：`docs/trading-screenshots/oms-watchboard-1920.png`。

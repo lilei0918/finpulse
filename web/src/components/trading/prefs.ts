@@ -28,14 +28,14 @@ export const TICKET_MIN = 300;
 export const TICKET_MAX = 460;
 export const RISK_MIN = 240;
 export const RISK_MAX = 420;
-export const BOTTOM_MIN = 180;
-export const BOTTOM_MAX = 620;
+export const BOTTOM_MIN = 160;
+export const BOTTOM_MAX = 200;
 
 export const DEFAULT_TRADING_PREFS: TradingPrefs = {
   version: 1,
   ticketWidth: 336,
   riskWidth: 300,
-  bottomHeight: 300,
+  bottomHeight: 200,
   showRisk: true,
   hiddenPositionColumns: [],
   positionsSort: null,
