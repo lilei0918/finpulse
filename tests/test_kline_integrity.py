@@ -184,3 +184,17 @@ def test_all_common_intervals_detect_gap(interval):
     bars += [row(start + (6 + 2) * step)]
     report = analyze("BTCUSDT", interval, bars, now_ts=start + 9 * step)
     assert report.missing_count == 2
+
+
+def test_history_guard_scans_1m_by_default():
+    """1m 必须被历史守卫扫描。
+
+    历史实现只扫 5m/15m/1h，1m 的空洞永远不会入队修复（实测 BTCUSDT 1m 缺 894 根）。
+    """
+    from app.market_data.history_guard import DEFAULT_GUARD_INTERVALS, parse_intervals
+
+    assert "1m" in DEFAULT_GUARD_INTERVALS
+    assert parse_intervals("") == DEFAULT_GUARD_INTERVALS
+    assert parse_intervals(None) == DEFAULT_GUARD_INTERVALS
+    assert parse_intervals("5m, 15m") == ("5m", "15m")
+    assert parse_intervals(" , ") == DEFAULT_GUARD_INTERVALS

@@ -78,7 +78,10 @@ class MergeBuffer:
             self.rows[ts] = incoming
             self.sources[ts] = source
             self.ranks[ts] = rank
-            self.closed[ts] = closed
+            # closed 必须单调：一根已经收盘的 K 线，不能被后来一条 closed=0 的
+            # REST/实时行"重新打开"。否则指标会把它当临时值反复重算，完整性
+            # 检测也会把已收盘根误报成 open_bars。
+            self.closed[ts] = bool(self.closed.get(ts)) or bool(closed)
             self.updated_at[ts] = stamp
             changed += 1
         self.updated += changed

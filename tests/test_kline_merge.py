@@ -92,3 +92,27 @@ def test_invalid_rows_are_skipped():
     changed = buf.merge([[], [None], ["bad", 1, 2], bar(BASE)], source="archive", closed=True)
     assert changed == 1
     assert len(buf.snapshot()) == 1
+
+
+def test_closed_flag_is_monotonic_and_cannot_be_reopened_by_rest():
+    """已收盘根不能被后到的 closed=0 行重新打开。
+
+    历史实现里 `self.closed[ts] = closed` 是无条件覆盖：WS 标 closed 之后，
+    一条 closed=0 的 REST 行会把同一根重新变成"未收盘"，指标随之反复重算，
+    完整性检测也会把它报成 open_bars。
+    """
+    buf = MergeBuffer()
+    first = [BASE, 100.0, 110.0, 90.0, 105.0, 10.0, BASE + MIN - 1, 1000.0, 5, 4.0, 400.0, None]
+    buf.merge([first], source="ws", closed=True)
+    assert buf.closed[BASE] is True
+
+    later = [BASE, 100.0, 111.0, 90.0, 105.0, 12.0, BASE + MIN - 1, 1200.0, 6, 5.0, 500.0, None]
+    buf.merge([later], source="rest", closed=False)
+    assert buf.closed[BASE] is True, "closed 不允许从 True 退回 False"
+
+    # 同一根由 REST 补齐更高优先级数据时，closed 仍保持已收盘
+    buf.merge([[BASE + MIN, 1.0, 1.0, 1.0, 1.0, 1.0, None, None, None, None, None, None]],
+              source="rest", closed=False)
+    assert buf.closed[BASE + MIN] is False
+    buf.close(BASE + MIN)
+    assert buf.closed[BASE + MIN] is True

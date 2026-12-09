@@ -82,7 +82,7 @@ from .market_data.model import Bar
 from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
 from .market_data.history import audit_kline_series, audit_many, first_repair_gap
-from .market_data.history_guard import HistoryGuard
+from .market_data.history_guard import HistoryGuard, parse_intervals
 from .market_data.vision import validate_day
 from .market_data.vision_guard import VisionGuard
 from .okx_trading import (OkxTradingClient, OkxTradingError, account_summary, build_quick_plan, execute_quick_plan, settings as okx_settings)
@@ -687,7 +687,8 @@ async def lifespan(app: FastAPI):
             and env("MARKET_DATA_V2_HISTORY_GUARD", "1") not in ("0", "false", "no")):
         app.state.market_data_v2_history_guard = HistoryGuard(
             app.state.kline_db, app.state.kline_repair, sorted(allowed),
-            ("5m", "15m", "1h"), scan_interval_s=1800,
+            parse_intervals(env("MARKET_DATA_V2_HISTORY_GUARD_INTERVALS", "")),
+            scan_interval_s=1800,
         )
         await app.state.market_data_v2_history_guard.start()
 

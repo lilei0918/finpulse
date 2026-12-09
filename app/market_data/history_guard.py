@@ -16,6 +16,18 @@ from ..kline_integrity import analyze
 
 log = logging.getLogger(__name__)
 
+# 默认扫描周期。1m 必须在内：图表默认周期和交易上下文都用它，而历史实现只扫
+# 5m/15m/1h，导致 1m 出现空洞（实测 BTCUSDT 1m 缺 894 根）却永远不会被入队修复。
+DEFAULT_GUARD_INTERVALS = ("1m", "5m", "15m", "1h")
+
+
+def parse_intervals(value: str | None, default: tuple[str, ...] = DEFAULT_GUARD_INTERVALS) -> tuple[str, ...]:
+    """把 "1m,5m,15m" 解析成元组；空/非法一律退回默认值。"""
+    if not value:
+        return default
+    items = tuple(item.strip() for item in str(value).split(",") if item.strip())
+    return items or default
+
 
 @dataclass
 class GuardStatus:
