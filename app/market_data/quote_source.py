@@ -17,6 +17,7 @@ from typing import Optional
 
 from ..models import QUALITY_REALTIME, SESSION_247, SourceStatus, Tick
 from ..sources.base import DataSource, EmitFn, now_ms
+from ..paths import env
 from .cryptofeed_feed import CryptofeedRealtime
 from .instruments import instrument_for_source
 from .model import as_float
@@ -91,10 +92,16 @@ class CryptofeedQuoteSource(DataSource):
             ))
 
     async def _create_feed(self) -> None:
+        # funding / open_interest 这两个频道由 cryptofeed 走 REST 轮询
+        # （日志里的 "polling /fapi/v1/openInterest" 就是它），是 418 限频的
+        # 主要来源之一。用户关掉衍生品指标后就不再订阅。
+        derivative_channels = env("DERIVATIVES", "1") not in ("0", "false", "no")
+        channels = ["trades", "ticker"]
+        if derivative_channels and self.exchange != "binance":
+            channels = ["trades", "funding", "open_interest", "ticker"]
         self._feed = CryptofeedRealtime(
             exchange=self.exchange, symbols=list(self.by_symbol),
-            channels=(["trades", "ticker"] if self.exchange == "binance"
-                      else ["trades", "funding", "open_interest", "ticker"]),
+            channels=channels,
             loop=self._loop, on_event=self._on_event,
         )
         await self._feed.start()

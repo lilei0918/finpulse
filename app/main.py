@@ -672,12 +672,15 @@ async def lifespan(app: FastAPI):
     allowed = {part.strip().upper() for part in
                env("MARKET_DATA_V2_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT").split(",")
                if part.strip()}
-    # 衍生品数据（OI / 资金费率 / 强平）。只读公共接口，不涉及账户。
+    # 衍生品数据（OI / 资金费率 / 多空比 / 强平）。
+    # 全部数据源都由 DERIVATIVES 一个开关控制：用户不用这些指标时直接关掉，
+    # 既省币安 REST 权重（418 限频的主要来源），也避免无用请求。
+    derivatives_on = env("DERIVATIVES", "1") not in ("0", "false", "no")
     app.state.derivative_store = DerivativeStore()
     app.state.indicator_engine = IndicatorEngine()
     app.state.event_engine = EventEngine()
     app.state.derivatives = None
-    if env("DERIVATIVES", "1") not in ("0", "false", "no"):
+    if derivatives_on:
         perp_symbols = sorted({
             it.symbol for it in store.config.items.values() if it.source == "binance_futures"
         })
@@ -699,6 +702,7 @@ async def lifespan(app: FastAPI):
 
     if (app.state.market_data_v2 is not None
             and engine_mode() == "v2"
+            and derivatives_on
             and env("MARKET_DATA_V2_SYNC", "1") not in ("0", "false", "no")):
         def _v2_perp_instruments():
             items = list(app.state.store.config.items.values())
@@ -763,7 +767,9 @@ async def lifespan(app: FastAPI):
                 tick_keys.setdefault(item.symbol, []).append(item.key)
         app.state.market_data_v2_realtime = RealtimeShadow(
             shadow_instruments,
-            channels=["liquidations"] if primary else ["trades"],
+            # 关了衍生品就不再订强平频道；primary 模式下原本只订 liquidations，
+            # 关掉后这一路 WS 完全不需要。
+            channels=["liquidations"] if (primary and derivatives_on) else ["trades"],
             store=app.state.market_data_v2.store,
             authoritative=primary,
             snapshot_provider=None if primary else app.state.store.snapshot,

@@ -24,6 +24,7 @@ from app.kline_db import KlineStore  # noqa: E402
 
 DB = "/home/lilei/.local/share/finpulse/kline.db"
 SYMBOL = sys.argv[1] if len(sys.argv) > 1 else "NVDAUSDT"
+# 可选：只补指定周期与区间  python tools/backfill_from_vision.py BTCUSDT 1m "2026-12-09 21:50" "2026-12-10 06:31"
 MARKET = "futures"
 BASE = "https://data.binance.vision/data/futures/um/daily/klines"
 
@@ -66,7 +67,10 @@ def fetch_day(interval: str, day: str) -> list[list] | None:
 def main() -> None:
     store = KlineStore(DB)
     start_all = time.time()
-    for interval, (start_text, end_text) in RANGES.items():
+    ranges = RANGES
+    if len(sys.argv) >= 5:
+        ranges = {sys.argv[2]: (sys.argv[3], sys.argv[4])}
+    for interval, (start_text, end_text) in ranges.items():
         start_ts, end_ts = parse_local(start_text), parse_local(end_text)
         day = datetime.fromtimestamp(start_ts / 1000, timezone.utc).date()
         last_day = datetime.fromtimestamp(end_ts / 1000, timezone.utc).date()
