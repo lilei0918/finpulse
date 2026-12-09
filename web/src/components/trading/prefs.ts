@@ -18,6 +18,8 @@ export interface TradingPrefs {
   ticketWidth: number;
   riskWidth: number;
   bottomHeight: number;
+  /** 右下「收藏」面板宽度（px）。 */
+  favWidth: number;
   showRisk: boolean;
   hiddenPositionColumns: PositionColumn[];
   positionsSort: SortState | null;
@@ -29,13 +31,16 @@ export const TICKET_MAX = 460;
 export const RISK_MIN = 240;
 export const RISK_MAX = 420;
 export const BOTTOM_MIN = 160;
-export const BOTTOM_MAX = 200;
+export const BOTTOM_MAX = 420;
+export const FAV_MIN = 300;
+export const FAV_MAX = 560;
 
 export const DEFAULT_TRADING_PREFS: TradingPrefs = {
   version: 1,
   ticketWidth: 336,
   riskWidth: 300,
-  bottomHeight: 200,
+  bottomHeight: 220,
+  favWidth: 400,
   showRisk: true,
   hiddenPositionColumns: [],
   positionsSort: null,
@@ -67,6 +72,7 @@ export function clampPrefs(raw: unknown): TradingPrefs {
     ticketWidth: num(stored.ticketWidth, DEFAULT_TRADING_PREFS.ticketWidth, TICKET_MIN, TICKET_MAX),
     riskWidth: num(stored.riskWidth, DEFAULT_TRADING_PREFS.riskWidth, RISK_MIN, RISK_MAX),
     bottomHeight: num(stored.bottomHeight, DEFAULT_TRADING_PREFS.bottomHeight, BOTTOM_MIN, BOTTOM_MAX),
+    favWidth: num(stored.favWidth, DEFAULT_TRADING_PREFS.favWidth, FAV_MIN, FAV_MAX),
     showRisk: stored.showRisk !== false,
     hiddenPositionColumns: hidden,
     positionsSort: sort(stored.positionsSort),

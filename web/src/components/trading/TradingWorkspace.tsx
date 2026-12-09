@@ -1,10 +1,10 @@
 /**
  * 交易工作区（OMS v2）。
  *
- * 布局：顶栏 + 两栏主区。
- *   左栏（可滚）：开多开空面板 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口。
- *   右栏：当前持仓 + 当前委托。
- * 打开后覆盖自选面板（watchlist 收起），K 线保留在右侧。
+ * 布局：顶栏 + 两栏主区（左右两大块，各自成组，不跨块穿插）。
+ *   左栏（整列可滚）：开多开空 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口。
+ *   右栏上方：当前持仓 + 当前委托（可拖动高度）。
+ *   右栏下方：左为「收藏」面板（与未开交易时的收藏完全同源、同一套行组件），右为两张 K 线。
  * 所有面板尺寸可拖动并持久化。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -16,7 +16,10 @@ import {
 import { useApp } from "../../store";
 import { normalizeSymbol, parseNumber } from "./calc";
 import { fmtAgo, fmtNum, fmtPct, fmtPrice } from "./format";
-import { clampPrefs, readTradingPrefs, writeTradingPrefs, TICKET_MIN, TICKET_MAX, type TradingPrefs } from "./prefs";
+import {
+  clampPrefs, readTradingPrefs, writeTradingPrefs, FAV_MAX, FAV_MIN,
+  TICKET_MIN, TICKET_MAX, type TradingPrefs,
+} from "./prefs";
 import { STALE_MS, useTradingData } from "./useTradingData";
 import { OrderTicket } from "./OrderTicket";
 import { OrderBook } from "./OrderBook";
@@ -25,7 +28,6 @@ import {
 } from "./RiskCards";
 import { PositionsTable } from "./PositionsTable";
 import { OrdersPanel } from "./OrdersPanel";
-import { WatchBoard } from "./WatchBoard";
 import { useLiveBook } from "./useLiveBook";
 import type { Toast, ToastKind, TradingStatus } from "./types";
 
@@ -66,22 +68,25 @@ const ACCOUNT_STATUS_HINT: Record<string, string> = {
   DISABLED: "账户已被禁用，不会自动恢复",
 };
 
-/** 持仓 + 委托区域总高度：至少给 4 图留 220px，两张表各至少 100px。 */
+/** 持仓 + 委托区域总高度：至少给下方两张 K 线留 260px，两张表各至少 100px。 */
 const TABLES_MIN = 160;
-const TABLES_MAX = 200;
-const CHARTS_MIN = 220;
+const TABLES_MAX = 420;
+const CHARTS_MIN = 260;
 
 let toastSeq = 0;
 
 /** 状态未到达时的稳定空数组，避免 effect 依赖每次渲染都变化。 */
 const EMPTY_ACCOUNTS: TradingStatus["accounts"] = [];
 
-export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = [],
+export function TradingWorkspace({ onClose, children, favoritesPanel,
   onPickWatchKey }: {
   onClose: () => void;
   children?: ReactNode;
-  watchKeys?: string[];
-  favKeys?: string[];
+  /**
+   * 右下「收藏」面板。由 App 渲染（复用侧栏收藏的同一套 GroupedList/WatchRow），
+   * 工作区只提供「点了哪只标的」的回调，保证两处收藏长得一模一样。
+   */
+  favoritesPanel?: (onSelect: (key: string, symbol: string) => void) => ReactNode;
   onPickWatchKey?: (key: string) => void;
 }) {
   const setVenue = useApp((s) => s.setTradingVenue);
@@ -93,7 +98,7 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [stopBusy, setStopBusy] = useState(false);
   const [pick, setPick] = useState<{ price: string; side: "buy" | "sell"; seq: number } | null>(null);
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 1400);
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 1100);
   const [reconnecting, setReconnecting] = useState(false);
 
   const data = useTradingData(accountId, symbol);
@@ -131,9 +136,9 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
     ? Math.max(120, tablesHeight)
     : Math.max(100, Math.round(tablesHeight / 2));
 
-  // 窗口变窄时自动收起委托面板，避免把持仓表挤没；宽屏恢复用户设置。
+  // 窗口很窄时自动收起委托面板，避免把持仓表与下方双图挤没；宽屏恢复用户设置。
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 1400px)");
+    const mq = window.matchMedia("(max-width: 1100px)");
     const apply = () => setNarrow(mq.matches);
     mq.addEventListener("change", apply);
     apply();
@@ -229,6 +234,23 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
     window.addEventListener("pointerup", up);
   };
 
+  /** 拖动「收藏 ↔ 两张 K 线」之间的分隔条：向左变宽、向右变窄（面板在分隔条左侧）。 */
+  const startDragFav = (event: React.PointerEvent) => {
+    event.preventDefault();
+    const base = prefs.favWidth;
+    const start = event.clientX;
+    const move = (ev: PointerEvent) => {
+      setPrefs((p) => ({ ...p, favWidth: Math.min(FAV_MAX, Math.max(FAV_MIN, base - (ev.clientX - start))) }));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setPrefs((p) => { writeTradingPrefs(p); return p; });
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   const symbolOptions = useMemo(() => {
     const set = new Set<string>();
     for (const p of account?.positions || []) set.add(p.symbol);
@@ -243,6 +265,12 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
     if (!next) return;
     setSymbol(next);
     setSymbolInput(next);
+  };
+
+  /** 点收藏里的标的：切换下单品种，同时让 App 把它载入当前活动的 K 线。 */
+  const pickFavorite = (key: string, rawSymbol: string) => {
+    applySymbol(rawSymbol);
+    onPickWatchKey?.(key);
   };
 
   const switchAccount = (next: string) => {
@@ -367,7 +395,7 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
           <button className="tw-icon-btn" title="刷新全部数据" aria-label="刷新"
             onClick={() => { void data.reload(); void data.reloadDepth(); }}><RefreshCcw size={13} /></button>
           <button className="tw-icon-btn" title="恢复默认布局" aria-label="恢复默认布局"
-            onClick={() => commitPrefs({ ...prefs, ticketWidth: 336, bottomHeight: 200 })}>
+            onClick={() => commitPrefs({ ...prefs, ticketWidth: 336, bottomHeight: 220, favWidth: 400 })}>
             <LayoutGrid size={13} />
           </button>
           <button className="tw-icon-btn" title="关闭交易（Esc）" aria-label="关闭交易" onClick={onClose}><X size={14} /></button>
@@ -404,6 +432,7 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
 
       <div className="tw-main"
         style={{ gridTemplateColumns: `${prefs.ticketWidth}px 6px minmax(0,1fr)` }}>
+        {/* 左栏：一整列滚动 —— 下单 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口 */}
         <div className="tw-left-col">
           <div className="tw-left-ticket">
             <OrderTicket
@@ -424,12 +453,33 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
               onRefresh={() => { void data.reload(); }}
             />
           </div>
+
+          <div className="tw-left-info">
+            <div className="tw-info-grid">
+              <ConnectionSyncCard status={status} lastUpdate={data.lastUpdate} wsState={data.wsState} />
+              <LiquidationRiskCard account={account} portfolio={data.portfolio} status={status} />
+              <AccountFundsCard account={account} portfolio={data.portfolio} status={status}>
+                <button className="tw-icon-btn" aria-label="刷新账户" title="刷新" onClick={() => void data.reload()}>
+                  <RefreshCcw size={11} />
+                </button>
+              </AccountFundsCard>
+              <RiskLimitsCard
+                status={status}
+                emergencyStop={emergencyStop}
+                busy={stopBusy}
+                onEmergencyStop={() => void toggleEmergency()}
+              />
+            </div>
+            <OrderBook depth={data.depth} depthUpdate={data.depthUpdate}
+              onPick={(price, side) => setPick({ price, side, seq: Date.now() })} />
+          </div>
         </div>
 
         <div className="tw-splitter-v" role="separator" aria-orientation="vertical"
-          onPointerDown={startDragLeft} title="拖动调整下单面板宽度" />
+          onPointerDown={startDragLeft} title="拖动调整左栏宽度" />
 
         <div className="tw-right-col">
+          {/* 右上：持仓 + 委托 */}
           <div className="tw-tables-top" style={{ height: tablesHeight }}>
             <div className="tw-pos-wrap" style={{ height: hideOrders ? "100%" : tableHeight }}>
               <PositionsTable
@@ -460,37 +510,22 @@ export function TradingWorkspace({ onClose, children, watchKeys = [], favKeys = 
             )}
           </div>
 
+          <div className="tw-splitter-h" role="separator" aria-orientation="horizontal"
+            onPointerDown={startDragTables} title="拖动调整持仓/委托高度">
+            <span />
+          </div>
+
+          {/* 右下：左收藏（与侧栏收藏同源），右两张 K 线 */}
           <div className="tw-right-bottom">
-            <WatchBoard activeSymbol={symbol} exchange={exchange} watchKeys={watchKeys}
-              favKeys={favKeys}
-              onPick={(next, key) => { applySymbol(next); onPickWatchKey?.(key); }} />
-            <div className="tw-splitter-v tw-splitter-static" aria-hidden="true" />
-            <div className="tw-charts tw-charts-single" aria-label="K 线图表">
+            <div className="tw-fav-slot" style={{ flexBasis: prefs.favWidth }}>
+              {favoritesPanel ? favoritesPanel(pickFavorite) : null}
+            </div>
+            <div className="tw-splitter-v" role="separator" aria-orientation="vertical"
+              onPointerDown={startDragFav} title="拖动调整收藏面板宽度" />
+            <div className="tw-charts" aria-label="K 线图表">
               {children}
             </div>
           </div>
-        </div>
-      </div>
-
-      <div className="tw-bottom" style={{ height: tablesHeight }}>
-        <div className="tw-bottom-info">
-          <div className="tw-info-grid">
-            <ConnectionSyncCard status={status} lastUpdate={data.lastUpdate} wsState={data.wsState} />
-            <LiquidationRiskCard account={account} portfolio={data.portfolio} status={status} />
-            <AccountFundsCard account={account} portfolio={data.portfolio} status={status}>
-              <button className="tw-icon-btn" aria-label="刷新账户" title="刷新" onClick={() => void data.reload()}>
-                <RefreshCcw size={11} />
-              </button>
-            </AccountFundsCard>
-            <RiskLimitsCard
-              status={status}
-              emergencyStop={emergencyStop}
-              busy={stopBusy}
-              onEmergencyStop={() => void toggleEmergency()}
-            />
-          </div>
-          <OrderBook depth={data.depth} depthUpdate={data.depthUpdate}
-            onPick={(price, side) => setPick({ price, side, seq: Date.now() })} />
         </div>
       </div>
 

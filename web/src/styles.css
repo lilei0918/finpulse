@@ -2138,26 +2138,30 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .tw-banner span { flex: 1; min-width: 0; }
 
-/* ---- 主区：两栏 ---- */
+/* ---- 主区：左右两大块 ---- */
 .tw-main { flex: 1; min-height: 0; display: grid; background: var(--line); }
 .tw-splitter-v { cursor: col-resize; background: var(--line); opacity: .6; }
 .tw-splitter-v:hover, .tw-splitter-v:active { background: var(--accent); opacity: 1; }
 
+/* 左栏：一整列滚动（下单 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口）。
+   下单面板按内容自然高度，不再单独内层滚动，避免嵌套滚动条。 */
 .tw-left-col {
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  gap: 1px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--line);
 }
-.tw-left-ticket { flex: none; max-height: 52%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.tw-left-ticket { flex: none; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
 .tw-left-info {
-  flex: 1;
+  flex: none;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  overflow-y: auto;
   background: var(--line);
 }
 .tw-info-grid {
@@ -2200,7 +2204,7 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   overflow: hidden;
 }
 .tw-pos-wrap > .tw-table-wrap { flex: 1; min-width: 0; min-height: 0; }
-/* 表格区与 4 图之间的横向分隔条：可拖动调整高度。 */
+/* 表格区与下方「收藏 + 双图」之间的横向分隔条：可拖动调整高度。 */
 .tw-splitter-h {
   flex: none;
   height: 6px;
@@ -2213,7 +2217,7 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .tw-splitter-h:hover { background: color-mix(in srgb, var(--accent) 20%, var(--panel-2)); }
 .tw-splitter-h:hover span { background: var(--accent); }
 
-/* 右栏下方：4 个 K 线窗口。 */
+/* 右栏下方：左收藏，右两张 K 线。 */
 .tw-charts {
   flex: 1;
   min-width: 0;
@@ -2609,148 +2613,29 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 /* ---- 窄屏适配（保证下单与持仓可见） ---- */
 @media (max-width: 1399px) {
   .tw-metrics div:nth-child(n+3) { display: none; }
-  .tw-orders-wrap { display: none; }
   .tw-expand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1100px) {
   .tw-brand b { display: none; }
   .tw-quote { display: none; }
   .tw-metrics { display: none; }
-  .tw-left-info > .tw-book { display: none; }
 }
 /* 高 DPI / 缩放：用 token 放大字号时保持行高，不裁切数字。 */
 @media (min-resolution: 1.5dppx) {
   .tw-table td { height: 25px; }
 }
 
-/* ---- 2026-12-09 交易工作区：下单 | 自选 | K线，信息/持仓下移 ---- */
+/* ---- 2026-12-09 交易工作区 v2 ----
+   左右两大块：左 = 下单 + 账户/风控/盘口（整列滚动）；右 = 持仓/委托（上）+ 收藏/双图（下）。
+   ---- */
 .tw-main {
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
 }
-.tw-main > .tw-watchboard,
-.tw-main > .tw-chart-col { min-height: 0; }
-.tw-left-col { min-height: 0; }
-.tw-left-ticket {
-  flex: 1 1 auto;
-  max-height: none;
-  min-height: 0;
-}
-.tw-chart-col {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
-}
-.tw-chart-col > .tw-charts { flex: 1; min-height: 0; }
 .tw-splitter-static { cursor: default; opacity: .35; }
 .tw-splitter-static:hover { background: var(--line); opacity: .35; }
 
-/* 自选看板：高度由主区拉伸，与 K 线一致 */
-.tw-watchboard {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
-  overflow: hidden;
-}
-.tw-watchboard-cols,
-.tw-watch-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px 58px;
-  gap: 4px;
-  align-items: center;
-  padding: 0 7px;
-  min-width: 0;
-}
-.tw-watchboard-cols {
-  height: 20px;
-  flex: none;
-  color: var(--dim);
-  font: var(--text-2xs) var(--mono);
-  border-bottom: 1px solid var(--line);
-}
-.tw-watchboard-cols span:nth-child(n+2) { text-align: right; }
-.tw-watchboard-list { flex: 1; min-height: 0; overflow: auto; }
-.tw-watch-row {
-  width: 100%;
-  height: 27px;
-  border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
-  background: transparent;
-  color: var(--text-2);
-  text-align: left;
-  font: var(--text-xs) var(--mono);
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-}
-.tw-watch-row:hover { background: var(--panel-2); }
-.tw-watch-row.active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.tw-watch-name { display: flex; flex-direction: column; line-height: 1.08; min-width: 0; }
-.tw-watch-name b { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tw-watch-name em { color: var(--dim); font: var(--text-2xs) var(--ui); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tw-watch-price, .tw-watch-chg { text-align: right; white-space: nowrap; }
-.tw-watch-chg.up { color: var(--up); }
-.tw-watch-chg.down { color: var(--down); }
-
-/* 底部：连接/风控/盘口在左，持仓/委托在右 */
-.tw-bottom {
-  flex: none;
-  min-height: 0;
-  display: flex;
-  gap: 1px;
-  background: var(--line);
-  border-top: 1px solid var(--line);
-}
-.tw-bottom-info {
-  flex: 0 0 360px;
-  min-width: 300px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  overflow: auto;
-  background: var(--line);
-}
-.tw-bottom-info .tw-info-grid { flex: none; }
-.tw-bottom-tables {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  gap: 1px;
-  background: var(--line);
-}
-.tw-bottom-table {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  background: var(--panel);
-  overflow: hidden;
-}
-.tw-bottom-table > * { flex: 1; min-width: 0; min-height: 0; }
-
-/* OMS 模式只保留当前（默认 BTCUSDT）一张 K 线 */
-.tw-charts-single > .chart-grid {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-}
-.tw-charts-single > .chart-grid .chart-slot:not(.active) { display: none; }
-.tw-watch-tabs { gap: 2px; }
-.tw-watch-tabs button { border: 0; background: transparent; color: var(--dim); font: inherit; cursor: pointer; padding: 0 5px; }
-.tw-watch-tabs button.on { color: var(--accent); }
-.tw-live-book { color: var(--status-ok); }
-.tw-live-book.off { color: var(--dim); }
-
-/* 右下：自选看板 + 单张 K 线；右上：持仓/委托 */
-.tw-right-col { min-height: 0; }
-.tw-tables-top { flex: none; min-height: 0; }
+/* 右下：收藏面板 + 两张 K 线 */
 .tw-right-bottom {
   flex: 1;
   min-height: 0;
@@ -2759,10 +2644,12 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   gap: 1px;
   background: var(--line);
 }
-.tw-right-bottom > .tw-watchboard {
-  flex: 0 0 224px;
-  width: 224px;
+.tw-right-bottom > .tw-fav-slot {
+  flex: 0 1 auto;
+  min-width: 260px;
   height: 100%;
+  display: flex;
+  background: var(--panel);
 }
 .tw-right-bottom > .tw-charts {
   flex: 1;
@@ -2770,26 +2657,26 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   min-height: 0;
   height: 100%;
 }
-.tw-bottom-info {
+/* 收藏面板与侧栏收藏是同一套 DOM（App 直接复用 GroupedList/WatchRow），
+   这里保留 .watch-side 以吃到同名容器查询，只把「面板外壳」拍平。 */
+.watch-side.om-fav-panel {
   flex: 1 1 auto;
-  min-width: 0;
-  flex-direction: row;
-  align-items: stretch;
-  overflow: auto;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: var(--panel);
 }
-.tw-bottom-info > .tw-info-grid {
-  flex: 0 0 auto;
-  flex-direction: row;
-  align-items: stretch;
+.om-fav-panel .watch-head { flex: none; }
+.om-fav-count { color: var(--dim); font: var(--text-2xs) var(--mono); white-space: nowrap; }
+
+/* 交易工作区固定两张 K 线：并排一行；第 3、4 张既不挂载也不占位。 */
+.chart-grid.oms-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
 }
-.tw-bottom-info > .tw-info-grid > .tw-card {
-  width: 220px;
-  min-width: 200px;
-  overflow: auto;
-}
-.tw-bottom-info > .tw-book {
-  flex: 1 1 360px;
-  min-width: 260px;
-  min-height: 0;
-  overflow: auto;
-}
+.chart-grid.oms-two .chart-slot { display: flex; }
+.chart-grid.oms-two .chart-slot:nth-child(n+3) { display: none; }
+.tw-live-book { color: var(--status-ok); }
+.tw-live-book.off { color: var(--dim); }

@@ -1581,18 +1581,17 @@ function Toast({ alert, value, onClose }: { alert: Alert; value: number; onClose
  * 主区容器：OMS 打开时把图表区域交给交易工作区，放到「持仓/委托」下方；
  * 未打开时图表区域保持原样直接铺在主区。
  */
-function TradingAreaWrap({ oms, onClose, watchKeys, favKeys, onPickWatchKey, children }: {
+function TradingAreaWrap({ oms, onClose, favoritesPanel, onPickWatchKey, children }: {
   oms: boolean;
   onClose: () => void;
-  watchKeys: string[];
-  favKeys: string[];
+  favoritesPanel?: (onSelect: (key: string, symbol: string) => void) => React.ReactNode;
   onPickWatchKey: (key: string) => void;
   children: React.ReactNode;
 }) {
   if (!oms) return <>{children}</>;
   return (
     <div className="oms-workspace">
-      <OmsTradingDock onClose={onClose} watchKeys={watchKeys} favKeys={favKeys}
+      <OmsTradingDock onClose={onClose} favoritesPanel={favoritesPanel}
         onPickWatchKey={onPickWatchKey}>
         {children}
       </OmsTradingDock>
@@ -1737,6 +1736,23 @@ export default function App() {
     return ordered;
   }, [groups.favorites, watchKeys, meta]);
   const favSet = useMemo(() => new Set(favKeys), [favKeys]);
+
+  // 交易工作区里的「收藏」面板：数据固定取 favKeys，列表沿用侧栏收藏的同一套
+  // GroupedList / WatchRow，所以两处长得完全一样。
+  const [omsFavQuery, setOmsFavQuery] = useState("");
+  const omsFavScrollRef = useRef<HTMLDivElement | null>(null);
+  const omsFavKeys = useMemo(() => {
+    const q = omsFavQuery.trim().toLowerCase();
+    if (!q) return favKeys;
+    return favKeys.filter((k) => {
+      const item = meta?.items[k];
+      return item ? item.symbol.toLowerCase().includes(q) || item.label.toLowerCase().includes(q) : false;
+    });
+  }, [favKeys, omsFavQuery, meta]);
+  const omsFavSections = useMemo<WatchSection[]>(
+    () => [{ id: "oms:fav", name: "收藏", keys: omsFavKeys, collapsed: false }],
+    [omsFavKeys],
+  );
 
   // 一次性迁移：旧配置没有 favorites 字段时，用「当时未分组（或归默认组）且非 futu」的
   // 自选标的初始化收藏。写回后 favorites 变为数组，不再触发；ref 防止本轮重复执行。
@@ -1983,10 +1999,13 @@ export default function App() {
   const fillWatch = tab === "watch" && !query.trim() && !groups.groupView;
   const cardMax = fillWatch ? Number.POSITIVE_INFINITY : CARD_MAX[cardSize];
   // 收藏页里需要附加行情的标的：tradifi 合约（相对正股涨跌幅）+ 美股正股（扩展时段）。
+  // 交易工作区右下的收藏面板也走同一份附加行情，否则同一只合约在两处的 chip 会不一致。
   const watchUsKeys = useMemo(() => {
     const specs: UsExtraKeySpec[] = [];
-    if (tab === "watch" && meta) {
-      for (const key of filtered) {
+    const favVisible = tab === "watch" || omsActive;
+    const favSource = omsActive ? omsFavKeys : filtered;
+    if (favVisible && meta) {
+      for (const key of favSource) {
         const item = meta.items[key];
         if (!item) continue;
         if (item.source === "binance_tradifi") specs.push({ key, kind: "contract" });
@@ -2001,9 +2020,9 @@ export default function App() {
       signature: all.join(","),
       premiumSignature: premiumKeys.join(","),
     };
-  }, [tab, filtered, meta]);
+  }, [tab, omsActive, omsFavKeys, filtered, meta]);
   useEffect(() => {
-    if (tab !== "watch" || !watchUsKeys.signature) return;
+    if (!(tab === "watch" || omsActive) || !watchUsKeys.signature) return;
     let alive = true;
     let timer = 0;
     const controller = new AbortController();
@@ -2046,7 +2065,7 @@ export default function App() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [tab, watchUsKeys.signature, watchUsKeys.premiumSignature]);
+  }, [tab, omsActive, watchUsKeys.signature, watchUsKeys.premiumSignature]);
   const pinned = useMemo(() => new Set(groups.pinned), [groups.pinned]);
   useEffect(() => { setPinnedKeys(pinned); }, [pinned]);
   const collapsed = useMemo(() => new Set(groups.collapsed), [groups.collapsed]);
@@ -2401,6 +2420,77 @@ export default function App() {
     pushRecentKey(key);
   }, [selectKey]);
 
+  // 交易工作区只展示 1、2 号图。进入 OMS 时把活动图收回到可见槽位，
+  // 否则点收藏是「载入活动图」，会写进看不见的 3、4 号图，界面毫无反应。
+  useEffect(() => {
+    if (omsActive && activeChart > 1) setActiveChart(0);
+  }, [omsActive, activeChart]);
+
+  /**
+   * 交易工作区右下角的「收藏」面板。
+   *
+   * 刻意复用侧栏收藏的同一条渲染链路（GroupedList / WatchRow + favKeys），
+   * 因此卡片/行的样式、列宽、封板色、备注、星标操作与未打开交易时完全一致；
+   * 差别只有：固定展示收藏（不带「全部/合约」页签），并多一个自身过滤框。
+   */
+  const renderFavoritesPanel = (onSelect: (key: string, symbol: string) => void) => (
+    <aside className="watch-side om-fav-panel" aria-label="收藏面板">
+      <div className="watch-head">
+        <div className="watch-tabs" role="group" aria-label="收藏">
+          <button className="on" aria-pressed="true">收藏</button>
+        </div>
+        <span className="om-fav-count">{omsFavKeys.length} 个收藏</span>
+      </div>
+      <div className="watch-filter">
+        <ListFilter size={14} aria-hidden="true" />
+        <input type="search" aria-label="过滤收藏" placeholder="过滤收藏" value={omsFavQuery}
+          onChange={(event) => setOmsFavQuery(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setOmsFavQuery(""); } }} />
+        {omsFavQuery && <button aria-label="清除收藏过滤" onClick={() => setOmsFavQuery("")}><X size={13} /></button>}
+      </div>
+      <div className="watch-scroll favorites" ref={omsFavScrollRef}>
+        {omsFavKeys.length === 0 ? (
+          omsFavQuery.trim() ? (
+            <EmptyState
+              title="没有匹配的标的"
+              hint={`收藏里没有包含「${omsFavQuery.trim()}」的代码或名称`}
+              action={{ label: "清空过滤", onClick: () => setOmsFavQuery("") }}
+            />
+          ) : (
+            <EmptyState
+              title="还没有收藏"
+              hint="在「全部」里点星标即可加入收藏；收藏与自选、分组互不影响"
+            />
+          )
+        ) : (
+          <GroupedList
+            sections={omsFavSections}
+            pinned={pinned}
+            scrollRef={omsFavScrollRef}
+            selected={selectedCards}
+            selectMode={false}
+            watchSet={watchSet}
+            favSet={favSet}
+            notes={notes}
+            usExtra={usExtra}
+            hideSectionHeaders
+            onToggleFav={toggleFav}
+            onEditNote={editNote}
+            onToggleSelect={toggleSelect}
+            onToggleCollapse={toggleCollapse}
+            onOpen={(key) => {
+              const item = meta?.items[key];
+              if (item) onSelect(key, item.symbol);
+            }}
+            onRemove={remove}
+            onReorder={reorder}
+            motion={motion}
+          />
+        )}
+      </div>
+    </aside>
+  );
+
   const persistResearchLayout = (next: { infoRatio: number; height: number }) => {
     setResearchLayout(next);
     writeJson(RESEARCH_LAYOUT_KEY, next);
@@ -2590,7 +2680,7 @@ export default function App() {
 
         <div className={`terminal-layout ${omsActive ? "oms-mode" : ""}`}>
           <TradingAreaWrap oms={omsActive} onClose={() => setTradingDockOpen(false)}
-            watchKeys={watchKeys} favKeys={favKeys} onPickWatchKey={openCard}>
+            favoritesPanel={renderFavoritesPanel} onPickWatchKey={openCard}>
           {mode === "heatmap" ? (
             <div className="heatmap-workspace" style={{ "--heat-width": `${heatWidth}px` } as React.CSSProperties}>
               <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>
@@ -2643,9 +2733,11 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className={`chart-grid ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""}`}>
+            <div className={`chart-grid ${singleLayout ? "single-chart" : ""} ${analysisMode ? "analysis" : ""} ${omsActive ? "oms-two" : ""}`}>
             {chartKeys.map((key, idx) => {
               const item = chartItems[idx];
+              // 交易工作区固定只显示前两张图（第 3、4 张既不显示也不挂载，避免多取两份 K 线）。
+              const slotHidden = omsActive ? idx > 1 : singleLayout && activeChart !== idx;
               return (
                 <div
                   key={idx}
@@ -2673,7 +2765,7 @@ export default function App() {
                         hint={meta ? undefined : "目录就绪后可选择标的"}
                         action={meta ? { label: "选择标的", onClick: () => { setActiveChart(idx); setPaletteOpen(true); } } : undefined} />
                     </div>
-                  ) : singleLayout && activeChart !== idx ? null : (
+                  ) : slotHidden ? null : (
                     // 单图布局只挂载当前图：此前 3 张隐藏图仍在后台取 5000 根 K 线，
                     // 切一次周期会并发 4 份请求，既拖慢本次加载也占满后端。
                     <ErrorBoundary scope={item.symbol} compact>

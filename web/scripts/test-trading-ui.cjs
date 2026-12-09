@@ -2,9 +2,9 @@
  * 交易工作区 UI 结构门禁。
  *
  * 锁住当前 OMS 布局约定，防止回退：
- * 1. 左栏：下单 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口；
- * 2. 右栏上方：持仓 + 委托，各占当前委托高度的一半，宽度铺满右栏；
- * 3. 右栏下方：4 个 K 线窗口（由 App 作为 children 传入）；
+ * 1. 左右两大块：左栏 = 下单 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口（整列滚动）；
+ * 2. 右栏上方：持仓 + 委托，宽度铺满右栏；
+ * 3. 右栏下方：左为「收藏」面板（复用侧栏收藏的同一套 GroupedList/WatchRow），右为两张 K 线；
  * 4. 盘口不再渲染“最新成交”看板；
  * 5. 点击「交易」默认打开 OMS，且打开后 FP 自选面板收起。
  */
@@ -15,6 +15,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "../..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
+const exists = (rel) => fs.existsSync(path.join(root, rel));
 
 const workspace = read("web/src/components/trading/TradingWorkspace.tsx");
 const book = read("web/src/components/trading/OrderBook.tsx");
@@ -23,6 +24,7 @@ const store = read("web/src/store.ts");
 const header = read("web/src/components/Header.tsx");
 const types = read("web/src/components/trading/types.ts");
 const useData = read("web/src/components/trading/useTradingData.ts");
+const prefs = read("web/src/components/trading/prefs.ts");
 const css = read("web/src/styles.css");
 
 const idxOf = (source, needle) => {
@@ -31,50 +33,82 @@ const idxOf = (source, needle) => {
   return i;
 };
 
-test("OMS 主区：左侧下单；右上持仓/委托；右下自选与单图 K线", () => {
+test("OMS 主区：左侧一列（下单+风控+盘口）；右上持仓/委托；右下收藏+双图", () => {
   assert.match(workspace, /className="tw-left-col"/);
   assert.match(workspace, /className="tw-left-ticket"/);
   assert.match(workspace, /className="tw-tables-top"/);
   assert.match(workspace, /className="tw-pos-wrap"/);
+  assert.match(workspace, /className="tw-fav-slot"/);
   assert.match(workspace, /className="tw-right-bottom"/);
-  assert.match(workspace, /<WatchBoard/);
-  assert.match(workspace, /className="tw-charts tw-charts-single"/);
-  assert.match(workspace, /className="tw-bottom-info"/);
-  assert.doesNotMatch(workspace, /className="tw-bottom-tables"/);
+  assert.match(workspace, /className="tw-charts"/);
+  // 旧的「底部信息条」布局已撤回，四张卡片回到左栏
+  assert.doesNotMatch(workspace, /tw-bottom/);
   assert.match(css, /\.tw-right-bottom\s*\{/);
-  assert.match(css, /\.tw-watchboard\s*\{/);
-  assert.match(css, /\.tw-charts-single/);
+  assert.match(css, /\.tw-right-bottom > \.tw-fav-slot\s*\{/);
 });
 
-test("订单面板在左，持仓/委托在右上，自选/图表在右下，信息在底部", () => {
-  const ticket = idxOf(workspace, 'className="tw-left-ticket"');
+test("左栏顺序：下单 → 连接与同步 → 强平风险 → 账户资金 → 风控限额 → 盘口，整列滚动", () => {
+  const left = workspace.slice(
+    idxOf(workspace, 'className="tw-left-col"'),
+    idxOf(workspace, 'className="tw-splitter-v"'),
+  );
+  const order = ["tw-left-ticket", "ConnectionSyncCard", "LiquidationRiskCard",
+    "AccountFundsCard", "RiskLimitsCard", "<OrderBook"];
+  let prev = -1;
+  for (const needle of order) {
+    const i = left.indexOf(needle);
+    assert.notEqual(i, -1, `左栏缺少 ${needle}`);
+    assert.ok(i > prev, `${needle} 在左栏里的顺序不对`);
+    prev = i;
+  }
+  // 整列滚动，下单面板不再套一层内滚动
+  const leftCol = css.slice(idxOf(css, ".tw-left-col {"), idxOf(css, ".tw-left-ticket {"));
+  assert.match(leftCol, /overflow-y: auto/);
+  assert.match(leftCol, /flex-direction: column/);
+});
+
+test("右上持仓/委托，右下左收藏右双图", () => {
   const tables = idxOf(workspace, 'className="tw-tables-top"');
   const rightBottom = idxOf(workspace, 'className="tw-right-bottom"');
-  const watch = idxOf(workspace, '<WatchBoard');
-  const chart = idxOf(workspace, 'className="tw-charts tw-charts-single"');
-  const info = idxOf(workspace, 'className="tw-bottom-info"');
-  assert.ok(ticket < tables && tables < rightBottom);
-  assert.ok(rightBottom < watch && watch < chart && chart < info);
-  const infoBody = workspace.slice(info);
-  for (const needle of ["ConnectionSyncCard", "LiquidationRiskCard", "AccountFundsCard",
-                         "RiskLimitsCard", "<OrderBook"]) {
-    assert.notEqual(infoBody.indexOf(needle), -1, `底部缺少 ${needle}`);
-  }
+  const fav = idxOf(workspace, 'className="tw-fav-slot"');
+  const charts = idxOf(workspace, 'className="tw-charts"');
+  assert.ok(tables < rightBottom, "持仓/委托必须在右栏上方");
+  assert.ok(rightBottom < fav && fav < charts, "收藏面板必须在两张 K 线左侧");
+  const chartBlock = workspace.slice(charts, charts + 160);
+  assert.match(chartBlock, /\{children\}/, "图表区仍由 App 作为 children 传入");
+  // 表格区与下方之间的横向分隔条可拖动
+  assert.match(workspace, /className="tw-splitter-h"/);
+  assert.match(workspace, /onPointerDown=\{startDragTables\}/);
 });
 
-test("自选看板读取 FP 收藏与全部列表", () => {
-  assert.match(workspace, /watchKeys=\{watchKeys\}/);
-  assert.match(workspace, /favKeys=\{favKeys\}/);
-  assert.match(read("web/src/components/trading/WatchBoard.tsx"), /收藏/);
-  assert.match(read("web/src/components/trading/WatchBoard.tsx"), /全部/);
-  assert.match(css, /\.tw-watch-tabs/);
+test("两张 K 线：固定并排，第 3、4 张不挂载也不占位", () => {
+  assert.match(app, /chart-grid [^`]*\$\{omsActive \? "oms-two" : ""\}/);
+  assert.match(app, /const slotHidden = omsActive \? idx > 1 : singleLayout && activeChart !== idx;/);
+  assert.match(app, /slotHidden \? null :/);
+  assert.match(css, /\.chart-grid\.oms-two \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /\.chart-grid\.oms-two \.chart-slot:nth-child\(n\+3\) \{ display: none; \}/);
 });
 
-test("只渲染当前一张 K 线", () => {
-  assert.match(workspace, /tw-charts-single/);
-  assert.match(css, /\.tw-charts-single > \.chart-grid\s*\{/);
-  const chart = workspace.slice(idxOf(workspace, 'className="tw-charts tw-charts-single"'));
-  assert.match(chart.slice(0, 200), /\{children\}/);
+test("收藏面板与未打开交易时的收藏同一套渲染", () => {
+  assert.equal(exists("web/src/components/trading/WatchBoard.tsx"), false,
+    "自造的紧凑看板已删除，收藏必须复用侧栏同一套组件");
+  assert.match(app, /favoritesPanel=\{renderFavoritesPanel\}/);
+  assert.match(app, /className="watch-side om-fav-panel"/);
+  const panel = app.slice(idxOf(app, "const renderFavoritesPanel ="), idxOf(app, "const persistResearchLayout"));
+  assert.match(panel, /watch-scroll favorites/);
+  assert.match(panel, /<GroupedList/);
+  assert.match(panel, /sections=\{omsFavSections\}/);
+  assert.match(panel, /favSet=\{favSet\}/);
+  assert.match(panel, /usExtra=\{usExtra\}/);
+  // 数据源固定为收藏集合 favKeys，与侧栏「收藏」页同源
+  assert.match(app, /const omsFavKeys = useMemo[\s\S]{0,240}?favKeys/);
+  assert.match(css, /\.watch-side\.om-fav-panel \{/);
+});
+
+test("点收藏：切换下单品种并载入当前 K 线", () => {
+  assert.match(workspace, /const pickFavorite = \(key: string, rawSymbol: string\) => \{/);
+  assert.match(workspace, /\{favoritesPanel \? favoritesPanel\(pickFavorite\) : null\}/);
+  assert.match(app, /onOpen=\{\(key\) => \{[\s\S]{0,120}?onSelect\(key, item\.symbol\);/);
 });
 
 test("盘口不再渲染最新成交", () => {
@@ -82,6 +116,14 @@ test("盘口不再渲染最新成交", () => {
   assert.doesNotMatch(book, /tw-trades-head/);
   assert.doesNotMatch(book, /tw-trade-row/);
   assert.doesNotMatch(book, /fills:\s*FillRow\[\]/);
+});
+
+test("面板尺寸可拖动并持久化", () => {
+  assert.match(prefs, /favWidth: number/);
+  assert.match(prefs, /FAV_MIN = 300/);
+  assert.match(prefs, /FAV_MAX = 560/);
+  assert.match(workspace, /onPointerDown=\{startDragFav\}/);
+  assert.match(workspace, /writeTradingPrefs/);
 });
 
 test("点击交易默认打开 OMS，并收起 FP 自选面板", () => {
