@@ -285,7 +285,9 @@ class Fetcher:
 
     async def __aenter__(self) -> "Fetcher":
         self._client = httpx.AsyncClient(
-            timeout=TIMEOUT, follow_redirects=True, verify=False,
+            # 必须校验 TLS：资讯正文会被渲染进前端，关掉校验等于允许中间人
+            # 注入内容。实测 6 个源在系统 CA / certifi 下均可正常握手。
+            timeout=TIMEOUT, follow_redirects=True,
             headers={"User-Agent": USER_AGENT, "Accept": "*/*"},
         )
         return self

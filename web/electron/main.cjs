@@ -358,6 +358,10 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      // 渲染进程放进 sandbox：即使页面被注入脚本，也拿不到 Node 能力。
+      // preload 只用到 contextBridge / ipcRenderer，这两个在 sandbox 下可用。
+      sandbox: true,
+      webviewTag: false,
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
@@ -365,6 +369,30 @@ function createWindow() {
   console.log(`[finpulse] display=${display.id} bounds=${x},${y} ${width}x${height}`);
   win.setMenuBarVisibility(false);
   win.loadURL(renderUrl.toString()).catch(() => {});
+  // 主框架导航守卫：同源放行；跨源一律不让它「替换掉应用界面」，
+  // 白名单内的链接交给系统浏览器打开。没有这层时，一个被注入的 <a href> 就能
+  // 把整个应用换成钓鱼页，而 preload 暴露的 finpulseDesktop 仍然可用。
+  win.webContents.on("will-navigate", (event, targetUrl) => {
+    let appOrigin = "";
+    try {
+      appOrigin = new URL(APP_URL).origin;
+    } catch {
+      appOrigin = "";
+    }
+    let origin = "";
+    try {
+      origin = new URL(targetUrl).origin;
+    } catch {
+      origin = "";
+    }
+    if (appOrigin && origin === appOrigin) return;
+    event.preventDefault();
+    if (isAllowedExternalUrl(targetUrl)) {
+      shell.openExternal(targetUrl).catch(() => {});
+    } else {
+      console.warn(`[finpulse] 已拦截主框架导航: ${targetUrl}`);
+    }
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) {
       shell.openExternal(url);
