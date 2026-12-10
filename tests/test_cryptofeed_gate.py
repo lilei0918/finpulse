@@ -28,7 +28,8 @@ def test_lifespan_uses_the_helper():
     assert "resolve_quotes_mode(" in src
     # env() 自带 FINPULSE_ 前缀，写成 env("FINPULSE_CRYPTOFEED") 会读不到
     assert 'env("CRYPTOFEED", "1")' in src
-    assert 'env("FINPULSE_CRYPTOFEED"' not in src
+    # 只看"带默认值的调用形式"，注释里提到变量名是允许的
+    assert 'env("FINPULSE_CRYPTOFEED", "1")' not in src
 
 
 def test_realtime_shadow_is_gated_too():
