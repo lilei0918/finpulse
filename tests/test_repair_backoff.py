@@ -65,3 +65,34 @@ def test_unpark_deferred_releases_waiting_tasks(tmp_path):
         "SELECT next_ts FROM repair_tasks WHERE id=2").fetchone()
     assert keep[0] == future, "其它原因的退避不能被打断"
     db.close()
+
+
+def test_failure_backoff_is_stored_in_milliseconds(tmp_path):
+    """失败退避必须写毫秒：写成秒会落在 1970，`next_ts <= now_ms` 恒成立，
+    任务原地空转、退避完全没有效果（线上 spot 任务 next_ts 显示 1970-01-22）。"""
+    import asyncio
+
+    from app.binance_ratelimit import BinanceRateLimit
+    from app.kline_repair import KlineRepairQueue
+
+    db = _db(tmp_path)
+    queue = KlineRepairQueue(db, BinanceRateLimit(), poll_interval=0.01)
+
+    async def always_fail(symbol, interval, start_ts, end_ts):
+        return False
+
+    queue.set_fetcher(always_fail)
+    db.enqueue_repair("BTCUSDT", "15m", BASE, BASE + 3 * STEP, "integrity")
+    asyncio.run(_run_once(queue))
+    row = db._conn.execute(  # noqa: SLF001
+        "SELECT next_ts, attempts FROM repair_tasks WHERE id=1").fetchone()
+    assert row[1] >= 1, "应当记录失败次数"
+    assert row[0] > int(time.time() * 1000) - 1000, "next_ts 必须是毫秒级未来时间"
+    assert row[0] > 10**12, "秒级时间戳会落在 1970，这里必须否决"
+    db.close()
+
+
+async def _run_once(queue):
+    await queue.start()
+    await __import__("asyncio").sleep(0.15)
+    await queue.stop()

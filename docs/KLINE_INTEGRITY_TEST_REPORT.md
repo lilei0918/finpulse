@@ -116,6 +116,41 @@ pending 295 → 0 | done 393 → 688 | 608 次补齐操作
 
 均不是缺陷，健康中心已把它们标注为「长期未更新（该周期近期未被请求）」。
 
+## 六点五、本轮又挖出的两个"退避单位"bug（比前面几个更致命）
+
+### A. 失败退避写的是秒，列是毫秒
+
+`app/kline_repair.py`：
+
+```python
+self.db.finish_repair(task["id"], ok=False,
+                      next_ts=time.time() + delay,   # ← 秒
+```
+
+数据库里 `next_ts` 全程按毫秒（`_now_ms()`）使用。写秒的后果：
+值落在 1970 年，`next_ts <= now_ms` 恒成立 → **退避完全没有生效**，
+失败任务立刻重试、日志狂刷（实测 spot 任务的 next_ts 显示 `1970-01-22`）。
+
+### B. 取任务时用秒去比毫秒
+
+`app/kline_db.py`：
+
+```python
+def next_repair(self, now=None):
+    now = time.time() if now is None else now     # ← 秒
+    ... WHERE status='pending' AND next_ts<=?     # ← next_ts 是毫秒
+```
+
+`next_ts`（约 1.79e12）永远大于 `now`（约 1.79e9）→ **任何"退避到未来"的任务
+永远不会再被取到**，等于静默丢弃。
+
+这两个 bug 互相掩盖：A 把 next_ts 写成过去值，让 B 的比较恰好成立，
+所以"看起来能跑"；而一旦把 A 修对（退避真的推后），B 立刻让任务全部卡死
+（本轮就是这么暴露出来的：修 A 之后有 3 条测试立刻失败）。
+
+**修复**：两处统一毫秒；退避节奏参数化（`backoff_base_s`）以便测试压缩节奏；
+**把错把秒当毫秒的三条测试改成正确契约**（其中一条测试原本是靠 bug 才通过的）。
+
 ## 七、尚未解决
 
 1. **接缝改造未做**：现在是"历史先到、WS 后到"，靠 30 秒冷却的重载兜底；

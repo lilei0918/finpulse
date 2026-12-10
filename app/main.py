@@ -549,9 +549,17 @@ async def lifespan(app: FastAPI):
         try:
             response = await app.state.http.get(
                 "https://fapi.binance.com/fapi/v1/ping", timeout=8)
-            return response.status_code == 200
+            alive = response.status_code == 200
         except Exception:  # noqa: BLE001
             return False
+        if alive:
+            # 必须清全部 scope：只清一个会留下"期货通了、现货还封着"的半死状态。
+            gateway = getattr(app.state, "binance_gateway", None)
+            if gateway is not None:
+                freed = gateway.clear_ban_all()
+                if freed:
+                    log.info("已清除 %d 个 scope 的封禁状态", freed)
+        return alive
 
     unban_task = asyncio.create_task(
         app.state.binance_limiter.unban_watch(probe=_probe_binance_alive),
@@ -573,15 +581,21 @@ async def lifespan(app: FastAPI):
             try:
                 db: KlineStore = app.state.kline_db
                 items = list(app.state.store.config.items.values())
-                symbols = sorted({it.symbol for it in items
-                                  if it.source in ("binance_futures", "binance_tradifi")})
+                # 现货序列也要补：自选里同时有 BTCUSDT 现货与合约两条，
+                # 只补合约会让现货那条停更几天（实测 spot 15m 尾部 6.5 天）。
+                targets: list[tuple[str, str]] = []
+                for it in items:
+                    if it.source in ("binance_futures", "binance_tradifi"):
+                        targets.append((it.symbol, "futures"))
+                    elif it.source == "binance_spot":
+                        targets.append((it.symbol, "spot"))
                 queued = 0
-                for symbol in symbols:
+                for symbol, mkt in sorted(set(targets)):
                     for interval in TAIL_INTERVALS:
                         step = INTERVAL_MS.get(interval)
                         if not step:
                             continue
-                        stats = await asyncio.to_thread(db.bar_stats, symbol, interval)
+                        stats = await asyncio.to_thread(db.bar_stats, symbol, interval, mkt)
                         if not stats["bars"] or stats["coverage_end"] is None:
                             # 空序列不在这里批量种子：97 个标的 × 6 个周期会一次
                             # 产生上千个任务、几十万次下载。首次打开图表时 V1 会
@@ -600,7 +614,7 @@ async def lifespan(app: FastAPI):
                                 db.enqueue_repair, symbol, interval, gap_start, gap_end,
                                 # 优先级 0：尾部补齐不能抢占真正缺口的修复（1+）
                                 "tail", priority=0, detail="覆盖终点落后于当前时间",
-                                market="futures"):
+                                market=mkt):
                             queued += 1
                 if queued:
                     log.info("尾部同步：入队 %d 个缺口任务", queued)
@@ -2441,7 +2455,8 @@ async def api_kline_source_repair(payload: dict):
 
 @app.get("/api/kline-health/summary")
 async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
-                                   days: int = 7, limit: int = 300):
+                                   days: int = 7, limit: int = 300,
+                                   include_orphans: int = 0):
     """全量序列概览：一次 SQL 聚合出覆盖/缺口/尾部延迟，供健康中心表格用。
 
     口径：expected = (max-min)/step+1，missing = expected - count。
@@ -2482,8 +2497,22 @@ async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
                 return name
         return sorted(pool)[0] if pool else ""
 
+    # 只统计当前自选里的标的：库里还留着一堆已经删掉的品种，
+    # 它们当然"滞后几千分钟"，混进来只会让人以为系统坏了（实测 34 条这种孤儿）。
+    # 只统计"自选里真正在用的那条序列"：
+    # BTCUSDT 同时有 futures 与 spot 两条，UI 用的是 futures；
+    # 把停更 6 天的 spot 序列也列进健康表，只会让人以为系统坏了。
+    watching: dict[str, set[str]] = {}
+    for it in app.state.store.config.items.values():
+        kind = "spot" if getattr(it, "source", "") == "binance_spot" else "futures"
+        watching.setdefault(it.symbol, set()).add(kind)
+    include_orphans = bool(include_orphans)
+
     out = []
     for symbol, market, interval, n, lo, hi, open_n in rows:
+        if not include_orphans and market not in watching.get(symbol, set()):
+            continue
+        stale_threshold = max(INTERVAL_MS[interval] * 3, 10 * 60_000)
         step = INTERVAL_MS[interval]
         expected = max(1, (hi - lo) // step + 1)
         missing = max(0, expected - int(n))
@@ -2494,9 +2523,10 @@ async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
             "missing_bars": missing,
             "coverage_start": lo, "coverage_end": hi,
             "tail_delay_ms": now - hi,
-            # 最后一根通常是"正在形成"的，它天然比当前时间早一个周期；
-        # 判定滞后要留一格，否则 1m 会永远显示 stale（实测尾部 2 分钟就报警）。
-        "stale": (now - hi) > step * 3,
+            # 滞后阈值要跟"后台尾部同步节奏"对齐（10 分钟一轮）：
+        # 1m 用 3 个周期（3 分钟）判定，会在两轮同步之间永远报警
+        # （实测 36 条 1m 序列尾部 3 分钟就报 stale，全是假警报）。
+        "stale": (now - hi) > stale_threshold,
             "gapped": missing > 0,
             "market": market,
             "source": source_for(symbol, market),
@@ -2626,8 +2656,8 @@ async def api_kline_health_series(symbol: str, interval: str = "1m",
         "GROUP BY source", (symbol, market, interval)).fetchall())
 
     return JSONResponse({
-        "quality": ("ok" if not gaps and tail_delay_ms < step * 3
-                    else "gap" if gaps and tail_delay_ms < step * 3
+        "quality": ("ok" if not gaps and tail_delay_ms < max(step * 3, 600_000)
+                    else "gap" if gaps and tail_delay_ms < max(step * 3, 600_000)
                     else "stale" if not gaps
                     else "gap+stale"),
         "symbol": symbol, "interval": interval, "market": market,
@@ -2638,7 +2668,7 @@ async def api_kline_health_series(symbol: str, interval: str = "1m",
         "expected_bars": slots, "missing_bars": missing_bars,
         "coverage": round(coverage, 4),
         "tail_delay_ms": tail_delay_ms,
-        "stale": tail_delay_ms > step * 3,
+        "stale": tail_delay_ms > max(step * 3, 600_000),
         "gaps": gap_items,
         "calendar": market_calendar.available(),
         "gap_count": len(gaps),

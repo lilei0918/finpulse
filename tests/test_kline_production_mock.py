@@ -151,7 +151,8 @@ async def test_rest_429_empty_partial_then_recovery(tmp_path, monkeypatch):
         async with httpx.AsyncClient(timeout=5) as client:
             gateway = BinanceRequestGateway(
                 client, limits={"futures": 1000}, concurrency=1)
-            queue = KlineRepairQueue(db, limiter, poll_interval=0.01)
+            queue = KlineRepairQueue(db, limiter, poll_interval=0.01,
+                                 backoff_base_s=0.0, backoff_max_s=0.0)
             klines = _wire(db, mock.base, limiter, gateway, queue)
             queue.enqueue("BTCUSDT", "15m", base_ts, base_ts + 7 * 900_000,
                           reason="integrity", priority=1)
@@ -182,7 +183,8 @@ async def test_archive_zip_404_falls_back_to_rest_through_gateway(tmp_path, monk
         async with httpx.AsyncClient(timeout=5) as client:
             gateway = BinanceRequestGateway(
                 client, limits={"futures": 1000}, concurrency=1)
-            queue = KlineRepairQueue(db, limiter, poll_interval=0.01)
+            queue = KlineRepairQueue(db, limiter, poll_interval=0.01,
+                                 backoff_base_s=0.0, backoff_max_s=0.0)
             klines = _wire(db, mock.base, limiter, gateway, queue)
             cache = FeedCache()
             rows = await klines.history(

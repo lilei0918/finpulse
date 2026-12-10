@@ -566,7 +566,11 @@ class KlineStore:
             return True
 
     def next_repair(self, now: Optional[float] = None) -> Optional[dict]:
-        now = time.time() if now is None else now
+        # now 必须与 next_ts 同单位（毫秒）。曾用 time.time()（秒）来比，
+        # `next_ts <= now` 对任何"退避到未来"的任务恒为假 —— 失败过的任务
+        # 永远不会再被取到，等于静默丢弃（被"合并时把 next_ts 清零"的旧逻辑
+        # 掩盖了很久）。
+        now = _now_ms() if now is None else now
         with self._lock:
             row = self._conn.execute(
                 "SELECT id, symbol, market, interval, start_ts, end_ts, reason, priority, attempts "

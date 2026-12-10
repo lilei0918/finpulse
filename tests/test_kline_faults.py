@@ -184,7 +184,7 @@ async def test_ws_reconnect_backfills_exact_missing_range(outage_s, expected_bar
                                                           frozen_clock, tmp_path):
     """按「最后已收盘 K 线 + 断线时刻 + 当前时刻」算真实缺口，不是固定根数。"""
     db = KlineStore(path=tmp_path / "kline.db")
-    queue = KlineRepairQueue(db, BinanceRateLimit())
+    queue = KlineRepairQueue(db, BinanceRateLimit(), backoff_base_s=0.0, backoff_max_s=0.0)
     owner = FakeOwner(repair=queue, db=db)
     feed = ContractFeed(owner, "BTCUSDT", "15m")
 
@@ -222,7 +222,7 @@ async def test_ws_reconnect_backfills_exact_missing_range(outage_s, expected_bar
 async def test_ws_disconnect_exactly_at_close_boundary(frozen_clock, tmp_path):
     """断线正好落在收盘边界：那根刚收盘的 K 线必须计入缺口。"""
     db = KlineStore(path=tmp_path / "kline.db")
-    queue = KlineRepairQueue(db, BinanceRateLimit())
+    queue = KlineRepairQueue(db, BinanceRateLimit(), backoff_base_s=0.0, backoff_max_s=0.0)
     owner = FakeOwner(repair=queue, db=db)
     feed = ContractFeed(owner, "BTCUSDT", "15m")
 
@@ -396,7 +396,10 @@ async def test_repair_runs_automatically_after_ban_lifted(tmp_path):
 async def test_repair_failure_uses_exponential_backoff(tmp_path):
     db = KlineStore(path=tmp_path / "kline.db")
     limiter = BinanceRateLimit()
-    queue = KlineRepairQueue(db, limiter, poll_interval=0.01)
+    # 退避给 10ms（不是 0）：0 会让它在测试窗口内直接触到重试上限收敛，
+    # 看不到"attempts 累计"这个被测行为。
+    queue = KlineRepairQueue(db, limiter, poll_interval=0.01,
+                             backoff_base_s=0.01, backoff_max_s=0.02)
     attempts = {"n": 0}
 
     async def always_fail(symbol, interval, start_ts, end_ts):
@@ -406,11 +409,13 @@ async def test_repair_failure_uses_exponential_backoff(tmp_path):
     queue.set_fetcher(always_fail)
     queue.enqueue("BTCUSDT", "15m", BASE, BASE + STEP, reason="integrity")
     await queue.start()
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.12)
     await queue.stop()
     assert attempts["n"] >= 1
-    task = db.pending_repairs()[0]
-    assert task["attempts"] >= 1
+    row = db._conn.execute(  # noqa: SLF001 - 直接看落库状态，不依赖是否已收敛
+        "SELECT attempts, next_ts, status FROM repair_tasks WHERE id=1").fetchone()
+    assert row[0] >= 1, "失败次数必须累计"
+    assert row[1] > 0, "必须写入毫秒级退避时间（0 表示立刻重试）"
     db.close()
 
 
@@ -501,7 +506,7 @@ async def test_concurrent_symbols_do_not_cross_contaminate(tmp_path):
 
     client = MultiClient()
     db = KlineStore(path=tmp_path / "kline.db")
-    queue = KlineRepairQueue(db, BinanceRateLimit())
+    queue = KlineRepairQueue(db, BinanceRateLimit(), backoff_base_s=0.0, backoff_max_s=0.0)
     klines = FuturesKlines(client, rest_fill=True, limiter=BinanceRateLimit(),
                            kline_db=db, repair=queue)
     results = await asyncio.gather(*(
@@ -645,7 +650,8 @@ async def test_partial_repair_splits_remaining_gaps_until_complete(tmp_path):
     """执行器只补一部分时，队列不得标记 done，而要拆分剩余缺口继续修复。"""
     db = KlineStore(path=tmp_path / "kline.db")
     limiter = BinanceRateLimit()
-    queue = KlineRepairQueue(db, limiter, poll_interval=0.01)
+    queue = KlineRepairQueue(db, limiter, poll_interval=0.01,
+                                 backoff_base_s=0.0, backoff_max_s=0.0)
     calls: list[tuple[int, int]] = []
 
     async def fetcher(symbol, market, interval, start_ts, end_ts):
@@ -677,7 +683,8 @@ async def test_partial_repair_splits_remaining_gaps_until_complete(tmp_path):
 async def test_queue_full_recovers_after_capacity_freed(tmp_path):
     db = KlineStore(path=tmp_path / "kline.db", max_repair_tasks=1)
     limiter = BinanceRateLimit()
-    queue = KlineRepairQueue(db, limiter, poll_interval=0.01)
+    queue = KlineRepairQueue(db, limiter, poll_interval=0.01,
+                                 backoff_base_s=0.0, backoff_max_s=0.0)
     ok = {"n": 0}
 
     async def fetcher(symbol, market, interval, start_ts, end_ts):

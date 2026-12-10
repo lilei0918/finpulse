@@ -105,6 +105,22 @@ class BinanceRequestGateway:
         except OSError as exc:
             log.debug("写入币安封禁状态失败: %s", exc)
 
+    def clear_ban_all(self) -> int:
+        """清除所有 scope 的封禁并落盘。
+
+        币安封禁是出口 IP 级，解封也必须全 scope 一致。只清当前 scope 的后果：
+        futures 恢复、spot 仍然报 418 —— 现货 K 线整条链路不可用（线上实测
+        `/api/klines?...&spot=true` 直接返回 BinanceRateLimitError）。
+        """
+        cleared = 0
+        for limiter in self.limiters.values():
+            if limiter.is_banned():
+                limiter.clear_ban()
+                cleared += 1
+        if cleared:
+            self._persist_ban(0)
+        return cleared
+
     def _ensure_workers(self, scope: str) -> None:
         if scope in self._workers:
             return

@@ -50,10 +50,18 @@ class KlineRepairQueue:
 
     def __init__(self, db: KlineStore, limiter: BinanceRateLimit,
                  *, poll_interval: float = POLL_INTERVAL_S,
-                 sleep: Callable[[float], Awaitable[None]] | None = None) -> None:
+                 sleep: Callable[[float], Awaitable[None]] | None = None,
+                 backoff_base_s: float | None = None,
+                 backoff_max_s: float | None = None) -> None:
         self.db = db
         self.limiter = limiter
         self.poll_interval = poll_interval
+        # 退避节奏做成可注入：测试要验证"重试到上限后收敛"，
+        # 不能真等 30·60·120…秒（之前那两条测试其实是靠"退避写成秒"
+        # 的 bug 才通过的）。
+        # None = 用模块常量（运行时可 monkeypatch，测试据此压缩节奏）。
+        self.backoff_base_s = backoff_base_s
+        self.backoff_max_s = backoff_max_s
         self._sleep = sleep or asyncio.sleep
         self._fetcher: Fetcher | None = None
         self._fetcher_market = False
@@ -237,10 +245,17 @@ class KlineRepairQueue:
                 else:
                     self.stats["failed"] += 1
                     attempts = task["attempts"] + 1
-                    delay = min(BACKOFF_BASE_S * (2 ** min(attempts - 1, 10)), BACKOFF_MAX_S)
+                    base = (BACKOFF_BASE_S if self.backoff_base_s is None
+                            else self.backoff_base_s)
+                    cap = (BACKOFF_MAX_S if self.backoff_max_s is None
+                           else self.backoff_max_s)
+                    delay = min(base * (2 ** min(attempts - 1, 10)), cap)
                     self.db.finish_repair(
                         task["id"], ok=False,
-                        next_ts=time.time() + delay,
+                        # next_ts 单位是毫秒（与 _now_ms 一致）。写成秒会让它落在
+                        # 1970 年，`next_ts <= now_ms` 恒成立 → 退避完全失效、
+                        # 任务原地空转（实测 spot 任务 next_ts 显示 1970-01-22）。
+                        next_ts=int((time.time() + delay) * 1000),
                         detail=detail or "取数失败")
                     log.warning("缺口修复失败 %s %s [%s,%s]：%s，%.0fs 后重试",
                                 task["symbol"], task["interval"], task["start_ts"],

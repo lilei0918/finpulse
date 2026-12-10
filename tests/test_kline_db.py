@@ -151,7 +151,9 @@ def test_repair_backoff_and_retry(tmp_path):
     store.enqueue_repair("BTCUSDT", "15m", BASE, BASE + MIN, "gap")
     task = store.next_repair()
     assert task is not None
-    store.finish_repair(task["id"], ok=False, next_ts=time.time() + 600, detail="限频")
+    # next_ts 契约是毫秒（曾误传秒，导致"退避永不生效"的 bug 被测试固定下来）
+    store.finish_repair(task["id"], ok=False,
+                        next_ts=int((time.time() + 600) * 1000), detail="限频")
     # 未到退避时间不取任务。
     assert store.next_repair() is None
     # 重置为立即可执行后可再取。
