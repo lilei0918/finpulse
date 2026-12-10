@@ -47,6 +47,42 @@
 - 重启后 `health: ok`，报价三源 connected，K 线 193/193（本轮未触碰数据链路）
 - 提交：见 git log（本文件与代码同一提交）
 
+## 第二轮（2026-12-10 17:20）：DQ-01 / DQ-04 / DQ-06
+
+### DQ-01 + DQ-04 合并修：V2 读窗口改为真实周期栅格
+
+`app/market_data/engine.py::bars()`
+
+- 旧判据：末根新鲜 + 相邻间隔 ≤ 1.5×step，命中就 return。**问题**：本地 50 根连续
+  新鲜数据满足条件，请求 1500 根也照样返回；1M/1y 用固定步长还会在月末/跨年错位。
+- 新判据：`window_slots(interval, newest, limit)` 生成**真实周期起点**（1M/1y 走日历），
+  逐槽位核对；完整条件 = 新鲜 ∧ 无缺槽 ∧ 槽位数 ≥ limit。
+- 不完整时：`missing_ranges(slots, missing)` 按槽位切成连续区间 → 交给现有修复队列，
+  然后**返回空**，让 `/api/klines` 回退 V1（REST + 归档 + 限频 + 修复）。
+  窗口延伸到"上市前"的那一段不入队（无从判断，避免刷无意义任务）。
+
+新增可复用纯函数（`app/kline_integrity.py`）：
+- `window_slots(interval, newest_ts, limit)`：向前取真实周期起点
+- `missing_ranges(slots, missing)`：**槽位相邻**才算连续（1M 相邻两根差 28~31 天）
+
+端到端实测（临时库，50 根新鲜连续，请求 200 根）：
+```
+返回根数: 0（窗口不完整 → 回退 V1）
+自动入队任务: 1
+```
+
+### DQ-06：聚合加子周期栅格校验
+
+`app/sources/futures_klines.py::aggregate_rows(..., source_interval=None)`
+
+- 旧行为：只在"子根存在但字段为 None"时给 None；**整个子周期缺失发现不了**，
+  15m 成交量会凭空少一截且看不出来。
+- 新行为：传入 `source_interval` 时校验桶内子根数；不足则成交量/成交额/笔数/
+  主动买卖一律置 **None（未知）**，不写残缺总和。
+- 正在形成的桶（如 3d 的第 1 天）保留部分和——它本来就不全，抹成 None 反而是错的。
+- 日历周期（1w/1M/1y）不参与子根数校验（长度不固定）。
+- 三处"日线→3d/1w/1M/1y"的调用点已接入 `source_interval="1d"`。
+
 ## 下一轮计划（按 P0 价值排序）
 
 1. DQ-01 + DQ-04：把 `engine.bars()` 的完整性判定换成 `expected_next` 栅格 + 覆盖根数，短路返回必须带 `partial` 标记并入队（有现成 `kline_integrity` 可复用）

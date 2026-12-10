@@ -4,11 +4,11 @@
 
 | ID | 优先级 | 证据 | 任务摘要 | 状态 | 回归测试/结果 | Git SHA | 阻塞/说明 |
 |---|---|---|---|---|---|---|---|
-| DQ-01 | P0 | 静态确认 | bars() 仅检查最后一根的新鲜度及相邻间隔，未核对请求窗口覆盖率 | REPRODUCED | 未运行 | engine.bars() 仅末根新鲜度+相邻间隔；见 docs/audit/EXECUTION_LOG.md | — |
+| DQ-01 | P0 | 静态确认 | bars() 仅检查最后一根的新鲜度及相邻间隔，未核对请求窗口覆盖率 | VERIFIED | 未运行 | 栅格化 + 缺口入队 + 回退 V1；端到端实测 50→0 根并入队 1 条；pytest 764 | 本轮 ||
 | DQ-02 | P0 | 静态确认 | 最近窗口查询不带收盘及来源元数据，转换层统一赋已收盘并使用通用来源名 | REPRODUCED | 未运行 | load_bars 丢 closed/source/rank | — |
 | DQ-03 | P0 | 静态确认 | 标的解析失败后放宽来源至其他市场 | OPEN | 未运行 | 部分确认：需先写复现用例（同名 spot/futures 是否真被命中） | — |
-| DQ-04 | P0 | 静态确认 | 读取新鲜度、缺口及返回 close time 使用固定时长近似，月/年周期真实边界可不同 | REPRODUCED | 未运行 | engine.bars 用固定步长；expected_next 已支持真实日历但未接入 | — |
-| DQ-06 | P0 | 静态确认 | 聚合只累加实际出现的子行 | REPRODUCED | 未运行 | aggregate_rows 无子周期栅格校验 | — |
+| DQ-04 | P0 | 静态确认 | 读取新鲜度、缺口及返回 close time 使用固定时长近似，月/年周期真实边界可不同 | VERIFIED | 未运行 | 读路径改用 window_slots（1M/1y 走真实日历）；闰年/月末/跨年测试覆盖 | 本轮 ||
+| DQ-06 | P0 | 静态确认 | 聚合只累加实际出现的子行 | VERIFIED | 未运行 | aggregate_rows 增加 source_interval 栅格校验；缺根置 None；形成中桶保留部分和 | 本轮 ||
 | DQ-08 | P0 | 静态确认 | UPSERT 对已有未收盘根无条件允许新输入覆盖 | OPEN | 未运行 | 部分确认：closed→open 已被挡住；open→open 无条件覆盖 + 缺 event_ts | — |
 | WS-01 | P0 | 静态确认 | 发送 SUBSCRIBE 后立即报告连接已订阅 | VERIFIED | 未运行 | ACK 才置 ready；新增 3 条测试；实测日志 就绪(subscribe-ack) | 本轮 |
 | WS-03 | P0 | 静态确认 | REST 轮询和成交流都发实时 Tick，但 REST 该响应未携带明确事件时间 | OPEN | 未运行 | — | 待本地验证 |
@@ -40,6 +40,7 @@
 
 每次提交追加：日期 / ID / 实际基准与提交 SHA / 复现 fixture / 修复范围 / 红绿灯日志 / 完整回归结果 / 数据迁移及回滚 / 剩余风险。
 
-本次（2026-12-10）实际修改：WS-01（订阅 ACK 才置 ready）、SEC-01 部分（/ws 默认拒绝跨站 Origin）。
-证据：pytest 751 passed；重启后 health ok、三源 connected、K 线 193/193。
+本次（2026-12-10）实际修改：WS-01（订阅 ACK 才置 ready）、SEC-01 部分（/ws 默认拒绝跨站 Origin）、
+DQ-01/DQ-04（读窗口栅格化）、DQ-06（聚合子周期校验）。
+证据：pytest 764 passed；重启后 health ok、三源 connected、K 线 193/193。
 详见 `docs/audit/EXECUTION_LOG.md`。其余条目仍为 OPEN / 未运行。

@@ -54,13 +54,18 @@ def _sum_or_none(values: list):
     return sum(values)
 
 
-def aggregate_rows(rows: list, interval: str) -> list:
+def aggregate_rows(rows: list, interval: str,
+                   source_interval: str | None = None) -> list:
     """把细粒度 K 线聚合到 interval 的周期桶（UTC）。
 
     - OHLC：开=首、高=max、低=min、收=末；
     - 成交量/成交额/笔数/主动买入：求和；任一子周期缺失则整列为 None；
     - 收盘时间按桶尾计算（1M/1y 用真实日历边界）；
     - 输出仍为币安 12 列，缺失列保持 None，不填 0。
+    - 传入 `source_interval` 时做**子周期栅格校验**：桶内子根数不足则把成交量类
+      列置 None（"未知"），而不是把残缺的几根加起来当总量。
+      旧实现只在"子根存在但字段为 None"时给 None，整个子周期缺失是发现不了的
+      —— 那样算出来的 15m 成交量会凭空少一截，而且看不出少了。
     """
     if not rows:
         return []
@@ -79,8 +84,12 @@ def aggregate_rows(rows: list, interval: str) -> list:
             _sum_or_none(acc["taker"]), _sum_or_none(acc["taker_q"]), None,
         ])
 
+    expected_sub = _expected_sub_bars(interval, source_interval)
+    counted: dict[int, int] = {}
+
     for row in ordered:
         bucket = period_start(int(row[0]), interval)
+        counted[bucket] = counted.get(bucket, 0) + 1
         if acc is None or bucket != start:
             flush()
             start = bucket
@@ -107,12 +116,42 @@ def aggregate_rows(rows: list, interval: str) -> list:
         acc["taker"].append(_cell(row, 9))
         acc["taker_q"].append(_cell(row, 10))
     flush()
+    if expected_sub:
+        now_ms = int(time.time() * 1000)
+        for item in out:
+            start = int(item[0])
+            # 正在形成的桶本来就不全（例如 3d 的第 1 天），保留部分和；
+            # 只有"已经收盘"的桶子根不足才算数据缺失。
+            if expected_next(start, interval) > now_ms:
+                continue
+            if counted.get(start, 0) < expected_sub:
+                # 子周期不全：成交量/额/笔数/主动买卖一律置 None（未知），
+                # 绝不把残缺子集的和写成一个"看起来正常"的总量。
+                item[5] = item[7] = item[8] = item[9] = item[10] = None
     return out
+
+
+#: 长度会变的周期不参与子根数校验（1M/1y/1w 的真实边界由日历决定）。
+_FIXED_STEP_INTERVALS = {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h",
+                         "6h", "8h", "12h", "1d", "3d"}
+
+
+def _expected_sub_bars(interval: str, source_interval: str | None) -> int | None:
+    """一个目标桶应包含多少根基周期 K 线；无法判定时返回 None（不做校验）。"""
+    if not source_interval:
+        return None
+    if interval not in _FIXED_STEP_INTERVALS or source_interval not in _FIXED_STEP_INTERVALS:
+        return None
+    target_ms = INTERVAL_MS.get(interval)
+    source_ms = INTERVAL_MS.get(source_interval)
+    if not target_ms or not source_ms or target_ms <= source_ms:
+        return None
+    return int(target_ms // source_ms)
 
 
 def group_days(rows: list, interval: str) -> list:
     """兼容旧名：日线聚合到 3d/1w/1M/1y。"""
-    return aggregate_rows(rows, interval)
+    return aggregate_rows(rows, interval, source_interval="1d")
 
 
 def archive_parts(interval: str, today: date):
@@ -510,7 +549,8 @@ class FuturesKlines:
             try:
                 # 关键：归档对 3d/1w/1M/1y 只有日线分片，必须聚合后再落库，
                 # 否则本地优先会把日线当成周/月/年线返回。
-                stored = aggregate_rows(rows, interval) if interval in DAY_AGG_INTERVALS else rows
+                stored = (aggregate_rows(rows, interval, source_interval="1d")
+                          if interval in DAY_AGG_INTERVALS else rows)
                 await asyncio.to_thread(
                     self.db.stage_bars, symbol, interval, stored, source="archive")
             except Exception as exc:  # noqa: BLE001
@@ -765,7 +805,7 @@ class FuturesKlines:
         await feed.ready.wait()
         rows = await asyncio.to_thread(feed._merged_rows)
         if interval in DAY_AGG_INTERVALS:
-            rows = aggregate_rows(rows, interval)
+            rows = aggregate_rows(rows, interval, source_interval="1d")
         return rows[-limit:], bool(feed.live) and feed.connection.state.connected
 
     async def on_kline_update(self, symbol: str, interval: str, row: list,

@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
-from ..kline_integrity import INTERVAL_MS
+from ..kline_integrity import INTERVAL_MS, missing_ranges, window_slots
 from ..paths import env
 from .capabilities import matrix_dicts, capability_for
 from .ccxt_adapter import CcxtAdapter
@@ -135,19 +135,34 @@ class MarketDataEngine:
             except Exception:  # noqa: BLE001 - corrupt/missing local is a miss
                 local = {}
             if local:
-                rows = [local[ts] for ts in sorted(local)]
+                stamps = sorted(local)
                 step = INTERVAL_MS.get(interval, 60_000)
                 now_ms = int(time.time() * 1000)
-                fresh = max(local) + step + 30_000 >= now_ms
-                gap = False
-                stamps = sorted(local)
-                for prev, current in zip(stamps, stamps[1:]):
-                    if current - prev > step * 1.5:
-                        gap = True
-                        break
-                if fresh and not gap:
-                    return [self._bar_from_row(row, interval, "kline-local")
-                            for row in rows[-limit:]]
+                newest = stamps[-1]
+                fresh = newest + step + 30_000 >= now_ms
+                # 用**真实周期栅格**核对覆盖率，而不是"末根新鲜 + 相邻不跳变"。
+                # 旧判据的漏洞：本地只有 50 根连续新鲜数据时，请求 1500 根也会命中
+                # 短路返回，调用方（/api/klines）据此认为拿到了完整历史。
+                # 另外 1M/1y 长度不固定，固定步长会在月末/跨年错位。
+                slots = window_slots(interval, newest, limit)
+                missing = [t for t in slots if t not in local]
+                if fresh and not missing and len(stamps) >= limit:
+                    return [self._bar_from_row(local[ts], interval, "kline-local")
+                            for ts in slots]
+                # 不完整：把能定位的缺口交给修复队列，然后返回空 →
+                # 调用方回退 V1（REST + 归档 + 限频 + 修复），不在 V2 里假装完整。
+                if missing:
+                    # 只报"序列内"的缺口；窗口延伸到上市前的那一段无从判断，不入队。
+                    inside = [t for t in missing if t >= stamps[0]]
+                    if inside:
+                        self._enqueue_missing(instrument, interval, market, slots, inside)
+                    log.debug("V2 bars 窗口不完整 %s %s：缺 %d/%d 根（窗口内 %d），回退 V1",
+                              instrument.native_symbol, interval, len(missing),
+                              len(slots), len(inside))
+                elif not fresh:
+                    log.debug("V2 bars 末根不新鲜 %s %s（%d 秒前），回退 V1",
+                              instrument.native_symbol, interval,
+                              max(0, (now_ms - newest) // 1000))
         # 不再用 CCXT 拉 K 线写库。
         #
         # 原因：CCXT 走自己的 HTTP 客户端，绕过了 app/binance_ratelimit 的
@@ -157,6 +172,20 @@ class MarketDataEngine:
         # 这里返回空 → 调用方回退到 V1 管线（REST + 归档 + 限频器 + 修复队列），
         # 保证「一个标的、一个周期、一个写入者」。
         return []
+
+    def _enqueue_missing(self, instrument, interval: str, market: str,
+                         slots: list[int], missing: list[int]) -> None:
+        """把缺失时间戳按连续区间交给现有修复队列（去重由队列负责）。"""
+        if self.kline_db is None or not missing:
+            return
+        try:
+            for start, end in missing_ranges(slots, missing):
+                self.kline_db.enqueue_repair(
+                    instrument.native_symbol, interval, int(start), int(end),
+                    "integrity", priority=1, market=market,
+                    detail="V2 读窗口不完整，自动入队")
+        except Exception as exc:  # noqa: BLE001 - 入队失败不能挡住读
+            log.debug("V2 缺口入队失败 %s %s: %s", instrument.native_symbol, interval, exc)
 
     @staticmethod
     def _bar_from_row(row: list, interval: str, source: str) -> Bar:

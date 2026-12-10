@@ -275,3 +275,42 @@ def analyze(symbol: str, interval: str, bars: Sequence[Sequence], *,
         notes.append("末根未收盘")
     report.detail = "；".join(notes) if notes else "完整"
     return report
+
+def window_slots(interval: str, newest_ts: int, limit: int) -> list[int]:
+    """从 `newest_ts` 起向前取 `limit` 个**真实周期起点**（升序）。
+
+    不能用 `ts - n*step` 推算：1M/1y 的长度不固定（28/29/30/31 天、闰年），
+    固定步长会在月末和跨年时错位，进而把完整序列判成缺口。
+    """
+    if limit <= 0:
+        return []
+    slots: list[int] = []
+    cursor = period_start(int(newest_ts), interval)
+    for _ in range(int(limit)):
+        slots.append(cursor)
+        cursor = period_start(cursor - 1, interval)
+    slots.reverse()
+    return slots
+
+
+def missing_ranges(slots: list[int], missing) -> list[tuple[int, int]]:
+    """在**槽位序列**上把缺失切成连续区间（头尾都含）。
+
+    不能用 `上一根 + 1` 或固定步长判断连续：1M/1y 的相邻两根本来就差
+    28~31 天或 365/366 天。只有在 slots 里位置相邻才算连续。
+    """
+    miss = {int(t) for t in missing}
+    out: list[tuple[int, int]] = []
+    start: int | None = None
+    prev: int | None = None
+    for ts in slots:
+        if ts in miss:
+            if start is None:
+                start = ts
+            prev = ts
+        elif start is not None:
+            out.append((start, int(prev)))
+            start = prev = None
+    if start is not None:
+        out.append((start, int(prev)))
+    return out
