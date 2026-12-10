@@ -731,7 +731,9 @@ async def lifespan(app: FastAPI):
     # cryptofeed 是 AGPL-3.0（含 §7(b) 附加署名条款），对"对外提供服务/分发"的场景
     # 有传染性。设 FINPULSE_CRYPTOFEED=0 可完全关掉它：行情退回自有 Binance WS
     # 与 V1 数据源（K 线本来就不经 cryptofeed）。
-    cryptofeed_enabled = env("FINPULSE_CRYPTOFEED", "1").strip().lower() not in (
+    # 注意：env() 会自动加 FINPULSE_ 前缀，写成 env("FINPULSE_CRYPTOFEED")
+    # 会去读 FINPULSE_FINPULSE_CRYPTOFEED —— 永远读不到，开关静默失效。
+    cryptofeed_enabled = env("CRYPTOFEED", "1").strip().lower() not in (
         "0", "false", "off", "no")
     quotes_mode, downgraded = resolve_quotes_mode(
         quotes_mode, cryptofeed_enabled=cryptofeed_enabled)
@@ -902,7 +904,9 @@ async def lifespan(app: FastAPI):
         await app.state.market_data_v2_vision_guard.start()
 
     app.state.market_data_v2_realtime = None
-    if app.state.market_data_v2 is not None and realtime_mode in ("shadow", "primary"):
+    if (app.state.market_data_v2 is not None
+            and realtime_mode in ("shadow", "primary")
+            and cryptofeed_enabled):
         shadow_instruments = [
             inst for inst in instruments_for_items(
                 list(app.state.store.config.items.values()))

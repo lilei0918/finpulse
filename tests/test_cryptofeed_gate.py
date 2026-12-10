@@ -26,7 +26,15 @@ def test_v1_unaffected_by_switch():
 def test_lifespan_uses_the_helper():
     src = Path("app/main.py").read_text(encoding="utf-8")
     assert "resolve_quotes_mode(" in src
-    assert 'env("FINPULSE_CRYPTOFEED", "1")' in src
+    # env() 自带 FINPULSE_ 前缀，写成 env("FINPULSE_CRYPTOFEED") 会读不到
+    assert 'env("CRYPTOFEED", "1")' in src
+    assert 'env("FINPULSE_CRYPTOFEED"' not in src
+
+
+def test_realtime_shadow_is_gated_too():
+    """实时影子流（RealtimeShadow）也基于 cryptofeed，必须一起受开关控制。"""
+    src = Path("app/main.py").read_text(encoding="utf-8")
+    assert 'and cryptofeed_enabled):' in src, "RealtimeShadow 启动条件必须包含开关"
 
 
 def test_kline_path_does_not_import_cryptofeed():
