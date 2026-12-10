@@ -45,6 +45,9 @@ class BinanceSpotSource(DataSource):
         state = self.agg.add_conn("spot")
         self._conn = BinanceWSConnection(
             "spot", WS_SPOT, streams, self._on_trade, state,
+            # 只有 @aggTrade：冷门标的可能长时间无成交，阈值给宽一些，
+            # 避免把"没人交易"误判成"连接死了"。
+            silence_timeout_s=180,
             on_state_change=self.agg.push_status,
         )
         await self._conn.start()
