@@ -86,7 +86,7 @@ function V2Panel({ payload, cutover }: { payload: V2HealthPayload; cutover: V2Cu
         <div className="v2-realtime">
           Cryptofeed 影子流 · {payload.realtime.enabled ? "运行中" : "未启动"} ·
           {" "}{payload.realtime.events.toLocaleString()} 事件
-          {payload.realtime.errors > 0 ? ` · ${payload.realtime.errors} 错误` : ""}
+          {payload.realtime.errors > 0 ? ` · 累计 ${payload.realtime.errors} 次错误` : ""}
           {" · 非权威"}
           {payload.realtime.quote_compare?.compared ? (
             <> · 对比 {payload.realtime.quote_compare.compared.toLocaleString()} 笔
@@ -190,7 +190,8 @@ function SourceRow({ name, status }: { name: string; status: SourceStatus }) {
         )}
         {errorCount > 0 && (
           <span className="hs-warn">
-            <AlertTriangle size={11} /> {errorCount} 错误
+            {/* 累计计数：不代表当前故障，重启归零；标注清楚避免误读 */}
+            <AlertTriangle size={11} /> 累计 {errorCount} 次错误
           </span>
         )}
         {reconnects > 0 && (

@@ -137,7 +137,18 @@ function StatusHub() {
     ? "error"
     : online === core.length ? "ok" : known === 0 ? "unknown" : "warn";
   const level: StatusLevel = sourceLevel === "ok" && v2Warn ? "warn" : sourceLevel;
+  // error_count 是**进程内累计**（只增不减，重启归零），直接显示会让人以为
+  // 现在有 N 个故障。这里只显示"本次会话新增"的错误数，累计值放进 tooltip。
   const errors = Object.values(sources).reduce((sum, s) => sum + (s.error_count || 0), 0);
+  const errorBaseline = useRef<number | null>(null);
+  useEffect(() => {
+    if (errorBaseline.current === null && Object.keys(sources).length > 0) {
+      errorBaseline.current = errors;
+    }
+  }, [errors, sources]);
+  const newErrors = errorBaseline.current == null
+    ? 0
+    : Math.max(0, errors - errorBaseline.current);
   const degraded = healthPayload && healthPayload.status !== "ok";
   const rowState = (id: string): StatusLevel => {
     if (!connected) return "error";
@@ -222,7 +233,12 @@ function StatusHub() {
             >
               <Server size={12} />
               <span>系统健康</span>
-              {errors > 0 ? <span className="sh-errors">{errors} 错误</span> : <span className={healthPayload && !degraded ? "sh-ok" : ""}>{!healthPayload ? "待检查" : degraded ? "需检查" : "正常"}</span>}
+              {newErrors > 0
+                ? <span className="sh-errors" title={`本次会话新增 ${newErrors} 次；进程内累计 ${errors} 次（重启归零，不代表当前故障）`}>+{newErrors} 错误</span>
+                : <span
+                    className={healthPayload && !degraded ? "sh-ok" : ""}
+                    title={errors > 0 ? `本次会话无新增错误；进程内累计 ${errors} 次（历史瞬时错误，重启归零）` : undefined}
+                  >{!healthPayload ? "待检查" : degraded ? "需检查" : "正常"}</span>}
             </button>
           </div>
         </div>
