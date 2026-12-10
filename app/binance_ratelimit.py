@@ -213,12 +213,33 @@ class BinanceRateLimit:
         self.state.retry_after_ms = 0
         self.notify_unban()
 
-    async def unban_watch(self, *, interval_s: float = 5.0):
-        """后台巡检协程：封禁到期后主动唤醒等待者。"""
+    async def unban_watch(self, *, interval_s: float = 5.0,
+                          probe=None, probe_interval_s: float = 60.0):
+        """后台巡检协程：封禁解除后主动唤醒等待者。
+
+        两层判断：
+        1. 计时到期（原始逻辑）；
+        2. **主动探测**——418 的封禁常常提前解除，只等计时会把可用时间白白浪费掉
+           （线上：11.5 小时的冷却，实际 6 小时就通了，进程却一直当成被封）。
+           探测用 weight=1 的 /ping，频率限制在每分钟一次，不会再次触发限频。
+        """
+        last_probe = 0.0
         while True:
             try:
                 if self.is_banned():
-                    await self._sleep(min(interval_s, max(0.2, self.ban_remaining_s())))
+                    remaining = max(0.0, self.ban_remaining_s())
+                    if probe is not None and (
+                            self._clock() - last_probe >= probe_interval_s):
+                        last_probe = self._clock()
+                        try:
+                            alive = await probe()
+                        except Exception:  # noqa: BLE001 - 探测失败就当还封着
+                            alive = False
+                        if alive:
+                            log.info("[binance-limit] 探测确认已解封（提前于计时），恢复请求")
+                            self.clear_ban()
+                            continue
+                    await self._sleep(min(interval_s, max(0.2, remaining)))
                     if not self.is_banned():
                         log.info("[binance-limit] 封禁解除，唤醒修复队列")
                         self.clear_ban()

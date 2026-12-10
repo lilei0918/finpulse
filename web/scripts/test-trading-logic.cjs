@@ -304,3 +304,11 @@ test("手续费按 maker/taker 分别取，净盈亏要扣掉双边", () => {
   close(gross - entryFee - exitFee, 93, 1e-9);
   assert.ok(Object.keys(FEE_RATES).includes("okx"));
 });
+
+test("健康徽标取值：载荷形状不对时返回 null，绝不能让图表崩", () => {
+  const src = require("fs").readFileSync(
+    require("path").join(__dirname, "../src/klineHealth.ts"), "utf8");
+  // 端点口径变过（单序列对象 vs 聚合 items）：必须用 Array.isArray 兜住
+  assert.match(src, /!Array\.isArray\(payload\.items\)\) return null/,
+    "pickIntegrity 必须先校验 items 是数组，否则 render 里 find of undefined 会白屏");
+});

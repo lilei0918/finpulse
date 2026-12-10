@@ -544,13 +544,27 @@ async def lifespan(app: FastAPI):
     app.state.contract_retry_at = 0
     app.state.kline_cache = KlineCache()
     await app.state.kline_repair.start()
+    async def _probe_binance_alive() -> bool:
+        """轻量探测：weight=1 的 /fapi/v1/ping，用来判断封禁是否已提前解除。"""
+        try:
+            response = await app.state.http.get(
+                "https://fapi.binance.com/fapi/v1/ping", timeout=8)
+            return response.status_code == 200
+        except Exception:  # noqa: BLE001
+            return False
+
     unban_task = asyncio.create_task(
-        app.state.binance_limiter.unban_watch(), name="binance-unban-watch")
+        app.state.binance_limiter.unban_watch(probe=_probe_binance_alive),
+        name="binance-unban-watch")
 
     #: 尾部同步：高周期（1h/4h/1d）只有有人打开图表才会更新，
     #: 没人看就一直停在旧时间。这里定期把「覆盖终点 → 现在」入队修复，
     #: 启动时先跑一次，等于补齐停机期间的数据。
-    TAIL_INTERVALS = ("1m", "5m", "15m", "1h", "4h", "1d")
+    # 必须覆盖前端 QUICK_INTERVALS 里真正会被打开的全部周期：
+    # 漏掉 3m 的后果是 — 用户切到 3m 才去拉，不切就永远停在几天前（实测
+    # ETH 3m 尾部滞后 59 小时，因为没人请求过这一档）。
+    TAIL_INTERVALS = ("1m", "3m", "5m", "15m", "30m", "1h",
+                      "4h", "8h", "12h", "1d")
 
     async def kline_tail_watch() -> None:
         from .kline_integrity import INTERVAL_MS
@@ -2480,7 +2494,9 @@ async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
             "missing_bars": missing,
             "coverage_start": lo, "coverage_end": hi,
             "tail_delay_ms": now - hi,
-            "stale": (now - hi) > step * 2,
+            # 最后一根通常是"正在形成"的，它天然比当前时间早一个周期；
+        # 判定滞后要留一格，否则 1m 会永远显示 stale（实测尾部 2 分钟就报警）。
+        "stale": (now - hi) > step * 3,
             "gapped": missing > 0,
             "market": market,
             "source": source_for(symbol, market),
@@ -2501,7 +2517,11 @@ async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
         # 概览只给结论，不猜具体哪一天：缺口中段可能远离 coverage_end，
         # 用 coverage_end 推日期会指到错误的日子（实测把 12-09 报成 12-10）。
         # 精确日期由单序列体检 /api/kline-health/series 的 gaps[].reason 给。
-        if any(cached_published(d) is False for d in recent_utc_days):
+        if row["tail_delay_ms"] > 2 * 86_400_000:
+            # 落后超过两天：不是"今天没源"，而是这个周期根本没人请求
+            # （例如用户从没打开过该标的的这一档），说清原因别甩锅给归档。
+            row["blocked"] = "长期未更新（该周期近期未被请求）"
+        elif any(cached_published(d) is False for d in recent_utc_days):
             row["blocked"] = "等待归档发布（当日数据尚未生成）"
         elif all(cached_published(d) for d in recent_utc_days):
             row["blocked"] = "归档已有，等待修复任务"
@@ -2606,8 +2626,8 @@ async def api_kline_health_series(symbol: str, interval: str = "1m",
         "GROUP BY source", (symbol, market, interval)).fetchall())
 
     return JSONResponse({
-        "quality": ("ok" if not gaps and tail_delay_ms < step * 2
-                    else "gap" if gaps and tail_delay_ms < step * 2
+        "quality": ("ok" if not gaps and tail_delay_ms < step * 3
+                    else "gap" if gaps and tail_delay_ms < step * 3
                     else "stale" if not gaps
                     else "gap+stale"),
         "symbol": symbol, "interval": interval, "market": market,
@@ -2618,7 +2638,7 @@ async def api_kline_health_series(symbol: str, interval: str = "1m",
         "expected_bars": slots, "missing_bars": missing_bars,
         "coverage": round(coverage, 4),
         "tail_delay_ms": tail_delay_ms,
-        "stale": tail_delay_ms > step * 2,
+        "stale": tail_delay_ms > step * 3,
         "gaps": gap_items,
         "calendar": market_calendar.available(),
         "gap_count": len(gaps),

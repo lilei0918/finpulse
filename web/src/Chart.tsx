@@ -23,6 +23,7 @@ import {
 import { IndicatorPicker } from "./components/IndicatorPicker";
 import { KlineHealthBadge } from "./components/KlineHealthBadge";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
+import { hasForwardGap } from "./klineMerge";
 import { useChartPrefs } from "./chartPrefs";
 import { publishCrosshair, subscribeCrosshair } from "./chartSync";
 import { DrawOverlay, type Viewport } from "./drawing/DrawOverlay";
@@ -1040,6 +1041,17 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             return;
           }
           let needsBackfill = false;
+          // 前进方向的跳空必须检测：只处理"旧根晚到"会漏掉中间缺口，
+          // 缺口被静默画上去，看起来只是"少了根柱子"，没人知道它本来该有。
+          // Freqtrade 的 "Time jump detected. Evicting cache" 就是防这个。
+          const stepSec = Math.max(1, Math.round((INTERVAL_MS[interval] || 60_000) / 1000));
+          // 判定逻辑抽到 klineMerge.ts（纯函数，可单测）：
+          // hasForwardGap 只看"是否跳空"，不关心具体怎么合并。
+          if (!needsBackfill
+            && hasForwardGap(previous.time, data.map((d) => d.time), stepSec)) {
+            needsBackfill = true;
+          }
+          let expectedSec = previous.time + stepSec;
           for (let index = 0; index < data.length; index += 1) {
             const d = data[index];
             if (d.time < previous.time) {
@@ -1047,6 +1059,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               if (!candleMapRef.current.has(d.time)) needsBackfill = true;
               continue;
             }
+            if (d.time > expectedSec && !needsBackfill) {
+              // 服务器回来的这一帧与本地末根之间有空档：请求一次整段历史重载，
+              // 由 requestBackfill 走 setData 重建，避免靠 update 拼出假连续。
+              needsBackfill = true;
+            }
+            expectedSec = d.time + stepSec;
             // REST 轮询的末根是正在形成的 K 线（closed=false），其余按已收盘提交。
             const closed = index < data.length - 1;
             if (d.time === previous.time) list[list.length - 1] = d;
