@@ -130,9 +130,11 @@ class MarketDataEngine:
                           instrument.native_symbol, interval, exc)
         if self.kline_db is not None:
             try:
-                local = await asyncio.to_thread(
+                # 带上权威元数据：source/rank/closed/updated_at 由库给出，
+                # 转换层不再自己编（DQ-02）。
+                local, meta = await asyncio.to_thread(
                     self.kline_db.load_recent, instrument.native_symbol, interval,
-                    limit, market=market)
+                    limit, market=market, with_meta=True)
             except Exception:  # noqa: BLE001 - corrupt/missing local is a miss
                 local = {}
             if local:
@@ -149,8 +151,10 @@ class MarketDataEngine:
                 missing = [t for t in slots if t not in local]
                 if fresh and not missing and len(stamps) >= limit:
                     return [self._bar_from_row(
-                        local[ts], interval, "kline-local",
-                        closed=expected_next(ts, interval) <= now_ms)
+                        local[ts], interval,
+                        (meta.get(ts) or {}).get("source") or "kline-local",
+                        closed=(meta.get(ts) or {}).get(
+                            "closed", expected_next(ts, interval) <= now_ms))
                         for ts in slots]
                 # 不完整：把能定位的缺口交给修复队列，然后返回空 →
                 # 调用方回退 V1（REST + 归档 + 限频 + 修复），不在 V2 里假装完整。
@@ -193,6 +197,8 @@ class MarketDataEngine:
     @staticmethod
     def _bar_from_row(row: list, interval: str, source: str,
                       closed: bool = True) -> Bar:
+        """把库里的 12 列行转成 Bar。source/closed 由调用方从**库的元数据**传入，
+        不再在这里写死。"""
         return Bar(
             ts=int(row[0]), open=row[1], high=row[2], low=row[3], close=row[4],
             volume=row[5], quote_volume=row[7] if len(row) > 7 else None,

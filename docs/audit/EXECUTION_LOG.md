@@ -148,6 +148,30 @@ native_symbol），价格差 0.04~0.05%，但序列完全不同 —— 前端无
 | **SEC-02** | P0 真实账户只读边界 | 写路径有**两层**守卫：`capabilities_for()` 对非 demo/testnet/paper 强制 `read_only` 并清空 rest_order/edit/cancel/batch；`ccxt_adapter` 在多处 `raise SubmitRejected("只读/未授权模式禁止…")`；交易代码中**没有**绕过 adapter 的直连交易所调用；Binance 默认 `readonly`、OKX 默认 `demo` | **P0 过重**：写路径已封。真正待查的是"凭据是否进日志/存储/IPC"，属 P1 定向核查，不必全链审计 |
 | **FE-01** | P0 前端切换竞态 | `Chart.tsx` 每轮请求持有 `AbortController`，cleanup 时 abort，且每个 `await` 后都检查 `signal.aborted`；`item.key`/`interval`/`klineEpoch` 都在 deps 里 | **可降级**：残留风险是视觉抖动，5 秒轮询自愈，不构成数据错误 |
 
+## 第五轮（2026-12-10 18:15）：DQ-02 补完整
+
+### 读窗口保留权威元数据
+
+- `KlineStore.load_recent(..., with_meta=True)` 额外返回每根
+  `{source, rank, closed, updated_at, event_ts}`，全部来自库，不由转换层编造。
+- `engine.bars()` 改用它；`_bar_from_row` 的 `source`/`closed` 由调用方从元数据传入。
+- `/api/market-data/v2/bars` 顶层 `source` 不再写死 `"ccxt"`（V2 早就不写 CCXT 行了），
+  改为按实际来源汇总：单来源给该来源，多来源给 `mixed`，并新增 `sources` 数组。
+
+**实测（真实服务）**
+
+```
+quality ok | source mixed | sources ['rest', 'ws']
+  1796896800000 closed True  src rest
+  1796897700000 closed False src ws
+```
+
+改造前这两根都会是 `closed=True` + `source="kline-local"`。
+
+**既有测试的一处断言也要改**：`test_engine_uses_local_kline_window` 原本断言
+`source == "kline-local"` —— 那正是被 DQ-02 认定为错误的写死行为，现改为断言
+真实来源 `archive`。
+
 ## 下一轮计划（按 P0 价值排序）
 
 1. DQ-01 + DQ-04：把 `engine.bars()` 的完整性判定换成 `expected_next` 栅格 + 覆盖根数，短路返回必须带 `partial` 标记并入队（有现成 `kline_integrity` 可复用）

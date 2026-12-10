@@ -20,8 +20,15 @@ class FakeKlineDb:
         self.rows = rows or {}
         self.loads = 0
 
-    def load_recent(self, symbol, interval, limit, market="futures"):
+    def load_recent(self, symbol, interval, limit, market="futures", *,
+                    with_meta: bool = False):
         self.loads += 1
+        if with_meta:
+            # 与真实实现一致：返回 (rows, meta)。
+            meta = {ts: {"source": "kline-local", "rank": 0, "closed": True,
+                         "updated_at": None, "event_ts": None}
+                    for ts in self.rows}
+            return dict(self.rows), meta
         return dict(self.rows)
 
 

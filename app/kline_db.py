@@ -361,22 +361,38 @@ class KlineStore:
         return bars, meta
 
     def load_recent(self, symbol: str, interval: str, limit: int,
-                    market: str = "futures") -> dict[int, list]:
+                    market: str = "futures", *,
+                    with_meta: bool = False) -> dict[int, list] | tuple[dict[int, list], dict[int, dict]]:
         """读取最近 limit 根（按 ts 升序返回）。
 
         用于「历史优先从本地读取」：只取尾部窗口，不把整段历史搬进内存。
+
+        `with_meta=True` 时额外返回每根的权威元数据（source/rank/closed/
+        updated_at/event_ts）。**读取方不能自己编造这些字段**：历史上转换层统一
+        写死 `closed=True` + `source="kline-local"`，让"正在形成的那根"看起来
+        像已定稿，也丢了真实来源（DQ-02）。
         """
         limit = max(1, int(limit))
         sql = ("SELECT ts, o, h, l, c, v, quote_volume, taker_buy_base, "
-               "taker_buy_quote, trades FROM bars "
-               "WHERE symbol=? AND market=? AND interval=? ORDER BY ts DESC LIMIT ?")
+               "taker_buy_quote, trades, source, rank, closed, updated_at, event_ts "
+               "FROM bars WHERE symbol=? AND market=? AND interval=? "
+               "ORDER BY ts DESC LIMIT ?")
         with self._lock:
             rows = self._conn.execute(sql, (symbol, market, interval, limit)).fetchall()
-        return {
+        bars = {
             int(r[0]): [int(r[0]), r[1], r[2], r[3], r[4], r[5], None,
                         r[6], r[9], r[7], r[8], None]
             for r in reversed(rows)
         }
+        if not with_meta:
+            return bars
+        meta = {
+            int(r[0]): {"source": r[10], "rank": int(r[11] or 0),
+                        "closed": bool(r[12]), "updated_at": r[13],
+                        "event_ts": r[14]}
+            for r in rows
+        }
+        return bars, meta
 
     def list_series(self, market: str | None = None, limit: int = 50) -> list[dict]:
         """列出库中已有序列（用于 Spot/Futures 健康面板发现标的）。"""

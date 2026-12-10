@@ -5036,12 +5036,17 @@ async def api_market_data_v2_bars(symbol: str, interval: str = "5m", limit: int 
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"quality": "error", "error": f"{type(exc).__name__}: {exc}"},
                             status_code=502)
+    # 顶层 source 反映**实际来源**：V2 早已不写 CCXT 行，写死 "ccxt" 是误导。
+    # 多来源混合时给出集合，单来源时给该来源。
+    sources = sorted({bar.source for bar in bars if bar.source})
     return JSONResponse({
         "cash": None,
         "identity": instrument.to_dict(),
         "interval": interval,
         "quality": "ok" if bars else "insufficient",
-        "source": "ccxt",
+        "source": (sources[0] if len(sources) == 1 else
+                   ("mixed" if sources else "none")),
+        "sources": sources,
         "points": [bar.to_dict() for bar in bars],
     })
 

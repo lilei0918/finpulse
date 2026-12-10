@@ -5,7 +5,7 @@
 | ID | 优先级 | 证据 | 任务摘要 | 状态 | 回归测试/结果 | Git SHA | 阻塞/说明 |
 |---|---|---|---|---|---|---|---|
 | DQ-01 | P0 | 静态确认 | bars() 仅检查最后一根的新鲜度及相邻间隔，未核对请求窗口覆盖率 | VERIFIED | 未运行 | 栅格化 + 缺口入队 + 回退 V1；端到端实测 50→0 根并入队 1 条；pytest 764 | 本轮 ||
-| DQ-02 | P0 | 静态确认 | 最近窗口查询不带收盘及来源元数据，转换层统一赋已收盘并使用通用来源名 | IN_PROGRESS | 未运行 | 末根 closed 已按真实收盘判定；读窗口仍缺 source/rank 元数据 | 本轮 ||
+| DQ-02 | P0 | 静态确认 | 最近窗口查询不带收盘及来源元数据，转换层统一赋已收盘并使用通用来源名 | VERIFIED | 未运行 | load_recent(with_meta) 返回库内 source/rank/closed/event_ts；_bar_from_row 不再写死；顶层 source 改 mixed/sources；测试 3 条 | 本轮 |||
 | DQ-03 | P0 | 静态确认 | 标的解析失败后放宽来源至其他市场 | VERIFIED | 未运行 | 严格来源匹配；实测 spot/futures 末收不同（47690.9 vs 47716.53）；测试 4 条 | 本轮 ||
 | DQ-04 | P0 | 静态确认 | 读取新鲜度、缺口及返回 close time 使用固定时长近似，月/年周期真实边界可不同 | VERIFIED | 未运行 | 读路径改用 window_slots（1M/1y 走真实日历）；闰年/月末/跨年测试覆盖 | 本轮 ||
 | DQ-06 | P0 | 静态确认 | 聚合只累加实际出现的子行 | VERIFIED | 未运行 | aggregate_rows 增加 source_interval 栅格校验；缺根置 None；形成中桶保留部分和 | 本轮 ||
@@ -42,5 +42,5 @@
 
 本次（2026-12-10）实际修改：WS-01（订阅 ACK 才置 ready）、SEC-01 部分（/ws 默认拒绝跨站 Origin）、
 DQ-01/DQ-04（读窗口栅格化）、DQ-06（聚合子周期校验）。
-证据：pytest 774 passed；重启后 health ok、三源 connected、K 线 193/193。
+证据：pytest 777 passed；重启后 health ok、三源 connected、K 线 193/193。
 详见 `docs/audit/EXECUTION_LOG.md`。其余条目仍为 OPEN / 未运行。

@@ -33,7 +33,8 @@ async def test_engine_uses_local_kline_window(tmp_path):
     out = await engine.bars(binance_instrument("BTCUSDT"), "5m", limit=5)
     assert len(out) == 5
     assert out[-1].ts == now
-    assert out[0].source == "kline-local"
+    # DQ-02：来源必须来自库（这里写入时是 archive），不能再统一写死 kline-local
+    assert out[0].source == "archive"
     engine.store.close()
     db.close()
 
