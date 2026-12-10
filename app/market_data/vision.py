@@ -30,7 +30,11 @@ async def fetch_vision_bars(client: httpx.AsyncClient, symbol: str, interval: st
                             day: date) -> Optional[list[Bar]]:
     if interval not in VISION_INTERVALS:
         raise ValueError(f"unsupported Vision interval: {interval}")
-    response = await client.get(vision_url(symbol, interval, day), timeout=30)
+    # 必须显式跟随重定向：共享的 app.state.http 是 httpx.AsyncClient(timeout=15)，
+    # 默认不跟随 3xx。data.binance.vision 会 302 到 CDN，不跟随就会拿到一个空响应体，
+    # 接着 BadZipFile 被兜成 quality=error —— 表现为"每日对账全部失败"的假警报。
+    response = await client.get(vision_url(symbol, interval, day), timeout=30,
+                                follow_redirects=True)
     if response.status_code == 404:
         return None
     response.raise_for_status()

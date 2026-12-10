@@ -4660,6 +4660,9 @@ def _health_payload() -> dict:
     vision = getattr(app.state, "market_data_v2_vision_guard", None)
     if vision is not None:
         last = (vision.snapshot() or {}).get("last_results") or []
+        # 只把"真的出错（异常/不一致）"报成问题。
+        # quality=insufficient 表示当天归档还没发布（实测滞后 32~42 小时），
+        # 这是正常状态，报出来就是假警报（重启后必然出现一次）。
         if last and all((row or {}).get("quality") == "error" for row in last):
             problems.append("Vision 每日对账全部失败")
 
