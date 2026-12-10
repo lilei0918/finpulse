@@ -597,6 +597,23 @@ async def lifespan(app: FastAPI):
                 log.warning("尾部同步失败: %s", exc)
             await asyncio.sleep(600)
 
+    async def kline_source_watch() -> None:
+        """定期重拉低可信来源（ccxt/ws）占的区间，靠归档/REST 覆盖。
+
+        分批（每轮 20 个序列）是为了不打满 S3/REST：早期 CCXT 写入的历史
+        有 1.8 万行、288 个序列，一次性全排会把修复队列堵死。
+        """
+        while True:
+            try:
+                queued = await _enqueue_low_trust_repairs(20)
+                if queued:
+                    log.info("低可信来源重拉：入队 %d 个序列", len(queued))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.warning("低可信来源重拉失败: %s", exc)
+            await asyncio.sleep(1200)
+
     async def kline_maintenance() -> None:
         """周期 checkpoint + 存储告警；不删除任何历史。"""
         while True:
@@ -618,6 +635,7 @@ async def lifespan(app: FastAPI):
 
     kline_task = asyncio.create_task(kline_maintenance(), name="kline-maintenance")
     tail_task = asyncio.create_task(kline_tail_watch(), name="kline-tail-watch")
+    source_task = asyncio.create_task(kline_source_watch(), name="kline-source-watch")
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
     app.state.started_at = time.time()
@@ -2190,7 +2208,8 @@ async def api_kline_repair(payload: dict):
         end = ((now // step) - 1) * step
         queued = await asyncio.to_thread(db.enqueue_repair, symbol, interval,
                                          start, end, "manual", priority=5,
-                                         detail="健康面板请求：空序列", market=market)
+                                         detail="健康面板请求：空序列", market=market,
+                                         force=True)
         app.state.kline_repair.wake()
         return {"queued": 1 if queued else 0, "detail": "空序列，已入队拉取"}
     start = max(stats["coverage_start"], now - days * 86_400_000)
@@ -2200,11 +2219,117 @@ async def api_kline_repair(payload: dict):
     for a, b in gaps:
         if await asyncio.to_thread(db.enqueue_repair, symbol, interval, a, b,
                                    "manual", priority=5,
-                                   detail="健康面板请求", market=market):
+                                   detail="健康面板请求", market=market, force=True):
             queued += 1
     if queued:
         app.state.kline_repair.wake()
     return {"queued": queued, "gaps": len(gaps), "detail": f"已入队 {queued} 个区间"}
+
+
+LOW_TRUST_SOURCES = ("ccxt", "ws", "local")
+
+
+async def _enqueue_low_trust_repairs(limit: int = 40) -> list[dict]:
+    """把低可信来源（ccxt/ws/local）占用的区间重拉，交给归档/REST 覆盖。
+
+    这些行大多来自早期的 CCXT 现拉现写：字段不全、与原生 K 线不等价
+    （实测同一桶成交量差 30%）。它们不会被自动修复流程发现，因为
+    "有数据" 看起来就正常，所以必须单独扫。
+    """
+    db: KlineStore = app.state.kline_db
+    placeholders = ",".join("?" for _ in LOW_TRUST_SOURCES)
+
+    def scan():
+        return db._conn.execute(  # noqa: SLF001 - 只读聚合
+            f"SELECT symbol, market, interval, MIN(ts), MAX(ts), COUNT(*) "
+            f"FROM bars WHERE source IN ({placeholders}) "
+            f"GROUP BY symbol, market, interval "
+            f"ORDER BY COUNT(*) DESC LIMIT ?",
+            (*LOW_TRUST_SOURCES, max(1, int(limit)))).fetchall()
+
+    rows = await asyncio.to_thread(scan)
+    queued: list[dict] = []
+    for symbol, market, interval, lo, hi, count in rows:
+        ok = await asyncio.to_thread(
+            db.enqueue_repair, symbol, interval, int(lo), int(hi),
+            "source-audit", priority=4, market=market,
+            detail=f"覆盖 {int(count)} 根低可信来源行")
+        if ok:
+            queued.append({"symbol": symbol, "interval": interval,
+                           "market": market, "bars": int(count)})
+    if queued:
+        app.state.kline_repair.wake()
+    return queued
+
+
+@app.get("/api/kline-source-audit")
+async def api_kline_source_audit():
+    """低可信来源分布：哪些序列被 ccxt/ws 写过、占多少行。"""
+    db: KlineStore = app.state.kline_db
+    placeholders = ",".join("?" for _ in LOW_TRUST_SOURCES)
+
+    def scan():
+        return db._conn.execute(  # noqa: SLF001 - 只读聚合
+            f"SELECT symbol, market, interval, source, COUNT(*) n, MIN(ts), MAX(ts) "
+            f"FROM bars WHERE source IN ({placeholders}) "
+            f"GROUP BY symbol, market, interval, source ORDER BY n DESC",
+            LOW_TRUST_SOURCES).fetchall()
+
+    rows = await asyncio.to_thread(scan)
+    total = sum(int(r[4]) for r in rows)
+    return JSONResponse({
+        "total_bars": total,
+        "series": len({(r[0], r[1], r[2]) for r in rows}),
+        "items": [{"symbol": r[0], "market": r[1], "interval": r[2],
+                   "source": r[3], "bars": int(r[4]),
+                   "start": r[5], "end": r[6]} for r in rows[:200]],
+    })
+
+
+@app.post("/api/kline-source-audit")
+async def api_kline_source_audit_run(payload: dict | None = None):
+    limit = int((payload or {}).get("limit") or 40)
+    queued = await _enqueue_low_trust_repairs(limit)
+    return {"queued": len(queued), "items": queued,
+            "detail": f"已入队 {len(queued)} 个序列区间"}
+
+
+@app.get("/api/market-calendar")
+async def api_market_calendar(market: str = "us", date: str = ""):
+    """某市场的交易日历：是否交易日、开盘/收盘（UTC）、是否提前收盘。
+
+    用途：解释"为什么这段没有 K 线"，以及给图表画时段分隔。
+    """
+    from . import market_calendar
+
+    if not market_calendar.available():
+        return JSONResponse({"available": False,
+                             "detail": "exchange_calendars 未安装"}, status_code=503)
+    cal_name = market_calendar.CALENDAR_BY_MARKET.get(market)
+    if cal_name is None:
+        return JSONResponse({"error": f"unsupported market {market}"}, status_code=400)
+    cal = market_calendar._calendar(cal_name)  # noqa: SLF001 - 只读日历
+    if cal is None:
+        return JSONResponse({"available": False}, status_code=503)
+    day = date or datetime.now(timezone.utc).date().isoformat()
+    try:
+        is_session = bool(cal.is_session(day))
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": f"invalid date {day}"}, status_code=400)
+    open_ms = close_ms = None
+    early = False
+    if is_session:
+        open_ms = int(cal.session_open(day).timestamp() * 1000)
+        close_ms = int(cal.session_close(day).timestamp() * 1000)
+        regular = int(cal.session_close(day).replace(hour=21, minute=0).timestamp() * 1000)
+        early = close_ms < regular
+    return JSONResponse({
+        "available": True, "market": market, "calendar": cal_name, "date": day,
+        "is_session": is_session, "open": open_ms, "close": close_ms,
+        "early_close": early,
+        "sessions_this_month": len(cal.sessions_in_range(
+            f"{day[:7]}-01", f"{day[:7]}-28")) if is_session else None,
+    })
 
 
 @app.get("/api/kline-consistency")
@@ -2390,8 +2515,26 @@ async def api_kline_health_series(symbol: str, interval: str = "1m",
         gaps = [(a, b) for a, b in raw if b - a >= step]
     missing_bars = sum((b - a) // step + 1 for a, b in gaps)
 
-    slots = max(1, (scan_end - window_start) // step + 1)
+    from . import market_calendar
+
+    market_kind = "us" if session_based else ""
+    if session_based:
+        expected = market_calendar.expected_slots(step, window_start, scan_end,
+                                                  market=market_kind or "us")
+        slots = max(1, int(expected or 1))
+        # 休市时段本来就没有 K 线，不能算缺口：按"实际缺在交易时段内"的根数算。
+        real_missing = 0
+        for a, b in gaps:
+            if market_calendar.classify_gap(a, b, step, market_kind or "us") == "real":
+                real_missing += (b - a) // step + 1
+        missing_bars = real_missing
+    else:
+        slots = max(1, (scan_end - window_start) // step + 1)
     coverage = max(0.0, min(1.0, (slots - missing_bars) / slots))
+    gap_items = [{"start": a, "end": b, "bars": (b - a) // step + 1,
+                  "label": (market_calendar.classify_gap(a, b, step, market_kind or "us")
+                            if session_based else "unknown")}
+                 for a, b in gaps[:5]]
     tail_delay_ms = now - end
 
     tasks = await asyncio.to_thread(store.pending_repairs, symbol, 10)
@@ -2413,7 +2556,8 @@ async def api_kline_health_series(symbol: str, interval: str = "1m",
         "coverage": round(coverage, 4),
         "tail_delay_ms": tail_delay_ms,
         "stale": tail_delay_ms > step * 2,
-        "gaps": [{"start": a, "end": b, "bars": (b - a) // step + 1} for a, b in gaps[:5]],
+        "gaps": gap_items,
+        "calendar": market_calendar.available(),
         "gap_count": len(gaps),
         "sources": {r[0]: r[1] for r in rows},
         "repair_pending": len(tasks),

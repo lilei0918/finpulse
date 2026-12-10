@@ -479,7 +479,7 @@ class KlineStore:
 
     def enqueue_repair(self, symbol: str, interval: str, start_ts: int, end_ts: int,
                        reason: str, *, priority: int = 0, detail: str = "",
-                       market: str = "futures") -> bool:
+                       market: str = "futures", force: bool = False) -> bool:
         """入队一个缺口任务。重复窗口/重叠窗口会被合并，返回是否新增。
 
         `market` 参与去重与合并：Spot 与 Futures 同 symbol/interval 是两条独立序列，
@@ -499,12 +499,21 @@ class KlineStore:
                 (symbol, market, interval, end_ts, start_ts),
             ).fetchone()
             if pending is not None:
-                self._conn.execute(
-                    "UPDATE repair_tasks SET start_ts=MIN(start_ts,?), end_ts=MAX(end_ts,?), "
-                    "priority=MAX(priority,?), attempts=0, next_ts=0, updated_at=?, detail=? "
-                    "WHERE id=?",
-                    (start_ts, end_ts, priority, now, detail, pending[0]),
-                )
+                # 只扩大区间、抬优先级，**不动 attempts/next_ts**。
+                #
+                # 曾经这里写死 `attempts=0, next_ts=0`：任务因"归档未发布"退避到
+                # 次日零点后，随便打开一次图表（缺口重扫→入队→合并）就把它重新点火，
+                # 于是 404 空转、退避形同虚设（实测 attempts 在 0/1 之间反复跳）。
+                # 只有显式 force（用户点"修复"）才允许立即重试。
+                sql = ("UPDATE repair_tasks SET start_ts=MIN(start_ts,?), "
+                       "end_ts=MAX(end_ts,?), priority=MAX(priority,?), updated_at=?, "
+                       "detail=?")
+                params: list = [start_ts, end_ts, priority, now, detail]
+                if force:
+                    sql += ", attempts=0, next_ts=0"
+                sql += " WHERE id=?"
+                params.append(pending[0])
+                self._conn.execute(sql, tuple(params))
                 self._conn.commit()
                 return False
             running = self._conn.execute(

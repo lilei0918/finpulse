@@ -12,6 +12,9 @@ dependencies = [
     "python-dotenv>=1.0",
     "yfinance>=1.8.0",
     "tzdata>=2025.1",
+    # 交易日历：区分"正常休市"与"真缺口"（美股的周末/节假日/提前收盘）。
+    # 缺失时 market_calendar 会退化成"未知时段"，不会把休市误判成缺口。
+    "exchange-calendars>=4.13",
     "edge-tts>=7.4.2",
     # Market Data V2: MIT, pinned to the last release compatible with project cffi.
     "ccxt==4.5.50",
