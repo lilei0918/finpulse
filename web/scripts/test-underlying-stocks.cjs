@@ -85,8 +85,10 @@ test("盘前/盘后涨跌幅展示", () => {
   assert.doesNotMatch(chart, /title: "现价"/, "不得再出现「现价」文字");
   assert.match(chart, /title: ""/, "现价线标题应为空");
   assert.doesNotMatch(chart, /textColor: "transparent"/, "右侧刻度必须可见");
-  assert.match(chart, /title: spec\.title/, "High/Low 需要用原生价格线标注");
-  assert.match(chart, /axisLabelVisible: true/, "High/Low 轴标签必须可见");
+  // 高/低价沿用**原方案**：图表内浮动文字（chart-extreme），不用原生价格线
+  assert.match(chart, /chart-extreme high/, "高点应使用原 chart-extreme 标签");
+  assert.match(chart, /chart-extreme low/, "低点应使用原 chart-extreme 标签");
+  assert.doesNotMatch(chart, /extremeLineRef/, "不应再有 High/Low 原生价格线");
 });
 
 test("全部页：动态正股市场兜底、正股优先排序、删除入口可见", () => {

@@ -595,9 +595,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
   const extendedLineRef = useRef<IPriceLine | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
-  /** 区间高/低的价格线：轴标签由图表库定位，缩放不会偏。 */
-  const extremeLineRef = useRef<{ high: IPriceLine | null; low: IPriceLine | null }>(
-    { high: null, low: null });
   const omsLinesRef = useRef<IPriceLine[]>([]);
   const omsSnapshotRef = useRef<OmsChartSnapshot>({ positions: [], orders: [], conditionals: [] });
   const [omsMenu, setOmsMenu] = useState<OmsMenuState | null>(null);
@@ -741,8 +738,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       chart.remove();
       chartRef.current = null;
       livePriceLineRef.current = null;
-      extremeLineRef.current = { high: null, low: null };
-      extremeLineRef.current = { high: null, low: null };
       omsLinesRef.current = [];
       candleRef.current = null;
       volRef.current = null;
@@ -1226,46 +1221,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     }
   }, [tick?.price, tick?.change_pct, theme, item.key, interval]);
 
-  // 区间高/低：原生价格线 + 轴标签（"High"/"Low" + 价格），颜色按涨跌区分。
-  // 不用 DOM 覆盖层：覆盖层的 y 依赖 priceToCoordinate，自动缩放一变就错位。
-  useEffect(() => {
-    const series = candleRef.current;
-    if (!series) return;
-    const p = palette(theme);
-    if (!extremes || !chartPrefs.highLow) {
-      for (const key of ["high", "low"] as const) {
-        const line = extremeLineRef.current[key];
-        if (line) {
-          series.removePriceLine(line);
-          extremeLineRef.current[key] = null;
-        }
-      }
-      return;
-    }
-    const specs = [
-      { key: "high" as const, price: extremes.high, title: "High", color: p.up },
-      { key: "low" as const, price: extremes.low, title: "Low", color: p.down },
-    ];
-    for (const spec of specs) {
-      const existing = extremeLineRef.current[spec.key];
-      if (existing) {
-        existing.applyOptions({
-          price: spec.price, color: spec.color, axisLabelColor: spec.color,
-        });
-      } else {
-        extremeLineRef.current[spec.key] = series.createPriceLine({
-          price: spec.price,
-          color: spec.color,
-          lineWidth: 1,
-          lineStyle: LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: spec.title,
-          axisLabelColor: spec.color,
-          axisLabelTextColor: p.bg,
-        });
-      }
-    }
-  }, [extremes, chartPrefs.highLow, theme, item.key, interval]);
 
 
   // 末根 K 线也跟随实时 tick 更新 close/high/low；历史数据与指标状态不被改写。
@@ -2040,6 +1995,16 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               </span>
             ))}
           </div>
+        )}
+        {chartPrefs.highLow && extremes && (
+          <>
+            {extremes.highY != null && extremes.highY >= 0 && (
+              <span className="chart-extreme high" style={{ top: extremes.highY }}>{fmtPrice(extremes.high)}</span>
+            )}
+            {extremes.lowY != null && extremes.lowY >= 0 && (
+              <span className="chart-extreme low" style={{ top: extremes.lowY }}>{fmtPrice(extremes.low)}</span>
+            )}
+          </>
         )}
         {chartPrefs.highLow && extremes && (
           <>
