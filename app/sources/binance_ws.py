@@ -134,11 +134,24 @@ class BinanceWSConnection:
                         if i:
                             await asyncio.sleep(0.2)
                     connected_at = asyncio.get_running_loop().time()
-                    self.state.connected = True
-                    self.state.detail = f"已订阅 {len(self.streams)} 条流"
-                    self._notify()
-                    log.info("[%s] 已连接 %s", self.label, self.url)
-                    backoff = 1.0
+                    # 订阅可能被拒（流名不合法/权限不足/分批失败），发完 SUBSCRIBE
+                    # 就宣布 "已订阅" 是在撒谎。这里等 ACK：全部 id 回齐，或收到
+                    # 第一条行情，才算 ready；10 秒内既没 ACK 也没数据，也先置 ready
+                    # 但要打警告（少数场景交易所不回 ACK，不能因此永远不就绪）。
+                    pending_ids = {1 + i // 100 for i in range(0, len(self.streams), 100)}
+                    ready = False
+
+                    def _mark_ready(reason: str, detail: str | None = None) -> None:
+                        nonlocal ready
+                        if ready:
+                            return
+                        ready = True
+                        self.state.connected = True
+                        self.state.detail = detail or f"已订阅 {len(self.streams)} 条流"
+                        self._notify()
+                        log.info("[%s] 就绪(%s) %s", self.label, reason, self.url)
+
+                    deadline = connected_at + 10.0
 
                     # 用带超时的 recv 代替 `async for`：
                     # 连接可能"看着是开着的"却再也不来数据（实测报价源静默冻结，
@@ -162,6 +175,11 @@ class BinanceWSConnection:
                             log.info("[%s] 服务端关闭连接 %s %s",
                                      self.label, exc.code, (exc.reason or "")[:80])
                             break
+                        if not ready and asyncio.get_running_loop().time() > deadline:
+                            _mark_ready("ack-timeout",
+                                        f"已连接但 10s 未收到订阅确认（ACK 缺失）")
+                            log.warning("[%s] 10s 内未收到订阅 ACK，按已连接处理（可能有流未生效）",
+                                        self.label)
                         if self._stop:
                             break
                         # 定期重建连接
@@ -174,8 +192,26 @@ class BinanceWSConnection:
                             msg = json.loads(raw)
                         except json.JSONDecodeError:
                             continue
-                        if not isinstance(msg, dict) or "data" not in msg:
+                        if not isinstance(msg, dict):
                             continue
+                        # 订阅应答：{"result": null, "id": N} 或 {"error": {...}, "id": N}
+                        if "id" in msg and "data" not in msg:
+                            req_id = msg.get("id")
+                            if isinstance(req_id, int):
+                                pending_ids.discard(req_id)
+                            if msg.get("error"):
+                                log.warning("[%s] 订阅被拒 id=%s: %s",
+                                            self.label, req_id, msg.get("error"))
+                            if not pending_ids:
+                                _mark_ready("subscribe-ack")
+                            continue
+                        if "data" not in msg:
+                            continue
+                        if not ready:
+                            _mark_ready("first-data")
+                            if pending_ids:
+                                log.warning("[%s] 已有行情但订阅 ACK 未齐：%s",
+                                            self.label, sorted(pending_ids))
                         self.state.last_msg_ts = now_ms()
                         try:
                             await self.on_data(msg["data"])

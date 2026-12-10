@@ -5358,13 +5358,18 @@ async def healthz():
 async def ws_endpoint(websocket: WebSocket):
     # WS 不经 HTTP 中间件：握手处单独校验 Origin。默认宽松，只记录可疑来源；
     # FINPULSE_STRICT_ORIGIN=1 时直接拒绝，不影响本机 Electron / curl 客户端。
+    # WS 不受浏览器同源策略保护：任意网页都能连 ws://127.0.0.1，从这里能读到
+    # 全部行情、挂单与持仓。所以**跨站 Origin 一律拒绝**，不再依赖宽松开关。
+    # 本机 Electron 走 http://127.0.0.1:<port>（在白名单里），CLI/脚本不带 Origin，
+    # 两者都不受影响。
     origin = websocket.headers.get("origin", "")
-    if origin and not _origin_allowed(origin):
-        if _strict_origin_enabled():
-            log.warning("本地边界拒绝跨站 WS 握手 origin=%s", origin)
-            await websocket.close(code=1008)
-            return
-        log.warning("宽松模式放行可疑 WS Origin=%s（可设 FINPULSE_STRICT_ORIGIN=1 拒绝）", origin)
+    client = websocket.client
+    local_client = client is None or client.host in ("127.0.0.1", "::1", "localhost")
+    if not local_client or (origin and not _origin_allowed(origin)):
+        log.warning("本地边界拒绝 WS 握手 origin=%s client=%s",
+                    origin, getattr(client, "host", None))
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     sender = ClientSender(websocket)
     store: SnapshotStore = app.state.store

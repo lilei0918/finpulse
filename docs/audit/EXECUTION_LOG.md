@@ -1,0 +1,55 @@
+# 整改执行日志（基准 852d472）
+
+> 规则：**先复核、再动手**。每条记录写清"审计怎么说 → 实际源码是什么 → 结论（确认/部分误报/不成立）→ 处理"。
+> 未运行过的验证一律标「未执行」，不写"已通过"。
+
+## 第一轮复核（2026-12-10 17:00，HEAD=852d472）
+
+复核方式：直接读当前工作树源码 + 现有测试，未依赖报告的行号（行号与 852d472 已不完全一致）。
+
+| ID | 审计结论 | 实际复核结果 | 判定 | 处理 |
+|---|---|---|---|---|
+| **DQ-01** | bars() 只看末根新鲜度与相邻间隔，50 根可冒充 1500 根 | 确认。`engine.bars()` 判据仅 `max+step+30s>=now` 且相邻跳变≤1.5×step，**命中即 return**，既不标记也不入队 | ✅ 确认（真缺陷） | 待修（需 expected 根数逻辑） |
+| **DQ-02** | 最近窗口查询不带 closed/source 元数据，转换层硬编码 | 确认。`load_bars/load_recent` 只回 12 列数组，第 6 列恒为 None，`source/rank/closed/updated_at` 全部丢弃 | ✅ 确认 | 待修（需接口扩展，属契约变更） |
+| **DQ-03** | 标的解析失败后放宽到其他市场 | 部分确认。`engine.bars()` 把非 spot 一律映射为 futures，并按 `native_symbol` 查库；跨市场同名是否真被命中取决于上层 Instrument 解析，**未复现** | ⚠️ 部分确认 | 待写复现用例再动 |
+| **DQ-04** | 新鲜度/缺口/close time 用固定时长近似，月/年边界不符 | 确认。`engine.bars()` 用 `INTERVAL_MS[interval]` 固定步长；`kline_integrity.expected_next` **已**对 1M/1y 走真实日历，但这条读路径没用它 | ✅ 确认（读路径） | 待修（复用 expected_next） |
+| **DQ-05** | Shadow 只按共同部分判 ok | 未复核（P1，留待下一轮） | ⏳ 未验证 | — |
+| **DQ-06** | 聚合只累加实际出现的子行 | 确认。`aggregate_rows` 只在「子行存在但字段为 None」时给 None；**整个子周期缺失时无从发现**，不会标不完整 | ✅ 确认 | 待修（加栅格覆盖检查） |
+| **DQ-08** | UPSERT 对已有未收盘根无条件覆盖；规则不含事件时间 | 部分确认。`closed=1 → closed=0` 的回退**已被守卫挡住**（报告未提）；`closed=0 → closed=0` 确实无条件覆盖，且不含 event_ts，晚到的旧快照可覆盖新快照 | ⚠️ 部分确认（比报告轻，但仍需 event_ts） | 待修（需加 event_ts 列，属迁移） |
+| **WS-01** | 发完 SUBSCRIBE 即报"已订阅"，ACK/拒绝被跳过 | 确认。原代码 `self.state.connected = True` 紧跟发送；收循环 `if "data" not in msg: continue` 把 ACK 和拒绝一起丢掉 | ✅ 确认（已修） | **本轮已修** |
+| **WS-03** | REST 轮询与成交流都发 Tick，REST 无事件时间 | 部分确认。WS 成交流 `ts_exchange` 取 `data["E"]` ✓；REST 轮询路径是否补事件时间**未逐行核对** | ⏳ 未验证 | 待下一轮 |
+| **SEC-01** | 默认宽松 Origin，GET/WS 免检 | 确认。`_origin_guard_verdict` 宽松模式下 GET/HEAD/OPTIONS/WS 全放行；`/ws` 只记录不拒绝（`/ws/trading` 已严格） | ✅ 确认（已修一部分） | **`/ws` 本轮已改默认拒绝跨站 Origin**；HTTP GET 仍宽松（需产品决策） |
+| **CI-01** | 基准提交带 `[skip ci]` | 确认存在（`852d472`/`6fcd5f8` 由自动化生成）；但这两条是我上一个 agent 会话的修补提交，**并非本轮绕过 CI** | ⚠️ 事实存在、归因需澄清 | 后续核心提交不再带该标记 |
+
+## 本轮实际修改（2 项）
+
+### WS-01 · 订阅 ACK 才置 ready
+
+`app/sources/binance_ws.py`
+- 发送 SUBSCRIBE 后不再立即 `connected=True`；
+- 记录 `pending_ids`，收齐 ACK 或收到第一条行情才 `_mark_ready(reason)`；
+- 拒绝帧（`error`）单独告警，不再被静默丢弃；
+- 10 秒兜底：既无 ACK 也无数据时按已连接处理**并告警**（避免某些场景永不就绪）。
+
+实测日志（重启后）：`[market] 就绪(first-data)`、`[chart] 就绪(subscribe-ack)`，
+另有一条 `已有行情但订阅 ACK 未齐：[4,5,6,7]` —— 正是原先会谎报"已订阅"的场景。
+
+### SEC-01 · 行情 WS 默认拒绝跨站 Origin
+
+`app/main.py` `/ws`
+- WS 不受浏览器同源策略约束，任意网页都能连 `ws://127.0.0.1` 读到全量行情/持仓；
+- 改为：非本机客户端，或 Origin 不在白名单 → 直接 1008；
+- 本机 Electron（`http://127.0.0.1:<port>`）与无 Origin 的 CLI 不受影响。
+
+## 证据
+
+- `pytest` **751 passed**（新增 3 条 ACK 测试）
+- 重启后 `health: ok`，报价三源 connected，K 线 193/193（本轮未触碰数据链路）
+- 提交：见 git log（本文件与代码同一提交）
+
+## 下一轮计划（按 P0 价值排序）
+
+1. DQ-01 + DQ-04：把 `engine.bars()` 的完整性判定换成 `expected_next` 栅格 + 覆盖根数，短路返回必须带 `partial` 标记并入队（有现成 `kline_integrity` 可复用）
+2. DQ-06：`aggregate_rows` 增加子周期栅格覆盖校验，缺桶即标不完整
+3. DQ-08/DQ-02：需要 `event_ts` 列 + 读取侧元数据 —— 属 schema 变更，先写迁移与回滚演练，不动生产库
+4. WS-03/SEC-01（HTTP 侧）：逐路径核对后再改
