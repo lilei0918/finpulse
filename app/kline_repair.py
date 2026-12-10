@@ -140,14 +140,12 @@ class KlineRepairQueue:
                             ok = await self._fetcher(
                                 symbol, interval, start_ts, end_ts)
                     except ArchiveNotPublished as exc:
-                        # 归档还没发布（例如"今天"的数据）：币安日归档在
-                        # UTC 次日 00:00 左右发布，所以退避到下一个 UTC 零点 +10 分钟，
-                        # 既不空转刷 404，也不会像固定 1 小时那样错过发布点。
-                        now = time.time()
-                        midnight = (int(now) // 86400 + 1) * 86400 + 600
+                        # 归档还没发布：币安日归档实测 UTC 00:14 仍 404，
+                        # 具体时刻不可预测。探测一次只要几十字节（HEAD + TTL 缓存），
+                        # 所以按 15 分钟重探，而不是死等某个时间点。
                         self.db.finish_repair(
                             task["id"], ok=False,
-                            next_ts=int(midnight * 1000),
+                            next_ts=int((time.time() + 900) * 1000),
                             detail=f"等待归档发布：{exc}")
                         self.stats["deferred"] = self.stats.get("deferred", 0) + 1
                         continue

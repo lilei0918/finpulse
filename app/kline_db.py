@@ -602,6 +602,17 @@ class KlineStore:
             )
             self._conn.commit()
 
+    def unpark_deferred(self) -> int:
+        """把"等待归档发布"的任务立刻解锁（归档刚发布时调用）。"""
+        now = _now_ms()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE repair_tasks SET next_ts=0, updated_at=? "
+                "WHERE status='pending' AND next_ts>? AND detail LIKE '等待归档发布%'",
+                (now, now))
+            self._conn.commit()
+            return int(cur.rowcount or 0)
+
     def repair_stats(self) -> dict:
         with self._lock:
             rows = self._conn.execute(

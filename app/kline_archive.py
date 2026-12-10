@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
@@ -36,6 +37,51 @@ class ArchiveNotPublished(ArchiveUnavailable):
     与"这天真的没有数据"区分开：前者应该等发布后再来，用长退避，
     否则会对同一个 404 反复重试，把日志和 S3 请求量都刷爆。
     """
+
+
+#: 发布探测缓存：(market, day) -> (checked_at, published)。
+#: 探测一个 HEAD 只要几十字节，但别让每个任务各探一次：全局限频器用一个键。
+_PROBE_TTL_S = 300.0
+_PROBE: dict[tuple[str, str], tuple[float, bool]] = {}
+
+
+async def probe_day(client: Any, day: date, market: str = "futures",
+                    symbol: str = "BTCUSDT", interval: str = "1m",
+                    ttl: float = _PROBE_TTL_S) -> bool:
+    """探测某个 UTC 日的归档是否已发布（HEAD，带 TTL 缓存）。
+
+    币安日归档不是零点点出：实测 UTC 00:14 仍 404。与其猜时间，
+    不如探一下——404 就继续等，出现就立刻补，这才是"什么时候能补上"的正解。
+    """
+    key = (market, day.isoformat())
+    now = time.time()
+    hit = _PROBE.get(key)
+    if hit is not None and ttl > 0 and now - hit[0] < ttl:
+        return hit[1]
+    url = archive_url(symbol, interval, day, market)
+    published = False
+    try:
+        head = getattr(client, "head", None)
+        if head is not None:
+            response = await head(url, timeout=15)
+            published = getattr(response, "status_code", 0) == 200
+        else:
+            response = await client.get(url, timeout=20)
+            published = getattr(response, "status_code", 0) == 200
+    except Exception:  # noqa: BLE001 - 网络问题按未发布处理，等下一轮
+        published = False
+    _PROBE[key] = (now, published)
+    return published
+
+
+def cached_published(day: date, market: str = "futures") -> Optional[bool]:
+    """只读探测缓存；没探过返回 None（调用方不要因此阻塞请求）。"""
+    hit = _PROBE.get((market, day.isoformat()))
+    return None if hit is None else hit[1]
+
+
+def forget_probe(day: date, market: str = "futures") -> None:
+    _PROBE.pop((market, day.isoformat()), None)
 
 
 def day_slices(start_ts: int, end_ts: int) -> Iterable[date]:
@@ -124,6 +170,11 @@ async def fetch_range(client: Any, symbol: str, interval: str,
         days = days[:max_days]
     unpublished = 0
     for day in days:
+        # 先 HEAD 探测：未发布就跳过，不下载几十 KB 的 zip 再 404。
+        if not await probe_day(client, day, market):
+            unpublished += 1
+            problems.append(f"归档未发布 {day} {symbol} {interval}")
+            continue
         try:
             day_rows = await fetch_day(client, symbol, interval, day, market)
         except ArchiveNotPublished:

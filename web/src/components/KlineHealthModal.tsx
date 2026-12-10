@@ -15,6 +15,7 @@ type Row = {
   gapped: boolean;
   source: string;
   session_based: boolean;
+  blocked?: string;
 };
 
 type Summary = {
@@ -185,7 +186,10 @@ export function KlineHealthModal({ open, onClose }: { open: boolean; onClose: ()
                         : r.stale ? <span className="tag warn">滞后 {fmtDelay(r.tail_delay_ms)}</span>
                         : <span className="tag ok">正常</span>}
                     </td>
-                    <td className="dim">{r.source || "—"}{r.session_based ? " · 时段" : ""}</td>
+                    <td className="dim">
+                      {r.source || "—"}{r.session_based ? " · 时段" : ""}
+                      {r.blocked ? <><br /><span className="health-blocked">{r.blocked}</span></> : null}
+                    </td>
                     <td>
                       <button className="health-fix" disabled={busy === `v:${key}`}
                         title="用 1m 聚合结果与原生 K 线逐桶比对"

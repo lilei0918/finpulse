@@ -597,6 +597,33 @@ async def lifespan(app: FastAPI):
                 log.warning("尾部同步失败: %s", exc)
             await asyncio.sleep(600)
 
+    async def kline_publish_watch() -> None:
+        """盯着"昨天的归档"是否发布；一出现就把等它的任务全部解锁。
+
+        "什么时候能补上"的准确答案来自探测，不是猜。探测是 HEAD + TTL 缓存，
+        十分钟一次的开销可以忽略；发布后 5 分钟内就能开始补当天数据。
+        """
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        from .kline_archive import forget_probe, probe_day
+
+        while True:
+            try:
+                yesterday = (_dt.now(_tz.utc).date() - _td(days=1))
+                forget_probe(yesterday)                     # 强制重新探测
+                published = await probe_day(app.state.http, yesterday,
+                                            market="futures", ttl=0)
+                if published:
+                    freed = await asyncio.to_thread(
+                        app.state.kline_db.unpark_deferred)
+                    if freed:
+                        log.info("归档 %s 已发布，解锁 %d 个等待任务", yesterday, freed)
+                        app.state.kline_repair.wake()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.warning("归档发布探测失败: %s", exc)
+            await asyncio.sleep(300)
+
     async def kline_source_watch() -> None:
         """定期重拉低可信来源（ccxt/ws）占的区间，靠归档/REST 覆盖。
 
@@ -636,6 +663,7 @@ async def lifespan(app: FastAPI):
     kline_task = asyncio.create_task(kline_maintenance(), name="kline-maintenance")
     tail_task = asyncio.create_task(kline_tail_watch(), name="kline-tail-watch")
     source_task = asyncio.create_task(kline_source_watch(), name="kline-source-watch")
+    publish_task = asyncio.create_task(kline_publish_watch(), name="kline-publish-watch")
     app.state.coin_info = {}
     app.state.coin_info_ts = 0
     app.state.started_at = time.time()
@@ -2459,6 +2487,26 @@ async def api_kline_health_summary(intervals: str = "1m,15m,1h,1d",
             "session_based": source_for(symbol, market) in ("binance_tradifi",
                                                             "global_stock", "cn_stock"),
         })
+    # 给缺口标原因：是"归档还没发布"，还是"已入队等修复"。
+    # 用户看到"缺 1441 根"时需要知道这是不是坏了——绝大多数时候不是。
+    from datetime import date as _date, datetime as _dt, timedelta as _td, timezone as _tz
+    from .kline_archive import cached_published
+
+    today_utc = _dt.now(_tz.utc).date()
+    recent_utc_days = [today_utc, today_utc - _td(days=1)]
+    for row in out:
+        if not (row["gapped"] or row["stale"]):
+            row["blocked"] = ""
+            continue
+        # 概览只给结论，不猜具体哪一天：缺口中段可能远离 coverage_end，
+        # 用 coverage_end 推日期会指到错误的日子（实测把 12-09 报成 12-10）。
+        # 精确日期由单序列体检 /api/kline-health/series 的 gaps[].reason 给。
+        if any(cached_published(d) is False for d in recent_utc_days):
+            row["blocked"] = "等待归档发布（当日数据尚未生成）"
+        elif all(cached_published(d) for d in recent_utc_days):
+            row["blocked"] = "归档已有，等待修复任务"
+        else:
+            row["blocked"] = "已入队待修复"
     out.sort(key=lambda r: (r["coverage"], -r["tail_delay_ms"]))
     summary = {
         "series": len(out),
@@ -2531,9 +2579,24 @@ async def api_kline_health_series(symbol: str, interval: str = "1m",
     else:
         slots = max(1, (scan_end - window_start) // step + 1)
     coverage = max(0.0, min(1.0, (slots - missing_bars) / slots))
+    from datetime import datetime as _dt2, timezone as _tz2
+    from .kline_archive import cached_published
+
+    def gap_reason(a: int, b: int) -> str:
+        # 缺口可能跨多个 UTC 日：按天逐个看，报第一个还没发布的。
+        from .kline_archive import day_slices
+        span_days = list(day_slices(a, max(a, b - step)))
+        for day in span_days:
+            if cached_published(day) is False:
+                return f"等待归档发布（{day.isoformat()} UTC）"
+        if span_days and all(cached_published(d) for d in span_days):
+            return "归档已有，等待修复任务"
+        return "已入队待修复"
+
     gap_items = [{"start": a, "end": b, "bars": (b - a) // step + 1,
                   "label": (market_calendar.classify_gap(a, b, step, market_kind or "us")
-                            if session_based else "unknown")}
+                            if session_based else "unknown"),
+                  "reason": gap_reason(a, b)}
                  for a, b in gaps[:5]]
     tail_delay_ms = now - end
 

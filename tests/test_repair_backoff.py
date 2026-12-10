@@ -45,3 +45,23 @@ def test_force_resets_backoff_for_manual_repair(tmp_path):
     assert row[0] == 0 and row[1] == 0, "手动修复应立即执行"
     assert row[2] == 5, "手动修复要抬到高优先级"
     db.close()
+
+
+def test_unpark_deferred_releases_waiting_tasks(tmp_path):
+    """归档一发布就要把"等待归档"的任务立刻解锁，而不是等 15 分钟。"""
+    db = _db(tmp_path)
+    db.enqueue_repair("BTCUSDT", "1m", BASE, BASE + 5 * STEP, "tail")
+    future = int((time.time() + 3600) * 1000)
+    db.finish_repair(1, ok=False, next_ts=future, detail="等待归档发布：2026-12-09")
+    db.enqueue_repair("ETHUSDT", "1m", BASE, BASE + 5 * STEP, "integrity")
+    db.finish_repair(2, ok=False, next_ts=future, detail="别的失败原因")
+
+    freed = db.unpark_deferred()
+    assert freed == 1, "只解锁'等待归档发布'的任务"
+    row = db._conn.execute(  # noqa: SLF001
+        "SELECT next_ts FROM repair_tasks WHERE id=1").fetchone()
+    assert row[0] == 0
+    keep = db._conn.execute(  # noqa: SLF001
+        "SELECT next_ts FROM repair_tasks WHERE id=2").fetchone()
+    assert keep[0] == future, "其它原因的退避不能被打断"
+    db.close()

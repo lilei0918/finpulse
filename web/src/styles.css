@@ -3265,3 +3265,5 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   font-size: var(--text-2xs); cursor: pointer;
 }
 .health-open:hover { border-color: var(--accent-2); color: var(--accent-2); }
+
+.health-blocked { color: var(--amber); font-size: var(--text-2xs); opacity: .85; }
