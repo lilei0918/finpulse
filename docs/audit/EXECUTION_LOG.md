@@ -116,6 +116,38 @@
 正在形成的那根现在返回 `closed=False`。**完整修**（读窗口带 source/rank/closed
 元数据）仍需要把 `load_bars` 的返回结构扩展，留作下一轮。
 
+## 第四轮（2026-12-10 17:30）：DQ-03 严格来源匹配
+
+`_v2_instrument()` 原来在首选来源缺失时**放宽到 spot/okx**：
+
+```python
+item = next((it for it in items if it.symbol == symbol and it.source == preferred), None)
+if item is None:
+    item = next((it for it in items if it.symbol == symbol
+                 and it.source in ("binance_futures", "binance_spot", "okx")), None)
+```
+
+后果：自选里少了首选条目时，`spot=false` 的请求会拿到**现货序列**（或 OKX 的
+native_symbol），价格差 0.04~0.05%，但序列完全不同 —— 前端无从察觉。
+
+实测（同一分钟、同一标的）：
+
+```
+/api/klines?symbol=BTCUSDT&interval=1h&spot=false  末收 47690.9
+/api/klines?symbol=BTCUSDT&interval=1h&spot=true   末收 47716.53
+```
+
+改为严格匹配：找不到首选来源就返回 None，让调用方走 V1 的精确路径
+（`spot` 参数显式控制）。测试 4 条（精确匹配 / 不借现货 / 不借合约 / 不借 OKX）。
+
+## 三、P0 剩余项的"是否必须"复核（2026-12-10 17:32）
+
+| ID | 报告定位 | 实际核查 | 结论 |
+|---|---|---|---|
+| **DQ-03** | P0 跨市场误命中 | 确认可触发（见上），已修 | **必须修，已修** |
+| **SEC-02** | P0 真实账户只读边界 | 写路径有**两层**守卫：`capabilities_for()` 对非 demo/testnet/paper 强制 `read_only` 并清空 rest_order/edit/cancel/batch；`ccxt_adapter` 在多处 `raise SubmitRejected("只读/未授权模式禁止…")`；交易代码中**没有**绕过 adapter 的直连交易所调用；Binance 默认 `readonly`、OKX 默认 `demo` | **P0 过重**：写路径已封。真正待查的是"凭据是否进日志/存储/IPC"，属 P1 定向核查，不必全链审计 |
+| **FE-01** | P0 前端切换竞态 | `Chart.tsx` 每轮请求持有 `AbortController`，cleanup 时 abort，且每个 `await` 后都检查 `signal.aborted`；`item.key`/`interval`/`klineEpoch` 都在 deps 里 | **可降级**：残留风险是视觉抖动，5 秒轮询自愈，不构成数据错误 |
+
 ## 下一轮计划（按 P0 价值排序）
 
 1. DQ-01 + DQ-04：把 `engine.bars()` 的完整性判定换成 `expected_next` 栅格 + 覆盖根数，短路返回必须带 `partial` 标记并入队（有现成 `kline_integrity` 可复用）

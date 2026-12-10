@@ -1401,9 +1401,11 @@ def _v2_instrument(symbol: str, *, spot: bool = False):
     items = list(store.config.items.values())
     item = next((it for it in items if it.symbol == symbol and it.source == preferred), None)
     if item is None:
-        item = next((it for it in items if it.symbol == symbol and it.source in
-                     ("binance_futures", "binance_spot", "okx")), None)
-    if item is None:
+        # 严格匹配，不做"放宽到其他市场"。曾经这里会退到 spot/okx：
+        # 自选里少了首选条目时，请求 spot=false 会拿到现货序列（或 OKX 的
+        # native_symbol），价格差 0.04% 级别却完全不同的序列 —— 静默错数据。
+        # 找不到就返回 None，让调用方走 V1 的精确路径（spot 参数显式控制）。
+        log.debug("V2 无精确标的 %s（preferred=%s），回退 V1", symbol, preferred)
         return None
     return instrument_for_source(item.symbol, item.source)
 
