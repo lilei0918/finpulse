@@ -1,0 +1,132 @@
+# 行情高可用改造：现状审计与实施记录
+
+> 目标：Binance 主 / OKX 跨所备用 / Hyperliquid 独立参考，三层容错。
+> 本文只记录**已验证的事实**，未做的一律标「未实施」。
+
+## 1. 改造前审计（2026-12-11，HEAD=b9bfe46）
+
+### 1.1 报价链路是硬单点（最严重）
+
+三处代码叠在一起，导致 cryptofeed 一挂就没有任何替代：
+
+| 位置 | 代码 | 后果 |
+|---|---|---|
+| `main.py:356` | `futures = v2_quotes or BinanceFuturesSource(...)` | V2 报价存在时，**原生源根本不创建** |
+| `main.py:783` | `app.state.failover = None` | 「V2 quote source 活跃，OKX 自动切换已停用」 |
+| `quote_source.py:169` | supervisor 每 15s 查 `feed.is_alive()` | 只能拉起 cryptofeed 自己，且 `is_alive` 不代表有数据 |
+
+实测证据：24h 内 15 次 `cryptofeed binanceusdm 失败: unhandled errors in a TaskGroup`，
+其中 06:54 一次是 DNS 故障（`Could not contact DNS servers`），报价中断直到 DNS 恢复。
+
+### 1.2 原生 WS 静默冻结（已修复）
+
+原实现用 `async for raw in ws` 收消息，没有超时：连接"看着开着"但不再来数据时，
+循环永久挂住（connected=True、reconnects=0、error=0、无日志、20s 0 条）。
+
+修复（提交 `ab3bce8`）：改 `asyncio.wait_for(ws.recv(), timeout=...)` + 静默看门狗；
+K 线连接显式关闭看门狗（`@kline_4h` 冷门标的可能几十分钟无消息）。
+
+**验证（2026-12-11 07:30，138 条流 / 46 标的 / 60 秒）**
+
+```
+[ 5s] msgs=442    末消息 0.0s 前  reconnects=0 err=0
+[30s] msgs=4575   末消息 0.1s 前  reconnects=0 err=0
+[60s] msgs=9114   末消息 0.0s 前  reconnects=0 err=0
+60 秒共 9114 条 → 151.9 条/秒
+```
+
+结论：冻结问题已解决，原生 WS 可以承担备用。
+
+### 1.3 OKX 备用源的实际能力
+
+`app/sources/okx_market.py`：**只有 REST tickers，2 秒轮询**，且 `manual_only = True`
+（从不自动启动）。没有 K 线、盘口、OI、资金费率，也没有 Binance↔OKX 品种映射表。
+
+⇒ 当前**不能**直接作为跨所备用：同名 symbol 在不同交易所是不同合约
+（`BTCUSDT` vs `BTC-USDT-SWAP`，张数/面值/结算资产都不同）。
+
+### 1.4 共同故障域
+
+| 维度 | 现状 | 是否共同故障域 |
+|---|---|---|
+| 进程 | 全部源在同一个 uvicorn 进程 | ✅ 共同（进程挂了全挂） |
+| 事件循环 | 同一个 asyncio loop | ✅ 共同（loop 卡住全卡） |
+| 网络客户端 | `app.state.http` 共享 httpx | ✅ 共同 |
+| DNS | 系统解析器 | ✅ 共同（06:54 就是 DNS） |
+| 交易所 | Binance 各源 | ⚠️ 同所（封禁时一起失效） |
+| 磁盘 | 单机 SQLite | ✅ 共同 |
+
+结论：**增加交易所数量不等于消除共同故障域**。DNS/进程/事件循环任一故障，
+三家交易所会同时失效。这是本次改造必须正面处理的部分。
+
+### 1.5 运维层
+
+| 项 | 现状 | 风险 |
+|---|---|---|
+| systemd | `Restart=on-failure` | 崩溃会重启 |
+| 看门狗 | `WatchdogUSec=0` | **挂起不重启** |
+| OOM | `OOMScoreAdjust=200` | 更容易被内核杀 |
+| 备份 | 无定时任务，最近 12-03 | 库 640MB，磁盘故障即全丢 |
+| 告警 | 只有日志 | 行情断不通知 |
+
+## 2. 本轮已实施
+
+### 2.1 同交易所报价降级（`app/market_data/quote_failover.py`）
+
+```
+cryptofeed 健康 → 原生 Binance WS（20s 判定 / 90s 观察 / 5s 巡检）
+```
+
+- 主源连续 20s 不健康才切（滤掉抖动：cryptofeed 通常 15s 内自愈）
+- 主源恢复后观察 90s 才切回（避免恢复瞬间又断）
+- 备用也起不来时 `active=none` + 明确原因，**不假装切换成功**
+- 切回前先停备用，避免两条路径同时写同一个 key
+- 状态暴露在 `/api/health` → `market_data.quote_failover`
+
+**为什么不直接切 OKX**：OKX 目前只有 REST 轮询且无品种映射，直接切会引入
+"同名不同合约"的错配风险。跨所切换必须在品种映射矩阵完成后再接。
+
+**测试**：`tests/test_quote_failover.py`（6 条）——短抖动不切、超时切换、
+恢复观察窗、间歇故障不来回切、备用不可用如实上报、tick 落到 store。
+
+### 2.2 运行态验证
+
+```
+/api/health → market_data.quote_failover
+{"active": "primary", "reason": "主源正常（cryptofeed）", "switches": 0, "standby_running": false}
+```
+
+日志：`报价主备切换已启用：cryptofeed → 原生 WS（20s 判定，90s 观察）`
+
+## 3. 未实施（按优先级）
+
+| # | 项 | 阻塞点 |
+|---|---|---|
+| 1 | OKX 跨所备用（实时/盘口/K线/OI/资金费率） | 需要 Binance↔OKX 品种映射表 + 单位/乘数归一 |
+| 2 | Hyperliquid 独立参考 | 全新适配器（公共 API），需区分成交价/标记价/预言机价 |
+| 3 | 统一 Market Data Router + 10 状态机 | 需先有 1、2 的能力矩阵；当前只有同所两级 |
+| 4 | FP Composite 综合指数 | 依赖 1、2 |
+| 5 | 限频/IP 封禁状态机持久化 | 已有 `binance_ban.json`，需扩展 418/403/451 分域 |
+| 6 | 前端来源标识（Binance·原生备用 等） | 依赖 3 的状态 |
+| 7 | Telegram 告警（冻结/切换/封禁） | 通道已有，待接事件 |
+| 8 | 故障注入矩阵（20+ 场景） | 需要 1、2 就位后才能覆盖跨所场景 |
+| 9 | 运维层：看门狗/备份/OOM 权重 | 纯配置，需授权改 systemd |
+
+## 4. 验收口径（本轮已达成）
+
+| 目标 | 实测 |
+|---|---|
+| 原生 WS 不再静默冻结 | 60s 稳定 152 条/秒，0 重连 |
+| 主源故障可被检测 | 20s 判定（`down_after`），单测覆盖 |
+| 切换不抖动 | 间歇故障 6 轮 0 次切换（单测） |
+| 切换失败不伪装 | `active=none` + 原因（单测） |
+| 数据不跨所污染 | 本轮未引入跨所写入 |
+
+## 5. 下一步（建议顺序）
+
+1. 品种映射表（Binance ↔ OKX ↔ Hyperliquid）：先做 BTC/ETH/SOL/HYPE 四个，
+   字段含 contract_size、quote、settle、tick_size、lot_size
+2. OKX 原生 WS 适配器（盘口 + 成交 + 标记价 + 资金费率），温备用只订核心标的
+3. 把 QuoteFailover 升级为 `SourceRouter`：按 (symbol, market, channel) 粒度决策
+4. Hyperliquid 只读适配器（reference-only，不写入 Binance/OKX 库）
+5. 运维层三件套（看门狗、备份、OOM 权重）——需要用户授权改 systemd

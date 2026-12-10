@@ -94,6 +94,8 @@ def _default_v2_quotes_mode() -> str:
 
 from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
+from .market_data.quote_failover import QuoteFailover
+from .market_data.quote_source import CryptofeedQuoteSource
 from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
 from .market_data.history import audit_kline_series, audit_many, first_repair_gap
@@ -353,7 +355,12 @@ def _kline_response(bars: list, source: str, cache_state: str | None = None):
 def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None,
                   v2_spot_quotes=None):
     items = list(cfg.items.values())
-    futures = v2_quotes or BinanceFuturesSource(items, store.update_status, gateway=gateway)
+    # V2 报价存在时，原生 WS 源**仍然创建**，但作为备用（不启动）：
+    # 之前这里是 `v2_quotes or ...`，等于把原生源彻底丢掉，而 main 又把
+    # OKX 切换置空 —— cryptofeed 一挂就没有任何报价路径。见 quote_failover.py。
+    native_futures = BinanceFuturesSource(items, store.update_status, gateway=gateway)
+    futures = v2_quotes or native_futures
+    app.state.quote_standby = native_futures if v2_quotes is not None else None
     spot = v2_spot_quotes or BinanceSpotSource(items, store.update_status, gateway=gateway)
     us_perps = BinanceUsPerpsSource(items, store.update_status, gateway=gateway)
     okx = OkxMarketSource(items, store.update_status)
@@ -747,7 +754,6 @@ async def lifespan(app: FastAPI):
     app.state.market_data_v2_quote_source = None
     app.state.market_data_v2_spot_source = None
     if (app.state.market_data_v2 is not None and quotes_mode == "v2"):
-        from .market_data.quote_source import CryptofeedQuoteSource
         all_items = list(app.state.store.config.items.values())
         app.state.market_data_v2_quote_source = CryptofeedQuoteSource(
             all_items, store.update_status, app.state.market_data_v2.adapter,
@@ -779,11 +785,22 @@ async def lifespan(app: FastAPI):
     # 币安 WS 常开，OKX 只在币安不可用时由控制器拉起；恢复后自动切回。
     if (app.state.market_data_v2_quote_source is not None
             or app.state.market_data_v2_spot_source is not None):
-        # V2 owns the Binance quote path; the OKX switchover would mix a second
-        # exchange into an explicitly selected V2 source.
+        # 跨交易所切换先不接（OKX 目前只有 REST 轮询，且缺品种映射，
+        # 直接切会引入"同名不同合约"的错配风险）。
+        # 但**同交易所内的降级必须要有**：cryptofeed 失效 → 原生 Binance WS。
         app.state.failover = None
-        log.info("V2 quote source 活跃，OKX 自动切换已停用")
+        standby = getattr(app.state, "quote_standby", None)
+        primary = app.state.market_data_v2_quote_source
+        if primary is not None and standby is not None:
+            app.state.quote_failover = QuoteFailover(
+                primary, standby, store=store,
+            )
+            await app.state.quote_failover.start()
+        else:
+            app.state.quote_failover = None
+        log.info("V2 quote source 活跃：OKX 跨所切换停用，原生 WS 同所降级已启用")
     else:
+        app.state.quote_failover = None
         app.state.failover = CryptoFailover(
             store,
             next((s for s in app.state.sources if s.name == "binance_futures"), None),
@@ -1063,6 +1080,8 @@ async def lifespan(app: FastAPI):
                 await prewarm
         if getattr(app.state, "market_data_v2_history_guard", None) is not None:
             await app.state.market_data_v2_history_guard.stop()
+        if getattr(app.state, "quote_failover", None) is not None:
+            await app.state.quote_failover.stop()
         if getattr(app.state, "market_data_v2_realtime", None) is not None:
             await app.state.market_data_v2_realtime.stop()
         if getattr(app.state, "market_data_v2_scheduler", None) is not None:
@@ -4603,6 +4622,7 @@ def _health_payload() -> dict:
     scheduler = getattr(app.state, "market_data_v2_scheduler", None)
     realtime = getattr(app.state, "market_data_v2_realtime", None)
     history_guard = getattr(app.state, "market_data_v2_history_guard", None)
+    quote_failover = getattr(app.state, "quote_failover", None)
     market_data = {
         "engine": engine_mode(),
         "quotes": env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower(),
@@ -4613,6 +4633,8 @@ def _health_payload() -> dict:
         "scheduler": scheduler.snapshot() if scheduler is not None else None,
         "realtime_status": realtime.snapshot() if realtime is not None else None,
         "history_guard": history_guard.snapshot() if history_guard is not None else None,
+        # 报价主备切换状态（cryptofeed → 原生 WS）：active/reason/switches
+        "quote_failover": (quote_failover.state() if quote_failover is not None else None),
     }
     # 跨模块问题汇总：单个模块自己「看起来正常」，但整体可能已经不该交易/不该相信。
     # 这里只做聚合展示，不改变 status 语义（systemd/探活仍依赖它）。
