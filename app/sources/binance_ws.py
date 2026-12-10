@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Optional
 
@@ -49,6 +50,7 @@ class BinanceWSConnection:
         on_data: Handler,
         state: ConnState,
         on_state_change: Optional[Callable[[], None]] = None,
+        silence_timeout_s: float | None = None,
     ):
         self.label = label
         self.url = url
@@ -58,6 +60,14 @@ class BinanceWSConnection:
         self.on_state_change = on_state_change
         self._task: Optional[asyncio.Task] = None
         self._stop = False
+        # 90 秒无任何消息即认定连接已死：markPrice@1s / ticker 都是秒级推送，
+        # 正常情况不可能这么久没数据。
+        if silence_timeout_s is None:
+            try:
+                silence_timeout_s = float(os.environ.get("FINPULSE_WS_SILENCE_S", "90"))
+            except ValueError:
+                silence_timeout_s = 90.0
+        self.silence_timeout_s = max(15.0, float(silence_timeout_s))
 
     def _notify(self) -> None:
         if self.on_state_change:
@@ -126,7 +136,24 @@ class BinanceWSConnection:
                     log.info("[%s] 已连接 %s", self.label, self.url)
                     backoff = 1.0
 
-                    async for raw in ws:
+                    # 用带超时的 recv 代替 `async for`：
+                    # 连接可能"看着是开着的"却再也不来数据（实测报价源静默冻结，
+                    # 20 秒 0 条消息、无关闭、无异常，状态还是 connected=True）。
+                    # 没有超时的话这个循环会永远挂在那里，行情就这么"安静地断了"。
+                    silence_timeout = self.silence_timeout_s
+                    while not self._stop:
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=silence_timeout)
+                        except asyncio.TimeoutError:
+                            self.state.detail = f"静默 {silence_timeout:.0f}s 无消息，主动重连"
+                            log.warning("[%s] 静默 %.0fs 未收到任何消息，主动重连",
+                                        self.label, silence_timeout)
+                            break
+                        except websockets.ConnectionClosed as exc:
+                            self.state.detail = f"连接关闭 {exc.code}"
+                            log.info("[%s] 服务端关闭连接 %s %s",
+                                     self.label, exc.code, (exc.reason or "")[:80])
+                            break
                         if self._stop:
                             break
                         # 定期重建连接

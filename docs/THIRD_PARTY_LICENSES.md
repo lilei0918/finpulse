@@ -62,6 +62,12 @@
 
 **回退**：为避免线上报价质量下降，已恢复 cryptofeed，`health=ok`、K 线 193/193 全绿。
 
+**已落地的修复（本轮）**：`binance_ws._run` 用 `asyncio.wait_for(ws.recv(), timeout=...)`
+取代 `async for raw in ws`，并新增静默看门狗（默认 90s，`FINPULSE_WS_SILENCE_S` 可调）。
+实测把阈值调到 25s 后，原生源的"永久冻结"变成"每约 20 秒一批、每批约 4,100 条"，
+不再卡死；但吞吐仍只有 cryptofeed 的 1/9（约 200 msg/s vs 1,800 msg/s），
+离切换到原生还差一步吞吐分析。
+
 **下一步（已定的调试方案）**：
 1. 在 `binance_ws._run` 里加帧级日志（每 100 帧一行：条数/最后事件类型/连接时长）；
 2. 捕获 `ws.close_code`/`close_reason` 并在 `except` 分支落 INFO；
