@@ -37,6 +37,37 @@
 **已经发生的收敛**：技术指标全关后，只用到 `trades` 与 `ticker`；
 行情 K 线走的是**自有 Binance WS**（`app/sources/futures_klines.py`），不经 cryptofeed。
 
+### 迁移第二步的实测结论（2026-12-10，未完成，已回退）
+
+目标：关掉 cryptofeed，报价走自有 Binance WS。
+
+**现象**：`FINPULSE_CRYPTOFEED=0` 后，`binance_futures` 连上、收到约 5,000 条消息，
+随后 `msg_count` 与 `last_msg_ts` **完全冻结**（20 秒 0 增量、last_msg 停在 24 秒前），
+但 `connected=true`、`reconnects=0`、`error_count=0`、**没有任何关闭/异常日志**。
+
+**排除法**（全部实测）：
+
+| 假设 | 实验 | 结果 |
+|---|---|---|
+| 归档/路由不通 | 逐路由探测 | `/market/stream` 对 `@ticker`/`@markPrice@1s`/`@aggTrade` **都正常**；根路径与 `/public` 在本机网络下不通 |
+| 流名大小写 | `@markPrice@1s` vs `@markprice@1s` | camelCase 正确，全小写无效 |
+| 订阅过多被踢 | 用应用真实列表（46 标的 / 138 流 / URL 2,599 字符）独立跑 25s | 3,014 条，**未断开** |
+| 运行时 SUBSCRIBE 不可用 | `/market/stream` + SUBSCRIBE | ack `{"result": null}`，数据正常 |
+| 分批订阅被拒 | 完全复刻应用做法（100 条/批 + 0.2s 间隔）跑 30s | 每秒 90~300 条，**稳定** |
+| 报价其实还在走 | WS 观察价格变化 | BTC 10 秒内 4 个价位 → **行情经 chart feed 仍在更新**，掩盖了报价源冻结 |
+
+**结论**：币安侧、订阅方式、流名都没问题；冻结发生在**应用内部**的
+`BinanceWSConnection._run` 循环里（既没有 `async for` 退出日志，也没有异常日志），
+且由于图表 K 线 feed 仍在推送价格，故障被"看起来正常"掩盖了。
+
+**回退**：为避免线上报价质量下降，已恢复 cryptofeed，`health=ok`、K 线 193/193 全绿。
+
+**下一步（已定的调试方案）**：
+1. 在 `binance_ws._run` 里加帧级日志（每 100 帧一行：条数/最后事件类型/连接时长）；
+2. 捕获 `ws.close_code`/`close_reason` 并在 `except` 分支落 INFO；
+3. 单独用 `FINPULSE_CRYPTOFEED=0` 跑 10 分钟，确认冻结时刻的最后一帧是什么事件；
+4. 修好后再切开关，并要求：`msg_count` 连续增长 ≥ 5 分钟 + 价格 ts 新鲜度 < 2 秒 才验收。
+
 **三步走**：
 
 1. **本阶段（已做）**：把 cryptofeed 的使用面缩到最小（`DERIVATIVES=0` 后只剩 trades/ticker），
