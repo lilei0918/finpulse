@@ -67,7 +67,11 @@ class BinanceWSConnection:
                 silence_timeout_s = float(os.environ.get("FINPULSE_WS_SILENCE_S", "90"))
             except ValueError:
                 silence_timeout_s = 90.0
-        self.silence_timeout_s = max(15.0, float(silence_timeout_s))
+        # <=0 表示**关闭**看门狗。K 线流（@kline）在冷门标的上可能几十分钟没有
+        # 一条消息，套 90 秒超时会导致每 90 秒无意义地重连一次。
+        self.silence_timeout_s = float(silence_timeout_s)
+        if 0 < self.silence_timeout_s < 15:
+            self.silence_timeout_s = 15.0
 
     def _notify(self) -> None:
         if self.on_state_change:
@@ -143,7 +147,11 @@ class BinanceWSConnection:
                     silence_timeout = self.silence_timeout_s
                     while not self._stop:
                         try:
-                            raw = await asyncio.wait_for(ws.recv(), timeout=silence_timeout)
+                            if silence_timeout > 0:
+                                raw = await asyncio.wait_for(ws.recv(),
+                                                             timeout=silence_timeout)
+                            else:
+                                raw = await ws.recv()
                         except asyncio.TimeoutError:
                             self.state.detail = f"静默 {silence_timeout:.0f}s 无消息，主动重连"
                             log.warning("[%s] 静默 %.0fs 未收到任何消息，主动重连",

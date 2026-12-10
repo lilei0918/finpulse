@@ -844,6 +844,9 @@ class ContractFeed:
             [f"{symbol.lower()}@kline_{stream_interval}"],
             self.on_kline, ConnState(),
             on_state_change=self._on_ws_state,
+            # K 线流不套静默看门狗：4h/1d 在冷门标的上可能很久没有 @kline 消息，
+            # 超时重连只会制造无意义的断连；缺口由 _on_ws_state + 修复队列兜底。
+            silence_timeout_s=0,
         )
 
     def _on_ws_state(self) -> None:
