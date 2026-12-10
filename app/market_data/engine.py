@@ -12,7 +12,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
-from ..kline_integrity import INTERVAL_MS, missing_ranges, window_slots
+from ..kline_integrity import (INTERVAL_MS, expected_next, missing_ranges,
+                               window_slots)
 from ..paths import env
 from .capabilities import matrix_dicts, capability_for
 from .ccxt_adapter import CcxtAdapter
@@ -147,8 +148,10 @@ class MarketDataEngine:
                 slots = window_slots(interval, newest, limit)
                 missing = [t for t in slots if t not in local]
                 if fresh and not missing and len(stamps) >= limit:
-                    return [self._bar_from_row(local[ts], interval, "kline-local")
-                            for ts in slots]
+                    return [self._bar_from_row(
+                        local[ts], interval, "kline-local",
+                        closed=expected_next(ts, interval) <= now_ms)
+                        for ts in slots]
                 # 不完整：把能定位的缺口交给修复队列，然后返回空 →
                 # 调用方回退 V1（REST + 归档 + 限频 + 修复），不在 V2 里假装完整。
                 if missing:
@@ -188,14 +191,17 @@ class MarketDataEngine:
             log.debug("V2 缺口入队失败 %s %s: %s", instrument.native_symbol, interval, exc)
 
     @staticmethod
-    def _bar_from_row(row: list, interval: str, source: str) -> Bar:
+    def _bar_from_row(row: list, interval: str, source: str,
+                      closed: bool = True) -> Bar:
         return Bar(
             ts=int(row[0]), open=row[1], high=row[2], low=row[3], close=row[4],
             volume=row[5], quote_volume=row[7] if len(row) > 7 else None,
             trades=int(row[8]) if len(row) > 8 and row[8] is not None else None,
             taker_buy_base=row[9] if len(row) > 9 else None,
             taker_buy_quote=row[10] if len(row) > 10 else None,
-            closed=True, source=source, raw=list(row),
+            # 不能一律标 True：正在形成的那根本来没收盘，
+            # 上游（前端）会把它当"已定稿"用于指标与信号（DQ-02 的一部分）。
+            closed=closed, source=source, raw=list(row),
         )
 
     @staticmethod

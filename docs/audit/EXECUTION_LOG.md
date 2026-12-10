@@ -83,6 +83,39 @@
 - 日历周期（1w/1M/1y）不参与子根数校验（长度不固定）。
 - 三处"日线→3d/1w/1M/1y"的调用点已接入 `source_interval="1d"`。
 
+## 第三轮（2026-12-10 17:21）：DQ-08 加 event_ts + DQ-02 部分
+
+### DQ-08：同槽位仲裁看事件时间
+
+- `bars` 新增 `event_ts INTEGER`（可空）。来源：行内 `close_time`（币安第 6 列），
+  没有则按 `ts + 周期 - 1` 推算。**只用于同槽位仲裁，不参与业务计算。**
+- 迁移：`_ensure_column()` 幂等加列（`PRAGMA table_info` 判定），历史行保持 NULL ——
+  不伪造事件时间，老数据按原来的"写入时刻"规则仲裁。
+- UPSERT 守卫改写：
+  - 已收盘：仍按 rank/updated_at（原规则不变，`closed` 不会退回开放）
+  - 未收盘：**事件时间不得倒退**（`excluded.event_ts >= bars.event_ts`）；
+    旧实现这一分支无条件放行，晚到的 REST 旧快照会把 WS 新快照盖掉
+  - `event_ts=COALESCE(excluded.event_ts, bars.event_ts)`：后到的行没带时间也不抹掉证据
+
+**迁移演练（在生产库副本上跑，不动线上）**
+
+| 项 | 结果 |
+|---|---|
+| 备份 | `sqlite3 backup()` 在线备份 658 MB，0.8s |
+| 迁移前 | 3,112,008 行，无 event_ts 列 |
+| 迁移耗时 | **0.00s**（ALTER TABLE ADD COLUMN 只改元数据） |
+| 迁移后 | 3,112,008 行（差 **0**），event_ts 为 NULL 的 3,112,008 行（历史行不伪造） |
+| 二次打开 | `event_ts_added=False`（幂等） |
+
+**生产应用**：重启后日志 `bars 新增 event_ts 列`，5 分钟内新写入 2,716 行带 event_ts；
+抽样 `BTCUSDT 1m` 最新行 `event_ts=1796894459999`（= 该根收盘时刻）。
+
+### DQ-02（部分）：末根不再硬编码"已收盘"
+
+`_bar_from_row(..., closed=...)` 由调用方按 `expected_next(ts) <= now` 判定；
+正在形成的那根现在返回 `closed=False`。**完整修**（读窗口带 source/rank/closed
+元数据）仍需要把 `load_bars` 的返回结构扩展，留作下一轮。
+
 ## 下一轮计划（按 P0 价值排序）
 
 1. DQ-01 + DQ-04：把 `engine.bars()` 的完整性判定换成 `expected_next` 栅格 + 覆盖根数，短路返回必须带 `partial` 标记并入队（有现成 `kline_integrity` 可复用）

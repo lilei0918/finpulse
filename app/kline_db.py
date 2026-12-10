@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS bars (
     source TEXT NOT NULL,
     rank INTEGER NOT NULL DEFAULT 0,
     closed INTEGER NOT NULL DEFAULT 1,
+    -- 交易所事件时间（毫秒）：来自 WS 的 E 或 REST/归档的 close_time。
+    -- 没有它只能按"写入时刻"排序，晚到的旧快照会覆盖新快照（DQ-08）。
+    event_ts INTEGER,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (symbol, market, interval, ts)
 );
@@ -105,8 +108,9 @@ CREATE TABLE IF NOT EXISTS meta (
 BARS_UPSERT = """
 INSERT INTO bars
     (symbol, market, interval, ts, o, h, l, c, v, quote_volume,
-     taker_buy_base, taker_buy_quote, trades, source, rank, closed, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     taker_buy_base, taker_buy_quote, trades, source, rank, closed, event_ts,
+     updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(symbol, market, interval, ts) DO UPDATE SET
     o=excluded.o, h=excluded.h, l=excluded.l, c=excluded.c, v=excluded.v,
     quote_volume=excluded.quote_volume,
@@ -114,17 +118,33 @@ ON CONFLICT(symbol, market, interval, ts) DO UPDATE SET
     taker_buy_quote=excluded.taker_buy_quote,
     trades=excluded.trades,
     source=excluded.source, rank=excluded.rank, closed=excluded.closed,
+    event_ts=COALESCE(excluded.event_ts, bars.event_ts),
     updated_at=excluded.updated_at
-WHERE bars.closed = 0
-   OR (excluded.closed = 1 AND (
+WHERE
+    -- 已收盘：只有更高权重（或同权重更新）才允许覆盖；closed 不会退回开放。
+    (excluded.closed = 1 AND (
         excluded.rank > bars.rank
-        OR (excluded.rank = bars.rank AND excluded.updated_at > bars.updated_at)
-   ))
+        OR (excluded.rank = bars.rank AND excluded.updated_at > bars.updated_at)))
+    -- 未收盘：只允许同为空/同未收盘之间互换，且**事件时间不得倒退**。
+    -- 旧实现这一分支无条件放行，晚到的旧快照会把新快照盖掉（DQ-08）。
+    OR (excluded.closed = 0 AND bars.closed = 0 AND (
+        excluded.event_ts IS NULL OR bars.event_ts IS NULL
+        OR excluded.event_ts >= bars.event_ts))
 """
 
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _ensure_column(conn, table: str, column: str, ddl: str) -> bool:
+    """幂等加列：已存在返回 False。只做 ALTER TABLE ADD COLUMN，不改旧数据。"""
+    cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if column in cols:
+        return False
+    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    conn.commit()
+    return True
 
 
 class KlineStore:
@@ -144,6 +164,10 @@ class KlineStore:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.executescript(SCHEMA)
         self._migrate_market_schema()
+        # DQ-08：事件时间列。老库现场加列（幂等），不动既有行。
+        self.event_ts_added = _ensure_column(self._conn, "bars", "event_ts", "INTEGER")
+        if self.event_ts_added:
+            log.info("bars 新增 event_ts 列（历史行保持 NULL，按写入时刻仲裁）")
         self._conn.commit()
         self.stage_limit = stage_limit
         self.max_repair_tasks = max_repair_tasks
@@ -220,7 +244,7 @@ class KlineStore:
         避免 REST 返回的末根未收盘 K 线被误标为已收盘而拒绝后续 WS 更新。
         缺失的可选列写 None，不写 0，遵守数据真实性约束。
         """
-        from .kline_integrity import expected_next
+        from .kline_integrity import INTERVAL_MS, expected_next
 
         rank = SOURCE_RANK.get(source, 0)
         stamp = updated_at if updated_at is not None else _now_ms()
@@ -244,12 +268,17 @@ class KlineStore:
                     except (TypeError, ValueError):
                         return None
 
+                # 事件时间：优先用行里的 close_time（币安第 6 列 = 收盘时间-1ms），
+                # 否则按 ts + 周期 - 1 推算。它只用于同槽位的仲裁，不参与业务计算。
+                raw_close = col(6)
+                event_ts = (int(raw_close) if raw_close is not None
+                            else ts + INTERVAL_MS.get(interval, 60_000) - 1)
                 values = (
                     symbol, market, interval, ts,
                     col(1), col(2), col(3), col(4), col(5),
                     col(7), col(9), col(10),
                     int(row[8]) if len(row) > 8 and row[8] not in (None, "") else None,
-                    source, rank, 1 if is_closed else 0, stamp,
+                    source, rank, 1 if is_closed else 0, event_ts, stamp,
                 )
                 self._staged[(symbol, market, interval, ts)] = values
                 count += 1
