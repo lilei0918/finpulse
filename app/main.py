@@ -94,7 +94,7 @@ def _default_v2_quotes_mode() -> str:
 
 from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
-from .market_data.quote_failover import QuoteFailover
+from .market_data.source_router import SourceRouter, Tier
 from .market_data.quote_source import CryptofeedQuoteSource
 from .market_data.cutover import evaluate_quote_cutover
 from .market_data.health import health_center_payload
@@ -811,14 +811,28 @@ async def lifespan(app: FastAPI):
         app.state.failover = None
         standby = getattr(app.state, "quote_standby", None)
         primary = app.state.market_data_v2_quote_source
-        if primary is not None and standby is not None:
-            app.state.quote_failover = QuoteFailover(
-                primary, standby, store=store,
-            )
-            await app.state.quote_failover.start()
+        okx_src = getattr(app.state, "okx_source", None)
+        tiers = []
+        if primary is not None:
+            tiers.append(Tier("binance_primary", primary))
+        if standby is not None:
+            tiers.append(Tier(
+                "binance_native", standby,
+                activate=lambda src=standby: src.start(store.update_tick),
+                deactivate=lambda src=standby: src.stop(),
+            ))
+        if okx_src is not None and hasattr(okx_src, "set_active"):
+            tiers.append(Tier(
+                "okx", okx_src,
+                activate=lambda src=okx_src: src.set_active(True),
+                deactivate=lambda src=okx_src: src.set_active(False),
+            ))
+        if len(tiers) >= 2:
+            app.state.quote_router = SourceRouter(tiers, store=store)
+            await app.state.quote_router.start()
         else:
-            app.state.quote_failover = None
-        log.info("V2 quote source 活跃：OKX 跨所切换停用，原生 WS 同所降级已启用")
+            app.state.quote_router = None
+        log.info("行情路由：%s", " → ".join(t.name for t in tiers) or "无")
     else:
         app.state.quote_failover = None
         app.state.failover = CryptoFailover(
@@ -1100,8 +1114,8 @@ async def lifespan(app: FastAPI):
                 await prewarm
         if getattr(app.state, "market_data_v2_history_guard", None) is not None:
             await app.state.market_data_v2_history_guard.stop()
-        if getattr(app.state, "quote_failover", None) is not None:
-            await app.state.quote_failover.stop()
+        if getattr(app.state, "quote_router", None) is not None:
+            await app.state.quote_router.stop()
         if getattr(app.state, "market_data_v2_realtime", None) is not None:
             await app.state.market_data_v2_realtime.stop()
         if getattr(app.state, "market_data_v2_scheduler", None) is not None:
@@ -4642,7 +4656,7 @@ def _health_payload() -> dict:
     scheduler = getattr(app.state, "market_data_v2_scheduler", None)
     realtime = getattr(app.state, "market_data_v2_realtime", None)
     history_guard = getattr(app.state, "market_data_v2_history_guard", None)
-    quote_failover = getattr(app.state, "quote_failover", None)
+    quote_router = getattr(app.state, "quote_router", None)
     market_data = {
         "engine": engine_mode(),
         "quotes": env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower(),
@@ -4653,8 +4667,10 @@ def _health_payload() -> dict:
         "scheduler": scheduler.snapshot() if scheduler is not None else None,
         "realtime_status": realtime.snapshot() if realtime is not None else None,
         "history_guard": history_guard.snapshot() if history_guard is not None else None,
-        # 报价主备切换状态（cryptofeed → 原生 WS）：active/reason/switches
-        "quote_failover": (quote_failover.state() if quote_failover is not None else None),
+        # 行情路由状态：state/tier/chain/reason/switches
+        "quote_router": (quote_router.state_dict() if quote_router is not None else None),
+        # 兼容旧字段（前端/脚本可能还在读）
+        "quote_failover": (quote_router.state_dict() if quote_router is not None else None),
     }
     # 跨模块问题汇总：单个模块自己「看起来正常」，但整体可能已经不该交易/不该相信。
     # 这里只做聚合展示，不改变 status 语义（systemd/探活仍依赖它）。

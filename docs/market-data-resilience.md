@@ -127,11 +127,35 @@ cryptofeed 健康 → 原生 Binance WS（20s 判定 / 90s 观察 / 5s 巡检）
 踩坑记录：状态只在连接/断开时推送，导致 health 读到 `connected=true 但 msg_count=0`，
 看着像"连上了没数据"。改为每秒节流推送。
 
+### 2.5 三级行情路由（`app/market_data/source_router.py`）
+
+```
+binance_primary (cryptofeed) → binance_native (原生 WS) → okx (温备用)
+```
+
+- 按级降级，**不跳级**；下一级也不健康就继续往下
+- 恢复后回退到**优先级最高且健康**的那一级（中间级还死着就直接回主源，不卡半路）
+- 每级都要观察 90s 才回退；20s 判定，5s 巡检
+- 全部不可用 → `UNAVAILABLE` + 原因，不假装正常
+- 状态：`HEALTHY / SUSPECT / FAILOVER / UNAVAILABLE`，暴露在
+  `/api/health → market_data.quote_router`
+
+**真实网络集成验证**（伪造主源故障，OKX 真实 WS）
+
+```
+温备用阶段：active=False 已收到 68 帧，emit=0          ← 温备用确实闭嘴
+降级跳过 binance_native（simulated-down）
+路由状态：{'state': 'FAILOVER', 'tier': 'okx', 'switches': 1}
+降级后：active=True emit=83 条
+  样例 tick：eth price=1449.39 source=okx type=trade
+✅ 集成验证通过
+```
+
 ## 3. 未实施（按优先级）
 
 | # | 项 | 阻塞点 |
 |---|---|---|
-| 1 | OKX 跨所**激活**（盘口/K线/OI/资金费率） | 映射表已就绪、WS 温备用已跑通；待接路由激活 |
+| 1 | OKX 盘口/K线/OI/资金费率 | 路由激活已打通；这些频道尚未接入 |
 | 2 | Hyperliquid 独立参考 | 全新适配器（公共 API），需区分成交价/标记价/预言机价 |
 | 3 | 统一 Market Data Router + 10 状态机 | 需先有 1、2 的能力矩阵；当前只有同所两级 |
 | 4 | FP Composite 综合指数 | 依赖 1、2 |
