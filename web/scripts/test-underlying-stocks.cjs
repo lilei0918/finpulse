@@ -78,11 +78,12 @@ test("盘前/盘后涨跌幅展示", () => {
   assert.match(line, /title: ""/, "画布上不得出现「盘前/盘后」文字");
   assert.doesNotMatch(line, /extendedLabel/, "价线不得再引用时段名");
   assert.match(chart, /priceLineVisible: false[\s\S]{0,80}lastValueVisible: false/, "默认滞后价格线应关闭");
-  // 需求变更（2026-12-10）：图上不再画现价水平线，也不显示「现价」文字与右侧标签。
-  // 这里反过来锁死，避免以后又被加回来。
+  // 需求最终态（2026-12-10 二次确认）：现价线与其价格标签**保留**，
+  // 只去掉「现价」这两个字；右侧刻度文字透明，只留现价那一个数字。
+  assert.match(chart, /createPriceLine/, "实时现价线必须存在");
   assert.doesNotMatch(chart, /title: "现价"/, "不得再出现「现价」文字");
-  assert.match(chart, /removePriceLine/, "残余的现价线必须被移除");
-  assert.match(chart, /visible: false/, "右侧价格轴/水平线应默认隐藏");
+  assert.match(chart, /title: ""/, "现价线标题应为空");
+  assert.match(chart, /textColor: "transparent"/, "右侧刻度文字应透明，只留现价标签");
 });
 
 test("全部页：动态正股市场兜底、正股优先排序、删除入口可见", () => {

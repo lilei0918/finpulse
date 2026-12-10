@@ -405,6 +405,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   );
   const [indicatorValues, setIndicatorValues] = useState<Record<string, number | null>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
+  // 画线工具栏默认收起（用户要求：上方那排工具默认不占位）
+  const [drawToolsOpen, setDrawToolsOpen] = useState(false);
   const [judgeOpen, setJudgeOpen] = useState(false);
   /**
    * 切标的/周期时 ChartPanel 复用：必须按新 key 重新 loadConfig，并跳过紧随其后的
@@ -674,10 +676,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         barSpacing: DEFAULT_BAR_SPACING,
         rightOffset: RIGHT_OFFSET_BARS,
       },
+      // 右侧价格轴保留（现价标签要靠它渲染），但把刻度文字设为透明：
+      // 结果是"整条轴只有现价那一个数字"，其余刻度不可见。
       rightPriceScale: {
         borderColor: p.border,
         autoScale: true,
-        visible: false,
+        textColor: "transparent",
         scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN },
       },
       // 准星只保留竖线：横线也是一条"水平线"，按同样的要求隐藏。
@@ -697,7 +701,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       priceLineVisible: false,
       lastValueVisible: false,
     });
-    const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" } });
+    const vol = chart.addHistogramSeries({
+      priceScaleId: "vol",
+      priceFormat: { type: "volume" },
+      // 成交量只留柱子和它自己的轴，不显示“最后一根的值”标签：
+      // 否则右下角会多出一个和现价标签长得一样的数字方块。
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
     chart.priceScale("vol").applyOptions({
       autoScale: true,
       scaleMargins: { top: VOLUME_TOP_MARGIN, bottom: VOLUME_BOTTOM_MARGIN },
@@ -1184,15 +1195,32 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     });
   }, [liveKline, item.key, interval, autoBackfill, requestBackfill]);
 
-  // 现价水平线已按用户要求移除：图上不再画横线，也不再有「现价」文字与右侧标签。
-  // 实时价格仍通过末根 K 线的 close/high/low 与顶部行情条体现。
+  // 实时价线：tick 驱动，不等待 K 线 WS/REST 更新。
+  // 只要线 + 价格标签，不要「现价」两个字（title 留空）。
   useEffect(() => {
-    const line = livePriceLineRef.current;
-    if (!line) return;
     const series = candleRef.current;
-    livePriceLineRef.current = null;
-    series?.removePriceLine(line);
-  }, [item.key, interval]);
+    const price = tick?.price;
+    if (!series || price == null || !Number.isFinite(Number(price))) return;
+    const p = palette(theme);
+    const value = Number(price);
+    const color = p.up;
+    if (!livePriceLineRef.current) {
+      livePriceLineRef.current = series.createPriceLine({
+        price: value,
+        color,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "",
+        axisLabelColor: color,
+        axisLabelTextColor: p.bg,
+      });
+    } else {
+      livePriceLineRef.current.applyOptions({
+        price: value, color, axisLabelColor: color,
+      });
+    }
+  }, [tick?.price, tick?.change_pct, theme, item.key, interval]);
 
   // 末根 K 线也跟随实时 tick 更新 close/high/low；历史数据与指标状态不被改写。
   useEffect(() => {
@@ -1864,7 +1892,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         ))}
       </div>
       <div className="chart-drawtools" role="group" aria-label="绘图工具">
-        {DRAW_TOOLS.map((tool) => (
+        {/* 默认收起：一整排画线工具平时用不到，只留一个入口。 */}
+        <button
+          className={drawToolsOpen ? "on" : ""}
+          aria-expanded={drawToolsOpen}
+          title={drawToolsOpen ? "收起画线工具" : "展开画线工具"}
+          onClick={() => {
+            setDrawToolsOpen((open) => {
+              if (open) setDrawTool(null);   // 收起时退出画线模式，避免光标还停留在放线状态
+              return !open;
+            });
+            setSelectedDraw(null);
+          }}
+        >画线{drawings.length > 0 ? ` ${drawings.length}` : ""}</button>
+        {drawToolsOpen && DRAW_TOOLS.map((tool) => (
           <button
             key={tool.kind}
             className={drawTool === tool.kind ? "on" : ""}
@@ -1876,7 +1917,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             }}
           >{tool.label}</button>
         ))}
-        {drawings.length > 0 && (
+        {drawToolsOpen && drawings.length > 0 && (
           <button className="danger" title="删除本图全部绘图对象"
             onClick={() => { commitDrawings([]); setSelectedDraw(null); }}>清除 {drawings.length}</button>
         )}
