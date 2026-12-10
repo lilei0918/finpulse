@@ -595,6 +595,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
   const extendedLineRef = useRef<IPriceLine | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
+  /** 区间高/低的价格线：轴标签由图表库定位，缩放不会偏。 */
+  const extremeLineRef = useRef<{ high: IPriceLine | null; low: IPriceLine | null }>(
+    { high: null, low: null });
   const omsLinesRef = useRef<IPriceLine[]>([]);
   const omsSnapshotRef = useRef<OmsChartSnapshot>({ positions: [], orders: [], conditionals: [] });
   const [omsMenu, setOmsMenu] = useState<OmsMenuState | null>(null);
@@ -676,12 +679,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         barSpacing: DEFAULT_BAR_SPACING,
         rightOffset: RIGHT_OFFSET_BARS,
       },
-      // 右侧价格轴保留（现价标签要靠它渲染），但把刻度文字设为透明：
-      // 结果是"整条轴只有现价那一个数字"，其余刻度不可见。
+      // 右侧价格坐标完整保留（用户明确要求）：刻度 + 现价标签都在。
       rightPriceScale: {
         borderColor: p.border,
         autoScale: true,
-        textColor: "transparent",
         scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN },
       },
       // 准星只保留竖线：横线也是一条"水平线"，按同样的要求隐藏。
@@ -740,6 +741,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       chart.remove();
       chartRef.current = null;
       livePriceLineRef.current = null;
+      extremeLineRef.current = { high: null, low: null };
+      extremeLineRef.current = { high: null, low: null };
       omsLinesRef.current = [];
       candleRef.current = null;
       volRef.current = null;
@@ -1203,7 +1206,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     if (!series || price == null || !Number.isFinite(Number(price))) return;
     const p = palette(theme);
     const value = Number(price);
-    const color = p.up;
+    // 现价颜色跟涨跌走（涨红跌绿），与参考图一致；不带「现价」二字。
+    const color = (tick?.change_pct ?? 0) >= 0 ? p.up : p.down;
     if (!livePriceLineRef.current) {
       livePriceLineRef.current = series.createPriceLine({
         price: value,
@@ -1221,6 +1225,48 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       });
     }
   }, [tick?.price, tick?.change_pct, theme, item.key, interval]);
+
+  // 区间高/低：原生价格线 + 轴标签（"High"/"Low" + 价格），颜色按涨跌区分。
+  // 不用 DOM 覆盖层：覆盖层的 y 依赖 priceToCoordinate，自动缩放一变就错位。
+  useEffect(() => {
+    const series = candleRef.current;
+    if (!series) return;
+    const p = palette(theme);
+    if (!extremes || !chartPrefs.highLow) {
+      for (const key of ["high", "low"] as const) {
+        const line = extremeLineRef.current[key];
+        if (line) {
+          series.removePriceLine(line);
+          extremeLineRef.current[key] = null;
+        }
+      }
+      return;
+    }
+    const specs = [
+      { key: "high" as const, price: extremes.high, title: "High", color: p.up },
+      { key: "low" as const, price: extremes.low, title: "Low", color: p.down },
+    ];
+    for (const spec of specs) {
+      const existing = extremeLineRef.current[spec.key];
+      if (existing) {
+        existing.applyOptions({
+          price: spec.price, color: spec.color, axisLabelColor: spec.color,
+        });
+      } else {
+        extremeLineRef.current[spec.key] = series.createPriceLine({
+          price: spec.price,
+          color: spec.color,
+          lineWidth: 1,
+          lineStyle: LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: spec.title,
+          axisLabelColor: spec.color,
+          axisLabelTextColor: p.bg,
+        });
+      }
+    }
+  }, [extremes, chartPrefs.highLow, theme, item.key, interval]);
+
 
   // 末根 K 线也跟随实时 tick 更新 close/high/low；历史数据与指标状态不被改写。
   useEffect(() => {
