@@ -98,11 +98,40 @@ cryptofeed 健康 → 原生 Binance WS（20s 判定 / 90s 观察 / 5s 巡检）
 
 日志：`报价主备切换已启用：cryptofeed → 原生 WS（20s 判定，90s 观察）`
 
+### 2.3 跨交易所品种映射表（`app/market_data/instruments_map.py`）
+
+官方接口实测（快照 `app/market_data/data/instruments_snapshot.json`，可用
+`scripts/fetch_instruments_snapshot.py` 重生成）：
+
+| | Binance BTCUSDT | OKX BTC-USDT-SWAP | Hyperliquid BTC |
+|---|---|---|---|
+| 1 张/1 单位 | 1 BTC | **0.01 BTC** | 1 BTC |
+| 计价 | USDT | USDT | USD |
+| 结算 | USDT | USDT | **USDC** |
+| tick | 0.10 | 0.1 | 由 szDecimals 决定 |
+
+- `PerpRef.to_base_qty()/to_contracts()`：**数量跨所比较的唯一正确口径**
+- `compare()` 只列事实差异（base/计价族/结算/面值倍率），**不做自动等价认定**
+- `comparable_price()` 返回 bps 价差，不可比时返回 None（不猜）
+- `/api/market-data/coverage` 输出覆盖率：当前 BTC/ETH/SOL/HYPE **4/4 三家齐全**
+
+### 2.4 OKX 温备用（`app/sources/okx_ws.py`）
+
+- 原生公共 WS（`wss://ws.okx.com/ws/v5/public`，443；官方公告 8443 将下线）
+- 只订核心标的 `tickers`（BTC/ETH/SOL/HYPE），1 秒级推送
+- **温备用默认 `active=False`**：连接常开、健康可见，但**不写主行情**
+  （实测 tick_count 422 不变，OKX 自身 msg_count 1141）
+- `set_active(True)` 才供数；标记价与成交价在 `extra.price_type` 区分，不混用
+- 静默 15s 判不健康（不能只看 connected）
+
+踩坑记录：状态只在连接/断开时推送，导致 health 读到 `connected=true 但 msg_count=0`，
+看着像"连上了没数据"。改为每秒节流推送。
+
 ## 3. 未实施（按优先级）
 
 | # | 项 | 阻塞点 |
 |---|---|---|
-| 1 | OKX 跨所备用（实时/盘口/K线/OI/资金费率） | 需要 Binance↔OKX 品种映射表 + 单位/乘数归一 |
+| 1 | OKX 跨所**激活**（盘口/K线/OI/资金费率） | 映射表已就绪、WS 温备用已跑通；待接路由激活 |
 | 2 | Hyperliquid 独立参考 | 全新适配器（公共 API），需区分成交价/标记价/预言机价 |
 | 3 | 统一 Market Data Router + 10 状态机 | 需先有 1、2 的能力矩阵；当前只有同所两级 |
 | 4 | FP Composite 综合指数 | 依赖 1、2 |

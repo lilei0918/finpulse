@@ -119,6 +119,7 @@ from .search import UNDERLYING_TAG, binance_universe, search_binance, search_ten
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
+from .sources.okx_ws import OkxSwapSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.sina_index_futures import INDEX_FUTURES, fetch_index_futures
 from .sources.stock_global import (
@@ -352,6 +353,22 @@ def _kline_response(bars: list, source: str, cache_state: str | None = None):
     return JSONResponse(bars, headers=headers)
 
 
+_INSTRUMENT_MAP = None
+
+
+def _instrument_map():
+    """跨所合约映射表（读本地快照）。失败时返回 None，OKX 源会自然不订阅。"""
+    global _INSTRUMENT_MAP
+    if _INSTRUMENT_MAP is None:
+        try:
+            from .market_data.instruments_map import InstrumentMap
+            _INSTRUMENT_MAP = InstrumentMap.from_snapshot()
+        except Exception as exc:  # noqa: BLE001 - 映射缺失不能拖垮启动
+            log.warning("合约映射表加载失败（OKX 备用将不订阅）: %s", exc)
+            _INSTRUMENT_MAP = False
+    return _INSTRUMENT_MAP or None
+
+
 def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None,
                   v2_spot_quotes=None):
     items = list(cfg.items.values())
@@ -363,7 +380,10 @@ def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None,
     app.state.quote_standby = native_futures if v2_quotes is not None else None
     spot = v2_spot_quotes or BinanceSpotSource(items, store.update_status, gateway=gateway)
     us_perps = BinanceUsPerpsSource(items, store.update_status, gateway=gateway)
-    okx = OkxMarketSource(items, store.update_status)
+    # OKX 温备用：原生公共 WS，只订核心标的（BTC/ETH/SOL/HYPE）。
+    # 默认 active=False —— 连接常开、健康可见，但**不写主行情**，
+    # 避免和 Binance 抢同一个展示位；由路由决定何时激活。
+    okx = OkxSwapSource(items, store.update_status, _instrument_map())
     cn_stock = CnStockSource(items, store.update_status)
     global_stock = GlobalStockSource(items, store.update_status)
     return [futures, spot, us_perps, okx, cn_stock, global_stock]
@@ -5041,6 +5061,46 @@ async def api_market_data_v2_oi(symbol: str, interval: str = "5m",
     payload["identity"] = instrument.to_dict()
     payload["sync_error"] = sync_error
     return JSONResponse(payload)
+
+
+@app.get("/api/market-data/coverage")
+async def api_market_data_coverage():
+    """三交易所合约覆盖报告：哪些标的在哪些所有可交易合约。
+
+    只读本地映射快照，不联网、不打交易所接口。
+    """
+    mapping = _instrument_map()
+    if mapping is None:
+        return JSONResponse({"error": "合约映射表不可用"}, status_code=503)
+    rows = mapping.coverage()
+    # 各源暴露连接状态的方式不统一：有的有 .connected，有的只能走 status()。
+    def _is_live(src) -> bool:
+        flag = getattr(src, "connected", None)
+        if isinstance(flag, bool):
+            return flag
+        status = getattr(src, "status", None)
+        if callable(status):
+            try:
+                st = status()
+                return bool(getattr(st, "connected", False))
+            except Exception:  # noqa: BLE001
+                return False
+        return False
+
+    by_source = {s.name: _is_live(s) for s in (app.state.sources or [])}
+    # 映射表的 venue 名与运行时源名不是一套：显式对照，避免"看起来全离线"。
+    venue_source = {"binance_usdm": "binance_futures", "okx_swap": "okx",
+                    "hyperliquid": "hyperliquid"}
+    live = {venue: bool(by_source.get(src, False)) for venue, src in venue_source.items()}
+    for row in rows:
+        row["live"] = {venue: live.get(venue, False) for venue in row["venues"]}
+    return JSONResponse({
+        "venues": {"binance_usdm": "Binance USDⓈ-M 永续",
+                   "okx_swap": "OKX USDT 永续", "hyperliquid": "Hyperliquid 永续"},
+        "bases": rows,
+        "complete": sum(1 for r in rows if r["complete"]),
+        "total": len(rows),
+    })
 
 
 @app.get("/api/market-data/v2/bars")
