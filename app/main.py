@@ -68,6 +68,19 @@ from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .market_data.engine import MarketDataEngine, engine_mode
 from .market_data.ccxt_adapter import CcxtAdapter as V2CcxtAdapter
+def resolve_quotes_mode(raw_mode: str, *, cryptofeed_enabled: bool) -> tuple[str, bool]:
+    """把"是否允许 cryptofeed"折算成实际报价模式。
+
+    返回 (实际模式, 是否降级)。cryptofeed 是 AGPL-3.0（含 §7(b) 附加署名），
+    对外提供服务或分发时需要评估；关掉它只影响**报价**，K 线走自有 Binance WS，
+    完全不经 cryptofeed。
+    """
+    mode = (raw_mode or "").strip().lower()
+    if mode == "v2" and not cryptofeed_enabled:
+        return "off", True
+    return mode, False
+
+
 def _default_v2_quotes_mode() -> str:
     """V2 mode uses Cryptofeed quotes by default when the runtime supports it."""
     if engine_mode() != "v2":
@@ -715,6 +728,16 @@ async def lifespan(app: FastAPI):
             log.warning("Market Data V2 初始化失败（保留 V1）: %s", exc)
 
     quotes_mode = env("MARKET_DATA_V2_QUOTES", _default_v2_quotes_mode()).lower()
+    # cryptofeed 是 AGPL-3.0（含 §7(b) 附加署名条款），对"对外提供服务/分发"的场景
+    # 有传染性。设 FINPULSE_CRYPTOFEED=0 可完全关掉它：行情退回自有 Binance WS
+    # 与 V1 数据源（K 线本来就不经 cryptofeed）。
+    cryptofeed_enabled = env("FINPULSE_CRYPTOFEED", "1").strip().lower() not in (
+        "0", "false", "off", "no")
+    quotes_mode, downgraded = resolve_quotes_mode(
+        quotes_mode, cryptofeed_enabled=cryptofeed_enabled)
+    if downgraded:
+        log.warning("FINPULSE_CRYPTOFEED=0：已停用 cryptofeed 报价源，"
+                    "退回自有 Binance WS（K 线链路不受影响）")
     realtime_mode = env(
         "MARKET_DATA_V2_REALTIME",
         "primary" if quotes_mode == "v2" else "off",

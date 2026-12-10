@@ -1012,6 +1012,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           takerBuyQuote: r[10] == null ? null : Number(r[10]),
         }));
         const p = palette(useApp.getState().theme);
+        let needsSeamBackfill = false;
         if (history) {
           historySource = result.source;
           candleRef.current.setData(data as any);
@@ -1032,6 +1033,31 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             to: last + RIGHT_OFFSET_BARS,
           });
           followLatestRef.current = true;
+
+          // 接缝处理（Hummingbot 的思路：先有实时锚点，再补齐到它）。
+          // 历史请求返回时，store 里可能已经有更新的 WS 末根；不主动合并，
+          // 用户会先看到"少一根"，再等下一次 5 秒轮询才补上。
+          const stepMs = INTERVAL_MS[interval] || 60_000;
+          const storeBar = useApp.getState().liveKlines[`${item.symbol}|${interval}`];
+          const lastHist = data.length ? data[data.length - 1].time : 0;
+          if (storeBar?.bar?.length >= 6) {
+            const liveTime = Math.floor(Number(storeBar.bar[0]) / 1000);
+            if (liveTime > lastHist) {
+              const merged: Candle = {
+                time: liveTime, open: +storeBar.bar[1], high: +storeBar.bar[2],
+                low: +storeBar.bar[3], close: +storeBar.bar[4], volume: +storeBar.bar[5],
+                quoteVolume: storeBar.bar[7] == null ? null : Number(storeBar.bar[7]),
+                takerBuyBase: storeBar.bar[9] == null ? null : Number(storeBar.bar[9]),
+                takerBuyQuote: storeBar.bar[10] == null ? null : Number(storeBar.bar[10]),
+              };
+              // 历史末根与实时末根之间的空洞 → 交给整段重载，不拼假连续。
+              if (liveTime > lastHist + stepMs / 1000) needsSeamBackfill = true;
+              candleListRef.current = [...candleListRef.current, merged];
+              candleMapRef.current.set(merged.time, merged);
+              candleRef.current?.update(merged as any);
+              volRef.current?.update(volumeBar(merged, p));
+            }
+          }
         } else {
           const list = candleListRef.current;
           const previous = list[list.length - 1];
@@ -1092,7 +1118,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       }
       if (controller.signal.aborted) return;
       setLoading(false);
-      timer = window.setTimeout(() => refresh(!candleListRef.current.length), history && !historySource ? 30000 : 5000);
+      // 首次历史加载后先快速补一次尾部（1.2s），把"开图少一根"的窗口压到最小；
+      // 之后回到常规 5s 节奏，避免增加请求量。
+      const delay = !candleListRef.current.length
+        ? (history && !historySource ? 30000 : 1200)
+        : 5000;
+      timer = window.setTimeout(() => refresh(!candleListRef.current.length), delay);
     };
     void refresh(true);
     return () => { controller.abort(); window.clearTimeout(timer); };

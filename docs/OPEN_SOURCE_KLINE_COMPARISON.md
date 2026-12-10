@@ -149,14 +149,65 @@ export function hasForwardGap(prevTime, incomingTimes, stepSec): boolean {
 新增 `docs/THIRD_PARTY_LICENSES.md`：列明 cryptofeed 为 AGPL-3.0 + 附加署名条款，
 给出"可替换路径"（自有 Binance WS / Hummingbot Apache-2.0 CandlesFeed 设计）。
 
+## 五点五、"要不要再加一个源？" —— 先看成熟项目怎么做的
+
+### 结论：**不要为同一个标的再加第二个交易所的 K 线**，但要用多通道校验
+
+### 证据一：各家都把"交易所"当成标的身分的一部分，从不混用
+
+| 项目 | 做法 | 源码位置 |
+|---|---|---|
+| Freqtrade | 一个 bot 绑定**一个** exchange（`self._api`），数据键是 `(pair, timeframe, candle_type)`，跨所只在多实例层面 | `freqtrade/exchange/exchange.py` |
+| Hummingbot | `CandlesBase(trading_pair, interval)` **按 connector 实例化**，`attach_connector` 只共享同一交易所的限频预算 | `candles_base.py` L52/L78 |
+| NautilusTrader | `InstrumentId = {symbol}.{venue}`，**venue 是身分**，数据目录按 venue 分区 | 架构约定 |
+| cryptofeed | 一个 `FeedHandler` 订阅一个交易所的 symbols，归一化是**按交易所**做的 | `cryptofeed/exchange/*` |
+| Klinehouse | 只接 Binance 一家 | `src/ingester.py` |
+
+没人把 Binance 和 OKX 的同名合约拼成一条序列 —— 因为它们是**不同的可交易标的**。
+
+### 证据二：实测价差（就在刚才，同一分钟 `1796864280000`）
+
+```
+Binance BTCUSDT 收盘: 49747.60
+OKX     BTC-USDT 收盘: 49768.80
+差 21.2 USDT ≈ 0.043%
+```
+
+0.043% 意味着：图上每根柱子都可能凭空跳 4bp；任何"跨所拼接"都会在接缝处
+制造假跳空 —— 而这些假跳空会被我们的完整性引擎当成**真缺口**去修复，
+越修越乱。
+
+### 那成熟项目怎么解决"单一数据源不可靠"？
+
+不是加交易所，而是**同源多通道 + 归档对账**：
+
+| 通道 | 我们的实现 | 用途 |
+|---|---|---|
+| 实时 | Binance WS（`sources/futures_klines`） | 秒级更新，断线重连即补 |
+| 历史 REST | `fetch_repair_range` + 全局限频器 | 补缺口、修正 |
+| 官方归档 | `data.binance.vision`（S3，独立于 REST 封禁） | 权威校准，rank 30 覆盖低可信行 |
+| 交叉校验 | `kline_consistency`（1m 聚合 vs 原生） | 发现"有数据但值不对" |
+
+这四条通道互相独立，能覆盖"某个通道挂了/被限频/少给了几根"的全部情况，
+而且**不会引入跨所价差**。
+
+### 什么情况下才该加源？
+
+1. **不同标的**：美股正股走 Yahoo/腾讯（已有），币安没上架的品种只能换源；
+2. **报价兜底**：Binance 整体不可用时切 OKX 显示**报价**（已有 failover），
+   但这条路径**不写 K 线库**，且切回后必须重新校准 —— 否则序列会被污染；
+3. **交易所宕机需要连续交易记录**：这时正确做法是"两个序列并列存，
+   标注 venue"，而不是合并成一条。
+
 ## 六、下一步（按价值排序）
 
-1. **接缝改造**：把历史加载改成"WS 先落一根 → 以它为锚向左回补"（Hummingbot 模式）。
-   现状是历史先到、WS 后到，接缝靠 30 秒冷却的重载兜底，不优雅。
-2. **WS 重连触发补数**：仿 Klinehouse，在服务端 K 线 feed 的 reconnect 回调里
-   直接 enqueue 尾部修复，而不是等 10 分钟定时器。
-3. **cryptofeed 迁移评估**：AGPL 风险 + 我们其实只需要 `klines`/`trades` 两路。
-   建议先用自有 WS 覆盖这两路，再把 cryptofeed 降级为可选依赖。
+1. ~~接缝改造~~（已完成本轮）：前端在历史 `setData` 后**立刻合并 store 里的实时末根**，
+   并把首次补尾提前到 1.2 秒；若历史末根与实时末根之间有洞，直接触发整段重载。
+2. ~~WS 重连触发补数~~（**原本就有**，我上一轮判断错了）：`futures_klines._on_ws_state`
+   L849 已经按"断开时刻 → 当前周期起点"精确入队，测试
+   `test_ws_disconnect_exactly_at_close_boundary` 覆盖。
+3. ~~cryptofeed 迁移~~（本轮完成第一步）：`FINPULSE_CRYPTOFEED=0` 可完全关闭，
+   关闭后只影响报价，K 线链路零依赖（有测试锁住）。
 4. 多标的长时间压测（BTC/ETH + 随机 2 个永续 × 7 周期 × 24h），产出完整率曲线。
 
 ## 七、明确不做的事
