@@ -33,7 +33,7 @@ export interface ChartIndicatorConfig {
   panes: PaneConfig[];
 }
 
-export const STORAGE_KEY = "finpulse_indicators_v1";
+export const STORAGE_KEY = "finpulse_indicators_v2";
 export const MAX_PANES = 2;
 
 export const COLORS = {
@@ -48,23 +48,11 @@ export const COLORS = {
   oi: "#f78fb3",
 } as const;
 
-export const DEFAULT_MONITOR: ChartIndicatorConfig = {
-  overlays: [
-    { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
-    { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
-  ],
-  panes: [],
-};
+// 默认不挂任何技术指标：空图层。用户要自己点开才出现。
+export const DEFAULT_MONITOR: ChartIndicatorConfig = { overlays: [], panes: [] };
 
-export const DEFAULT_ANALYSIS: ChartIndicatorConfig = {
-  overlays: [
-    { id: "ema-9", name: "ema", period: 9, color: COLORS.ema9, visible: true },
-    { id: "ema-21", name: "ema", period: 21, color: COLORS.ema21, visible: true },
-    { id: "ema-50", name: "ema", period: 50, color: COLORS.ema50, visible: true },
-    { id: "vwap-day", name: "vwap", mode: "day_utc", output: "vwap", market: "crypto", color: COLORS.vwap, visible: true },
-  ],
-  panes: [{ id: "rsi-14", name: "rsi", period: 14, flatMode: "finpulse", color: COLORS.rsi, visible: true }],
-};
+// 分析模式同样默认干净，指标由用户按需添加。
+export const DEFAULT_ANALYSIS: ChartIndicatorConfig = { overlays: [], panes: [] };
 
 export interface Preset {
   id: string;

@@ -661,7 +661,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         fontFamily: rootStyle.getPropertyValue("--ui").trim(),
         fontSize: Math.round(12 * fontScale),
       },
-      grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
+      // 用户要求：默认不显示水平线与右侧文字。
+      // 水平网格关掉，右侧价格轴整块隐藏（刻度与标签都在这里）。
+      grid: { vertLines: { color: p.border }, horzLines: { visible: false } },
       localization: { timeFormatter: localTimeText },
       timeScale: {
         lockVisibleTimeRangeOnResize: true,
@@ -675,9 +677,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       rightPriceScale: {
         borderColor: p.border,
         autoScale: true,
+        visible: false,
         scaleMargins: { top: PRICE_TOP_MARGIN, bottom: PRICE_BOTTOM_MARGIN },
       },
-      crosshair: { mode: 0 },
+      // 准星只保留竖线：横线也是一条"水平线"，按同样的要求隐藏。
+      crosshair: {
+        mode: 0,
+        horzLine: { visible: false, labelVisible: false },
+      },
     });
     const candles = chart.addCandlestickSeries({
       upColor: p.up, downColor: p.down,
@@ -1177,32 +1184,15 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     });
   }, [liveKline, item.key, interval, autoBackfill, requestBackfill]);
 
-  // 实时价线：tick 驱动，不等待 K 线 WS/REST 更新。
+  // 现价水平线已按用户要求移除：图上不再画横线，也不再有「现价」文字与右侧标签。
+  // 实时价格仍通过末根 K 线的 close/high/low 与顶部行情条体现。
   useEffect(() => {
+    const line = livePriceLineRef.current;
+    if (!line) return;
     const series = candleRef.current;
-    const price = tick?.price;
-    if (!series || price == null || !Number.isFinite(Number(price))) return;
-    const p = palette(theme);
-    const value = Number(price);
-    // 现价：红色虚线（用户指定），和止盈同色但线型不同（止盈是短虚线+细线）
-    const color = p.up;
-    if (!livePriceLineRef.current) {
-      livePriceLineRef.current = series.createPriceLine({
-        price: value,
-        color,
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: "现价",
-        axisLabelColor: color,
-        axisLabelTextColor: p.bg,
-      });
-    } else {
-      livePriceLineRef.current.applyOptions({
-        price: value, color, axisLabelColor: color,
-      });
-    }
-  }, [tick?.price, tick?.change_pct, theme, item.key, interval]);
+    livePriceLineRef.current = null;
+    series?.removePriceLine(line);
+  }, [item.key, interval]);
 
   // 末根 K 线也跟随实时 tick 更新 close/high/low；历史数据与指标状态不被改写。
   useEffect(() => {
@@ -1735,12 +1725,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           </div>
         </div>
         <div className="qh-actions">
-          {onQuickTrade && (
-            <div className="qh-quick-trade" role="group" aria-label="快速下单">
-              <button className="mini buy" title="快速做多/买入（OKX 模拟盘）" onClick={() => onQuickTrade("buy")}>买</button>
-              <button className="mini sell" title="快速做空/卖出（OKX 模拟盘）" onClick={() => onQuickTrade("sell")}>卖</button>
-            </div>
-          )}
           <div className="chart-menu-buttons">
             <button className="mini" aria-label="指标" title="显示指标工具" aria-expanded={menu === "指标"} onClick={() => setMenu(menu === "指标" ? null : "指标")}><Activity size={14} /><span>指标</span></button>
             {detailUrl && (
