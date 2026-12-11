@@ -119,6 +119,7 @@ from .search import UNDERLYING_TAG, binance_universe, search_binance, search_ten
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
+from .sources.hyperliquid_ws import HyperliquidReference
 from .sources.okx_ws import OkxSwapSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.sina_index_futures import INDEX_FUTURES, fetch_index_futures
@@ -386,7 +387,9 @@ def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None,
     okx = OkxSwapSource(items, store.update_status, _instrument_map())
     cn_stock = CnStockSource(items, store.update_status)
     global_stock = GlobalStockSource(items, store.update_status)
-    return [futures, spot, us_perps, okx, cn_stock, global_stock]
+    # Hyperliquid：独立市场参考，只读。不写主行情、不写 Binance/OKX 库。
+    hyperliquid = HyperliquidReference(status_cb=store.update_status)
+    return [futures, spot, us_perps, okx, cn_stock, global_stock, hyperliquid]
 
 
 async def _apply_market_mode(mode: str) -> None:
@@ -5076,6 +5079,59 @@ async def api_market_data_v2_oi(symbol: str, interval: str = "5m",
     payload = v2.oi(instrument, interval, hours)
     payload["identity"] = instrument.to_dict()
     payload["sync_error"] = sync_error
+    return JSONResponse(payload)
+
+
+@app.get("/api/market-data/composite")
+async def api_market_data_composite(base: str = "BTC"):
+    """FP 综合参考价：三交易所成交价中位数（离群剔除）。
+
+    只用于分析与校验，不替代交易所成交价，也不用于触发。
+    """
+    from .market_data.composite import Component, compute
+
+    want = base.upper()
+    parts: list[Component] = []
+    snap = app.state.store.snapshot()
+    for tick in (snap.get("ticks") or {}).values():
+        sym = str(tick.get("symbol") or "").upper()
+        src = str(tick.get("source") or "")
+        if not sym.startswith(want) or src != "binance_futures":
+            continue
+        price = tick.get("price")
+        if price:
+            parts.append(Component("binance", float(price), tick.get("ts_exchange")))
+        break
+    okx = getattr(app.state, "okx_source", None)
+    okx_px = getattr(okx, "_prices", {}) if okx is not None else {}
+    if want in okx_px:
+        parts.append(Component("okx", float(okx_px[want]), None))
+    hl = next((x for x in (app.state.sources or [])
+               if getattr(x, "name", "") == "hyperliquid"), None)
+    if hl is not None and hasattr(hl, "snapshot"):
+        row = (hl.snapshot().get("coins") or {}).get(want) or {}
+        px = row.get("trade_px")
+        if px:
+            parts.append(Component("hyperliquid", float(px), row.get("trade_ts")))
+
+    result = compute(want, parts).to_dict()
+    return JSONResponse(result)
+
+
+@app.get("/api/market-data/reference")
+async def api_market_data_reference():
+    """Hyperliquid 独立参考快照。
+
+    三种价格（trade/mark/oracle）分开给，调用方不得混用：
+    标记价用于保证金/强平，预言机价是指数参考，成交价才是市场成交。
+    """
+    src = next((x for x in (app.state.sources or [])
+                if getattr(x, "name", "") == "hyperliquid"), None)
+    if src is None or not hasattr(src, "snapshot"):
+        return JSONResponse({"error": "Hyperliquid 参考源未启用"}, status_code=503)
+    payload = src.snapshot()
+    payload["venue"] = "hyperliquid"
+    payload["note"] = "只读参考：不写入 Binance/OKX 数据，不用于触发止盈止损"
     return JSONResponse(payload)
 
 

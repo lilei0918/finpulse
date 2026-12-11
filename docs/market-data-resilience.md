@@ -151,14 +151,46 @@ binance_primary (cryptofeed) → binance_native (原生 WS) → okx (温备用)
 ✅ 集成验证通过
 ```
 
+### 2.6 Hyperliquid 独立参考（`app/sources/hyperliquid_ws.py`）
+
+- 公共 WS，只读，订阅 `trades` / `activeAssetCtx` / `bbo`，核心 BTC/ETH/SOL/HYPE
+- **三种价格分开存**：`trade_px` / `mark_px` / `oracle_px`，对外快照带 `price_type`
+- 只读边界：不产生主行情 tick、不写 Binance/OKX 库、不参与触发
+- `/api/market-data/reference` 输出快照 + `note` 明示只读用途
+
+**真实 WS 实测**（12 秒 527 帧）：
+
+```
+BTC: trade=46857.0 mark=46853.0 oracle=46875.0 funding=9.36e-06 oi=42740.59
+ETH: trade=1449.0  mark=1448.8  oracle=1449.4  funding=1.25e-05 oi=738557.62
+```
+
+三种价格确实互不相同，混用会算错基差与强平。
+
+### 2.7 FP 综合参考价（`app/market_data/composite.py`）
+
+- 只取**同类型价格**（优先成交价）合成；标记价/预言机价不参与
+- 中位数 + 离群剔除（默认 300bps），单家插针不带偏
+- 有效来源数决定可信度：3→`normal`、2→`degraded`、1→`single`（明确标注"非综合"）
+- `/api/market-data/composite?base=BTC`
+
+**真实三家实测**
+
+```
+BTC   state=normal  price=46813.1  {binance:46812.9, okx:46813.1, hyperliquid:46815.0} 离散=0.4bps
+ETH   state=normal  price=1447.7   {binance:1447.7, okx:1447.72, hyperliquid:1447.6}   离散=0.8bps
+SOL   state=normal  price=57.85    {binance:57.85, okx:57.85, hyperliquid:57.862}      离散=2.1bps
+HYPE  state=normal  price=59.742   {binance:59.742, okx:59.748, hyperliquid:59.7}      离散=8.0bps
+```
+
 ## 3. 未实施（按优先级）
 
 | # | 项 | 阻塞点 |
 |---|---|---|
 | 1 | OKX 盘口/K线/OI/资金费率 | 路由激活已打通；这些频道尚未接入 |
-| 2 | Hyperliquid 独立参考 | 全新适配器（公共 API），需区分成交价/标记价/预言机价 |
+| 2 | ~~Hyperliquid 独立参考~~ | ✅ 已完成（2.6） |
 | 3 | 统一 Market Data Router + 10 状态机 | 需先有 1、2 的能力矩阵；当前只有同所两级 |
-| 4 | FP Composite 综合指数 | 依赖 1、2 |
+| 4 | ~~FP Composite 综合指数~~ | ✅ 已完成（2.7） |
 | 5 | 限频/IP 封禁状态机持久化 | 已有 `binance_ban.json`，需扩展 418/403/451 分域 |
 | 6 | 前端来源标识（Binance·原生备用 等） | 依赖 3 的状态 |
 | 7 | Telegram 告警（冻结/切换/封禁） | 通道已有，待接事件 |
