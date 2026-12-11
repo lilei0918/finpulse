@@ -120,6 +120,7 @@ from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
 from .sources.hyperliquid_ws import HyperliquidReference
+from .watchdog import Watchdog
 from .sources.okx_ws import OkxSwapSource
 from .sources.stock_cn import CnStockSource, fetch_klines as fetch_cn_klines
 from .sources.sina_index_futures import INDEX_FUTURES, fetch_index_futures
@@ -878,6 +879,11 @@ async def lifespan(app: FastAPI):
 
     log.info("已启动 %d 个数据源", len(app.state.sources) - 1)
 
+    # systemd 看门狗：告诉 systemd "启动完成"，之后定期报活。
+    # 进程还活着但事件循环卡死时，只有看门狗能发现（Restart=on-failure 看不到）。
+    app.state.watchdog = Watchdog(interval_s=20.0)
+    await app.state.watchdog.start(ready=True)
+
     app.state.telegram = TelegramNotifier(app.state.http)
     await app.state.telegram.start()
 
@@ -1148,6 +1154,8 @@ async def lifespan(app: FastAPI):
                 await prewarm
         if getattr(app.state, "market_data_v2_history_guard", None) is not None:
             await app.state.market_data_v2_history_guard.stop()
+        if getattr(app.state, "watchdog", None) is not None:
+            await app.state.watchdog.stop()
         if getattr(app.state, "quote_router", None) is not None:
             await app.state.quote_router.stop()
         if getattr(app.state, "market_data_v2_realtime", None) is not None:

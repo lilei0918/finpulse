@@ -64,8 +64,8 @@ K 线连接显式关闭看门狗（`@kline_4h` 冷门标的可能几十分钟无
 | 项 | 现状 | 风险 |
 |---|---|---|
 | systemd | `Restart=on-failure` | 崩溃会重启 |
-| 看门狗 | `WatchdogUSec=0` | **挂起不重启** |
-| OOM | `OOMScoreAdjust=200` | 更容易被内核杀 |
+| 看门狗 | `WatchdogUSec=0` | **挂起不重启** → 已修（见 2.10） |
+| OOM | `OOMScoreAdjust=200` | 更容易被内核杀 → 已降回继承基线 100（负值需 root） |
 | 备份 | **已有** `finpulse-backup.timer`（每日 03:30） | 原先只备份 kline.db，`market_data_v2.db`/`derivatives.db` 未纳入 → 本轮已补 |
 | 告警 | 只有日志 | 行情断不通知 |
 
@@ -224,6 +224,42 @@ K 线备份完成 kline-20261211-083104.db        642M  elapsed=9s
 最后一条是安全红线：用跨所价格触发 Binance 止损会造成真实资金损失，
 所以做成静态断言，任何人往 `app/trading` 里引入参考价都会让测试失败。
 
+### 2.10 systemd 加固（已应用并验证）
+
+unit 变更（`desktop/finpulse-backend.service`）：
+
+```ini
+Type=notify              # 配合看门狗
+WatchdogSec=60           # 60s 没报活就重启
+Restart=always           # 原 on-failure：正常退出也不留空档
+RestartSec=3
+TimeoutStopSec=25        # 给 WAL 检查点留时间
+MemoryMax=4G             # 内存泄漏兜底（当前 ~700MB）
+OOMScoreAdjust=0         # 原 200 = 优先被杀
+```
+
+应用侧（`app/watchdog.py`，零依赖 sd_notify）：
+- 启动完成发 `READY=1`，之后每 20s 发 `WATCHDOG=1`，退出发 `STOPPING=1`
+- 不在 systemd 下运行时全部 no-op，本地直跑不受影响
+
+**验证 1：不误杀**
+重启后 95 秒 `NRestarts=0`（WatchdogSec=60，若没报活早被杀了）。
+
+**验证 2：真实挂起恢复**（SIGSTOP 冻结进程，模拟事件循环卡死）
+
+```
+冻结前 PID=18883
+→ systemd: Killing process 18883 (uvicorn) with signal SIGKILL
+现在 PID=19294   NRestarts=1
+→ [app.watchdog] systemd 看门狗已启动（每 20s 报活）
+```
+
+这正是 `Restart=on-failure` 永远发现不了的情况。
+
+**限制（如实记录）**：`OOMScoreAdjust` 设负值需要 root，用户服务不生效。
+实测 `/proc/<pid>/oom_score_adj` 始终等于 user manager 的继承值 **100**，
+只能把原来的 200 降回 100，做不到保护性负值。
+
 ## 3. 未实施（按优先级）
 
 | # | 项 | 阻塞点 |
@@ -236,7 +272,7 @@ K 线备份完成 kline-20261211-083104.db        642M  elapsed=9s
 | 6 | 前端来源标识（Binance·原生备用 等） | 依赖 3 的状态 |
 | 7 | Telegram 告警（冻结/切换/封禁） | 通道已有，待接事件 |
 | 8 | 故障注入矩阵（20+ 场景） | 需要 1、2 就位后才能覆盖跨所场景 |
-| 9 | 运维层：**看门狗 / OOM 权重** | 需改 systemd 并重启服务 → 等授权（备份已完成） |
+| 9 | ~~运维层：看门狗 / OOM 权重~~ | ✅ 已完成（2.10） |
 
 ## 4. 验收口径（本轮已达成）
 

@@ -1,16 +1,23 @@
 [Unit]
-Description=FINPULSE 跨市场终端后端
+Description=FinPulse 跨市场终端后端
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
 WorkingDirectory=/home/lilei/Documents/finpulse
 ExecStart=/home/lilei/Documents/finpulse/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765
-Restart=on-failure
+Restart=always
 RestartSec=3
+# 看门狗：60s 内没有 WATCHDOG=1 就判定挂起并重启（应用每 20s 报活一次）
+WatchdogSec=60
+# 停止时给足时间收尾（WAL 检查点、数据库关闭）
+TimeoutStopSec=25
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=-/home/lilei/Documents/finpulse/.env
+# 保护：不要被 OOM 优先选中（原来 200 = 更容易被杀）；同时给内存上限兜底
+OOMScoreAdjust=0
+MemoryMax=4G
 
 [Install]
 WantedBy=default.target
