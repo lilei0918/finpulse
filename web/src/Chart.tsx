@@ -804,12 +804,22 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   }, [chartPrefs.countdown]);
 
   const countdown = chartPrefs.countdown ? countdownText(latest?.time ?? null, interval, cdNow) : null;
-  const countdownY = useMemo(() => {
+  const countdownBox = useMemo(() => {
     const series = candleRef.current;
+    const chart = chartRef.current;
     const price = tick?.price;
     if (!series || price == null || !Number.isFinite(Number(price))) return null;
     const y = series.priceToCoordinate(Number(price));
-    return y == null ? null : Math.round(y);
+    if (y == null) return null;
+    // 宽度取价格轴实际宽度：原生现价标签就是铺满整条轴的，
+    // 倒计时用同一个宽度才会和它严丝合缝对齐。
+    let axisW = 0;
+    try {
+      axisW = chart?.priceScale("right").width() || 0;
+    } catch {
+      /* 轴尚未渲染时退回 CSS 里的 min-width */
+    }
+    return { y: Math.round(y), w: Math.round(axisW) };
   }, [tick?.price, cdNow, interval, item.key]);
 
   useEffect(() => {
@@ -2031,10 +2041,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             ))}
           </div>
         )}
-        {countdown && countdownY != null && (
+        {countdown && countdownBox && (
           <span
             className={`chart-cd ${(tick?.change_pct ?? 0) >= 0 ? "cd-up" : "cd-down"}`}
-            style={{ top: countdownY + 8 }}
+            style={{ top: countdownBox.y + 9, width: countdownBox.w || undefined }}
             title="距本根 K 线收盘"
           >
             {countdown}

@@ -3300,25 +3300,26 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .qh-price-col { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; min-width: 0; }
 .qh-price-col .qh-countdown { line-height: 1.1; }
 
-/* 收盘倒计时：贴在右侧现价虚线标签正下方，随价格移动 */
-/* 收盘倒计时：与现价标签同款色块（同色系、同圆角、同字重），贴在它正下方。
-   占满轴宽是为了盖住同列的刻度数字，否则会和下面的价格糊在一起。 */
+/* 收盘倒计时：与右侧现价标签同款色块，贴在它正下方。
+   字体必须跟图表一致（--ui，而不是等宽 --mono），否则看着是两个东西；
+   高度/圆角也对齐原生标签，宽度由 JS 取价格轴实际宽度。 */
 .chart-cd {
   position: absolute;
   right: 0;
-  min-width: 72px;
-  text-align: right;
-  z-index: 8;
-  pointer-events: none;
+  min-width: 56px;
+  /* 高度跟着字号走：与图表原生价格标签（12px + 上下留白）等高 */
+  height: calc(var(--text-md) + 3px);
+  line-height: calc(var(--text-md) + 3px);
   padding: 0 5px;
   border-radius: var(--radius-xs);
-  font: 600 var(--text-2xs) var(--mono);
-  line-height: 14px;
-  height: 14px;
+  text-align: right;
+  font-family: var(--ui);
+  font-size: var(--text-md);
+  font-weight: 600;
   color: var(--bg);
   white-space: nowrap;
+  pointer-events: none;
+  z-index: 8;
 }
-/* 类名不能用 up/down：全局 .up/.down 带 !important 的颜色规则会把文字
-   染成和底色一样（实测 color == background，数字看不见） */
-.chart-cd.cd-up { background: var(--up-red); color: var(--bg); }
-.chart-cd.cd-down { background: var(--down-green); color: var(--bg); }
+.chart-cd.cd-up { background: var(--up-red); }
+.chart-cd.cd-down { background: var(--down-green); }
