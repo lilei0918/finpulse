@@ -2,9 +2,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type IPriceLine, type ISeriesApi, type Time } from "lightweight-charts";
 import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { fetchExtended } from "./api";
-import { fetchKlinesCached, fetchKlinesForChart, mergeKlineTail, rememberKlineHistory } from "./klineCache";
+import { fetchKlines } from "./api";
+import { fetchKlinesForChart, mergeKlineTail, rememberKlineHistory } from "./klineCache";
 import {
-  candleToBar, liveSourceForItem, preferLiveOverRest, restSupportsBinanceWs,
+  candleToBar, liveSourceForItem, preferLiveOverRest, restSupportsBinanceWs, sourceStillValid,
 } from "./klineFreshness";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries } from "./sessionBoundaries";
@@ -424,6 +425,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedSource, setFeedSource] = useState<string | null>(null);
+  const feedSourceRef = useRef<string | null>(null);
+  feedSourceRef.current = feedSource;
   const [feedCache, setFeedCache] = useState<string | null>(null);
   const [premium, setPremium] = useState<Premium | null>(null);
   const [latest, setLatest] = useState<Candle | null>(null);
@@ -1097,9 +1100,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       requestStartedAt = Date.now();
       try {
         const limit = history ? historyLimit(interval) : 24;
+        const requestSource = feedSourceRef.current;
         const result = await fetchKlinesForChart(
-          item, interval, limit, { history, retry, klineEpoch, force }, controller.signal,
+          item, interval, limit,
+          { history, retry, klineEpoch, force, noWrite: history }, controller.signal,
         );
+        // 迟到响应在写缓存/更新图表前必须仍属于当前来源。
+        if (!sourceStillValid(requestSource, result.source, feedSourceRef.current)) return;
         const responseAt = Date.now();
         if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
         if (!result.bars.length) throw new Error("暂无 K 线数据");
@@ -1809,10 +1816,17 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     // 用户主动点「全部」时再拉 20000 根。
     if (list.length && list.length < KLINE_LIMIT) {
       const selection = `${item.key}|${interval}`;
+      const requestSource = feedSourceRef.current;
       setLoading(true);
       try {
-        const result = await fetchKlinesCached(item, interval, KLINE_LIMIT);
+        // 「全部」不能先写缓存：请求可能跨越换源时刻，响应回来时来源已失效。
+        const result = await fetchKlines(item, interval, KLINE_LIMIT);
         if (selectionRef.current !== selection) return;
+        if (!sourceStillValid(requestSource, result.source, feedSourceRef.current)) {
+          // 迟到的旧来源响应：图表和缓存都保持当前 OKX 序列。
+          return;
+        }
+        rememberKlineHistory(item, interval, KLINE_LIMIT, result);
         const data: Candle[] = result.bars.map((r) => ({
           raw: r,
           time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2],

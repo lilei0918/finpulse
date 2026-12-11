@@ -117,3 +117,18 @@ klineTailRequests    = 1
 klineHistoryRequests = 0
 klineTailRequests    = 1
 ```
+
+## 2026-12-12 第四轮：跨换源时刻的迟到“全部”响应
+
+- “全部”请求不再先写缓存：使用 `fetchKlines` 原始响应，校验通过后才
+  `rememberKlineHistory` 并更新图表。
+- 每次请求记录开始时的 `feedSource`；响应返回时用 `sourceStillValid` 同时核对
+  请求来源、响应来源与当前来源。请求期间已换源时，只接受当前来源家族的响应。
+- 历史 loader 增加 `noWrite`：来源校验/WS 修正后再写缓存，避免迟到响应污染。
+- 独立 Playwright 用例 `web/scripts/review-chart-source-race.cjs`：
+  - 20000 根 Binance 响应暂缓；
+  - 图表切 OKX 并显示 105；
+  - 放行迟到响应后仍显示 OKX；
+  - 20000 档读取为 okx-swap；
+  - 5000 档继续命中 OKX 缓存。
+- 复测：历史请求 0、尾部 1、回放未命中 0。

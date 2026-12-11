@@ -42,6 +42,13 @@ async function run() {
     assert.equal(await page.locator(".chart-src.backup").count(), 1, "late Binance response replaced active OKX chart");
     const full = await page.evaluate(() => window.scenario.history(20000));
     assert.equal(full.source, "okx-swap");
+    // 5000 档仍应保持 OKX 归属并命中缓存，不能被迟到 Binance 响应清掉。
+    const five = await page.evaluate(async () => {
+      await window.scenario.history(5000);
+      return window.scenario.history(5000);
+    });
+    assert.equal(five.source, "okx-swap");
+    assert.equal(five.cache, "client-memory", "5000 档应继续命中 OKX 缓存");
   } finally {
     await browser.close();
   }

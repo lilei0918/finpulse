@@ -253,3 +253,14 @@ test("P2 写回保留供应商原始行：收盘时间/成交笔数/尾列不被
   assert.equal(bar[8], 88, "未修正尾列保持");
   assert.equal(bar[11], 33, "第 11 列保持");
 });
+
+test("迟到响应来源守卫：请求/响应/当前来源必须同族", () => {
+  const { sourceStillValid } = require("../.tmp-trading-tests/klineFreshness.js");
+  assert.equal(sourceStillValid("binance-contract-stream", "binance-contract", "binance-local"), true);
+  assert.equal(sourceStillValid("binance-contract-stream", "binance-contract", "okx-swap"), false);
+  assert.equal(sourceStillValid(null, "binance-contract", "okx-swap"), false);
+  assert.equal(sourceStillValid("okx-swap", "okx-swap", "okx-swap"), true);
+  assert.equal(sourceStillValid("binance-contract-stream", "okx-swap", "okx-swap"), true,
+    "请求期间后端切到 OKX 兜底应接受");
+  assert.equal(sourceStillValid("binance-contract-stream", "binance-contract", "okx-swap"), false);
+});

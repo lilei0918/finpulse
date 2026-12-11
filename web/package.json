@@ -22,7 +22,8 @@
     "test:session": "tsc -p tsconfig.session-tests.json && node -e \"require('fs').writeFileSync('.tmp-session-tests/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test scripts/test-session-boundaries.cjs",
     "test:heatmap": "tsc -p tsconfig.heatmap-tests.json && cp src/classification.generated.json .tmp-heatmap-tests/ && node -e \"require('fs').writeFileSync('.tmp-heatmap-tests/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test scripts/test-heatmap.cjs",
     "test:sparkline": "tsc -p tsconfig.sparkline-tests.json && node -e \"require('fs').writeFileSync('.tmp-sparkline-tests/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node --test scripts/test-sparkline.cjs",
-    "start:nosandbox": "electron --no-sandbox electron/main.cjs"
+    "start:nosandbox": "electron --no-sandbox electron/main.cjs",
+    "test:source-race": "node scripts/review-chart-source-race.cjs"
   },
   "devDependencies": {
     "@types/react": "19.1.10",

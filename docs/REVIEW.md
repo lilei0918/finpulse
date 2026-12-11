@@ -526,3 +526,9 @@ computed style，pageerror 即失败。详见 `docs/UI_TWO_THEME_VALIDATION.md`�
 来源门禁隔离 OKX/现货；缓存按来源家族合并尾部，换源失效不同长度快照；缓存写回
 保留供应商原始行。回归 14 项覆盖异源 105/120、5000/20000 档与原始列。详见
 `docs/UI_TWO_THEME_VALIDATION.md`。
+
+## 2026-12-12 第四轮返工回应（待复核）
+
+已修复跨换源时刻的迟到“全部”响应：请求不预先写缓存，返回后核对请求/响应/
+当前来源，失效则同时拒绝图表更新和缓存写入；`noWrite` 让历史 loader 延迟写。
+`node web/scripts/review-chart-source-race.cjs` 通过，含 5000 档继续命中断言。

@@ -50,3 +50,26 @@ export function candleToBar(d: CandleLike): number[] {
   base[1] = d.open; base[2] = d.high; base[3] = d.low; base[4] = d.close; base[5] = d.volume;
   return base as number[];
 }
+
+import { klineSourceFamily } from "./klineCache";
+
+/**
+ * 迟到响应守卫：请求开始时所属来源、响应来源、当前图表来源三者必须同一家族。
+ * 用于“全部”这类跨换源时刻才返回的请求，避免旧交易所响应覆盖新来源。
+ */
+export function sourceStillValid(
+  requestedSource: string | null | undefined,
+  responseSource: string,
+  currentSource: string | null | undefined,
+): boolean {
+  const responseFamily = klineSourceFamily(responseSource);
+  if (currentSource) {
+    // 请求期间没有换源：接受响应（包括后端在单次请求内切到 OKX 兜底）。
+    if (requestedSource && klineSourceFamily(currentSource) === klineSourceFamily(requestedSource)) {
+      return true;
+    }
+    // 请求来源未知或期间已换源：只接受当前来源家族的迟到响应。
+    return klineSourceFamily(currentSource) === responseFamily;
+  }
+  return true;
+}

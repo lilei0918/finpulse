@@ -157,6 +157,8 @@ export interface KlineRequestMode {
   klineEpoch: number;
   /** 换源/断流后要求整段恢复，必须绕过缓存。 */
   force?: boolean;
+  /** 调用方在来源校验/WS 修正后再写缓存；此模式下 loader 不自动 remember。 */
+  noWrite?: boolean;
 }
 
 export type KlineLoader = (
@@ -177,7 +179,7 @@ export function createKlineLoader(
       return cache.fetch(item, interval, limit, signal);
     }
     const result = await fresh(item, interval, limit, signal);
-    if (mode.history) cache.remember(item, interval, limit, result);
+    if (mode.history && !mode.noWrite) cache.remember(item, interval, limit, result);
     return result;
   };
 }
