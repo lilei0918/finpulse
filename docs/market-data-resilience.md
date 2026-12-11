@@ -348,29 +348,118 @@ BTCUSDT → binance-contract-stream（本地归档还有数据，优先用 Binan
 SOLUSDT → okx-swap（本地没有 → 兜底到 OKX）
 ```
 
+### 2.13 请求闸门与出口收口（本轮）
+
+**出口审计结论**（逐个文件查，不靠猜）
+
+| 出口 | 是否受限 | 处理 |
+|---|---|---|
+| 公共 REST（网关 `BinanceRequestGateway`） | ✅ 有限频 + 闸门 | 本轮补"入口硬拦" |
+| 原生 WS 的 REST 兜底 `_get` | ✅ 走网关 | 无需改 |
+| CCXT 适配器 | ✅ 有 `is_banned` 检查 | 无需改 |
+| Cryptofeed `exchangeInfo`（启动时） | ❌ **绕过限频门** | 上轮加 `should_pause`，封禁中不重启 feed |
+| 私有 REST（`binance_client`：账户/下单） | ❌ **完全没限频** | 本轮补 registry + gate，封禁时快速失败 |
+| `data.binance.vision`（归档下载） | 不适用 | **不同主机**（S3/CDN），不受 API 权重封禁约束，故意不拦 |
+
+**闸门状态机**（`app/market_data/gate.py`）
+
+```
+NORMAL ──429──▶ RATE_LIMITED ──冷却结束──▶ RECOVERING ──2 次探测成功──▶ NORMAL
+   └────418/403──────────────────────────▶ BANNED ──解禁──▶ RECOVERING
+```
+
+- `BANNED`/`RATE_LIMITED`：一律 `allow()=False`，任务留在队列（不丢、不空转）
+- `RECOVERING`：只放行**单一探测**（默认 30s 一次），失败退避翻倍（30→60→120→240，封顶 300）
+- 渐进放量 `release_factor`：0.2 → 1.0，窗口 90s，避免积压任务齐发造成二次封禁
+
+**本轮修掉的三个真 bug**
+
+1. `report_result()` **从未被调用** —— 闸门进 RECOVERING 就永远出不来。
+   现在网关每次请求、修复队列每次任务都回报结果。
+2. **状态文件损坏时被当作"没封禁"** —— 与"保守恢复"完全相反。
+   现在损坏 → 10 分钟有界冷却（`rate_limit`，自动到期），坏文件另存 `.corrupt-<ts>`。
+3. **403 落到 `raise_for_status()`** —— 变成普通异常，上层当网络抖动继续重试。
+   现在 403/418/429/451 统一抛 `BinanceRateLimitError`。
+
+**网关入口只拦硬封禁**：`BANNED`/`RATE_LIMITED` 才快速失败；
+`RECOVERING` 的概率放量**只给积压修复任务**，不能随机掐掉用户的图表/账户请求
+（那会表现为"时好时坏"，比直接失败更难排查）。
+
+**真实解禁恢复证据**（12:05 的那次真实 418，剩 612s）
+
+```
+封禁中：router FAILOVER/tier=okx，repair pending 61，418 风暴 9 次/2min → 0 次/100s
+解禁后：router HEALTHY/binance_primary，pending 61 → 0，completed 60，
+        gate=NORMAL，bans 剩余 0，无二次封禁
+```
+
+### 2.14 备份恢复演练（本轮首次实做）
+
+**先修一个缺口**：`trading.db`（115MB，订单/成交/风控事件，**不可从交易所重建**）
+在迁到本地文件系统后没进备份列表。已加入 `scripts/backup_kline.sh` 的附加库循环和轮转规则。
+
+实跑（2026-12-11 21:43）：
+
+```
+kline-20261211-214310.db             650M  integrity=ok
+market_data_v2-20261211-214310.db     47M  integrity=ok
+derivatives-20261211-214310.db        22M  integrity=ok
+trading-20261211-214310.db           115M  integrity=ok
+config: alerts.json / watchlist.json / paper_trading.json
+```
+
+**恢复演练**（`scripts/restore_drill.py`，可重复执行）
+
+```
+trading.db.accounts         线上   3  恢复   3
+trading.db.orders         线上 181  恢复 181
+trading.db.fills          线上 899  恢复 899
+trading.db.order_events   线上 808  恢复 808
+trading.db.risk_events    线上 195  恢复 195
+kline.db.repair_tasks     线上 5658 恢复 5658
+kline.db.bars             线上 3220761 恢复 3215206
+KlineStore 打开成功，BTCUSDT 3m 9395 根
+TradingRepository 打开成功，账户 3 个
+```
+
+`bars` 少 5,555 行，逐项查清**不是丢数据**：
+
+- 反连接校验：**恢复库中线上缺失的行数 = 0**（恢复库是线上的真子集）
+- 收盘价不一致 14 行，**全部 `closed=0`**（备份瞬间未收盘的根，之后继续跳动）；
+  已收盘根 0 条不一致
+- 差额来自备份之后：缺口修复队列解禁后回填了 5,779 行历史（ts 更早、写入更晚）
+
 ## 3. 未实施（按优先级）
 
-| # | 项 | 阻塞点 |
+| # | 项 | 现状 / 阻塞点 |
 |---|---|---|
-| 1 | OKX 盘口/K线/OI/资金费率 | 路由激活已打通；这些频道尚未接入 |
-| 2 | ~~Hyperliquid 独立参考~~ | ✅ 已完成（2.6） |
-| 3 | 统一 Market Data Router + 10 状态机 | 需先有 1、2 的能力矩阵；当前只有同所两级 |
-| 4 | ~~FP Composite 综合指数~~ | ✅ 已完成（2.7） |
-| 5 | 限频/IP 封禁状态机持久化 | 已有 `binance_ban.json`，需扩展 418/403/451 分域 |
-| 6 | 前端来源标识（Binance·原生备用 等） | 依赖 3 的状态 |
-| 7 | Telegram 告警（冻结/切换/封禁） | 通道已有，待接事件 |
-| 8 | 故障注入矩阵（20+ 场景） | 需要 1、2 就位后才能覆盖跨所场景 |
-| 9 | ~~运维层：看门狗 / OOM 权重~~ | ✅ 已完成（2.10） |
+| 1 | OKX 盘口 / OI / 资金费率 | **用户明确暂缓** |
+| 2 | 前端多所对比面板 | 徽章已做，对比面板未做 |
+| 3 | 封禁状态切换历史持久化 | 目前 `transitions` 只在内存，重启清空（封禁本身不丢） |
+| 4 | OMS 高频（小时级）备份 | 目前只有日备；交易库已纳入，频率未提升 |
+| 5 | 多进程故障隔离 | 硬编码在启动参数里，未做独立验证 |
+| 6 | 24h / 72h / 168h 长跑 | 需真实等待时间，未开始；脚本骨架未写 |
+| 7 | `MemoryHigh=3G` 软限 | 未验证，未启用（保持 4G 硬限） |
+| 8 | DNS/代理独立恢复路径 | 已有诊断，未做合规备用网络 |
 
-## 4. 验收口径（本轮已达成）
+## 4. 验收口径（按用户 16 条逐项对照）
 
-| 目标 | 实测 |
-|---|---|
-| 原生 WS 不再静默冻结 | 60s 稳定 152 条/秒，0 重连 |
-| 主源故障可被检测 | 20s 判定（`down_after`），单测覆盖 |
-| 切换不抖动 | 间歇故障 6 轮 0 次切换（单测） |
-| 切换失败不伪装 | `active=none` + 原因（单测） |
-| 数据不跨所污染 | 本轮未引入跨所写入 |
+| 要求 | 状态 | 证据 |
+|---|---|---|
+| 出口审计（不许隐式绕过） | ✅ | 2.13 表格；私有 REST 已补、cryptofeed 已补 |
+| 分域限频 | ✅ | 5 个 scope；418 全域、429 单域、451 不冷却 |
+| 封禁期间暂停修复任务 | ✅ | `test_repair_pause.py` 4 条；`paused_banned` 计数 |
+| 持久化/幂等/去重 + 损坏保守 | ✅ | `test_ban_registry.py` 11 条；损坏→10min 冷却 |
+| 状态机 + 单探针 + 渐进放量 | ✅ | `test_request_gate.py` 10 条 + `test_repair_scheduling.py` 2 条 |
+| 优先级 / 合并 / 归档优先 | ✅（合并与优先级）| `test_repair_scheduling.py` 4 条；归档优先是既有 `ArchiveNotPublished` 路径 |
+| 跨所数据隔离 | ✅ | `market="okx_swap"` + `symbol="BTC-USDT-SWAP"`；`test_okx_klines.py` |
+| 可观测性 | ✅（大部分）| `market_data.gate` / `.bans` / `repair.oldest_pending_wait_s`；切换历史未落盘（见 3.3）|
+| 离线故障注入 | ✅ | 429/418/403/451/5xx/损坏/重启/重复/积压/并发（`test_gateway_gate.py` 8 条）|
+| 真实解禁恢复 | ✅ | 2.13 末段（真实 418 → 612s 后自动恢复，pending 61→0）|
+| 备份恢复演练 | ✅ | 2.14，`scripts/restore_drill.py` 可重复执行 |
+
+**未达成 / 未验证的，如实列在第 3 节**：长跑（24/72/168h）未做、OMS 小时级备份未做、
+多进程隔离未验证、`MemoryHigh` 未启用。
 
 ## 5. 下一步（建议顺序）
 

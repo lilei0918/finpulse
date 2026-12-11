@@ -98,7 +98,19 @@ def test_atomic_write_leaves_no_tmp(tmp_path):
     assert json.loads((tmp_path / "ban.json").read_text())["version"] == 2
 
 
-def test_corrupt_file_does_not_crash(tmp_path):
+def test_corrupt_file_falls_back_to_conservative_cooldown(tmp_path):
+    """文件损坏时不能当"没封禁"放行 —— 保守冷却，且有界、自动到期。"""
     (tmp_path / "ban.json").write_text("{not json", encoding="utf-8")
-    registry = _registry(tmp_path, _Clock())        # 不应抛异常
+    clock = _Clock()
+    registry = _registry(tmp_path, clock)          # 不应抛异常
+
+    assert registry.blocked("futures") is True, "损坏时必须保守阻断，而非直接放行"
+    assert registry.blocked("spot") is True
+    assert registry.active_kind("futures") == "rate_limit", "走限频冷却，不是 ip_ban"
+    assert 590 <= registry.remaining_s("futures") <= 600
+
+    corrupt = [p.name for p in tmp_path.iterdir() if ".corrupt-" in p.name]
+    assert corrupt, "损坏文件应另存一份，便于事后分析"
+
+    clock.now += 601                               # 到期自动恢复，不需人工干预
     assert registry.blocked("futures") is False

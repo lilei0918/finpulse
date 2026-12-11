@@ -65,6 +65,7 @@ from .binance_ratelimit import (
 )
 from .binance_gateway import BinanceRequestGateway
 from .market_data.ban_registry import BanRegistry
+from .market_data.gate import RequestGate
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .market_data.engine import MarketDataEngine, engine_mode
@@ -631,17 +632,29 @@ async def lifespan(app: FastAPI):
     # 分域封禁登记：429/418/403/451 分类、按 scope 记录、原子落盘。
     # 后端重启不清除仍然有效的封禁（旧格式会自动迁移）。
     app.state.ban_registry = BanRegistry(path=cache_dir() / "binance_bans.json")
+    # 请求闸门：把封禁登记变成 NORMAL/RATE_LIMITED/BANNED/RECOVERING 状态机，
+    # 并在解禁后做单探针 + 渐进放量（避免积压任务齐发造成二次封禁）。
+    app.state.request_gate = RequestGate(app.state.ban_registry)
+
+    # 私有 REST（账户/下单）与公共 REST 同一 IP 链路，同受封禁约束。
+    # 这里在网关建好之后再挂，避免依赖构造顺序。
+    if getattr(app.state, "binance", None) is not None:
+        app.state.binance.registry = app.state.ban_registry
+        app.state.binance.gate = app.state.request_gate
     app.state.binance_gateway = BinanceRequestGateway(
         app.state.http,
         ban_state_path=cache_dir() / "binance_ban.json",
         registry=app.state.ban_registry,
+        gate=app.state.request_gate,
     )
     app.state.binance_limiter = app.state.binance_gateway.limiter("futures")
     app.state.binance_ban_until = 0
     # K 线本地持久化 + 缺口修复队列；由 contract_klines 与指标链路共用。
     app.state.kline_db = KlineStore()
     app.state.kline_db.reset_stale_running()
-    app.state.kline_repair = KlineRepairQueue(app.state.kline_db, app.state.binance_limiter)
+    app.state.kline_repair = KlineRepairQueue(
+        app.state.kline_db, app.state.binance_limiter,
+        gate=getattr(app.state, "request_gate", None))
     # OKX K 线服务：落库到 market="okx_swap" 的独立命名空间（不碰 Binance 序列）
     app.state.okx_klines = OkxKlineService(
         app.state.kline_db, _instrument_map(), http=app.state.http)
@@ -4816,6 +4829,11 @@ def _health_payload() -> dict:
         "scheduler": scheduler.snapshot() if scheduler is not None else None,
         "realtime_status": realtime.snapshot() if realtime is not None else None,
         "history_guard": history_guard.snapshot() if history_guard is not None else None,
+        # 请求闸门：状态机 + 探测进度 + 放量比例 + 最近切换
+        "gate": (getattr(app.state, "request_gate", None).snapshot(
+            failover=bool(getattr(app.state, "quote_router", None)
+                          and app.state.quote_router.tier > 0))
+                 if getattr(app.state, "request_gate", None) is not None else None),
         # 分域封禁/限频状态（429/418/403/451 + 首次/最近时间）
         "bans": (getattr(app.state, "ban_registry", None).snapshot()
                  if getattr(app.state, "ban_registry", None) is not None else None),

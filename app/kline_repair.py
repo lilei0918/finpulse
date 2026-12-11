@@ -52,7 +52,8 @@ class KlineRepairQueue:
                  *, poll_interval: float = POLL_INTERVAL_S,
                  sleep: Callable[[float], Awaitable[None]] | None = None,
                  backoff_base_s: float | None = None,
-                 backoff_max_s: float | None = None) -> None:
+                 backoff_max_s: float | None = None,
+                 gate: object | None = None) -> None:
         self.db = db
         self.limiter = limiter
         self.poll_interval = poll_interval
@@ -63,6 +64,9 @@ class KlineRepairQueue:
         self.backoff_base_s = backoff_base_s
         self.backoff_max_s = backoff_max_s
         self._sleep = sleep or asyncio.sleep
+        # 请求闸门：封禁/限频期间整体暂停，任务留在队列里（不丢、不空转）。
+        # 与 limiter.is_banned 的区别：闸门还管"解禁后的渐进放量"。
+        self.gate = gate
         self._fetcher: Fetcher | None = None
         self._fetcher_market = False
         self._verifier: Verifier | None = None
@@ -114,6 +118,18 @@ class KlineRepairQueue:
     async def _run(self) -> None:
         while True:
             try:
+                if self.gate is not None and not self.gate.allow("futures"):
+                    # 封禁/限频期间**整体暂停**：不取任务、不发请求。
+                    # 任务留在库里，解禁后按 gate 的放量比例逐步恢复，
+                    # 避免积压任务瞬间齐发造成二次封禁。
+                    self.stats["paused_banned"] = self.stats.get("paused_banned", 0) + 1
+                    await self._sleep(min(self.poll_interval, 5.0))
+                    # 显式让出一个时间片：_sleep 是可注入的，若替身不挂起，
+                    # 这个 while True 就变成无 await 的紧循环，独占事件循环
+                    # （写测试时实测被 SIGKILL）。生产用 asyncio.sleep 时这行是空操作。
+                    await asyncio.sleep(0)
+                    continue
+
                 if self.limiter.is_banned():
                     # 不能直接 continue：REST 封禁时执行器会退到 S3 归档，
                     # 早退会让缺口在整个封禁期（可能十几小时）完全停摆。
@@ -159,6 +175,14 @@ class KlineRepairQueue:
                         continue
                     except Exception as exc:  # noqa: BLE001
                         detail = f"{type(exc).__name__}: {exc}"
+
+                if self.gate is not None and detail == "":
+                    # 只有真正发出去且没抛异常才算"探测成功"；
+                    # 未注册执行器这类本地失败不参与探测计数。
+                    try:
+                        self.gate.report_result(bool(ok))
+                    except Exception:  # noqa: BLE001
+                        pass
 
                 # 绝不以“HTTP 成功”直接判 done：只要注册了 verifier，就必须
                 # 重新扫描实际落库区间。剩余为 0 才算完成。
@@ -267,7 +291,11 @@ class KlineRepairQueue:
                 await self._sleep(self.poll_interval)
 
     def health(self) -> dict:
-        return {
+        payload = {
             **self.db.repair_stats(),
             **self.stats,
         }
+        if self.gate is not None:
+            payload["gate_state"] = getattr(self.gate, "state", None)
+            payload["paused"] = getattr(self.gate, "state", None) in ("BANNED", "RATE_LIMITED")
+        return payload

@@ -46,6 +46,8 @@ class BinanceClient:
         *,
         testnet: bool | None = None,
         real_trading: bool | None = None,
+        registry: Any = None,
+        gate: Any = None,
     ) -> None:
         self.api_key = (api_key or "").strip()
         self.api_secret = (api_secret or "").strip()
@@ -54,6 +56,11 @@ class BinanceClient:
         self.real_trading = False
         self.base_url = TESTNET_REST if self.testnet else REAL_REST
         self._client: httpx.AsyncClient | None = None
+        # 私有 REST 与公共 REST 打的是同一个 API 主机、同一条 IP 链路，
+        # 所以同样受 429/418 约束。之前这里完全没有限频：封禁期间
+        # 账户查询/下单仍然照发，只会把封禁越拖越久。
+        self.registry = registry
+        self.gate = gate
 
     @property
     def ready(self) -> bool:
@@ -114,12 +121,32 @@ class BinanceClient:
             else:
                 req_params = self._signed_params(req_params)
 
+        # 封禁期间直接快速失败：此刻发出也一定被交易所拒绝，
+        # 少发一次就少一分把封禁拖长的风险。错误信息要写清楚原因，
+        # 别让上层误以为是网络抖动而无限重试。
+        if self.gate is not None:
+            try:
+                allowed = self.gate.allow("futures")
+            except Exception:  # noqa: BLE001 - 闸门异常不能拖垮交易查询
+                allowed = True
+            if not allowed:
+                raise BinanceAPIError(
+                    "Binance 请求已暂停（限频/封禁中），请等待解禁后重试")
+
         log.debug("Binance %s %s (signed=%s)", method, path, signed)
         r = await client.request(method, path, params=req_params, data=req_data, headers=headers)
         try:
             body = r.json()
         except Exception:  # noqa: BLE001
             body = {"raw": r.text}
+
+        if self.registry is not None and not r.is_success:
+            try:
+                self.registry.record(r.status_code, "futures",
+                                     headers=getattr(r, "headers", None),
+                                     text=getattr(r, "text", ""))
+            except Exception:  # noqa: BLE001 - 登记失败不影响主流程
+                pass
 
         if not r.is_success:
             code = body.get("code") if isinstance(body, dict) else None

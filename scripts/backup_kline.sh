@@ -293,7 +293,9 @@ log "K 线备份完成 file=$DB_BACKUP size=$(du -h -- "$DB_BACKUP" | awk '{prin
 # ---- 其他 SQLite 库：V2 权威库 / 衍生品库 ----
 # 之前只备份 kline.db：market_data_v2.db（OI/资金费率/对账记录）和
 # derivatives.db 一直没进备份，库坏了只能重建。
-for extra_db in market_data_v2.db derivatives.db; do
+# trading.db 是**不可重建**的个人交易记录（订单/成交/风控事件），
+# 迁到本地文件系统后必须一并备份 —— 丢了无法从交易所补回。
+for extra_db in market_data_v2.db derivatives.db trading.db; do
     extra_src="$(dirname -- "$DB")/$extra_db"
     if [[ ! -f "$extra_src" ]]; then
         log "跳过 $extra_db（不存在）"
@@ -350,7 +352,8 @@ while IFS= read -r -d '' old; do
     rm -f -- "$old"
     pruned=$((pruned + 1))
 done < <(find "$BACKUP_DIR" -maxdepth 1 -mindepth 1 -type f \
-    \( -name 'kline-*.db' -o -name 'market_data_v2-*.db' -o -name 'derivatives-*.db' \) \
+    \( -name 'kline-*.db' -o -name 'market_data_v2-*.db' \
+       -o -name 'derivatives-*.db' -o -name 'trading-*.db' \) \
     -mtime +"$KEEP_DAYS" -print0 2>/dev/null || true)
 
 while IFS= read -r -d '' old; do

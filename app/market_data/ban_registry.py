@@ -76,6 +76,9 @@ DEFAULT_COOLDOWN_MS = {
 
 _BAN_UNTIL_RE = re.compile(r"banned until\s+(\d{10,})", re.IGNORECASE)
 
+#: 状态文件损坏时的保守冷却窗口：有界、自动到期，不需要人工干预。
+CONSERVATIVE_COOLDOWN_MS = 600_000
+
 
 @dataclass
 class BanRecord:
@@ -170,6 +173,19 @@ class BanRegistry:
             rec = self._bans.get(f"{VENUE}:{scope}")
             return bool(rec and rec.active(now_ms) and rec.kind != "legal")
 
+    def active_kind(self, scope: str = "futures") -> Optional[str]:
+        """当前生效的限制类型；没有则 None。
+
+        单独给一个方法是因为 `blocked()` 把 429 也算"阻断"，
+        而状态机需要区分 429（限频，等一会儿）和 418（IP 封禁，必须停）。
+        """
+        now_ms = int(self.clock() * 1000)
+        with self._lock:
+            rec = self._bans.get(f"{VENUE}:{scope}")
+            if rec and rec.active(now_ms) and rec.kind != "legal":
+                return rec.kind
+            return None
+
     def until_ms(self, scope: str = "futures") -> int:
         with self._lock:
             rec = self._bans.get(f"{VENUE}:{scope}")
@@ -209,7 +225,8 @@ class BanRegistry:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            log.warning("[ban] 状态文件损坏，忽略：%r", exc)
+            log.warning("[ban] 状态文件损坏：%r", exc)
+            self._conservative_recovery(exc)
             return
         bans = payload.get("bans")
         if not isinstance(bans, dict):
@@ -229,6 +246,35 @@ class BanRegistry:
                 self._bans[key] = BanRecord(**row)
             except TypeError:      # 字段对不上就跳过，不要因为一条坏记录起不来
                 log.warning("[ban] 跳过无法解析的记录 %s", key)
+
+    def _conservative_recovery(self, exc: BaseException) -> None:
+        """状态文件损坏时的保守处理：**不当作"没封禁"**。
+
+        文件坏了就无法知道是否还有仍然生效的封禁。此时若无条件放行，
+        很可能立刻撞上仍在生效的 418，并把封禁继续拖长。
+
+        所以给自己一个有界冷却窗口（10 分钟）：期间只走 WebSocket、
+        本地归档和 OKX 兜底（它们不受 REST 封禁影响），到期自动恢复，
+        不需要人工介入。坏文件另存一份用于事后分析。
+        """
+        now_ms = int(self.clock() * 1000)
+        until = now_ms + CONSERVATIVE_COOLDOWN_MS
+        for scope in ("futures", "spot"):
+            self._bans[f"{VENUE}:{scope}"] = BanRecord(
+                scope=scope, kind="rate_limit", status=0,
+                first_seen_ms=now_ms, last_seen_ms=now_ms, until_ms=until,
+                reason=f"状态文件损坏，保守冷却 {CONSERVATIVE_COOLDOWN_MS // 60000}min"
+                       f"（{type(exc).__name__}）")
+        try:
+            if self.path is not None and self.path.exists():
+                self.path.replace(
+                    self.path.with_suffix(self.path.suffix + f".corrupt-{now_ms}"))
+        except OSError:
+            pass
+        with self._lock:
+            self._save_locked()
+        log.warning("[ban] 进入保守冷却 %d 分钟（避免拿未知状态去撞封禁）",
+                    CONSERVATIVE_COOLDOWN_MS // 60000)
 
     def _save_locked(self) -> None:
         if self.path is None:

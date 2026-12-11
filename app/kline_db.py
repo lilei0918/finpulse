@@ -668,10 +668,18 @@ class KlineStore:
                 "SELECT status, COUNT(*) FROM repair_tasks GROUP BY status"
             ).fetchall()
             by_status = {r[0]: int(r[1]) for r in rows}
+            oldest = self._conn.execute(
+                "SELECT MIN(created_at) FROM repair_tasks WHERE status='pending'"
+            ).fetchone()
+        oldest_ms = int(oldest[0]) if oldest and oldest[0] else 0
+        now_ms = int(time.time() * 1000)
         return {
             "pending": by_status.get("pending", 0),
             "running": by_status.get("running", 0),
             "done": by_status.get("done", 0),
+            # 最老任务等了多久：判断"是不是卡住了"比 pending 数量更有用
+            "oldest_pending_wait_s": (
+                round((now_ms - oldest_ms) / 1000, 1) if oldest_ms else None),
         }
 
     def pending_repairs(self, symbol: str | None = None, limit: int = 20,
