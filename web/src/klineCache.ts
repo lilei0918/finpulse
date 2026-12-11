@@ -36,8 +36,8 @@ export interface KlineCacheOptions {
 export interface KlineCache {
   fetch(item: KlineFetchItem, interval: string, limit: number, signal?: AbortSignal): Promise<KlineResult>;
   remember(item: KlineFetchItem, interval: string, limit: number, result: KlineResult): void;
-  /** 把 5 秒尾部的新 bar 合并进已缓存历史，供之后布局恢复使用。 */
-  mergeTail(item: KlineFetchItem, interval: string, bars: number[][]): void;
+  /** 把 5 秒尾部的新 bar 合并进已缓存历史，只更新实际来源匹配的档位。 */
+  mergeTail(item: KlineFetchItem, interval: string, bars: number[][], source?: string): void;
   clear(): void;
   size(): number;
 }
@@ -47,6 +47,16 @@ const DEFAULT_MAX_ENTRIES = 48;
 
 export function klineCacheKey(item: KlineFetchItem, interval: string, limit: number): string {
   return `${item.source}|${item.symbol}|${interval}|${limit}`;
+}
+
+/** 同标的的 Binance / OKX / 股票来源不能互相污染；local/stream 标签归同一家族。 */
+export function klineSourceFamily(source: string | null | undefined): string {
+  const value = String(source || "").toLowerCase();
+  if (value.startsWith("okx")) return "okx";
+  if (value.startsWith("binance")) return "binance";
+  if (value.startsWith("tencent")) return "tencent";
+  if (value.startsWith("yahoo")) return "yahoo";
+  return value || "unknown";
 }
 
 /**
@@ -68,6 +78,14 @@ export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
   const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const now = options.now ?? Date.now;
   const cache = new Map<string, Entry>();
+  const invalidateIncompatible = (prefix: string, source: string) => {
+    const family = klineSourceFamily(source);
+    for (const key of [...cache.keys()]) {
+      if (!key.startsWith(prefix)) continue;
+      const entry = cache.get(key);
+      if (entry && klineSourceFamily(entry.result.source) !== family) cache.delete(key);
+    }
+  };
 
   return {
     async fetch(item, interval, limit, signal) {
@@ -80,6 +98,7 @@ export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
       }
       const result = await fetcher(item, interval, limit, signal);
       // 取消/失败的请求已在 fetcher 抛出；这里只缓存完整成功响应。
+      invalidateIncompatible(`${item.source}|${item.symbol}|${interval}|`, result.source);
       cache.delete(key);
       cache.set(key, { result, ts: now() });
       while (cache.size > maxEntries) {
@@ -91,6 +110,7 @@ export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
     },
     remember(item, interval, limit, result) {
       const key = klineCacheKey(item, interval, limit);
+      invalidateIncompatible(`${item.source}|${item.symbol}|${interval}|`, result.source);
       cache.delete(key);
       cache.set(key, { result, ts: now() });
       while (cache.size > maxEntries) {
@@ -99,10 +119,12 @@ export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
         cache.delete(oldest);
       }
     },
-    mergeTail(item, interval, bars) {
+    mergeTail(item, interval, bars, source) {
       const prefix = `${item.source}|${item.symbol}|${interval}|`;
+      const family = source == null ? null : klineSourceFamily(source);
       for (const [key, entry] of cache) {
         if (!key.startsWith(prefix)) continue;
+        if (family != null && klineSourceFamily(entry.result.source) !== family) continue;
         const byTime = new Map<number, number[]>();
         for (const bar of entry.result.bars) {
           byTime.set(Math.floor(Number(bar[0]) / 1000), bar);
@@ -173,8 +195,9 @@ export function mergeKlineTail(
   item: KlineFetchItem,
   interval: string,
   bars: number[][],
+  source?: string,
 ): void {
-  shared.mergeTail(item, interval, bars);
+  shared.mergeTail(item, interval, bars, source);
 }
 
 export function fetchKlinesCached(

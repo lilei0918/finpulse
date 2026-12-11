@@ -95,3 +95,24 @@ klineRequests        = 1
 klineHistoryRequests = 0
 klineTailRequests    = 1
 ```
+
+## 2026-12-12 第三轮：行情来源隔离与原始行保真
+
+- WS 消息携带 `source="binance-contract"`；前端 `liveKlines` key 变为
+  `source|symbol|interval`。仅当 REST 来源是币安且标的是合约（futures/tradifi）
+  才合并 WS；OKX 回退、Binance 现货、股票不读取合约 WS。
+- `klineCache` 增加来源家族（binance/okx/tencent/yahoo）：
+  - 尾部合并只更新实际响应来源匹配的档位，不再把 OKX 106 写进 Binance 20000 档；
+  - 历史换源写回时失效同标的/周期下不同来源的旧长度快照；
+  - 5000/20000 档切换后仍保留正确的来源标签。
+- `candleToBar` 改为保留供应商原始行，只覆盖修正的 OHLCV；收盘时间、成交笔数、
+  第 8/11 尾列不再变 0。
+- 新增回归：来源家族/现货与合约映射、OKX 尾部不污染 Binance、换源失效旧快照、
+  原始行 6/8/11 列保持；`test-kline-cache.cjs` 14 项通过。
+
+复测仍为：
+
+```text
+klineHistoryRequests = 0
+klineTailRequests    = 1
+```

@@ -826,7 +826,7 @@ class FuturesKlines:
                 "type": "kline",
                 "symbol": symbol,
                 "interval": interval,
-                "source": "binance",
+                "source": "binance-contract",
                 "closed": bool(closed),
                 "exchange_ts": int(exchange_ts or 0),
                 "recv_ts": int(recv_ts or now_ms),

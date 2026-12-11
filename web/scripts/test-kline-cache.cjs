@@ -205,3 +205,51 @@ test("同根：WS 覆盖 REST 后缓存写回有效值，重挂不退回原始 R
   assert.equal(restored.bars[0][4], 110, "重挂必须读到 WS 后的有效值");
   assert.equal(klineCacheKey(item, "15m", 500), "binance_futures|BTCUSDT|15m|500");
 });
+
+test("来源隔离：OKX 尾部不能写入/污染 Binance 历史", async () => {
+  const { createKlineCache, klineSourceFamily } = require("../.tmp-trading-tests/klineCache.js");
+  const fresh = require("../.tmp-trading-tests/klineFreshness.js");
+  const { liveSourceForItem, restSupportsBinanceWs } = fresh;
+  assert.equal(klineSourceFamily("okx-swap"), "okx");
+  assert.equal(klineSourceFamily("binance-contract-stream"), "binance");
+  assert.equal(liveSourceForItem("binance_futures"), "binance-contract");
+  assert.equal(liveSourceForItem("binance_tradifi"), "binance-contract");
+  assert.equal(liveSourceForItem("binance_spot"), null);
+  assert.equal(liveSourceForItem("okx"), null);
+  assert.equal(restSupportsBinanceWs("okx-swap"), false);
+  assert.equal(restSupportsBinanceWs("binance-local"), true);
+
+  const cache = createKlineCache({ now: () => 0, ttlMs: 120_000,
+    fetcher: async () => result(100) });
+  cache.remember(item, "15m", 20000, { ...result(100), source: "binance-contract" });
+  cache.mergeTail(item, "15m", [[0, 106, 106, 106, 106, 1]], "okx-swap");
+  const binance = await cache.fetch(item, "15m", 20000);
+  assert.equal(binance.bars[0][4], 100, "OKX 尾部不能改 Binance 档");
+
+  // 真正切到 OKX：写入 OKX 快照会失效同标的不同长度旧来源。
+  cache.remember(item, "15m", 5000, { ...result(106), source: "okx-swap" });
+  assert.equal(cache.size(), 1, "换源后旧 Binance 20000 快照应失效");
+  const okx = await cache.fetch(item, "15m", 5000);
+  assert.equal(okx.bars[0][4], 106);
+  cache.mergeTail(item, "15m", [[60_000, 107, 107, 107, 107, 1]], "okx-swap");
+  assert.equal((await cache.fetch(item, "15m", 5000)).bars[0][4], 107);
+  assert.equal(fresh.candleToBar({
+    raw: [0, 1, 2, 1, 1, 3, 77, 9, 88, 11], time: 100,
+    open: 2, high: 3, low: 1, close: 2.5, volume: 4,
+  })[6], 77);
+  assert.equal(fresh.candleToBar({
+    raw: [0, 1, 2, 1, 1, 3, 77, 9, 88, 11], time: 100,
+    open: 2, high: 3, low: 1, close: 2.5, volume: 4,
+  })[9], 11);
+});
+
+test("P2 写回保留供应商原始行：收盘时间/成交笔数/尾列不被覆盖", () => {
+  const { candleToBar } = require("../.tmp-trading-tests/klineFreshness.js");
+  const raw = [1000, 1, 2, 1, 1.5, 3, 77, 9, 88, 11, 22, 33];
+  const bar = candleToBar({ raw, time: 2, open: 2, high: 3, low: 1.5, close: 2.5, volume: 4 });
+  assert.equal(bar[0], 2000);
+  assert.deepEqual(bar.slice(1, 6), [2, 3, 1.5, 2.5, 4]);
+  assert.equal(bar[6], 77, "成交笔数不能变成 0");
+  assert.equal(bar[8], 88, "未修正尾列保持");
+  assert.equal(bar[11], 33, "第 11 列保持");
+});

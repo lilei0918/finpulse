@@ -63,6 +63,8 @@ export function groupLabel(g: string): string {
 }
 
 export interface LiveKline {
+  /** 行情来源（例如 binance-contract）；缓存与 WS 合并必须核对它。 */
+  source: string;
   bar: number[];
   closed: boolean;
   /** 后端 WS 收到币安消息的时间。 */
@@ -145,7 +147,7 @@ interface AppState {
   hydrateMeta: (meta: Meta) => void;
   applySnapshot: (snap: Snapshot) => void;
   applySnapshotDelta: (delta: SnapshotDelta) => void;
-  applyKline: (symbol: string, interval: string, bar: number[], closed: boolean, recvTs: number, exchangeTs?: number, broadcastTs?: number) => void;
+  applyKline: (symbol: string, interval: string, bar: number[], closed: boolean, recvTs: number, exchangeTs?: number, broadcastTs?: number, source?: string) => void;
   setTab: (tab: "watch" | "all" | "tradfi") => void;
   setCategory: (cat: string) => void;
   selectKey: (key: string | null) => void;
@@ -389,6 +391,7 @@ export const useApp = create<AppState>((set, get) => ({
             Number(msg.recv_ts || Date.now()),
             Number(msg.exchange_ts || 0),
             Number(msg.broadcast_ts || 0),
+            String(msg.source || "binance-contract"),
           );
         } else if (msg.type === "snapshot") get().applySnapshot(msg as Snapshot);
         else if (msg.type === "snapshot_delta") get().applySnapshotDelta(msg as SnapshotDelta);
@@ -484,12 +487,13 @@ export const useApp = create<AppState>((set, get) => ({
     }
     set({ meta: normalized, watchKeys, futuKeys: [...futuSet], order, manual, selectedKey });  },
 
-  applyKline: (symbol, interval, bar, closed, recvTs, exchangeTs = 0, broadcastTs = 0) => {
-    const key = `${symbol}|${interval}`;
+  applyKline: (symbol, interval, bar, closed, recvTs, exchangeTs = 0, broadcastTs = 0,
+    source = "binance-contract") => {
+    const key = `${source}|${symbol}|${interval}`;
     const current = get().liveKlines;
     const now = Date.now();
     const next: Record<string, LiveKline> = { ...current, [key]: {
-      bar, closed, recvTs, exchangeTs, broadcastTs, receivedAt: now,
+      source, bar, closed, recvTs, exchangeTs, broadcastTs, receivedAt: now,
     } };
     // 最多保留 64 个活跃标的，防止长时间切换后无限增长。
     if (Object.keys(next).length > 64) {
@@ -887,6 +891,6 @@ export function useWatchTick(key: string): WatchTick | undefined {
 }
 
 
-export function useLiveKline(symbol: string, interval: string): LiveKline | undefined {
-  return useApp((s) => s.liveKlines[`${symbol}|${interval}`]);
+export function useLiveKline(symbol: string, interval: string, source?: string | null): LiveKline | undefined {
+  return useApp((s) => (source ? s.liveKlines[`${source}|${symbol}|${interval}`] : undefined));
 }

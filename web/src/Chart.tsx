@@ -3,7 +3,9 @@ import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, t
 import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { fetchExtended } from "./api";
 import { fetchKlinesCached, fetchKlinesForChart, mergeKlineTail, rememberKlineHistory } from "./klineCache";
-import { preferLiveOverRest } from "./klineFreshness";
+import {
+  candleToBar, liveSourceForItem, preferLiveOverRest, restSupportsBinanceWs,
+} from "./klineFreshness";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries } from "./sessionBoundaries";
 import { extendedLabel, extendedOf, type ExtendedQuote } from "./extended";
@@ -95,6 +97,8 @@ const PRICE_BOTTOM_MARGIN = 0.28;
 const VOLUME_TOP_MARGIN = 0.76;
 const VOLUME_BOTTOM_MARGIN = 0.02;
 type Candle = {
+  /** 供应商原始行：写回缓存时保留收盘时间、成交笔数、尾列等未修正字段。 */
+  raw?: number[];
   time: number;
   open: number;
   high: number;
@@ -106,15 +110,9 @@ type Candle = {
   takerBuyQuote?: number | null;
 };
 
-function candleToBar(d: Candle): number[] {
-  // 缺失的成交额/主动成交保持 null，不能用 0 冒充真实读数。
-  const missing = null as unknown as number;
-  return [d.time * 1000, d.open, d.high, d.low, d.close, d.volume,
-    0, d.quoteVolume ?? missing, 0, d.takerBuyBase ?? missing, d.takerBuyQuote ?? missing];
-}
-
 function candleFromLiveBar(bar: number[]): Candle {
   return {
+    raw: bar,
     time: Math.floor(Number(bar[0]) / 1000), open: +bar[1], high: +bar[2],
     low: +bar[3], close: +bar[4], volume: +bar[5],
     quoteVolume: bar[7] == null ? null : Number(bar[7]),
@@ -663,7 +661,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   }, [item.symbol, item.source, item.market]);
 
   const quality = useTickQuality(item.key);
-  const liveKline = useLiveKline(item.symbol, interval);
+  const liveSource = liveSourceForItem(item.source);
+  const liveKline = useLiveKline(item.symbol, interval, liveSource);
+  const readLive = (restSource: string | null) => (
+    liveSource && restSupportsBinanceWs(restSource)
+      ? useApp.getState().liveKlines[`${liveSource}|${item.symbol}|${interval}`]
+      : undefined
+  );
   const autoBackfill = (item.source.startsWith("binance") || item.source.startsWith("okx"))
     && BACKFILL_INTERVALS.has(interval);
   const sector = useMemo(() => {
@@ -1100,6 +1104,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
         if (!result.bars.length) throw new Error("暂无 K 线数据");
         const data: Candle[] = result.bars.map((r) => ({
+          raw: r,
           time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2],
           low: +r[3], close: +r[4], volume: +r[5],
           quoteVolume: r[7] == null ? null : Number(r[7]),
@@ -1111,8 +1116,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         if (history) {
           // 5s 缓存/历史响应可能比 WS 末根旧：若 WS 在本次请求开始后已到达，
           // 永不把 REST 的旧末根写回图表。
-          const live = useApp.getState().liveKlines[`${item.symbol}|${interval}`];
-          if (live?.bar?.length >= 6) {
+          const live = readLive(result.source);
+          if (live && live.bar.length >= 6) {
             const liveCandle = candleFromLiveBar(live.bar);
             const last = data[data.length - 1];
             if (last) {
@@ -1149,12 +1154,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           // 历史请求返回时，store 里可能已经有更新的 WS 末根；不主动合并，
           // 用户会先看到"少一根"，再等下一次 5 秒轮询才补上。
           const stepMs = INTERVAL_MS[interval] || 60_000;
-          const storeBar = useApp.getState().liveKlines[`${item.symbol}|${interval}`];
+          const storeBar = readLive(result.source);
           const lastHist = data.length ? data[data.length - 1].time : 0;
-          if (storeBar?.bar?.length >= 6) {
+          if (storeBar && storeBar.bar.length >= 6) {
             const liveTime = Math.floor(Number(storeBar.bar[0]) / 1000);
             if (liveTime > lastHist) {
               const merged: Candle = {
+                raw: storeBar.bar,
                 time: liveTime, open: +storeBar.bar[1], high: +storeBar.bar[2],
                 low: +storeBar.bar[3], close: +storeBar.bar[4], volume: +storeBar.bar[5],
                 quoteVolume: storeBar.bar[7] == null ? null : Number(storeBar.bar[7]),
@@ -1190,8 +1196,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             needsBackfill = true;
           }
           let expectedSec = previous.time + stepSec;
-          const liveNow = useApp.getState().liveKlines[`${item.symbol}|${interval}`];
-          const liveCandle = liveNow?.bar?.length >= 6 ? candleFromLiveBar(liveNow.bar) : null;
+          const liveNow = readLive(result.source);
+          const liveCandle = liveNow && liveNow.bar.length >= 6 ? candleFromLiveBar(liveNow.bar) : null;
           const liveCutoff = liveNow?.receivedAt ?? 0;
           for (let index = 0; index < data.length; index += 1) {
             let d = data[index];
@@ -1231,7 +1237,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             bars: data.map(candleToBar),
           });
         } else {
-          mergeKlineTail(item, interval, data.map(candleToBar));
+          mergeKlineTail(item, interval, data.map(candleToBar), result.source);
         }
         setLatest(candleListRef.current[candleListRef.current.length - 1] || null);
         setHovered(hoverTimeRef.current == null ? null : candleMapRef.current.get(hoverTimeRef.current) || null);
@@ -1257,7 +1263,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
 
   // Binance K 线 WS 增量更新：不等待 REST 轮询/SQLite flush，直接 update 末根。
   useEffect(() => {
-    if (!liveKline || !candleRef.current || !volRef.current) return;
+    if (!liveKline || !restSupportsBinanceWs(feedSource) || !candleRef.current || !volRef.current) return;
     const row = liveKline.bar;
     if (!Array.isArray(row) || row.length < 6) return;
     const list = candleListRef.current;
@@ -1268,6 +1274,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     if (time < last.time) return;
     // 后端 WS 行保留币安 12 列：成交额与主动买卖量不能丢，否则 CVD 等指标断档。
     const d: Candle = {
+      raw: row,
       time,
       open: Number(row[1]), high: Number(row[2]), low: Number(row[3]),
       close: Number(row[4]), volume: Number(row[5]),
@@ -1301,7 +1308,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       list.push(value);
       if (list.length > 500) list.shift();
     });
-  }, [liveKline, item.key, interval, autoBackfill, requestBackfill]);
+  }, [liveKline, item.key, interval, autoBackfill, requestBackfill, feedSource]);
 
   // 实时价线：tick 驱动，不等待 K 线 WS/REST 更新。
   // 只要线 + 价格标签，不要「现价」两个字（title 留空）。
@@ -1807,6 +1814,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         const result = await fetchKlinesCached(item, interval, KLINE_LIMIT);
         if (selectionRef.current !== selection) return;
         const data: Candle[] = result.bars.map((r) => ({
+          raw: r,
           time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2],
           low: +r[3], close: +r[4], volume: +r[5],
           quoteVolume: r[7] == null ? null : Number(r[7]),

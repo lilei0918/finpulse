@@ -507,3 +507,10 @@ P1 缓存：历史恢复与尾部/retry/补洞已分离；新增假时钟、TTL/
 取消、跨根与尾部回写测试。P2 Gallery：加载生产基础样式并实测 10px Inter；
 P2 截图入口：`ui-harness gallery` 改 `/ui.html`，等待 Gallery 根节点，断言主题与
 computed style，pageerror 即失败。详见 `docs/UI_TWO_THEME_VALIDATION.md`。
+
+## 2026-12-12 第三轮返工回应（待复核）
+
+已按 64a1c88 复审补齐：WS 消息增加 `binance-contract` 身份，liveKline key 与 REST
+来源门禁隔离 OKX/现货；缓存按来源家族合并尾部，换源失效不同长度快照；缓存写回
+保留供应商原始行。回归 14 项覆盖异源 105/120、5000/20000 档与原始列。详见
+`docs/UI_TWO_THEME_VALIDATION.md`。
