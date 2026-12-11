@@ -252,3 +252,10 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
   才写缓存和更新图表；loader 支持 noWrite 延迟写入。
 - 独立 Playwright 竞态用例通过：OKX 105 不被迟到 Binance 20000 响应覆盖，
   5000 档继续命中 OKX 缓存。布局历史 0 / 尾部 1，后端 910 passed。
+
+## 2026-12-12 UI Kit 主界面接入：设置页
+
+- SettingsModal 从自定义 modal 改为共享 Dialog/Button/Segmented/Select；
+  ui.css 进入生产主入口，设置页不再是 UI Kit 孤岛。
+- 15 行设置、2 个 Select、12 个 Segmented；明暗切换、关闭、无 pageerror 已实测；
+  截图 docs/shots/ui-kit/settings-{dark,light}-1920.png。

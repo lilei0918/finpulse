@@ -335,3 +335,10 @@ html[data-motion="off"] .fp-skeleton { animation: none; }
 .gallery-section { border-bottom: 1px solid var(--border-subtle); padding-bottom: 16px; }
 .gallery-section h2 { margin: 0 0 10px; font: 600 12px var(--font-ui); color: var(--text-tertiary); letter-spacing: .06em; text-transform: uppercase; }
 .gallery-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Settings uses the shared Dialog and control primitives. */
+.fp-settings { display: flex; flex-direction: column; gap: 9px; }
+.fp-setting-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: center; min-height: var(--control-sm); color: var(--text-secondary); font-size: var(--text-xs); }
+.fp-setting-row > span:first-child { color: var(--text-tertiary); }
+.fp-setting-row .fp-select-trigger { width: 100%; }
+.fp-setting-note { color: var(--text-tertiary); font-size: var(--text-2xs); line-height: 1.6; border-top: 1px solid var(--border-subtle); padding-top: 10px; }

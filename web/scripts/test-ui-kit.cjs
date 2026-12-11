@@ -62,3 +62,14 @@ test("gallery 复用生产字体基础并显式继承主题", () => {
   assert.match(harness, /dataset\.theme === expected/);
   assert.match(harness, /pageerror/);
 });
+
+test("设置页已接入共享 Dialog/Button/Segmented/Select", () => {
+  const app = read("web/src/App.tsx");
+  assert.match(app, /from "\.\/ui\/Dialog"/);
+  assert.match(app, /from "\.\/ui\/Button"/);
+  assert.match(app, /from "\.\/ui\/Tabs"/);
+  assert.match(app, /from "\.\/ui\/Select"/);
+  assert.match(app, /<Dialog open=\{open\}/);
+  assert.match(app, /className="fp-settings"/);
+  assert.match(read("web/src/ui/ui.css"), /\.fp-settings\s*\{/);
+});

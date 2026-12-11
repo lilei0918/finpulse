@@ -132,3 +132,13 @@ klineTailRequests    = 1
   - 20000 档读取为 okx-swap；
   - 5000 档继续命中 OKX 缓存。
 - 复测：历史请求 0、尾部 1、回放未命中 0。
+
+## 2026-12-12 设置页接入共享 UI Kit
+
+- `SettingsModal` 改用 `ui/Dialog`、`Button`、`Segmented`、`Select`；主界面已 import
+  `ui/ui.css`，不再只存在于 Gallery。
+- 15 个设置行、2 个 Select、12 个 Segmented；Base UI 负责焦点陷阱、Esc、遮罩关闭。
+- Chrome 实测明暗切换：主题 Select 从暗色切到明色，`html[data-theme]=light`，
+  关闭后 dialog 数 0、无 pageerror；截图：
+  `docs/shots/ui-kit/settings-dark-1920.png`、`settings-light-1920.png`。
+- 新增静态门禁：设置页必须使用共享 Dialog/Button/Segmented/Select。

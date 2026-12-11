@@ -19,6 +19,10 @@ import { CHART_LAYOUTS, DOCK_MAX, DOCK_MIN, LAYOUT_SLOTS, readWorkspace, writeWo
   type ChartLayout, type WorkspaceMode } from "./workspace";
 import { useRenderCount } from "./perf";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { Select } from "./ui/Select";
+import { Segmented } from "./ui/Tabs";
 import { EmptyState } from "./components/EmptyState";
 import { IndexFuturesPills } from "./components/IndexFuturesPills";
 import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
@@ -77,6 +81,7 @@ import type { Alert, MetaItem, SearchItem, Tick } from "./types";
 import { SESSION_LABEL } from "./types";
 import { SPOT_ASSETS, type SpotAsset } from "./spotAssets";
 import "./styles.css";
+import "./ui/ui.css";
 
 const PRIMARY_TABS = [
   ["watch", "收藏"],
@@ -1473,79 +1478,71 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
   const updown = useApp((s) => s.updown);
   const setUpdown = useApp((s) => s.setUpdown);
   const chartPrefs = useChartPrefs();
-  if (!open) return null;
   return (
-    <div className="modal" onClick={() => setOpen(false)}>
-      <div className="modal-panel small" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head"><h3>设置</h3><button className="icon-btn" aria-label="关闭设置" title="关闭" onClick={() => setOpen(false)}><X size={14} /></button></div>
-        <div className="settings-body">
-          <div className="setting-row"><span>主题</span><select className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as ThemeId)}>
-            {THEMES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select></div>
-          <div className="setting-row"><span>涨跌颜色</span><div className="seg">
-            {([["red-up", "红涨绿跌"], ["green-up", "绿涨红跌"]] as [Updown, string][]).map(([value, label]) => (
-              <button key={value} className={updown === value ? "on" : ""} onClick={() => setUpdown(value)}>{label}</button>
-            ))}
-          </div></div>
-          <div className="setting-row"><span>界面字体</span><div className="seg">
-            {([["pro", "专业"], ["wenkai", "文楷"], ["system", "系统"], ["sans", "黑体"]] as [FontFamily, string][]).map(([v, label]) => (
-              <button key={v} className={fontFamily === v ? "on" : ""} onClick={() => setFontFamily(v)}>{label}</button>
-            ))}
-          </div></div>
-          <div className="setting-row"><span>字号</span><div className="seg">
-            {([[0.9, "小"], [1, "标准"], [1.12, "大"], [1.25, "特大"]] as [FontScale, string][]).map(([v, label]) => (
-              <button key={v} className={fontScale === v ? "on" : ""} onClick={() => setFontScale(v)}>{label}</button>
-            ))}
-          </div></div>
-          <div className="setting-row"><span>自选卡片</span><div className="seg">
-            {([["auto", "自动"], ["small", "小"], ["medium", "中"], ["large", "大"]] as [CardSize, string][]).map(([v, label]) => (
-              <button key={v} className={cardSize === v ? "on" : ""} onClick={() => setCardSize(v)}>{label}</button>
-            ))}
-          </div></div>
-          <div className="setting-row"><span>价格动效</span><div className="seg">
-            <button className={motion ? "on" : ""} onClick={() => setMotion(true)}>闪烁</button>
-            <button className={!motion ? "on" : ""} onClick={() => setMotion(false)}>关闭</button>
-          </div></div>
-          <div className="setting-row"><span>资讯语音播报</span><div className="seg">
-            <button className={voiceNews ? "on" : ""} onClick={() => setVoiceNews(true)}>开启</button>
-            <button className={!voiceNews ? "on" : ""} onClick={() => setVoiceNews(false)}>关闭</button>
-          </div></div>
-          <div className="setting-row"><span>播报音色</span><select aria-label="语音播报音色" value={ttsVoice} onChange={(e) => setTtsVoice(e.target.value)}>
-            {TTS_VOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select></div>
-          <div className="setting-row"><span>播报语速</span><div className="seg">
-            {["+0%", "+15%", "+30%"].map((value) => (
-              <button key={value} className={ttsRate === value ? "on" : ""} onClick={() => setTtsRate(value)}>{value}</button>
-            ))}
-          </div></div>
-          <div className="setting-row"><span>图上指标图例</span><div className="seg">
-            <button className={chartPrefs.legend ? "on" : ""} onClick={() => setChartPrefs({ legend: true })}>显示</button>
-            <button className={!chartPrefs.legend ? "on" : ""} onClick={() => setChartPrefs({ legend: false })}>隐藏</button>
-          </div></div>
-          <div className="setting-row"><span>K 线收盘倒计时</span><div className="seg">
-            <button className={chartPrefs.countdown ? "on" : ""} onClick={() => setChartPrefs({ countdown: true })}>显示</button>
-            <button className={!chartPrefs.countdown ? "on" : ""} onClick={() => setChartPrefs({ countdown: false })}>隐藏</button>
-          </div></div>
-          <div className="setting-row"><span>区间预设条</span><div className="seg">
-            <button className={chartPrefs.rangePresets ? "on" : ""} onClick={() => setChartPrefs({ rangePresets: true })}>显示</button>
-            <button className={!chartPrefs.rangePresets ? "on" : ""} onClick={() => setChartPrefs({ rangePresets: false })}>隐藏</button>
-          </div></div>
-          <div className="setting-row"><span>区间高低点</span><div className="seg">
-            <button className={chartPrefs.highLow ? "on" : ""} onClick={() => setChartPrefs({ highLow: true })}>显示</button>
-            <button className={!chartPrefs.highLow ? "on" : ""} onClick={() => setChartPrefs({ highLow: false })}>隐藏</button>
-          </div></div>
-          <div className="setting-row"><span>日期格式</span><div className="seg">
-            <button className={chartPrefs.dateFormat === "MM-DD" ? "on" : ""} onClick={() => setChartPrefs({ dateFormat: "MM-DD" })}>09-29</button>
-            <button className={chartPrefs.dateFormat === "MM/DD" ? "on" : ""} onClick={() => setChartPrefs({ dateFormat: "MM/DD" })}>09/29</button>
-          </div></div>
-          <div className="setting-row"><span>默认 K 线</span><b className="mono">15m · 无 MA</b></div>
-          <div className="setting-row"><span>K 线数据</span>
-            <button className="health-open" onClick={onOpenHealth}>打开数据健康中心</button>
-          </div>
-          <div className="setting-note">默认 TradingView 主题；Hyperliquid 与 Light 均保留。涨跌颜色与连接/警告状态颜色相互独立。备注统一使用已打包的 LXGW WenKai。</div>
+    <Dialog open={open} onOpenChange={setOpen} title="设置" size="lg"
+      footer={<Button variant="secondary" onClick={onOpenHealth}>打开数据健康中心</Button>}>
+      <div className="fp-settings">
+        <div className="fp-setting-row"><span>主题</span>
+          <Select aria-label="主题" value={theme} onValueChange={(value) => setTheme(value as ThemeId)}
+            options={THEMES.map(([value, label]) => ({ value, label }))} />
         </div>
+        <div className="fp-setting-row"><span>涨跌颜色</span>
+          <Segmented aria-label="涨跌颜色" value={updown} onValueChange={(value) => setUpdown(value as Updown)}
+            items={[{ value: "red-up", label: "红涨绿跌" }, { value: "green-up", label: "绿涨红跌" }]} />
+        </div>
+        <div className="fp-setting-row"><span>界面字体</span>
+          <Segmented aria-label="界面字体" value={fontFamily} onValueChange={(value) => setFontFamily(value as FontFamily)}
+            items={[{ value: "pro", label: "专业" }, { value: "wenkai", label: "文楷" }, { value: "system", label: "系统" }, { value: "sans", label: "黑体" }]} />
+        </div>
+        <div className="fp-setting-row"><span>字号</span>
+          <Segmented aria-label="字号" value={String(fontScale) as "0.9" | "1" | "1.12" | "1.25"}
+            onValueChange={(value) => setFontScale(Number(value) as FontScale)}
+            items={[{ value: "0.9", label: "小" }, { value: "1", label: "标准" }, { value: "1.12", label: "大" }, { value: "1.25", label: "特大" }]} />
+        </div>
+        <div className="fp-setting-row"><span>自选卡片</span>
+          <Segmented aria-label="自选卡片" value={cardSize} onValueChange={(value) => setCardSize(value as CardSize)}
+            items={[{ value: "auto", label: "自动" }, { value: "small", label: "小" }, { value: "medium", label: "中" }, { value: "large", label: "大" }]} />
+        </div>
+        <div className="fp-setting-row"><span>价格动效</span>
+          <Segmented aria-label="价格动效" value={motion ? "on" : "off"} onValueChange={(value) => setMotion(value === "on")}
+            items={[{ value: "on", label: "闪烁" }, { value: "off", label: "关闭" }]} />
+        </div>
+        <div className="fp-setting-row"><span>资讯语音播报</span>
+          <Segmented aria-label="资讯语音播报" value={voiceNews ? "on" : "off"} onValueChange={(value) => setVoiceNews(value === "on")}
+            items={[{ value: "on", label: "开启" }, { value: "off", label: "关闭" }]} />
+        </div>
+        <div className="fp-setting-row"><span>播报音色</span>
+          <Select aria-label="语音播报音色" value={ttsVoice} onValueChange={setTtsVoice}
+            options={TTS_VOICES.map(([value, label]) => ({ value, label }))} />
+        </div>
+        <div className="fp-setting-row"><span>播报语速</span>
+          <Segmented aria-label="播报语速" value={ttsRate} onValueChange={setTtsRate}
+            items={["+0%", "+15%", "+30%"].map((value) => ({ value, label: value }))} />
+        </div>
+        <div className="fp-setting-row"><span>图上指标图例</span>
+          <Segmented aria-label="图上指标图例" value={chartPrefs.legend ? "on" : "off"} onValueChange={(value) => setChartPrefs({ legend: value === "on" })}
+            items={[{ value: "on", label: "显示" }, { value: "off", label: "隐藏" }]} />
+        </div>
+        <div className="fp-setting-row"><span>K 线收盘倒计时</span>
+          <Segmented aria-label="K 线收盘倒计时" value={chartPrefs.countdown ? "on" : "off"} onValueChange={(value) => setChartPrefs({ countdown: value === "on" })}
+            items={[{ value: "on", label: "显示" }, { value: "off", label: "隐藏" }]} />
+        </div>
+        <div className="fp-setting-row"><span>区间预设条</span>
+          <Segmented aria-label="区间预设条" value={chartPrefs.rangePresets ? "on" : "off"} onValueChange={(value) => setChartPrefs({ rangePresets: value === "on" })}
+            items={[{ value: "on", label: "显示" }, { value: "off", label: "隐藏" }]} />
+        </div>
+        <div className="fp-setting-row"><span>区间高低点</span>
+          <Segmented aria-label="区间高低点" value={chartPrefs.highLow ? "on" : "off"} onValueChange={(value) => setChartPrefs({ highLow: value === "on" })}
+            items={[{ value: "on", label: "显示" }, { value: "off", label: "隐藏" }]} />
+        </div>
+        <div className="fp-setting-row"><span>日期格式</span>
+          <Segmented aria-label="日期格式" value={chartPrefs.dateFormat} onValueChange={(value) => setChartPrefs({ dateFormat: value as "MM-DD" | "MM/DD" })}
+            items={[{ value: "MM-DD", label: "09-29" }, { value: "MM/DD", label: "09/29" }]} />
+        </div>
+        <div className="fp-setting-row"><span>默认 K 线</span><b className="mono">15m · 无 MA</b></div>
+        <div className="fp-setting-note">默认 TradingView 主题；涨跌颜色与连接/警告状态颜色相互独立。备注统一使用已打包的 LXGW WenKai。</div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
