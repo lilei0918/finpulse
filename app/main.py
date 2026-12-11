@@ -94,6 +94,7 @@ def _default_v2_quotes_mode() -> str:
 
 from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
+from .market_data.okx_klines import OkxKlineService
 from .market_data.source_router import SourceRouter, Tier
 from .market_data.quote_source import CryptofeedQuoteSource
 from .market_data.cutover import evaluate_quote_cutover
@@ -594,6 +595,9 @@ async def lifespan(app: FastAPI):
     app.state.kline_db = KlineStore()
     app.state.kline_db.reset_stale_running()
     app.state.kline_repair = KlineRepairQueue(app.state.kline_db, app.state.binance_limiter)
+    # OKX K 线服务：落库到 market="okx_swap" 的独立命名空间（不碰 Binance 序列）
+    app.state.okx_klines = OkxKlineService(
+        app.state.kline_db, _instrument_map(), http=app.state.http)
     # 归档日文件 T+1 延迟发布时，用币安 REST 按时间范围补齐缺口（全程币安数据源）。
     app.state.contract_klines = FuturesKlines(
         app.state.http, rest_fill=True,
@@ -5119,6 +5123,44 @@ async def api_market_data_v2_oi(symbol: str, interval: str = "5m",
     payload["identity"] = instrument.to_dict()
     payload["sync_error"] = sync_error
     return JSONResponse(payload)
+
+
+@app.get("/api/market-data/okx/bars")
+async def api_okx_bars(base: str = "BTC", interval: str = "3m", limit: int = 300):
+    """OKX 永续 K 线（独立命名空间）。
+
+    首次请求会拉取历史并落库；之后优先读库，库里不够再补。
+    数据来源与 Binance 完全隔离：market="okx_swap"。
+    """
+    from .market_data.okx_klines import MARKET
+
+    want = base.upper()
+    svc = getattr(app.state, "okx_klines", None)
+    if svc is None:
+        return JSONResponse({"error": "OKX K 线服务未启用"}, status_code=503)
+    if svc.inst_id(want) is None:
+        return JSONResponse({"error": f"OKX 无 {want} 永续合约映射"}, status_code=404)
+
+    db = app.state.kline_db
+    inst = svc.inst_id(want)
+    bars = db.load_bars(inst, interval, market=MARKET)
+    if len(bars) < min(limit, 200):
+        try:
+            await svc.refresh(app.state.http, want, interval, pages=2, min_gap_s=0)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("OKX K 线补齐失败 %s %s: %r", want, interval, exc)
+        bars = db.load_bars(inst, interval, market=MARKET)
+
+    # 注意是切片 [-n:]，不是索引 [-n]：少一个冒号就变成"取第 n 个"，
+    # 空库时直接 IndexError，够长时又把元组当列表用。
+    rows = sorted(bars.items())[-max(1, min(limit, 1500)):]
+    return JSONResponse({
+        "venue": "okx", "market": MARKET, "base": want, "interval": interval,
+        "count": len(rows),
+        "bars": [{"ts": ts, "o": r[1], "h": r[2], "l": r[3], "c": r[4],
+                  "v": r[5] if len(r) > 5 else None} for ts, r in rows],
+        "note": "OKX 自身历史序列，不与 Binance 数据拼接",
+    })
 
 
 @app.get("/api/market-data/composite")

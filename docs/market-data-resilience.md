@@ -260,6 +260,29 @@ OOMScoreAdjust=0         # 原 200 = 优先被杀
 实测 `/proc/<pid>/oom_score_adj` 始终等于 user manager 的继承值 **100**，
 只能把原来的 200 降回 100，做不到保护性负值。
 
+### 2.11 OKX K 线闭环（第一版）
+
+`app/market_data/okx_klines.py` + `/api/market-data/okx/bars`
+
+- REST 双端点：`/market/candles`（最近 300）+ `/market/history-candles`（100/页，按 `after` 往早翻）
+- **单位**：OKX 的 `vol` 是**合约张数**（BTC 1 张 = 0.01），成交量必须用 `volCcy`，
+  成交额用 `volCcyQuote` —— 用错会差 100 倍
+- **收盘**：`confirm=="1"` 才算已收盘；未收盘的根以 `closed=0` 落库，
+  否则后续更新会被数据库拒绝（实测未收盘根能持续更新）
+- **命名空间**：`market="okx_swap"`、`symbol="BTC-USDT-SWAP"`（保留交易所原始身份）、
+  `source="okx"`。绝不写进 `market="futures"`（那是 Binance 的序列）
+
+真实接口验证（2026-12-11 11:41）：
+
+```
+BTC-USDT-SWAP 3m 写入 300 根（最新收盘=False）
+/api/market-data/okx/bars → count=20
+  last: {ts: 1796960340000, o: 46759.3, h: 46818.9, l: 46711.4, c: 46711.4, v: 137.32}
+库内：market=okx_swap symbol=BTC-USDT-SWAP 300 根；market=futures 未受影响
+```
+
+尚未做：WS `candle` 频道实时推送、缺口自动修复、前端"切到 OKX 图表"。
+
 ## 3. 未实施（按优先级）
 
 | # | 项 | 阻塞点 |
