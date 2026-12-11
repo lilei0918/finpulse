@@ -55,7 +55,8 @@ class BinanceRequestGateway:
     def __init__(self, client: httpx.AsyncClient, *,
                  limits: Optional[dict[str, int]] = None,
                  concurrency: int = 3,
-                 ban_state_path: Path | str | None = None) -> None:
+                 ban_state_path: Path | str | None = None,
+                 registry: Any = None) -> None:
         self.client = client
         self.limiters = {
             scope: BinanceRateLimit(weight_limit=limit, concurrency=concurrency)
@@ -68,6 +69,9 @@ class BinanceRequestGateway:
         self.worker_count = concurrency
         self.max_queue = 1000
         self.ban_state_path = Path(ban_state_path) if ban_state_path else None
+        # 分域登记表（429/418/403/451 分类 + 首次/最近时间 + 原子持久化）。
+        # 老的 ban_state_path 只存一个全局时间戳，无法回答"哪个域被封、为什么"。
+        self.registry = registry
         self.requests = 0
         self.deduped = 0
         self._restore_ban()
@@ -151,6 +155,14 @@ class BinanceRequestGateway:
                         getattr(response, "headers", None),
                         getattr(response, "text", ""),
                     )
+                    if self.registry is not None:
+                        # 只做记录：分类/范围/时间线。是否阻断仍由 limiter 决定，
+                        # 避免两套判定互相打架。
+                        self.registry.record(
+                            response.status_code, scope,
+                            headers=getattr(response, "headers", None),
+                            text=getattr(response, "text", ""),
+                        )
                     if limited and limiter.state.ban_until_ms:
                         # 418/429 是 IP 级封禁：同步所有 scope 并持久化，
                         # 防止 spot/futures 另一条队列继续请求延长封禁。

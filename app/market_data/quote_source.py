@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Optional
+from typing import Any, Optional
 
 from ..models import QUALITY_REALTIME, SESSION_247, SourceStatus, Tick
 from ..sources.base import DataSource, EmitFn, now_ms
@@ -31,7 +31,8 @@ class CryptofeedQuoteSource(DataSource):
 
     def __init__(self, items, status_cb, adapter, *, ticker_interval_s: float = 20.0,
                  exchange: str = "binanceusdm", name: str = "binance_futures",
-                 source_kinds: tuple[str, ...] = ("binance_futures",)) -> None:
+                 source_kinds: tuple[str, ...] = ("binance_futures",),
+                 should_pause: Any = None) -> None:
         self.status_cb = status_cb
         self.adapter = adapter
         self.ticker_interval_s = ticker_interval_s
@@ -57,6 +58,10 @@ class CryptofeedQuoteSource(DataSource):
         self._reconnects = 0
         self._detail = "stopped"
         self._ticker_ok = False
+        # 封禁期间不要重启 feed：cryptofeed 启动时会调 /fapi/v1/exchangeInfo，
+        # 它走自己的 aiohttp，绕过我们的限频门 —— 重启一次就多一次 418，
+        # 实测 supervisor 15 秒重试会把封禁越拖越久。
+        self._should_pause = should_pause
         self._restart_lock = asyncio.Lock()
         self._supervisor_task: Optional[asyncio.Task] = None
 
@@ -171,6 +176,12 @@ class CryptofeedQuoteSource(DataSource):
             await asyncio.sleep(15)
             feed = self._feed
             if feed is None or feed.is_alive():
+                continue
+            if self._should_pause is not None and self._should_pause():
+                # 封禁中：保持静默，等解禁后再拉起，避免持续制造 418
+                self._detail = "banned: 暂停重启"
+                self._push()
+                await asyncio.sleep(60)
                 continue
             self._reconnects += 1
             self._detail = "cryptofeed restarting"

@@ -307,6 +307,47 @@ BTC-USDT-SWAP 3m 写入 300 根（最新收盘=False）
 
 尚未做：OKX 盘口/OI/资金费率频道、前端手动切换器（方案 B）。
 
+### 2.12 Binance 限频/封禁分域登记（`app/market_data/ban_registry.py`）
+
+原来 `binance_ban.json` 只有一个 `{"ban_until_ms": N}`：没有分域、没有原因、
+没有首次/最近时间。现在按官方计量域记录：
+
+| scope | 对应 |
+|---|---|
+| spot / futures / coinm / ws / orders | 现货、U 本位、币本位、WS、下单类 |
+
+- **分类**：429→rate_limit、418→ip_ban、403→forbidden、451→legal、5xx→server
+- **418 是 IP 级**：同时标记全部 REST 域（不是只标当前域）
+- **429 只标当前域**：现货不该被合约限频连坐
+- **451 记录但不冷却**：等没用，应换通道
+- **原子落盘**：tmp + `os.replace`；旧格式自动迁移；文件损坏不阻止启动
+- 暴露在 `/api/health → market_data.bans`
+
+**真实 418 验证（2026-12-11 12:05，我自己测试打太猛触发的）**
+
+```json
+{"scope":"futures","kind":"ip_ban","status":418,
+ "until_ms":1796962533992,"retry_after_s":612.0,
+ "reason":"Way too many requests; IP(18.183.218.178) banned until ..."}
+```
+
+**顺带修掉一个 418 风暴**：cryptofeed 的 supervisor 每 15 秒重启一次 feed，
+每次重启都会调 `/fapi/v1/exchangeInfo` —— 它走自己的 aiohttp，**绕过我们的
+限频门**，于是封禁期间每 15 秒多一次 418（实测 2 分钟 9 次）。
+
+修法：`CryptofeedQuoteSource(should_pause=...)`，封禁中不重启 feed。
+
+修复后实测：**0 次/100 秒**（此前 9 次/2 分钟）。
+
+**同时完成了一次真实故障注入**（不是我构造的，是真被封）：
+
+```
+router: FAILOVER | tier: okx | switches: 1 | reason: 降级到 okx
+okx 源: active
+BTCUSDT → binance-contract-stream（本地归档还有数据，优先用 Binance）
+SOLUSDT → okx-swap（本地没有 → 兜底到 OKX）
+```
+
 ## 3. 未实施（按优先级）
 
 | # | 项 | 阻塞点 |

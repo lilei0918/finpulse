@@ -64,6 +64,7 @@ from .binance_ratelimit import (
     BinanceRateLimit, BinanceRateLimitError, kline_request_weight,
 )
 from .binance_gateway import BinanceRequestGateway
+from .market_data.ban_registry import BanRegistry
 from .kline_db import KlineStore
 from .kline_repair import KlineRepairQueue
 from .market_data.engine import MarketDataEngine, engine_mode
@@ -627,9 +628,13 @@ async def lifespan(app: FastAPI):
     # 不阻塞 /healthz 和第一个行情快照。
     app.state.http = httpx.AsyncClient(timeout=15)
     # 全局币安 REST 限频器：统一权重/并发/封禁状态，取代各模块独立退避。
+    # 分域封禁登记：429/418/403/451 分类、按 scope 记录、原子落盘。
+    # 后端重启不清除仍然有效的封禁（旧格式会自动迁移）。
+    app.state.ban_registry = BanRegistry(path=cache_dir() / "binance_bans.json")
     app.state.binance_gateway = BinanceRequestGateway(
         app.state.http,
         ban_state_path=cache_dir() / "binance_ban.json",
+        registry=app.state.ban_registry,
     )
     app.state.binance_limiter = app.state.binance_gateway.limiter("futures")
     app.state.binance_ban_until = 0
@@ -870,6 +875,11 @@ async def lifespan(app: FastAPI):
         all_items = list(app.state.store.config.items.values())
         app.state.market_data_v2_quote_source = CryptofeedQuoteSource(
             all_items, store.update_status, app.state.market_data_v2.adapter,
+            # 封禁期间别重启 cryptofeed：它启动要打 exchangeInfo（走自己的
+            # aiohttp，绕过限频门），重启一次多一次 418。
+            should_pause=lambda: bool(
+                getattr(app.state, "ban_registry", None)
+                and app.state.ban_registry.blocked("futures")),
             exchange="binanceusdm", name="binance_futures",
             source_kinds=("binance_futures",),
         )
@@ -4806,6 +4816,9 @@ def _health_payload() -> dict:
         "scheduler": scheduler.snapshot() if scheduler is not None else None,
         "realtime_status": realtime.snapshot() if realtime is not None else None,
         "history_guard": history_guard.snapshot() if history_guard is not None else None,
+        # 分域封禁/限频状态（429/418/403/451 + 首次/最近时间）
+        "bans": (getattr(app.state, "ban_registry", None).snapshot()
+                 if getattr(app.state, "ban_registry", None) is not None else None),
         # 行情路由状态：state/tier/chain/reason/switches
         "quote_router": (quote_router.state_dict() if quote_router is not None else None),
         # 兼容旧字段（前端/脚本可能还在读）
