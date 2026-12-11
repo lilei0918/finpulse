@@ -79,6 +79,9 @@ jobs:
       - name: Static tests
         run: npm run test:static
 
+      - name: Theme migration and first paint
+        run: node --test scripts/test-theme-migration.cjs
+
       - name: Indicator golden fixtures and incremental updates
         run: npm run test:indicators
 

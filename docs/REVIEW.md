@@ -1,3 +1,17 @@
+## 2026-12-12 前端重构审查
+
+结论：双主题迁移通过本地功能回归；整体重构仍需要实施和复审，不能宣布全部交付。
+
+起始 HEAD 1bba5bd，已有未提交 package.json、pnpm-lock、store.ts、tokens.css、format.ts 与 ui/，保留原样，不纳入主题功能提交。UI_COMPONENT_EVALUATION.md 提供历史候选构建与挂载测量，但其复现工程位于 /tmp，未进入仓库；参考应用源码及桌面平台仍有明确未验证项。新增 ui 组件尚未被 App 引用，主样式也未导入 ui.css。
+
+已实施：dark/light 两主题、v2 存储、v1/tboard 裸字符串与 JSON 字符串兼容、旧键保留、首屏同步、截图脚本两主题、对比度和迁移 CI 门禁。未改行情结构共享与订阅代码。
+
+验证：pytest 909 passed / 1 skipped / 13 warnings（既有异步 mock 与 websockets 弃用）；tsc --noEmit、指标 TS 编译与 Node 测试、tsc -b、Vite build 通过；20 个 Node 静态/迁移测试文件通过。构建入口 757.66 kB / gzip 220.46 kB；仍有 >500kB 提示及既有 vite.config.ts 重复 define 警告。迁移用例覆盖全部旧主题、缺省、未知、键优先级、明暗往返和首屏脚本。
+
+同录像单轮复测零接口未命中；稳态渲染次数与基线相同，60 FPS、0 长任务；布局往返仍请求 K 线 5 次，需要修复。详见 UI_TWO_THEME_VALIDATION.md，不据单轮数据宣称提升。
+
+官方核对：[Base UI 安装与 Portal 层级](https://base-ui.com/react/overview/quick-start)、[Dockview 仓库](https://github.com/dockview/dockview)、[Fiapp 页面](https://fiapp.pro/zh)。本轮页面核对不等于所有候选源码已深入审计。
+
 # 性能甄别记录 · 2026-11-29
 
 ## 2026-12-07 收藏页紧凑布局修订

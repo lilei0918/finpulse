@@ -8,9 +8,9 @@
  *
  * 用法（在 web/ 下）：
  *   node scripts/ui-harness.cjs record [--seconds 30]      对着 127.0.0.1:8765 录制
- *   node scripts/ui-harness.cjs shots  --label before      九套主题截图（回放）
+ *   node scripts/ui-harness.cjs shots  --label before      明暗主题截图（回放）
  *   node scripts/ui-harness.cjs perf   --label before      性能基线（回放）
- *   node scripts/ui-harness.cjs gallery --label x          组件展示页九套主题截图（不需要录像）
+ *   node scripts/ui-harness.cjs gallery --label x          组件展示页明暗主题截图（不需要录像）
  *
  * 录像放在仓库根 build/ui-replay/（已被 .gitignore 忽略）：里面可能含账户接口响应，
  * 不得提交。截图只截行情主界面，不打开交易面板。
@@ -31,7 +31,7 @@ const ROOT = path.resolve(WEB, "..");
 const DIST = path.join(WEB, "dist");
 const REPLAY_DIR = path.join(ROOT, "build", "ui-replay");
 const SESSION = path.join(REPLAY_DIR, "session.json");
-const THEMES = ["tradingview", "hyperliquid", "light", "bloomberg", "gruvbox", "tokyo-night", "catppuccin", "nord", "linear"];
+const THEMES = ["dark", "light"];
 const VIEWPORTS = { "1920x1080": { width: 1920, height: 1080, dpr: 1 }, "2560x1600": { width: 2560, height: 1600, dpr: 1 }, "1280x800@2x": { width: 1280, height: 800, dpr: 2 } };
 
 function arg(name, fallback) {
@@ -182,12 +182,12 @@ async function shots() {
   const stats = { missed: new Set() };
   const plan = [];
   for (const theme of THEMES) plan.push({ theme, viewport: "1920x1080" });
-  plan.push({ theme: "tradingview", viewport: "2560x1600" }, { theme: "light", viewport: "2560x1600" }, { theme: "tradingview", viewport: "1280x800@2x" });
+  plan.push({ theme: "dark", viewport: "2560x1600" }, { theme: "light", viewport: "2560x1600" }, { theme: "dark", viewport: "1280x800@2x" });
   for (const { theme, viewport } of plan) {
     const vp = VIEWPORTS[viewport];
     const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.dpr });
     const page = await context.newPage();
-    await page.addInitScript(`try { localStorage.setItem("finpulse_theme_v1", ${JSON.stringify(theme)}); } catch (e) {}`);
+    await page.addInitScript(`try { localStorage.setItem("finpulse_theme_v2", ${JSON.stringify(theme)}); } catch (e) {}`);
     await installReplay(page, session, stats);
     await page.goto(base + "/", { waitUntil: "load" });
     await waitForCharts(page);
@@ -315,7 +315,7 @@ async function gallery() {
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   for (const theme of THEMES) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.addInitScript(`try { localStorage.setItem("finpulse_theme_v1", ${JSON.stringify(theme)}); } catch (e) {}`);
+    await page.addInitScript(`try { localStorage.setItem("finpulse_theme_v2", ${JSON.stringify(theme)}); } catch (e) {}`);
     await page.goto(base + "/gallery.html", { waitUntil: "load" });
     await page.waitForTimeout(500);
     const file = path.join(outDir, `gallery-${theme}.png`);

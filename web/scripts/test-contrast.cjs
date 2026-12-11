@@ -61,8 +61,8 @@ function resolve(token, vars) {
   return resolve(ref[1], vars) || resolve(ref[1], tokens[":root"] || {});
 }
 
-test("主题包数量完整（至少 9 套）", () => {
-  assert.ok(Object.keys(themes).length >= 9, `仅发现 ${Object.keys(themes).length} 套主题`);
+test("主题仅包含明暗两套", () => {
+  assert.deepEqual(Object.keys(themes).sort(), ["dark", "light"]);
 });
 
 for (const [name, vars] of Object.entries(themes)) {

@@ -1,3 +1,17 @@
+## 2026-12-12 前端重构执行与验收
+
+- [x] 主题仅 dark/light；迁移 v1 与旧 tboard 键，保留原键；首屏初始化与运行时一致；CI 增加迁移行为测试。
+- [ ] DeepSeek 审查并完成现有未提交 `web/src/ui/`：核实组件命名、Tokens、disabled、缺失/延迟、焦点与键盘；建立 gallery 第二入口，生产入口不加载展示代码。
+- [ ] 将同一套 Dialog/Sheet/Menu/Tooltip/Tabs/Select/Switch/Input/Toast 逐步接入真实页面，先设置与工具栏，每次独立截图及业务回归。现有组件文件存在不代表已经接入。
+- [ ] 统一 Price/ChangePercent/Volume/MetricCard/SourceStatus/MarketStatus/DataFreshness，缺值保持 —；方向与健康色独立。金融表格沿用行级行情订阅和节流。
+- [ ] 补审 shadcn-ui/ui、shadcn-admin、monoth、worldmonitor、Grafana、Tremor 实际源码与许可证，将选型 spike 脚本和结果移入仓库可复现目录；当前报告明确标注未审计项，禁止改成已验证。
+- [ ] 布局状态独立，storage.ts 版本化读写与损坏值回退；提供四图/单图/研究/总览/衍生品预设及自定义恢复。移动、折叠、最大化往返断言 canvas 同一节点、mount/unmount、WS 订阅数及 K 线请求数。
+- [ ] 按需引入 Table/ECharts：列定义稳定，配置不随 tick 全量重建；lazy chunk、复用实例、节流 resize、dispose；缺数据明确显示不可用。
+- [ ] 同录像核对明暗两主题 1920×1080、2560×1600、2× DPI，检查截断、焦点和实际图表尺寸；性能至少重复三轮，记录 CPU、heap、长任务、帧率、启动、渲染与包体积。
+- [ ] Electron/NixOS Wayland/Windows 11 实机拖动、键盘、多屏与缩放验收。无环境标未验证。
+
+每个实现提交按 AGENTS.md 运行完整 pytest、TS、指标和生产构建，再更新进度。可以切换到 DeepSeek 按上述执行单继续实现；Codex 以实际 diff 和复现证据复审。
+
 # DeepSeek 性能执行单
 
 ## 2026-12-07 收藏页紧凑布局修订

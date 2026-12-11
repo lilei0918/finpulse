@@ -34,22 +34,11 @@
 
 ### 2.1 主题
 
-九套主题由 `html[data-theme]` 切换，色值唯一来源是 `web/src/theme/themes.css`：
+仅保留 `dark`（暗色，默认）与 `light`（明色），色值唯一来源为 `web/src/theme/themes.css`。沿用已有 TradingView 暗色色板和 Light 明色色板，不另建主题系统。
 
-| 主题 | 画布 | 面板 | 强调 | 备注 |
-|---|---|---|---|---|
-| `tradingview` | `#131722` | `#1e222d` | `#2962ff` | **默认** |
-| `dark` | `#131722` | `#1e222d` | `#2962ff` | 默认别名 |
-| `hyperliquid` | `#0d171c` | `#131d21` | `#50d2c1` | 青绿终端 |
-| `light` | `#f9fdfc` | `#ffffff` | `#22a293` | 浅色 |
-| `bloomberg` | `#000000` | `#0c0c0c` | `#ff9f0a` | 高对比 |
-| `gruvbox` | `#282828` | `#32302f` | `#fabd2f` | 暖色低蓝光 |
-| `tokyo-night` | `#1a1b26` | `#24283b` | `#7aa2f7` | 冷紫 |
-| `catppuccin` | `#1e1e2e` | `#313244` | `#cba6f7` | 柔和 |
-| `nord` | `#2e3440` | `#3b4252` | `#88c0d0` | 冷灰 |
-| `linear` | `#0f1014` | `#17181c` | `#5e6ad2` | 最克制 |
+主题持久化键为 `finpulse_theme_v2`，首次读取兼容 `finpulse_theme_v1` 与 `tboard_theme_v3`：旧 `light` 保持明色，其余旧主题及未知值归入暗色。保留旧键；不迁移字体、字号和涨跌颜色偏好。主题菜单与顶栏切换均只提供明暗两态。
 
-`styles.css` 的 `:root` 只作为脚本设置 `data-theme` 前的首屏兜底，必须与 `tradingview` 完全一致，避免色板闪烁。
+`styles.css` 的 `:root` 是脚本设置 `data-theme` 前的暗色兜底，与 `dark` 色板保持一致。截图门禁覆盖两套主题；历史九主题截图保留作改造前证据。
 
 ### 2.2 表面层级
 

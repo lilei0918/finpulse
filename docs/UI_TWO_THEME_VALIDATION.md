@@ -1,0 +1,18 @@
+# 双主题迁移回放验证（2026-12-12）
+
+范围仅为主题收敛，不是整体 UI 重构交付。使用既有真实行情录像（228 帧、40 秒），headless Chrome，1920×1080；单轮前后对照，不据此宣称统计显著性能提升。录制时间及测量时间取工具原始值，桌面系统日期存在差异，不能用于数据新鲜度结论。回放未命中接口数为 0。
+
+| 指标 | 改前 | 双主题 |
+|---|---:|---:|
+| 首图 canvas（ms） | 850 | 774 |
+| FCP（ms） | 292 | 280 |
+| 稳态 CPU task（s） | 1.293 | 1.251 |
+| JS heap（MB） | 69.7 | 72.6 |
+| 帧率 | 60 | 60 |
+| 长任务 | 0 | 0 |
+
+两次稳态均收到 10 个 snapshot；App 3、ChartPanel 234、WatchRow 64 次渲染相同。拖动仍使 App 渲染 61 次，布局往返测得 5 次 K 线请求；不满足后续工作区无额外请求的验收目标，需单独排查，不能把这次主题迁移当作已解决布局生命周期。
+
+截图目录：`docs/shots/ui-refactor/two-theme/`，明暗各 1920×1080、2560×1600，暗色另有 1280×800 / DPR 2。历史 before 目录保留九主题证据。本次人工查看明色 1080p 图，四图与报价列正常显示；尚未逐图测量截断与交互。
+
+复现：`cd web && node scripts/ui-harness.cjs shots --label two-theme`，然后 `node scripts/ui-harness.cjs perf --label two-theme`。原始 JSON 位于被忽略的 `build/ui-perf/`，录像不提交。Electron、Wayland、多显示器与 Windows 11 未验证。

@@ -1,43 +1,35 @@
 import { readText, writeText } from "./storage";
 export const THEMES = [
-  ["tradingview", "TradingView"],
-  ["hyperliquid", "Hyperliquid"],
-  ["light", "Light"],
-  ["bloomberg", "Bloomberg"],
-  ["gruvbox", "Gruvbox"],
-  ["tokyo-night", "Tokyo Night"],
-  ["catppuccin", "Catppuccin"],
-  ["nord", "Nord"],
-  ["linear", "Linear"],
+  ["dark", "暗色"],
+  ["light", "明色"],
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number][0];
 export type Updown = "red-up" | "green-up";
 
-const THEME_KEY = "finpulse_theme_v1";
+const THEME_KEY = "finpulse_theme_v2";
 const UPDOWN_KEY = "finpulse_updown_v1";
-const LAST_DARK_KEY = "finpulse_last_dark_v1";
 
+/** 旧主题统一归入明暗，不修改旧键，便于旧版本继续读取。 */
+export function normalizeTheme(value: string): ThemeId {
+  return value === "light" ? "light" : "dark";
+}
 
 export function readTheme(): ThemeId {
   const saved = readText(THEME_KEY, "");
-  if (saved && THEMES.some(([id]) => id === saved)) return saved as ThemeId;
-  const legacy = readText("tboard_theme_v3", "");
-  if (legacy === "light") return "light";
-  return "tradingview";
+  if (saved) return normalizeTheme(saved);
+  const legacy = readText("finpulse_theme_v1", "") || readText("tboard_theme_v3", "");
+  const theme = normalizeTheme(legacy);
+  writeText(THEME_KEY, theme);
+  return theme;
 }
 
 export function writeTheme(theme: ThemeId): void {
-  writeText(THEME_KEY, theme);
-  // 记住最近一套深色主题：顶栏的明暗按钮据此来回切换，
-  // 否则用户选了 Nord / Bloomberg，点一下就被重置成 tradingview。
-  if (theme !== "light") writeText(LAST_DARK_KEY, theme);
+  writeText(THEME_KEY, normalizeTheme(theme));
 }
 
 export function readLastDark(): ThemeId {
-  const saved = readText(LAST_DARK_KEY, "");
-  if (saved && saved !== "light" && THEMES.some(([id]) => id === saved)) return saved as ThemeId;
-  return "tradingview";
+  return "dark";
 }
 
 export function themeLabel(id: ThemeId): string {
