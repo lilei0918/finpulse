@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type IPriceLine, type ISeriesApi, type Time } from "lightweight-charts";
 import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
-import { fetchExtended, fetchKlines } from "./api";
+import { fetchExtended } from "./api";
+import { fetchKlinesCached } from "./klineCache";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries } from "./sessionBoundaries";
 import { extendedLabel, extendedOf, type ExtendedQuote } from "./extended";
@@ -1072,7 +1073,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     const refresh = async (history: boolean) => {
       try {
         const limit = history ? historyLimit(interval) : 24;
-        const result = await fetchKlines(item, interval, limit, controller.signal);
+        const result = await fetchKlinesCached(item, interval, limit, controller.signal);
         if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
         if (!result.bars.length) throw new Error("暂无 K 线数据");
         const data: Candle[] = result.bars.map((r) => ({
@@ -1749,7 +1750,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       const selection = `${item.key}|${interval}`;
       setLoading(true);
       try {
-        const result = await fetchKlines(item, interval, KLINE_LIMIT);
+        const result = await fetchKlinesCached(item, interval, KLINE_LIMIT);
         if (selectionRef.current !== selection) return;
         const data: Candle[] = result.bars.map((r) => ({
           time: Math.floor(Number(r[0]) / 1000), open: +r[1], high: +r[2],

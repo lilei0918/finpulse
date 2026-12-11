@@ -16,3 +16,20 @@
 截图目录：`docs/shots/ui-refactor/two-theme/`，明暗各 1920×1080、2560×1600，暗色另有 1280×800 / DPR 2。历史 before 目录保留九主题证据。本次人工查看明色 1080p 图，四图与报价列正常显示；尚未逐图测量截断与交互。
 
 复现：`cd web && node scripts/ui-harness.cjs shots --label two-theme`，然后 `node scripts/ui-harness.cjs perf --label two-theme`。原始 JSON 位于被忽略的 `build/ui-perf/`，录像不提交。Electron、Wayland、多显示器与 Windows 11 未验证。
+
+## 2026-12-12 布局切换 K 线请求修复
+
+新增 `web/src/klineCache.ts`：按 `source/symbol/interval/limit` 缓存 120 秒、上限 48 条；
+ChartPanel 卸载后重挂直接复用历史，布局切换不再重新请求。
+
+同一回放、同一 `ui-harness perf` 输入复测：
+
+```text
+layoutSwitch.klineRequests = 0（修复前 5）
+layoutSwitch.renders.App = 3
+layoutSwitch.renders.ChartPanel = 49
+layoutSwitch.fps = 58.4
+layoutSwitch.longTasks = 1（60ms）
+```
+
+缓存只复用历史响应；最新一根仍由 WebSocket 增量更新。未用缓存掩盖行情更新。
