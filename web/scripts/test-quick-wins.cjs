@@ -43,7 +43,8 @@ test("图上图例 / 收盘倒计时 / 区间预设", () => {
   // 需求变更（2026-12-11）：倒计时不再放头部，改为贴在右侧现价虚线标签下方，
   // 且不再显示「收盘」二字。断言跟着改成新结构。
   assert.match(chart, /function countdownText/);
-  assert.match(chart, /className="chart-cd"/);
+  // 倒计时是带涨跌色的模板字符串 className，这里只要求有这个类名
+  assert.match(chart, /className=\{`chart-cd /);
   assert.doesNotMatch(chart, /<i>收盘<\/i>/);
   assert.match(chart, /chart-ranges/);
   assert.match(chart, /RANGE_KEYS/);

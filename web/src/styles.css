@@ -3301,20 +3301,24 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .qh-price-col .qh-countdown { line-height: 1.1; }
 
 /* 收盘倒计时：贴在右侧现价虚线标签正下方，随价格移动 */
+/* 收盘倒计时：与现价标签同款色块（同色系、同圆角、同字重），贴在它正下方。
+   占满轴宽是为了盖住同列的刻度数字，否则会和下面的价格糊在一起。 */
 .chart-cd {
   position: absolute;
-  /* 占满整条价格轴宽度：右侧刻度数字与它同一行，只有盖住才不会糊在一起 */
   right: 0;
-  min-width: 80px;
+  min-width: 72px;
   text-align: right;
   z-index: 8;
   pointer-events: none;
-  padding: 0 6px 0 3px;
+  padding: 0 5px;
   border-radius: var(--radius-xs);
-  /* 不透明底色：右侧刻度数字与它同一列，半透明会和下面的数字糊在一起 */
-  background: var(--panel);
-  color: var(--text-3);
-  font: 500 var(--text-3xs) var(--mono);
-  line-height: 1.2;
+  font: 600 var(--text-2xs) var(--mono);
+  line-height: 14px;
+  height: 14px;
+  color: var(--bg);
   white-space: nowrap;
 }
+/* 类名不能用 up/down：全局 .up/.down 带 !important 的颜色规则会把文字
+   染成和底色一样（实测 color == background，数字看不见） */
+.chart-cd.cd-up { background: var(--up-red); color: var(--bg); }
+.chart-cd.cd-down { background: var(--down-green); color: var(--bg); }

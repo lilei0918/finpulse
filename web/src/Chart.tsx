@@ -2032,7 +2032,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           </div>
         )}
         {countdown && countdownY != null && (
-          <span className="chart-cd" style={{ top: countdownY + 9 }} title="距本根 K 线收盘">
+          <span
+            className={`chart-cd ${(tick?.change_pct ?? 0) >= 0 ? "cd-up" : "cd-down"}`}
+            style={{ top: countdownY + 8 }}
+            title="距本根 K 线收盘"
+          >
             {countdown}
           </span>
         )}
