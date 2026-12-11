@@ -126,6 +126,8 @@ export interface KlineResult {
   bars: number[][];
   source: string;
   cache: string | null;
+  /** 客户端缓存命中时的快照时间；用于判断 WS 是否比历史快照更新。 */
+  cachedAt?: number;
 }
 
 export async function fetchKlines(

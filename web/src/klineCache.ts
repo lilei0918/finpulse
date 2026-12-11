@@ -57,8 +57,9 @@ export function shouldReuseHistory(
   history: boolean,
   retry: number,
   klineEpoch: number,
+  force = false,
 ): boolean {
-  return history && retry === 0 && klineEpoch === 0;
+  return history && !force && retry === 0 && klineEpoch === 0;
 }
 
 export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
@@ -75,7 +76,7 @@ export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
       if (hit && now() - hit.ts < ttlMs) {
         cache.delete(key);
         cache.set(key, hit); // LRU touch
-        return { ...hit.result, cache: "client-memory" };
+        return { ...hit.result, cache: "client-memory", cachedAt: hit.ts };
       }
       const result = await fetcher(item, interval, limit, signal);
       // 取消/失败的请求已在 fetcher 抛出；这里只缓存完整成功响应。
@@ -127,6 +128,8 @@ export interface KlineRequestMode {
   retry: number;
   /** 跳根/乱序补洞 epoch；>0 必须绕过缓存。 */
   klineEpoch: number;
+  /** 换源/断流后要求整段恢复，必须绕过缓存。 */
+  force?: boolean;
 }
 
 export type KlineLoader = (
@@ -143,7 +146,7 @@ export function createKlineLoader(
   fresh: KlineFetcher = fetchKlines,
 ): KlineLoader {
   return async (item, interval, limit, mode, signal) => {
-    if (shouldReuseHistory(mode.history, mode.retry, mode.klineEpoch)) {
+    if (shouldReuseHistory(mode.history, mode.retry, mode.klineEpoch, mode.force)) {
       return cache.fetch(item, interval, limit, signal);
     }
     const result = await fresh(item, interval, limit, signal);

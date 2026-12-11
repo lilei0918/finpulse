@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type IPriceLine, type ISeriesApi, type Time } from "lightweight-charts";
 import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { fetchExtended } from "./api";
-import { fetchKlinesCached, fetchKlinesForChart, mergeKlineTail } from "./klineCache";
+import { fetchKlinesCached, fetchKlinesForChart, mergeKlineTail, rememberKlineHistory } from "./klineCache";
 import { preferLiveOverRest } from "./klineFreshness";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries } from "./sessionBoundaries";
@@ -105,6 +105,11 @@ type Candle = {
   takerBuyBase?: number | null;
   takerBuyQuote?: number | null;
 };
+
+function candleToBar(d: Candle): number[] {
+  return [d.time * 1000, d.open, d.high, d.low, d.close, d.volume,
+    0, d.quoteVolume ?? 0, 0, d.takerBuyBase ?? 0, d.takerBuyQuote ?? 0];
+}
 
 function candleFromLiveBar(bar: number[]): Candle {
   return {
@@ -1082,13 +1087,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     layerRef.current?.setData([]);
 
     let requestStartedAt = Date.now();
-    const refresh = async (history: boolean) => {
+    const refresh = async (history: boolean, force = false) => {
       requestStartedAt = Date.now();
       try {
         const limit = history ? historyLimit(interval) : 24;
         const result = await fetchKlinesForChart(
-          item, interval, limit, { history, retry, klineEpoch }, controller.signal,
+          item, interval, limit, { history, retry, klineEpoch, force }, controller.signal,
         );
+        const responseAt = Date.now();
         if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
         if (!result.bars.length) throw new Error("暂无 K 线数据");
         const data: Candle[] = result.bars.map((r) => ({
@@ -1108,8 +1114,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             const liveCandle = candleFromLiveBar(live.bar);
             const last = data[data.length - 1];
             if (last) {
+              // 缓存快照用 cachedAt；新鲜历史用请求开始时间。这样在途 WS
+              // 不会被刚写入缓存的原始 REST 末根回退。
               data[data.length - 1] = preferLiveOverRest(
-                last, liveCandle, live.receivedAt, requestStartedAt,
+                last, liveCandle, live.receivedAt, result.cachedAt ?? requestStartedAt,
               );
             }
           }
@@ -1163,8 +1171,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           const list = candleListRef.current;
           const previous = list[list.length - 1];
           if (historySource !== result.source || !previous || !data.some((d) => d.time === previous.time)) {
-            // 数据源切换或休眠期间错过多根柱，重新载入一段连续历史。
-            timer = window.setTimeout(() => refresh(true), 5000);
+            // 数据源切换或休眠期间错过多根柱，重新载入一段连续历史；
+            // 必须 force 绕过缓存，否则会再次读到不匹配的旧快照。
+            timer = window.setTimeout(() => refresh(true, true), 5000);
             return;
           }
           let needsBackfill = false;
@@ -1181,9 +1190,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           let expectedSec = previous.time + stepSec;
           const liveNow = useApp.getState().liveKlines[`${item.symbol}|${interval}`];
           const liveCandle = liveNow?.bar?.length >= 6 ? candleFromLiveBar(liveNow.bar) : null;
+          const liveCutoff = liveNow?.receivedAt ?? 0;
           for (let index = 0; index < data.length; index += 1) {
             let d = data[index];
-            d = preferLiveOverRest(d, liveCandle, liveNow.receivedAt, requestStartedAt);
+            d = preferLiveOverRest(d, liveCandle, liveCutoff, requestStartedAt);
             data[index] = d;
             if (d.time < previous.time) {
               // 晚到的旧根：不能回退指标状态机；若本地从未收录，说明存在跳根。
@@ -1212,7 +1222,15 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             chartRef.current.timeScale().scrollToRealTime();
           }
         }
-        if (!history) mergeKlineTail(item, interval, result.bars);
+        if (history) {
+          // 写回“已应用 WS 修正”的历史，而不是 loader 刚缓存的原始 REST。
+          rememberKlineHistory(item, interval, limit, {
+            ...result,
+            bars: data.map(candleToBar),
+          });
+        } else {
+          mergeKlineTail(item, interval, data.map(candleToBar));
+        }
         setLatest(candleListRef.current[candleListRef.current.length - 1] || null);
         setHovered(hoverTimeRef.current == null ? null : candleMapRef.current.get(hoverTimeRef.current) || null);
         setFeedSource(result.source);

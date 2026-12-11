@@ -76,3 +76,22 @@ klineRequests        = 1
 ```
 
 不再把尾部轮询算作布局重建成本；历史请求为 0 才是本轮验收目标。
+
+## 2026-12-12 复审第二轮：无 WS / 同根回退 / 换源恢复
+
+- 无 WS：`liveNow?.receivedAt ?? 0`；首根 WS 未到时 REST 成功结果不再进入异常处理。
+- 同根回退：历史响应应用 WS 后把 *有效* 末根写回缓存（不再保留原始 REST），
+  并给缓存命中加 `cachedAt`；重挂时按快照时间判断 WS 是否更新。
+- 换源/断流：无重叠或来源变化触发的 `refresh(true, true)` 使用 `force`，
+  必须绕过缓存重新拉连续历史。
+- 尾部缓存写回也改用已应用 WS 修正的 bars。
+- `test-kline-cache.cjs` 增至 12 项：无 WS、cachedAt、force、有效缓存回写、
+  TTL/LRU、并发/取消、跨根等。
+- `ui-harness` 历史计数改为 `limit > 24`，年线 `limit=300` 计入历史，不再误归尾部。
+
+复测：
+
+```text
+klineHistoryRequests = 0
+klineTailRequests    = 1
+```

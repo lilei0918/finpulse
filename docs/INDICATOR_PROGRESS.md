@@ -222,3 +222,9 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
   明暗截图已重生成。
 - 证据：`layoutSwitch.klineHistoryRequests=0`、`klineTailRequests=1`；后端 910 passed，
   test:static 154、test:trading 66、指标测试与生产构建通过。
+
+## 2026-12-12 UI 复审第二轮 P1
+
+- 修复无 WS 首柱时尾部刷新访问 `liveNow.receivedAt`；同根 WS 更新后的有效
+  历史写回缓存，并以 `cachedAt` 判断重挂；换源/断流恢复使用 `force` 绕过缓存。
+- 缓存测试 12 项；年线 `limit=300` 归为历史计数。复测 `klineHistoryRequests=0`。

@@ -9,6 +9,13 @@
 3. [x] 修复 ui-harness gallery 的 `/gallery.html` 与 `/ui.html` 不一致，以及主题 storage 未被 Gallery 读取的问题。等待 `.gallery`，断言明暗、字体字号，记录 pageerror。
 4. [x] 修复后跑完整回归并更新 INDICATOR_PROGRESS.md 与本专项结果；主界面组件替换待本轮复审通过后继续；canvas/WS 生命周期与桌面平台验收仍未完成。
 
+### 2026-12-12 第二轮 P1 返工
+
+- [x] 无 WS 首柱：尾部刷新不再读取 `undefined.receivedAt`。
+- [x] 同根回退：有效历史写回缓存 + `cachedAt` 判定；重挂不退回原始 REST。
+- [x] 换源/断流：`force` 绕过缓存重新拉连续历史。
+- [x] 年线 `limit=300` 计入历史请求，尾部计数只认 `limit=24`；复测历史 0、尾部 1。
+
 ## 2026-12-12 前端重构执行与验收
 
 - [x] 主题仅 dark/light；迁移 v1 与旧 tboard 键，保留原键；首屏初始化与运行时一致；CI 增加迁移行为测试。

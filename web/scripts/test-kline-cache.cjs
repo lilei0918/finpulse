@@ -160,3 +160,48 @@ test("尾部成功响应合并进历史快照，布局恢复不再触发补洞",
   // 不存在的 key 不应凭空创建。
   assert.equal(cache.size(), 1);
 });
+
+test("无 WS 数据、cachedAt 与 force 恢复的保护", async () => {
+  const { shouldReuseHistory, createKlineLoader, createKlineCache } = require("../.tmp-trading-tests/klineCache.js");
+  const { preferLiveOverRest } = require("../.tmp-trading-tests/klineFreshness.js");
+  const rest = { time: 100, open: 1, high: 2, low: 1, close: 100, volume: 1 };
+  const live = { ...rest, close: 110 };
+  // 首个 WS 柱未到：REST 必须原样通过，不得访问 undefined.receivedAt。
+  assert.equal(preferLiveOverRest(rest, null, 0, 1000).close, 100);
+  // 缓存快照时间晚于 WS：REST 更新；WS 晚于快照：WS 更新。
+  assert.equal(preferLiveOverRest(rest, live, 900, 1000).close, 100);
+  assert.equal(preferLiveOverRest(rest, live, 1100, 1000).close, 110);
+  // 换源/断流 force 必须绕过缓存。
+  assert.equal(shouldReuseHistory(true, 0, 0), true);
+  assert.equal(shouldReuseHistory(true, 0, 0, true), false);
+
+  let calls = 0;
+  const cache = createKlineCache({ now: () => 0, ttlMs: 120_000, fetcher: async () => result(100) });
+  cache.remember(item, "15m", 500, result(100));
+  const load = createKlineLoader(cache, async () => { calls += 1; return result(120); });
+  assert.equal((await load(item, "15m", 500, { history: true, retry: 0, klineEpoch: 0, force: true })).bars[0][4], 120);
+  assert.equal(calls, 1);
+});
+
+test("缓存命中带 cachedAt，布局恢复可判断 WS 是否更新", async () => {
+  const cache = createKlineCache({ now: () => 1234, ttlMs: 120_000, fetcher: async () => result(100) });
+  cache.remember(item, "15m", 500, result(100));
+  const hit = await cache.fetch(item, "15m", 500);
+  assert.equal(hit.cachedAt, 1234);
+  assert.equal(hit.cache, "client-memory");
+});
+
+test("同根：WS 覆盖 REST 后缓存写回有效值，重挂不退回原始 REST", async () => {
+  const { createKlineCache, createKlineLoader, klineCacheKey } = require("../.tmp-trading-tests/klineCache.js");
+  let now = 0;
+  const cache = createKlineCache({ now: () => now, ttlMs: 120_000, fetcher: async () => result(100) });
+  const load = createKlineLoader(cache, async () => result(100));
+  // 初次历史：loader 先写原始 REST 100。
+  await load(item, "15m", 500, { history: true, retry: 0, klineEpoch: 0 });
+  // Chart 应用在途 WS 110 后，把有效末根写回缓存（模拟 Chart.tsx 的处理）。
+  cache.remember(item, "15m", 500, result(110));
+  now = 1000;
+  const restored = await cache.fetch(item, "15m", 500);
+  assert.equal(restored.bars[0][4], 110, "重挂必须读到 WS 后的有效值");
+  assert.equal(klineCacheKey(item, "15m", 500), "binance_futures|BTCUSDT|15m|500");
+});

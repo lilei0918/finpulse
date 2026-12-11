@@ -296,9 +296,9 @@ async function perf() {
       const url = new URL(req.url());
       if (!url.pathname.startsWith("/api/klines")) return;
       klineRequests += 1;
-      // limit=24 是 5 秒尾部轮询，属于独立的新鲜度请求，不是布局重建成本。
-      // limit>=500 才是历史重新加载，布局切换必须为 0。
-      if (Number(url.searchParams.get("limit") || 0) >= 500) {
+      // limit=24 是 5 秒尾部轮询；年线历史 limit=300 也是历史，不能用 500 阈值。
+      // 除 24 外的历史请求才计入布局重建成本，布局切换必须为 0。
+      if (Number(url.searchParams.get("limit") || 0) > 24) {
         klineHistoryRequests += 1;
         klineHistoryUrls.push(req.url());
       } else klineTailRequests += 1;
