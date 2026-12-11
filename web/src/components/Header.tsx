@@ -91,7 +91,7 @@ function useDismiss(open: boolean, close: () => void, ref: RefObject<HTMLElement
 
 function BrandMark() {
   return (
-    <div className="brand" title="FINPULSE 行情终端">
+    <div className="brand" title={`FINPULSE 行情终端 · 构建 ${typeof __BUILD_TS__ === "string" ? __BUILD_TS__ : "dev"}`}>
       <svg className="brand-mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
         <path
           d="M1.5 10h3.2l2-5.2 3.1 10.4 2.6-6.4 1.6 2.2h4.5"

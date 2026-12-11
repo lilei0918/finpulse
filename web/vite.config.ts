@@ -3,6 +3,14 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  // 构建时间戳：Electron 窗口会缓存旧 bundle，出问题时先确认跑的是哪一版。
+  define: {
+    __BUILD_TS__: JSON.stringify(new Date().toISOString()),
+  },
+  // 构建时间戳：Electron 窗口会缓存旧 bundle，出问题时先确认跑的是哪一版。
+  define: {
+    __BUILD_TS__: JSON.stringify(new Date().toISOString()),
+  },
   base: "/",
   server: {
     port: 5173,
