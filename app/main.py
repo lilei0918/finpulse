@@ -1417,6 +1417,18 @@ if _WEB_ASSETS.exists():
     app.mount("/assets", StaticFiles(directory=str(_WEB_ASSETS)), name="web-assets")
 
 
+@app.get("/ui.html")
+async def ui_gallery():
+    """Second, non-production entry for the UI kit gallery."""
+    path = WEB_DIST / "ui.html"
+    if path.exists():
+        return FileResponse(str(path), headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        })
+    return JSONResponse({"error": "web/dist/ui.html 未构建"}, status_code=503)
+
+
 @app.get("/")
 async def index():
     if (WEB_DIST / "index.html").exists():

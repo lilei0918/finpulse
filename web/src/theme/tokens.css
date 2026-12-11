@@ -46,8 +46,16 @@
   --text-2xl: calc(17px * var(--font-scale));
   /* 标的身份条的大字价格（参考图约 24px）。卡片内仍用 --text-2xl。 */
   --text-3xl: calc(24px * var(--font-scale));
-  /* 标的身份条的大字价格（参考图约 24px）。卡片内仍用 --text-2xl。 */
-  --text-3xl: calc(24px * var(--font-scale));
+  /* 控件高度三档：密集表格内 / 默认 / 表单。与 DESIGN.md §5.1–5.2 的 22 / 26 / 29 一致。 */
+  --control-xs: 22px;
+  --control-sm: 26px;
+  --control-md: 29px;
+  /* 层级：与 styles.css 存量浮层（60 / 100 / 200）对齐，新组件不得另起数值。 */
+  --z-popover: 60;
+  --z-modal: 100;
+  --z-toast: 200;
+  /* 遮罩底色：弹窗遮罩统一用它按 62% 混合。 */
+  --scrim: #000;
   --space-0: 0;
   --space-0-5: 2px;
   --space-1: 4px;

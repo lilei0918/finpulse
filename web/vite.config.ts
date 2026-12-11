@@ -23,6 +23,10 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     rollupOptions: {
+      input: {
+        main: "index.html",
+        ui: "ui.html",
+      },
       output: {
         // 主包 764KB 里一半是图表/虚拟滚动库；拆出来让首次加载与升级缓存更稳。
         manualChunks: {

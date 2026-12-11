@@ -33,3 +33,14 @@ layoutSwitch.longTasks = 1（60ms）
 ```
 
 缓存只复用历史响应；最新一根仍由 WebSocket 增量更新。未用缓存掩盖行情更新。
+
+## 2026-12-12 UI Kit 第二入口
+
+- 新增 `web/ui.html` + `web/src/ui-gallery.tsx`，由 Vite 独立入口构建为
+  `dist/ui.html`；主入口不 import gallery，生产主包不加载展示代码。
+- `/ui.html` 仅用于审查组件；后端提供只读静态路由（缺失时 503）。
+- 新增 `web/scripts/test-ui-kit.cjs`，门禁组件清单、生产隔离、CSS token 和
+  缺值格式化；`test:static` 共 153 项通过。
+- gallery 浏览器实测：1440×1000 深色，14 个按钮，Tab/Select/Switch/Toast/
+  Dialog/Popover 正常；截图 `docs/shots/ui-kit/gallery-dark-1440x1000.png`。
+- 组件已建立第二入口，但尚未批量替换主界面现有控件；接入按页面逐项进行。

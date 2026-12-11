@@ -1,0 +1,49 @@
+/**
+ * UI Kit 门禁：组件、第二入口、主题 token 与生产隔离。
+ * 只做静态约定检查；交互/键盘/截图由 gallery 与 ui-harness 负责。
+ */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../..");
+const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
+
+test("UI kit 组件与 gallery 第二入口存在", () => {
+  const files = [
+    "web/src/ui/Button.tsx", "web/src/ui/Controls.tsx", "web/src/ui/Dialog.tsx",
+    "web/src/ui/Feedback.tsx", "web/src/ui/Finance.tsx", "web/src/ui/Menu.tsx",
+    "web/src/ui/Panel.tsx", "web/src/ui/Select.tsx", "web/src/ui/Tabs.tsx",
+    "web/src/ui/Toast.tsx", "web/src/ui/Tooltip.tsx", "web/src/ui/ui.css",
+    "web/src/ui-gallery.tsx", "web/ui.html",
+  ];
+  for (const file of files) assert.ok(fs.existsSync(path.join(root, file)), `缺少 ${file}`);
+});
+
+test("gallery 不进入生产入口", () => {
+  const main = read("web/src/main.tsx");
+  const app = read("web/src/App.tsx");
+  assert.doesNotMatch(main, /ui-gallery|ui\/Button|ui\/Finance/);
+  assert.doesNotMatch(app, /ui-gallery/);
+  assert.match(read("web/vite.config.ts"), /ui:\s*"ui\.html"/);
+});
+
+test("UI kit CSS 只用 semantic token，不写颜色字面量", () => {
+  const css = read("web/src/ui/ui.css");
+  const body = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(body, /#[0-9a-fA-F]{3,8}\b/, "ui.css 出现十六进制颜色");
+  assert.doesNotMatch(body, /\b(rgb|rgba|hsl|hsla)\(/, "ui.css 出现颜色函数");
+  assert.match(body, /var\(--control-sm\)/);
+  assert.match(body, /var\(--z-modal\)/);
+});
+
+test("纯函数格式化与金融缺失值约定", () => {
+  const format = read("web/src/format.ts");
+  assert.match(format, /—/);
+  assert.match(format, /Number\.isFinite/);
+  const finance = read("web/src/ui/Finance.tsx");
+  assert.match(finance, /stale/);
+  assert.match(finance, /MarketStatus/);
+  assert.match(finance, /DataFreshness/);
+});
