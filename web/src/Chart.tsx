@@ -107,8 +107,10 @@ type Candle = {
 };
 
 function candleToBar(d: Candle): number[] {
+  // 缺失的成交额/主动成交保持 null，不能用 0 冒充真实读数。
+  const missing = null as unknown as number;
   return [d.time * 1000, d.open, d.high, d.low, d.close, d.volume,
-    0, d.quoteVolume ?? 0, 0, d.takerBuyBase ?? 0, d.takerBuyQuote ?? 0];
+    0, d.quoteVolume ?? missing, 0, d.takerBuyBase ?? missing, d.takerBuyQuote ?? missing];
 }
 
 function candleFromLiveBar(bar: number[]): Candle {
