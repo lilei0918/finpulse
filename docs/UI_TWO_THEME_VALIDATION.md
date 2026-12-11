@@ -157,3 +157,15 @@ replayMisses=0
 
 同一活动图在 4→1→4 后仍是同一个 canvas 节点；K 线历史不重复请求。
 WS 连接由回放路由接管，未用该工具统计订阅数；WS 生命周期仍待单独断言。
+
+### 迟到尾部的后续轮询
+
+若被来源校验拒绝的是 5 秒尾部响应，必须继续安排下一轮轮询，否则换源后会停在
+旧来源。已修复该提前 return 路径；独立 Playwright 用例的两种模式均通过：
+
+```bash
+node web/scripts/review-chart-source-race.cjs
+node web/scripts/review-chart-source-race.cjs --delay-tail
+```
+
+覆盖：迟到 20000 根响应、延迟首条尾部、换源后恢复轮询与 OKX 105。

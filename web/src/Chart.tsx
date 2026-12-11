@@ -1106,7 +1106,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           { history, retry, klineEpoch, force, noWrite: history }, controller.signal,
         );
         // 迟到响应在写缓存/更新图表前必须仍属于当前来源。
-        if (!sourceStillValid(requestSource, result.source, feedSourceRef.current)) return;
+        if (!sourceStillValid(requestSource, result.source, feedSourceRef.current)) {
+          // 不能直接 return：那会跳过下一次尾部轮询，换源后图表停在旧来源。
+          setLoading(false);
+          if (!controller.signal.aborted) {
+            timer = window.setTimeout(() => refresh(!candleListRef.current.length), 5000);
+          }
+          return;
+        }
         const responseAt = Date.now();
         if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
         if (!result.bars.length) throw new Error("暂无 K 线数据");
