@@ -43,7 +43,9 @@ test("报价头与工具条已收紧，为 K 线让出空间", () => {
   assert.match(cssSource, /\.quote-head \{[^}]*padding: 4px 8px 2px;/);
   assert.doesNotMatch(cssSource, /\.radar-cell \{/, "旧雷达条样式已由 .movers-strip 取代");
   assert.match(cssSource, /\.chart-controls \{ padding: 3px; gap: 5px;/);
-  assert.match(cssSource, /grid-template-rows: minmax\(0, 1fr\) minmax\(0, 1fr\); gap: 6px;/);
+  // 2026-12-11：行高加下限 180px。minmax(0,1fr) 在窗口偏矮时会把
+  // 两行压到 0 —— 表现为"四张图都不见了、只剩图头"。
+  assert.match(cssSource, /grid-template-rows: minmax\(180px, 1fr\) minmax\(180px, 1fr\); gap: 6px;/);
 });
 
 test("图卡操作只留指标 / 详情外链 / 判读，买卖按钮已移除", () => {

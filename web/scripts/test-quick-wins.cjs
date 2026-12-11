@@ -49,10 +49,12 @@ test("图上图例 / 收盘倒计时 / 区间预设", () => {
   assert.match(chart, /className="chart-cd"/);
   assert.doesNotMatch(chart, /cd-up|cd-down/);
   assert.doesNotMatch(chart, /<i>收盘<\/i>/);
-  assert.match(chart, /chart-ranges/);
+  // 2026-12-11：卡片底部的区间条（1D 5D 1M…）已移除。
+  // 它与上方周期条功能重叠，四图时白占一行高度、把 K 线挤扁。
+  assert.doesNotMatch(chart, /chart-ranges/);
   assert.match(chart, /RANGE_KEYS/);
   assert.match(css, /\.chart-legend \{/);
-  assert.match(css, /\.chart-ranges \{/);
+  assert.doesNotMatch(css, /\.chart-ranges \{/);
   assert.match(css, /\.qh-countdown/);
 });
 
@@ -60,7 +62,7 @@ test("图表设置可持久化开关", () => {
   const prefsModule = read("web/src/chartPrefs.ts");
   assert.match(prefsModule, /legend: true/);
   assert.match(prefsModule, /countdown: true/);
-  assert.match(prefsModule, /rangePresets: true/);
+  assert.match(prefsModule, /rangePresets: false/);
   assert.match(app, /useChartPrefs\(\)/);
   assert.match(app, /setChartPrefs\(\{ legend:/);
 });

@@ -245,22 +245,24 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   background: var(--panel);
 }
 .terminal-layout.oms-mode { gap: 0; }
-.chart-grid { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+/* 行高给下限：minmax(0,1fr) 在窗口偏矮时会把两行一路压到 0，
+   表现就是"四张图都不见了、只剩图头"。给 180px 下限 + 允许滚动。 */
+.chart-grid { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) minmax(180px, 1fr); gap: 6px; overflow: auto; }
 .chart-grid .chart-slot { min-width: 0; min-height: 0; }
 /* 超出当前布局张数的槽位：保留 DOM（避免图表反复卸载）但不占格、不显示。 */
 .chart-grid .chart-slot.is-hidden { display: none; }
 
 /* 多图布局预设：1 / 2h（左右）/ 2v（上下）/ 3（左大右二）/ 4。
    槽位数量由 LAYOUT_SLOTS 决定，多出的槽位不挂载（也不取数）。 */
-.chart-grid.layout-1 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.chart-grid.layout-2h { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
-.chart-grid.layout-2v { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.chart-grid.layout-1 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr); }
+.chart-grid.layout-2h { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(260px, 1fr); }
+.chart-grid.layout-2v { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(180px, 1fr)); }
 .chart-grid.layout-3 {
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(180px, 1fr));
 }
 .chart-grid.layout-3 .chart-slot:nth-child(1) { grid-row: span 2; }
-.chart-grid.layout-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.chart-grid.layout-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(180px, 1fr)); }
 
 .chart-slot { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
 
@@ -581,9 +583,6 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 }
 
 /* 区间预设：图表底部独立一窄行，避免盖住成交量与时间轴。 */
-.chart-ranges { flex: none; height: 22px; display: flex; align-items: center; gap: 1px; padding: 0 7px; border-top: 1px solid var(--line); background: var(--panel-2); }
-.chart-ranges button { border: 0; background: transparent; color: var(--text-2); font: var(--text-xs) var(--mono); padding: 0 5px; line-height: 1.4; border-radius: var(--radius-xs); }
-.chart-ranges button:hover { color: var(--text); background: var(--panel-2); }
 .chart-ohlc { position: absolute; z-index: 6; top: 22px; left: 8px; max-width: calc(100% - 16px); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; padding: 0; border: 0; background: none; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.4; text-shadow: 0 1px 2px var(--bg), 0 0 5px var(--bg); }
 .ohlc-head { display: flex; align-items: baseline; gap: 6px; color: var(--muted); white-space: nowrap; }
 .ohlc-head b { color: var(--text-2); font-family: var(--ui); font-size: var(--text-2xs); }
@@ -697,15 +696,15 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-slot.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); }
 /* 图卡头部只保留两行：第一行身份/价格/操作，第二行低调的状态与读数。
    来源、时段、健康度、备注、指标读数都收进第二行；不再用彩色边框芯片和第三条状态栏。 */
-.quote-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 4px 8px 2px; border-bottom: 1px solid var(--line); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; font-feature-settings: var(--numeric-features); user-select: none; container: quote-toolbar / inline-size; }
-.qh-main { order: 1; flex: 1 1 auto; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.quote-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 4px 8px 2px; border-bottom: 1px solid var(--line); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; font-feature-settings: var(--numeric-features); user-select: none; container: quote-toolbar / inline-size; }
+.qh-main { order: 1; flex: 1 1 auto; display: flex; align-items: center; gap: 7px; min-width: 0; }
 .qh-id { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
 .qh-id .chart-sym { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qh-price { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .qh-price > span { white-space: nowrap; }
 .qh-actions { order: 2; display: flex; align-items: center; gap: 5px; margin-left: auto; flex: none; }
 .qh-actions .chart-menu-buttons { margin-left: 0; }
-.qh-sub { order: 3; flex: 1 0 100%; display: flex; align-items: center; gap: 0 9px; min-width: 0; min-height: 16px; color: var(--muted); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qh-sub { order: 3; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; overflow-x: auto; scrollbar-width: none; display: flex; align-items: center; gap: 0 9px; min-width: 0; min-height: 16px; color: var(--muted); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qh-sub > * { flex: none; min-width: 0; }
 .qh-sub time { opacity: .72; }
 .qh-countdown { display: inline-flex; align-items: baseline; gap: 4px; }
@@ -3328,6 +3327,32 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   z-index: 8;
 }
 
+/* 周期条与画线工具并排一条：原来是两行，四图时白吃 20px 高度 */
+.chart-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 2px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.chart-strip .chart-periods { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.chart-strip .chart-drawtools { flex: 0 0 auto; }
+
+/* 周期条与画线工具并排一条：原来是两行，四图时白吃 20px 高度 */
+.chart-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 2px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.chart-strip .chart-periods { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.chart-strip .chart-drawtools { flex: 0 0 auto; }
+
 /* 卡片内的标的身份：徽章 + 名称/代码两行，替代原来只有一个代码的写法。
    目标是把"这是谁"塞进图里，不再单独占一条通栏。 */
 .qh-badge {
@@ -3401,3 +3426,19 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 
 
+
+/* 卡片较窄时，图头操作只留图标：文字标签会把第一行挤到换行。
+   容器查询用 .quote-head 上已声明的 container: quote-toolbar / inline-size。 */
+@container quote-toolbar (max-width: 620px) {
+  .chart-menu-buttons .mini span { display: none; }
+  .chart-menu-buttons .mini { padding: 0 4px; }
+  .chart-menu-buttons { gap: 2px; }
+}
+
+/* 卡片较窄时，图头操作只留图标：文字标签会把第一行挤到换行。
+   容器查询用 .quote-head 上已声明的 container: quote-toolbar / inline-size。 */
+@container quote-toolbar (max-width: 620px) {
+  .chart-menu-buttons .mini span { display: none; }
+  .chart-menu-buttons .mini { padding: 0 4px; }
+  .chart-menu-buttons { gap: 2px; }
+}

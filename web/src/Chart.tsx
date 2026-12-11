@@ -1782,9 +1782,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               </strong>
               <small className="qh-ticker">
                 {displaySymbol(item)}{session.venue ? ` · ${session.venue}` : ""}
+                {` · ${interval}`}
               </small>
             </span>
-            <small className="qh-iv">{interval}</small>
+
             {/* K 线来源优先：兜底到 OKX 时，报价可能还挂在 Binance，
                 这时只显示报价来源就会说谎（图是 OKX 的，徽章写 Binance）。 */}
             {feedSource === "okx-swap" ? (
@@ -1952,6 +1953,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           </span>
         </div>
       </div>
+      <div className="chart-strip">
       <div className="chart-periods" role="group" aria-label="本图周期">
         {QUICK_INTERVALS.map((value) => (
           <button
@@ -2030,6 +2032,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
       </div>}
       {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}><RefreshCw size={12} />重试</button></div>}
+      </div>
       <div className="chart-body">
         <div className="chart-host" ref={host} style={height ? { height } : undefined} />
         <DrawOverlay
@@ -2116,13 +2119,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           </div>
         )}
       </div>
-      {chartPrefs.rangePresets && (
-        <div className="chart-ranges" role="group" aria-label="区间预设">
-          {RANGE_KEYS.map((key) => (
-            <button key={key} className={key === "ALL" && showAll ? "on" : ""} aria-pressed={key === "ALL" ? showAll : undefined} onClick={() => applyRange(key)}>{key === "ALL" ? "全部" : key}</button>
-          ))}
-        </div>
-      )}
       {pickerOpen && (
         <IndicatorPicker
           config={indicatorConfig}
