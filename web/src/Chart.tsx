@@ -32,7 +32,7 @@ import { DRAW_TOOLS, drawKey, loadDrawings, saveDrawings, type Drawing, type Dra
 const SESSION_TAG: Record<string, string> = { pre: "盘前", open: "盘中", close: "收盘", post: "盘后", night: "夜盘" };
 
 /** 行情来源 → 展示文案。跨所/降级必须让用户一眼看出数据来自哪里。 */
-const SOURCE_LABEL: Record<string, string> = {
+export const SOURCE_LABEL: Record<string, string> = {
   binance_futures: "Binance · 实时",
   binance_spot: "Binance · 现货",
   binance_us_perps: "Binance · 美股永续",

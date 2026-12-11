@@ -3323,3 +3323,229 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .chart-cd.cd-up { background: var(--up-red); }
 .chart-cd.cd-down { background: var(--down-green); }
+
+/* ==========================================================================
+   标的身份条（InstrumentHeader）
+   参考图的核心差异：顶部讲"当前在看什么"，而不是"系统状态如何"。
+   只用既有 token；圆角不超 --radius-lg(8px)（设计系统门禁禁止 10–24px）。
+   ========================================================================== */
+.inst-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4, 16px);
+  min-height: 58px;
+  padding: 8px 14px;
+  margin: 0 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+.inst-head.is-empty {
+  justify-content: center;
+  color: var(--muted);
+  font: 400 var(--text-xs) var(--ui);
+}
+
+.inst-id {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.inst-logo {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  background: var(--panel-3);
+  color: var(--text);
+  font: 700 var(--text-md) var(--ui);
+  letter-spacing: 0;
+}
+.inst-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.inst-name {
+  color: var(--text);
+  font: 600 var(--text-lg) var(--ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inst-ticker {
+  color: var(--dim);
+  font: 400 var(--text-2xs) var(--mono);
+  white-space: nowrap;
+}
+
+.inst-quote {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.inst-price {
+  font: 700 var(--text-3xl) var(--mono);
+  font-feature-settings: var(--numeric-features);
+  letter-spacing: -0.4px;
+  line-height: 1.1;
+}
+.inst-chg {
+  font: 600 var(--text-sm) var(--mono);
+  font-feature-settings: var(--numeric-features);
+  white-space: nowrap;
+}
+
+/* 时段胶囊：颜色只表达"能不能交易"，不表达涨跌，避免和涨跌色混淆 */
+.inst-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--panel-3);
+  color: var(--text-2);
+  font: 500 var(--text-xs) var(--ui);
+  white-space: nowrap;
+}
+.inst-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex: 0 0 auto;
+}
+.inst-session.s-regular .inst-dot { background: var(--up-red); }
+.inst-session.s-pre .inst-dot,
+.inst-session.s-post .inst-dot,
+.inst-session.s-overnight .inst-dot { background: var(--amber); }
+.inst-session.s-closed .inst-dot { background: var(--dim); }
+.inst-session.s-regular { color: var(--text); }
+.inst-venue {
+  color: var(--dim);
+  font: 400 var(--text-2xs) var(--ui);
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid var(--line-2);
+}
+.inst-countdown {
+  color: var(--dim);
+  font: 400 var(--text-2xs) var(--mono);
+  font-feature-settings: var(--numeric-features);
+}
+
+.inst-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.inst-src {
+  color: var(--muted);
+  font: 400 var(--text-2xs) var(--mono);
+  white-space: nowrap;
+}
+.inst-src.is-stale { color: var(--amber); }
+.inst-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.inst-btn:hover { background: var(--panel-3); color: var(--text); }
+
+/* 窄屏：价格与时段折行，避免把来源挤没。
+   断点必须用既有集合（DESIGN.md §6.2 固定 10 档），不新增 1080px。 */
+@media (max-width: 1100px) {
+  .inst-head { flex-wrap: wrap; gap: 10px 14px; }
+  .inst-actions { margin-left: 0; }
+}
+
+/* ==========================================================================
+   底部悬浮工具条（ChartDock）
+   参考图把最常用的四个动作沉到屏幕底部中间。只用既有 token，
+   圆角 ≤ --radius-lg；不用毛玻璃（设计系统门禁禁止该属性，连注释里都不写）。
+   ========================================================================== */
+.chart-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
+  /* 不用投影：门禁只允许浮层用阴影。用更亮的描边表达"浮在内容之上"。 */
+  border-color: var(--line-3);
+}
+.dock-symbol {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--panel-3);
+  color: var(--text);
+  font: 600 var(--text-xs) var(--mono);
+  cursor: pointer;
+  max-width: 170px;
+}
+.dock-symbol span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-symbol:hover { border-color: var(--accent-line); color: var(--accent); }
+.dock-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line-2);
+  flex: 0 0 auto;
+}
+.dock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.dock-group button,
+.dock-icon {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--dim);
+  font: 500 var(--text-2xs) var(--mono);
+  cursor: pointer;
+}
+.dock-group button:hover,
+.dock-icon:hover { background: var(--panel-3); color: var(--text); }
+.dock-group button.on,
+.dock-icon.on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+/* 底部条浮在内容上，给页面留出一点空间，避免盖住最后一行的周期条 */
+.page { padding-bottom: 46px; }

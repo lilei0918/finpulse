@@ -44,6 +44,10 @@
   --text-lg: calc(13px * var(--font-scale));
   --text-xl: calc(15px * var(--font-scale));
   --text-2xl: calc(17px * var(--font-scale));
+  /* 标的身份条的大字价格（参考图约 24px）。卡片内仍用 --text-2xl。 */
+  --text-3xl: calc(24px * var(--font-scale));
+  /* 标的身份条的大字价格（参考图约 24px）。卡片内仍用 --text-2xl。 */
+  --text-3xl: calc(24px * var(--font-scale));
   --space-0: 0;
   --space-0-5: 2px;
   --space-1: 4px;
