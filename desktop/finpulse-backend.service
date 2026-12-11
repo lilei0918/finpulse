@@ -1,5 +1,9 @@
 [Unit]
 Description=FinPulse 跨市场终端后端
+# 用户数据（自选/提醒/交易库）在 DATATB 上：显式依赖该挂载点。
+# 关键作用是**关机顺序**——After= 在停止时反转，服务会先于挂载点退出，
+# 否则 FP 还开着 trading.db 的句柄，umount 就会 EBUSY（关机卡住的原因）。
+RequiresMountsFor=/run/media/lilei/DATATB
 After=network-online.target
 Wants=network-online.target
 

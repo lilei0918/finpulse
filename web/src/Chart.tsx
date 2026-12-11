@@ -354,7 +354,8 @@ function CloseCountdown({ lastTime, interval }: { lastTime: number | null; inter
   const text = seconds >= 3600
     ? `${Math.floor(seconds / 3600)}h${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}m`
     : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  return <span className="qh-countdown" title="距离当前 K 线收盘"><i>收盘</i>{text}</span>;
+  // 只显示剩余时间，不再带「收盘」二字（用户要求）
+  return <span className="qh-countdown" title="距离当前 K 线收盘">{text}</span>;
 }
 
 interface OmsChartSnapshot {
@@ -1761,6 +1762,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               >{SOURCE_LABEL[tick.source]}</span>
             )}
           </div>
+          <div className="qh-price-col">
           <div className="qh-price">
             <b className="quote-price">{fmtPrice(tick?.price)}</b>
             <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
@@ -1773,6 +1775,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                 {fmtPrice(extended.price)} {fmtPct(extended.change_pct)}
               </span>
             )}
+          </div>
+          {chartPrefs.countdown && (
+            <CloseCountdown lastTime={latest?.time ?? null} interval={interval} />
+          )}
           </div>
         </div>
         <div className="qh-actions">
@@ -1792,7 +1798,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })
               : "—"}
           </time>
-          {chartPrefs.countdown && <CloseCountdown lastTime={latest?.time ?? null} interval={interval} />}
           {loading && <RefreshCw size={10} className="spin" aria-label="加载中" />}
           <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
           <span className="chart-sector" style={{ color: sector.color }} title={`所属板块：${sector.name}`}>
