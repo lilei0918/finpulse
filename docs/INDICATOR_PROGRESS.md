@@ -1,3 +1,7 @@
+## 10444f7 复审状态
+
+Gallery 两项通过。缓存新鲜度需要修复，见 REVIEW.md 与 TASKS.md 顶部。
+
 ## 2026-12-12 · UI Kit 与布局缓存复审
 
 已审查 1c9d124 / 2e6b6ee，结论需要修复：120 秒缓存覆盖尾部轮询及补洞路径；gallery 缺少生产字体/字号基础变量；gallery 截图命令入口及主题初始化不匹配。pytest 909 passed / 1 skipped，前端类型、静态、交易、指标及构建通过。返工输入见 TASKS.md 顶部，证据见 REVIEW.md。整体 UI 专项未验收。
