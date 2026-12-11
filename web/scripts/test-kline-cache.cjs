@@ -223,8 +223,8 @@ test("来源隔离：OKX 尾部不能写入/污染 Binance 历史", async () => 
     fetcher: async () => result(100) });
   cache.remember(item, "15m", 20000, { ...result(100), source: "binance-contract" });
   cache.mergeTail(item, "15m", [[0, 106, 106, 106, 106, 1]], "okx-swap");
-  const binance = await cache.fetch(item, "15m", 20000);
-  assert.equal(binance.bars[0][4], 100, "OKX 尾部不能改 Binance 档");
+  // 换源尾部会失效其他长度的旧来源快照，而不是把 106 写进去或继续冒充 Binance。
+  assert.equal(cache.size(), 0, "OKX 尾部后旧 Binance 20000 档应失效");
 
   // 真正切到 OKX：写入 OKX 快照会失效同标的不同长度旧来源。
   cache.remember(item, "15m", 5000, { ...result(106), source: "okx-swap" });

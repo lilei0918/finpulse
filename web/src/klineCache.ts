@@ -124,7 +124,12 @@ export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
       const family = source == null ? null : klineSourceFamily(source);
       for (const [key, entry] of cache) {
         if (!key.startsWith(prefix)) continue;
-        if (family != null && klineSourceFamily(entry.result.source) !== family) continue;
+        if (family != null && klineSourceFamily(entry.result.source) !== family) {
+          // 换源后的尾部已经属于新来源，其他长度的旧来源快照必须失效，
+          // 否则“全部”仍会把旧交易所的 20000 档当成当前序列。
+          cache.delete(key);
+          continue;
+        }
         const byTime = new Map<number, number[]>();
         for (const bar of entry.result.bars) {
           byTime.set(Math.floor(Number(bar[0]) / 1000), bar);
