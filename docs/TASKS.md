@@ -1,9 +1,9 @@
 ## 2026-12-12 · 2e6b6ee 复审返工（优先于主界面替换）
 
-1. 修复 klineCache 对尾部刷新、retry、补洞的 120 秒阻断。保持布局恢复复用历史；新鲜数据与补洞必须有绕过/失效路径。用可控时钟验证 5 秒上游变化可见、旧 REST 不覆盖新 WS、跨根与断流恢复。补 TTL/LRU、源身份、并发与取消行为测试，不以请求数为唯一验收。
-2. Gallery 复用生产字体、字号缩放、密度和市场配色基础样式。当前 Chrome 中按钮为 16px Arial、--font-scale 和 --ui 为空；补 computed style 门禁。
-3. 修复 ui-harness gallery 的 /gallery.html 与 /ui.html 不一致，以及主题 storage 未被 Gallery 读取的问题。等待页面标识并断言明暗实际生效，记录 pageerror，避免把 index 回退截图当组件截图。
-4. 修复后跑完整回归并更新 INDICATOR_PROGRESS.md 与本专项结果。主界面组件替换可待此轮复审通过后继续；canvas/WS 生命周期与桌面平台验收仍未完成。
+1. [x] 修复 klineCache 对尾部刷新、retry、补洞的 120 秒阻断。保持布局恢复复用历史；新鲜数据与补洞必须有绕过/失效路径。用可控时钟验证 5 秒上游变化可见、旧 REST 不覆盖新 WS、跨根与断流恢复。补 TTL/LRU、源身份、并发与取消行为测试。
+2. [x] Gallery 复用生产字体、字号缩放、密度和市场配色基础样式；Chrome computed style 为 10px Inter、`--font-scale=1`、`--ui` 非空，门禁已补。
+3. [x] 修复 ui-harness gallery 的 `/gallery.html` 与 `/ui.html` 不一致，以及主题 storage 未被 Gallery 读取的问题。等待 `.gallery`，断言明暗、字体字号，记录 pageerror。
+4. [x] 修复后跑完整回归并更新 INDICATOR_PROGRESS.md 与本专项结果；主界面组件替换待本轮复审通过后继续；canvas/WS 生命周期与桌面平台验收仍未完成。
 
 ## 2026-12-12 前端重构执行与验收
 
@@ -15,7 +15,7 @@
 - [ ] 统一 Price/ChangePercent/Volume/MetricCard/SourceStatus/MarketStatus/DataFreshness，缺值保持 —；方向与健康色独立。金融表格沿用行级行情订阅和节流。
 - [ ] 补审 shadcn-ui/ui、shadcn-admin、monoth、worldmonitor、Grafana、Tremor 实际源码与许可证，将选型 spike 脚本和结果移入仓库可复现目录；当前报告明确标注未审计项，禁止改成已验证。
 - [ ] 布局状态独立，storage.ts 版本化读写与损坏值回退；提供四图/单图/研究/总览/衍生品预设及自定义恢复。移动、折叠、最大化往返断言 canvas 同一节点、mount/unmount、WS 订阅数及 K 线请求数。
-  - 已修复布局往返 K 线重复请求：客户端有界缓存（120s/48 条），`ui-harness perf` 的 `layoutSwitch.klineRequests` 从 5 降为 0；仍需补 canvas 节点/WS 订阅断言。
+  - 已修复布局往返 K 线重复请求：客户端有界历史缓存 + tail/retry/补洞绕过；`ui-harness perf` 的 `layoutSwitch.klineHistoryRequests` 为 0，尾部轮询单独计数。仍需补 canvas 节点/WS 订阅断言。
 - [ ] 按需引入 Table/ECharts：列定义稳定，配置不随 tick 全量重建；lazy chunk、复用实例、节流 resize、dispose；缺数据明确显示不可用。
 - [ ] 同录像核对明暗两主题 1920×1080、2560×1600、2× DPI，检查截断、焦点和实际图表尺寸；性能至少重复三轮，记录 CPU、heap、长任务、帧率、启动、渲染与包体积。
 - [ ] Electron/NixOS Wayland/Windows 11 实机拖动、键盘、多屏与缩放验收。无环境标未验证。

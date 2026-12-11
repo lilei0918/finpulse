@@ -4,6 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FINPULSE · UI Kit</title>
+    <script>
+      try {
+        const rawValue = (key) => {
+          const raw = localStorage.getItem(key);
+          if (raw && raw.startsWith('"')) {
+            try { return JSON.parse(raw); } catch (e) { return raw; }
+          }
+          return raw;
+        };
+        const savedTheme = rawValue("finpulse_theme_v2") || rawValue("finpulse_theme_v1");
+        const legacyTheme = rawValue("tboard_theme_v3");
+        document.documentElement.dataset.theme = (savedTheme || legacyTheme) === "light" ? "light" : "dark";
+        document.documentElement.dataset.updown = rawValue("finpulse_updown_v1") || "red-up";
+        const ui = JSON.parse(localStorage.getItem("tboard_ui_v1") || "{}");
+        let font = ["pro", "wenkai", "system", "sans"].includes(ui.fontFamily) ? ui.fontFamily : "pro";
+        document.documentElement.dataset.font = font;
+        if ([0.9, 1, 1.12, 1.25].includes(ui.fontScale)) {
+          document.documentElement.style.setProperty("--font-scale", String(ui.fontScale));
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

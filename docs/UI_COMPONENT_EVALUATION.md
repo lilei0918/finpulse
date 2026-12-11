@@ -19,7 +19,7 @@
 | 命令面板 | 保留自研 `CommandPalette`，不引入 `cmdk` | `cmdk` 依赖 4 个 `@radix-ui/*` 包，会把 Radix 带进来；现有面板已有拼音首字母 + 模糊排序 |
 | Toast | 保留现有通知栈，不引入 `sonner` | 已有 `TradeNotices` 与提醒 toast 两条链路；再加一套是第三套 |
 | Tremor | 仅作设计参考，不安装 | `peerDependencies.react` 只到 `^18.0.0`，运行依赖含 `tailwind-merge` / `recharts` / `@headlessui/react` |
-| 组件展示 | 轻量 `gallery.html`（Vite 第二入口），不装 Storybook | 见 §5 |
+| 组件展示 | 轻量 `ui.html`（Vite 第二入口），不装 Storybook | 见 §5 |
 | UI 回归 | `playwright-core` 1.66.0 + 系统 Chrome | NixOS 上 Playwright 自带浏览器不可用 |
 | Tailwind | 不引入 | 现有 token + 纯 CSS 已够用 |
 
@@ -130,7 +130,7 @@
 
 `storybook` 11 本体解包 16 MB，还要带 `esbuild` / `oxc-*` 等构建链；它要解决的是多人协作下的组件文档与交互测试。
 FinPulse 是个人项目，需要的只有两件事：一页能看到全部组件各状态的页面、九套主题下的截图回归。
-这两件事用 Vite 第二入口 `web/gallery.html` + `scripts/ui-harness.cjs gallery` 就能做到，
+这两件事用 Vite 第二入口 `web/ui.html` + `scripts/ui-harness.cjs gallery` 就能做到，
 且展示页直接复用生产的 `styles.css` 与 token，不存在「Storybook 里好看、应用里不一样」的偏差。
 Storybook 的安装体积没有实测（没装）。
 

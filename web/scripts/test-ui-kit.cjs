@@ -47,3 +47,18 @@ test("纯函数格式化与金融缺失值约定", () => {
   assert.match(finance, /MarketStatus/);
   assert.match(finance, /DataFreshness/);
 });
+
+test("gallery 复用生产字体基础并显式继承主题", () => {
+  const gallery = read("web/src/ui-gallery.tsx");
+  const html = read("web/ui.html");
+  assert.match(gallery, /import "\.\/styles\.css"/, "Gallery 必须加载生产基础样式");
+  assert.match(html, /finpulse_theme_v2/, "Gallery 首屏必须读取主题键");
+  assert.match(gallery, /dataset\.theme === "light"/);
+  const harness = read("web/scripts/ui-harness.cjs");
+  assert.match(harness, /\/ui\.html/);
+  assert.doesNotMatch(harness, /\/gallery\.html/);
+  assert.match(harness, /\.gallery/);
+  assert.match(harness, /buttonFontSize/);
+  assert.match(harness, /dataset\.theme === expected/);
+  assert.match(harness, /pageerror/);
+});

@@ -289,14 +289,27 @@ async function perf() {
     const buttons = await page.$$(".layout-presets button");
     if (buttons.length < 5) return { skipped: "找不到布局预设按钮" };
     let klineRequests = 0;
-    const onReq = (req) => { if (new URL(req.url()).pathname.startsWith("/api/klines")) klineRequests += 1; };
+    let klineHistoryRequests = 0;
+    let klineTailRequests = 0;
+    const klineHistoryUrls = [];
+    const onReq = (req) => {
+      const url = new URL(req.url());
+      if (!url.pathname.startsWith("/api/klines")) return;
+      klineRequests += 1;
+      // limit=24 是 5 秒尾部轮询，属于独立的新鲜度请求，不是布局重建成本。
+      // limit>=500 才是历史重新加载，布局切换必须为 0。
+      if (Number(url.searchParams.get("limit") || 0) >= 500) {
+        klineHistoryRequests += 1;
+        klineHistoryUrls.push(req.url());
+      } else klineTailRequests += 1;
+    };
     page.on("request", onReq);
     const a = await sample();
     await buttons[0].click(); await page.waitForTimeout(800);
     await buttons[4].click(); await page.waitForTimeout(1500);
     const b = await sample();
     page.off("request", onReq);
-    return { ...delta(a, b), klineRequests };
+    return { ...delta(a, b), klineRequests, klineHistoryRequests, klineTailRequests, klineHistoryUrls };
   })();
 
   await browser.close(); server.close();
@@ -315,12 +328,42 @@ async function gallery() {
   const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   for (const theme of THEMES) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
     await page.addInitScript(`try { localStorage.setItem("finpulse_theme_v2", ${JSON.stringify(theme)}); } catch (e) {}`);
-    await page.goto(base + "/gallery.html", { waitUntil: "load" });
-    await page.waitForTimeout(500);
+    // 唯一正确入口是 /ui.html；缺文件时静态服务器会回退 index.html，
+    // 因此必须等待 Gallery 根节点，避免把主界面截图当组件截图。
+    await page.goto(base + "/ui.html", { waitUntil: "load" });
+    await page.waitForSelector(".gallery", { timeout: 5000 });
+    await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, theme);
+    const computed = await page.evaluate(() => {
+      const button = document.querySelector(".fp-btn");
+      const style = button ? getComputedStyle(button) : null;
+      return {
+        theme: document.documentElement.dataset.theme,
+        fontScale: getComputedStyle(document.documentElement).getPropertyValue("--font-scale").trim(),
+        ui: getComputedStyle(document.documentElement).getPropertyValue("--ui").trim(),
+        textXs: getComputedStyle(document.documentElement).getPropertyValue("--text-xs").trim(),
+        priceUp: getComputedStyle(document.documentElement).getPropertyValue("--price-up").trim(),
+        priceDown: getComputedStyle(document.documentElement).getPropertyValue("--price-down").trim(),
+        updown: document.documentElement.dataset.updown || "",
+        buttonFontSize: style?.fontSize || "",
+        buttonFontFamily: style?.fontFamily || "",
+      };
+    });
+    if (computed.theme !== theme) throw new Error(`gallery theme mismatch: ${computed.theme} != ${theme}`);
+    if (!computed.fontScale) throw new Error("gallery 缺少 --font-scale");
+    if (!computed.ui) throw new Error("gallery 缺少 --ui 字体栈");
+    if (!computed.textXs) throw new Error("gallery 缺少 --text-xs 字号 token");
+    if (!computed.priceUp || !computed.priceDown) throw new Error("gallery 缺少涨跌方向 token");
+    if (computed.updown !== "red-up") throw new Error(`gallery 红涨初始化缺失: ${computed.updown}`);
+    if (!computed.buttonFontSize || computed.buttonFontSize === "16px") {
+      throw new Error(`gallery 按钮未使用生产字号: ${computed.buttonFontSize}`);
+    }
+    if (pageErrors.length) throw new Error(`gallery pageerror: ${pageErrors[0].message}`);
     const file = path.join(outDir, `gallery-${theme}.png`);
     await page.screenshot({ path: file, fullPage: true });
-    console.log(path.relative(ROOT, file));
+    console.log(JSON.stringify({ file: path.relative(ROOT, file), ...computed }));
     await page.close();
   }
   await browser.close(); server.close();

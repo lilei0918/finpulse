@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createChart, LineStyle, PriceScaleMode, TickMarkType, type IChartApi, type IPriceLine, type ISeriesApi, type Time } from "lightweight-charts";
 import { Activity, ChartNoAxesCombined, ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { fetchExtended } from "./api";
-import { fetchKlinesCached } from "./klineCache";
+import { fetchKlinesCached, fetchKlinesForChart, mergeKlineTail } from "./klineCache";
+import { preferLiveOverRest } from "./klineFreshness";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries } from "./sessionBoundaries";
 import { extendedLabel, extendedOf, type ExtendedQuote } from "./extended";
@@ -104,6 +105,16 @@ type Candle = {
   takerBuyBase?: number | null;
   takerBuyQuote?: number | null;
 };
+
+function candleFromLiveBar(bar: number[]): Candle {
+  return {
+    time: Math.floor(Number(bar[0]) / 1000), open: +bar[1], high: +bar[2],
+    low: +bar[3], close: +bar[4], volume: +bar[5],
+    quoteVolume: bar[7] == null ? null : Number(bar[7]),
+    takerBuyBase: bar[9] == null ? null : Number(bar[9]),
+    takerBuyQuote: bar[10] == null ? null : Number(bar[10]),
+  };
+}
 
 type Premium = {
   available: boolean;
@@ -1070,10 +1081,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     volRef.current?.setData([]);
     layerRef.current?.setData([]);
 
+    let requestStartedAt = Date.now();
     const refresh = async (history: boolean) => {
+      requestStartedAt = Date.now();
       try {
         const limit = history ? historyLimit(interval) : 24;
-        const result = await fetchKlinesCached(item, interval, limit, controller.signal);
+        const result = await fetchKlinesForChart(
+          item, interval, limit, { history, retry, klineEpoch }, controller.signal,
+        );
         if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
         if (!result.bars.length) throw new Error("暂无 K 线数据");
         const data: Candle[] = result.bars.map((r) => ({
@@ -1085,6 +1100,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         }));
         const p = palette(useApp.getState().theme);
         let needsSeamBackfill = false;
+        if (history) {
+          // 5s 缓存/历史响应可能比 WS 末根旧：若 WS 在本次请求开始后已到达，
+          // 永不把 REST 的旧末根写回图表。
+          const live = useApp.getState().liveKlines[`${item.symbol}|${interval}`];
+          if (live?.bar?.length >= 6) {
+            const liveCandle = candleFromLiveBar(live.bar);
+            const last = data[data.length - 1];
+            if (last) {
+              data[data.length - 1] = preferLiveOverRest(
+                last, liveCandle, live.receivedAt, requestStartedAt,
+              );
+            }
+          }
+        }
         if (history) {
           historySource = result.source;
           candleRef.current.setData(data as any);
@@ -1150,8 +1179,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             needsBackfill = true;
           }
           let expectedSec = previous.time + stepSec;
+          const liveNow = useApp.getState().liveKlines[`${item.symbol}|${interval}`];
+          const liveCandle = liveNow?.bar?.length >= 6 ? candleFromLiveBar(liveNow.bar) : null;
           for (let index = 0; index < data.length; index += 1) {
-            const d = data[index];
+            let d = data[index];
+            d = preferLiveOverRest(d, liveCandle, liveNow.receivedAt, requestStartedAt);
+            data[index] = d;
             if (d.time < previous.time) {
               // 晚到的旧根：不能回退指标状态机；若本地从未收录，说明存在跳根。
               if (!candleMapRef.current.has(d.time)) needsBackfill = true;
@@ -1179,6 +1212,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             chartRef.current.timeScale().scrollToRealTime();
           }
         }
+        if (!history) mergeKlineTail(item, interval, result.bars);
         setLatest(candleListRef.current[candleListRef.current.length - 1] || null);
         setHovered(hoverTimeRef.current == null ? null : candleMapRef.current.get(hoverTimeRef.current) || null);
         setFeedSource(result.source);

@@ -208,3 +208,13 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
 ## 2026-12-05 热力图与置顶迷你走势通过
 
 7af8563 的复审通过。复验连接状态监听、断线后的分段及 CAT 板块归类。全量回归和构建通过，详见 REVIEW.md。
+
+## 2026-12-12 UI 复审返工（DeepSeek）
+
+- P1 修复 `klineCache`：仅布局恢复复用历史；5 秒尾部、retry、补洞走 fresh；
+  尾部合并进历史快照；WS 末根优先于旧 REST。新增 9 项假时钟/并发/取消/新鲜度测试。
+- P2 Gallery 加载 `styles.css` 生产基础样式；Chrome 实测 10px Inter、`--font-scale=1`。
+- P2 `ui-harness gallery` 改 `/ui.html`，等待 `.gallery`，断言主题/字体并捕获 pageerror；
+  明暗截图已重生成。
+- 证据：`layoutSwitch.klineHistoryRequests=0`、`klineTailRequests=1`；后端 910 passed，
+  test:static 154、test:trading 66、指标测试与生产构建通过。

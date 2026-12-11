@@ -44,3 +44,35 @@ layoutSwitch.longTasks = 1（60ms）
 - gallery 浏览器实测：1440×1000 深色，14 个按钮，Tab/Select/Switch/Toast/
   Dialog/Popover 正常；截图 `docs/shots/ui-kit/gallery-dark-1440x1000.png`。
 - 组件已建立第二入口，但尚未批量替换主界面现有控件；接入按页面逐项进行。
+
+## 2026-12-12 复审 P1/P2 返工
+
+### P1 · 缓存新鲜度
+
+- 缓存策略改为 `shouldReuseHistory(history, retry, klineEpoch)`：只有首次历史加载
+  和布局恢复读取；5 秒尾部、retry、补洞一律走 fresh fetch。
+- 历史 TTL 120s 只用于布局恢复快照，不再服务尾部；retry/补洞成功响应写回缓存。
+- 尾部成功响应会把最新 bar 合并进历史快照，避免布局恢复时旧历史触发补洞。
+- 同根末根合并走 `preferLiveOverRest`：REST 请求开始后到达的 WS 末根优先，
+  旧 REST 不覆盖新 WS。
+- 新增 `test-kline-cache.cjs`（9 项）：假时钟 5s/119s、retry/补洞绕过、TTL/LRU、
+  源身份、并发、取消、跨根合并、尾部回写。
+
+### P2 · Gallery 字体与截图入口
+
+- Gallery 改为加载 `styles.css` 生产基础样式；Chrome 实测
+  `--font-scale=1`、`--ui` 为 Inter 字体栈，首个按钮 `font-size: 10px`，
+  `font-family` 与终端一致。
+- `ui-harness gallery` 改用 `/ui.html`，等待 `.gallery` 根节点，断言
+  `html[data-theme]`、`--font-scale`、`--ui`、按钮字号，并捕获 pageerror。
+- 明暗截图：`docs/shots/ui-refactor/ui-refactor-two-theme/gallery-{dark,light}.png`。
+
+### 布局生命周期复测（同一回放）
+
+```text
+klineHistoryRequests = 0   # 布局切换不重载历史
+klineTailRequests    = 1   # 5 秒尾部轮询，属于独立新鲜度请求
+klineRequests        = 1
+```
+
+不再把尾部轮询算作布局重建成本；历史请求为 0 才是本轮验收目标。

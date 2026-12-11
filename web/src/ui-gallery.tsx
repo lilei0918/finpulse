@@ -5,8 +5,11 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Activity, Bell, RefreshCcw } from "lucide-react";
-import "./theme/tokens.css";
-import "./theme/themes.css";
+// Gallery uses the production typography/shape foundation so component density
+// (font stack, 10/11/12px tokens, 22/26/29px control heights) is identical.
+// It does not import gallery code from the production entry, but it must import
+// the same baseline CSS to be a truthful preview.
+import "./styles.css";
 import "./ui/ui.css";
 import { Button, IconButton } from "./ui/Button";
 import { Field, Input, Popover, SwitchRow } from "./ui/Controls";
@@ -30,7 +33,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Gallery() {
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(
+    document.documentElement.dataset.theme === "light" ? "light" : "dark",
+  );
   const [tab, setTab] = useState("overview");
   const [seg, setSeg] = useState("1h");
   const [select, setSelect] = useState("okx");
@@ -41,6 +46,7 @@ function Gallery() {
   const switchTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("finpulse_theme_v2", next); } catch (e) {}
     setTheme(next);
   };
 

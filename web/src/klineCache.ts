@@ -1,50 +1,198 @@
 /**
- * 有界的 K 线响应缓存。
+ * 有界的 K 线历史缓存。
  *
- * 布局在「四图 / 单图」之间切换时，ChartPanel 会卸载再挂载；如果没有客户端
- * 缓存，每次都会重新请求 4–5 份历史。这里按 数据源/标的/周期/数量 复用同一
- * 份响应，挂载后仍由 WebSocket 增量更新最新一根。
+ * 只服务「布局卸载后重新挂载」这一个场景：短期复用同一份历史快照，避免四图/
+ * 单图往返重复请求。尾部 5 秒轮询、显式 retry 与补洞必须由调用方绕过缓存
+ * （见 Chart.tsx 的 useCache 判定），否则旧尾部会覆盖新 WS 末根。
+ *
+ * 依赖通过工厂注入，便于用假时钟与可控 fetch 做数据新鲜度/取消回归。
  */
 import { fetchKlines, type KlineResult } from "./api";
+
+export interface KlineFetchItem {
+  source: string;
+  symbol: string;
+}
+
+export type KlineFetcher = (
+  item: KlineFetchItem,
+  interval: string,
+  limit: number,
+  signal?: AbortSignal,
+) => Promise<KlineResult>;
 
 interface Entry {
   result: KlineResult;
   ts: number;
 }
 
-const CACHE = new Map<string, Entry>();
-const MAX_ENTRIES = 48;
-const TTL_MS = 120_000;
+export interface KlineCacheOptions {
+  fetcher?: KlineFetcher;
+  ttlMs?: number;
+  maxEntries?: number;
+  now?: () => number;
+}
 
-function keyOf(item: { source: string; symbol: string }, interval: string, limit: number): string {
+export interface KlineCache {
+  fetch(item: KlineFetchItem, interval: string, limit: number, signal?: AbortSignal): Promise<KlineResult>;
+  remember(item: KlineFetchItem, interval: string, limit: number, result: KlineResult): void;
+  /** 把 5 秒尾部的新 bar 合并进已缓存历史，供之后布局恢复使用。 */
+  mergeTail(item: KlineFetchItem, interval: string, bars: number[][]): void;
+  clear(): void;
+  size(): number;
+}
+
+const DEFAULT_TTL_MS = 120_000;
+const DEFAULT_MAX_ENTRIES = 48;
+
+export function klineCacheKey(item: KlineFetchItem, interval: string, limit: number): string {
   return `${item.source}|${item.symbol}|${interval}|${limit}`;
 }
 
-export async function fetchKlinesCached(
-  item: { source: string; symbol: string },
+/**
+ * ChartPanel 是否允许命中缓存。只有「首次历史加载」允许；尾部轮询、retry、
+ * klineEpoch 补洞都必须直连。
+ */
+export function shouldReuseHistory(
+  history: boolean,
+  retry: number,
+  klineEpoch: number,
+): boolean {
+  return history && retry === 0 && klineEpoch === 0;
+}
+
+export function createKlineCache(options: KlineCacheOptions = {}): KlineCache {
+  const fetcher = options.fetcher ?? fetchKlines;
+  const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
+  const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+  const now = options.now ?? Date.now;
+  const cache = new Map<string, Entry>();
+
+  return {
+    async fetch(item, interval, limit, signal) {
+      const key = klineCacheKey(item, interval, limit);
+      const hit = cache.get(key);
+      if (hit && now() - hit.ts < ttlMs) {
+        cache.delete(key);
+        cache.set(key, hit); // LRU touch
+        return { ...hit.result, cache: "client-memory" };
+      }
+      const result = await fetcher(item, interval, limit, signal);
+      // 取消/失败的请求已在 fetcher 抛出；这里只缓存完整成功响应。
+      cache.delete(key);
+      cache.set(key, { result, ts: now() });
+      while (cache.size > maxEntries) {
+        const oldest = cache.keys().next().value;
+        if (oldest == null) break;
+        cache.delete(oldest);
+      }
+      return result;
+    },
+    remember(item, interval, limit, result) {
+      const key = klineCacheKey(item, interval, limit);
+      cache.delete(key);
+      cache.set(key, { result, ts: now() });
+      while (cache.size > maxEntries) {
+        const oldest = cache.keys().next().value;
+        if (oldest == null) break;
+        cache.delete(oldest);
+      }
+    },
+    mergeTail(item, interval, bars) {
+      const prefix = `${item.source}|${item.symbol}|${interval}|`;
+      for (const [key, entry] of cache) {
+        if (!key.startsWith(prefix)) continue;
+        const byTime = new Map<number, number[]>();
+        for (const bar of entry.result.bars) {
+          byTime.set(Math.floor(Number(bar[0]) / 1000), bar);
+        }
+        for (const bar of bars) {
+          byTime.set(Math.floor(Number(bar[0]) / 1000), bar);
+        }
+        const merged = [...byTime.entries()].sort((a, b) => a[0] - b[0])
+          .slice(-entry.result.bars.length).map(([, bar]) => bar);
+        entry.result = { ...entry.result, bars: merged };
+        entry.ts = now();
+      }
+    },
+    clear() { cache.clear(); },
+    size() { return cache.size; },
+  };
+}
+
+export interface KlineRequestMode {
+  /** 首次历史 / 布局恢复，还是 5 秒尾部刷新。 */
+  history: boolean;
+  /** ChartPanel 的显式重连次数；>0 必须绕过缓存。 */
+  retry: number;
+  /** 跳根/乱序补洞 epoch；>0 必须绕过缓存。 */
+  klineEpoch: number;
+}
+
+export type KlineLoader = (
+  item: KlineFetchItem,
+  interval: string,
+  limit: number,
+  mode: KlineRequestMode,
+  signal?: AbortSignal,
+) => Promise<KlineResult>;
+
+/** 组合缓存读取策略；尾部/retry/补洞走 fresh，并把成功历史写回供布局恢复。 */
+export function createKlineLoader(
+  cache: KlineCache,
+  fresh: KlineFetcher = fetchKlines,
+): KlineLoader {
+  return async (item, interval, limit, mode, signal) => {
+    if (shouldReuseHistory(mode.history, mode.retry, mode.klineEpoch)) {
+      return cache.fetch(item, interval, limit, signal);
+    }
+    const result = await fresh(item, interval, limit, signal);
+    if (mode.history) cache.remember(item, interval, limit, result);
+    return result;
+  };
+}
+
+const shared = createKlineCache();
+const sharedLoader = createKlineLoader(shared);
+
+export function fetchKlinesForChart(
+  item: KlineFetchItem,
+  interval: string,
+  limit: number,
+  mode: KlineRequestMode,
+  signal?: AbortSignal,
+): Promise<KlineResult> {
+  return sharedLoader(item, interval, limit, mode, signal);
+}
+
+/** 尾部成功响应合并进历史快照；不改变读取策略，只避免布局恢复时旧历史触发补洞。 */
+export function mergeKlineTail(
+  item: KlineFetchItem,
+  interval: string,
+  bars: number[][],
+): void {
+  shared.mergeTail(item, interval, bars);
+}
+
+export function fetchKlinesCached(
+  item: KlineFetchItem,
   interval: string,
   limit: number,
   signal?: AbortSignal,
 ): Promise<KlineResult> {
-  const key = keyOf(item, interval, limit);
-  const now = Date.now();
-  const hit = CACHE.get(key);
-  if (hit && now - hit.ts <= TTL_MS) {
-    CACHE.delete(key);
-    CACHE.set(key, hit); // LRU touch
-    return { ...hit.result, cache: "client-memory" };
-  }
-  const result = await fetchKlines(item, interval, limit, signal);
-  CACHE.delete(key);
-  CACHE.set(key, { result, ts: Date.now() });
-  while (CACHE.size > MAX_ENTRIES) {
-    const oldest = CACHE.keys().next().value;
-    if (oldest == null) break;
-    CACHE.delete(oldest);
-  }
-  return result;
+  return shared.fetch(item, interval, limit, signal);
+}
+
+/** 绕过读取的新鲜历史（retry/补洞）仍写入缓存，供随后布局恢复复用。 */
+export function rememberKlineHistory(
+  item: KlineFetchItem,
+  interval: string,
+  limit: number,
+  result: KlineResult,
+): void {
+  shared.remember(item, interval, limit, result);
 }
 
 export function clearKlineCache(): void {
-  CACHE.clear();
+  shared.clear();
 }

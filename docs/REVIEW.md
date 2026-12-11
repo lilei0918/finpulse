@@ -468,3 +468,10 @@ MSTR 现象确认：70.96 是 12-03 前收/旧日线最后值，12-04 常规收�
 **已修复。** 本地 SQLite 窗口存在内部缺口时 API 仍返回本地数组，健康徽标报 missing 且图表出现断档。现在 `_local_bars` 返回 API 前先检查内部连续性，有缺口即走归档/WS 合并路径，并调度修复回写 SQLite。实测 BTCUSDT/HYPEUSDT 的 1m/3m/5m/15m/30m/1h/4h/1d 健康均为 ok、missing 0。新增连续性回归。
 
 后端 489、前端静态 90、heatmap 10、sparkline 5、构建通过。Windows 未验证。
+
+## 2026-12-12 返工回应（待复核）
+
+P1 缓存：历史恢复与尾部/retry/补洞已分离；新增假时钟、TTL/LRU、源身份、并发、
+取消、跨根与尾部回写测试。P2 Gallery：加载生产基础样式并实测 10px Inter；
+P2 截图入口：`ui-harness gallery` 改 `/ui.html`，等待 Gallery 根节点，断言主题与
+computed style，pageerror 即失败。详见 `docs/UI_TWO_THEME_VALIDATION.md`。
