@@ -2709,26 +2709,25 @@ export default function App() {
       <div className="page">
         <div className="toolbar">
           <div className="chart-controls">
-            <div role="group" aria-label="工作模式" className="workspace-mode seg" data-tip="监控：自由选择四图/单图；分析：单图 + 判读辅助">
-              <button aria-pressed={mode === "monitor"} className={mode === "monitor" ? "on" : ""} onClick={() => changeMode("monitor")}><PanelsTopLeft size={14} />监控</button>
-              <button aria-pressed={mode === "analysis"} className={mode === "analysis" ? "on" : ""} onClick={() => changeMode("analysis")}><ChartNoAxesCombined size={14} />分析</button>
-              <button aria-pressed={mode === "heatmap"} className={mode === "heatmap" ? "on" : ""} onClick={() => changeMode("heatmap")}><LayoutGrid size={14} />热力</button>
-            </div>
-            <div className="layout-presets seg" role="group" aria-label="多图布局"
-              data-tip="布局预设：单图 / 左右双图 / 上下双图 / 三图 / 四图；少挂的图不取数">
-              {CHART_LAYOUTS.map((value) => (
-                <button
-                  key={value}
-                  aria-pressed={!omsActive && chartLayout === value}
-                  className={!omsActive && chartLayout === value ? "on" : ""}
-                  title={
-                    value === "1" ? "单图" : value === "2h" ? "双图·左右"
-                      : value === "2v" ? "双图·上下" : value === "3" ? "三图（左大右二）" : "四图"
-                  }
-                  onClick={() => applyLayout(value)}
-                >{value === "1" ? "1" : value === "2h" ? "2∥" : value === "2v" ? "2=" : value}</button>
-              ))}
-            </div>
+            <span data-tip="监控：自由选择四图/单图；分析：单图 + 判读辅助">
+              <Segmented aria-label="工作模式" className="workspace-mode" value={mode}
+                onValueChange={(value) => changeMode(value as WorkspaceMode)}
+                items={[
+                  { value: "monitor", label: <><PanelsTopLeft size={14} />监控</> },
+                  { value: "analysis", label: <><ChartNoAxesCombined size={14} />分析</> },
+                  { value: "heatmap", label: <><LayoutGrid size={14} />热力</> },
+                ]} />
+            </span>
+            <span data-tip="布局预设：单图 / 左右双图 / 上下双图 / 三图 / 四图；少挂的图不取数">
+              <Segmented aria-label="多图布局" className="layout-presets" value={omsActive ? null : chartLayout}
+                onValueChange={(value) => applyLayout(value as ChartLayout)}
+                items={CHART_LAYOUTS.map((value) => ({
+                  value,
+                  label: value === "1" ? "1" : value === "2h" ? "2∥" : value === "2v" ? "2=" : value,
+                  title: value === "1" ? "单图" : value === "2h" ? "双图·左右"
+                    : value === "2v" ? "双图·上下" : value === "3" ? "三图（左大右二）" : "四图",
+                }))} />
+            </span>
             <button
               className={crosshairLink ? "on" : ""}
               aria-pressed={crosshairLink}
@@ -2737,21 +2736,11 @@ export default function App() {
                 : "十字光标跨图联动（可选）：打开后多图对齐同一时间点看盘"}
               onClick={() => setCrosshairLink((v) => !v)}
             ><Crosshair size={13} />联动</button>
-            <div
-              className="toolbar-periods"
-              role="group"
-              aria-label="四图联动周期"
-              data-tip="四图联动：点一下四张图一起切；图内周期条只改当前图"
-            >
-              {QUICK_INTERVALS.map((iv) => (
-                <button
-                  key={iv}
-                  className={linkedPeriod === iv ? "on" : ""}
-                  aria-pressed={linkedPeriod === iv}
-                  onClick={() => changeInterval(iv)}
-                >{INTERVAL_LABEL[iv] || iv}</button>
-              ))}
-            </div>
+            <span data-tip="四图联动：点一下四张图一起切；图内周期条只改当前图">
+              <Segmented aria-label="四图联动周期" className="toolbar-periods" value={linkedPeriod}
+                onValueChange={(value) => changeInterval(value)}
+                items={QUICK_INTERVALS.map((iv) => ({ value: iv, label: INTERVAL_LABEL[iv] || iv }))} />
+            </span>
             <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）"><Focus size={14} />专注</button>
           </div>
           <SpotTicker onOpen={openCard} motion={motion} />

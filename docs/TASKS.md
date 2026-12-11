@@ -43,7 +43,7 @@
   - 2026-12-12：`/ui.html` 独立入口、`test-ui-kit.cjs` 静态门禁、深色截图；
     TabPanel 必须嵌在 Tabs 内的运行时错误已修复。主界面批量替换仍待逐页面接入。
 - [~] 将同一套 Dialog/Sheet/Menu/Tooltip/Tabs/Select/Switch/Input/Toast 逐步接入真实页面，先设置与工具栏，每次独立截图及业务回归。现有组件文件存在不代表已经接入。
-  - 2026-12-12：设置页已接入 Dialog/Button/Segmented/Select，实测明暗切换与关闭；工具栏/菜单/Toast 仍待接入。
+  - 2026-12-12：设置页已接入 Dialog/Button/Segmented/Select；主工具栏工作模式/布局/周期已接入 Segmented。菜单/Toast 仍待接入。
 - [ ] 统一 Price/ChangePercent/Volume/MetricCard/SourceStatus/MarketStatus/DataFreshness，缺值保持 —；方向与健康色独立。金融表格沿用行级行情订阅和节流。
 - [ ] 补审 shadcn-ui/ui、shadcn-admin、monoth、worldmonitor、Grafana、Tremor 实际源码与许可证，将选型 spike 脚本和结果移入仓库可复现目录；当前报告明确标注未审计项，禁止改成已验证。
 - [ ] 布局状态独立，storage.ts 版本化读写与损坏值回退；提供四图/单图/研究/总览/衍生品预设及自定义恢复。移动、折叠、最大化往返断言 canvas 同一节点、mount/unmount、WS 订阅数及 K 线请求数。

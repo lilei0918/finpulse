@@ -73,3 +73,13 @@ test("设置页已接入共享 Dialog/Button/Segmented/Select", () => {
   assert.match(app, /className="fp-settings"/);
   assert.match(read("web/src/ui/ui.css"), /\.fp-settings\s*\{/);
 });
+
+test("主工具栏已接入 Segmented", () => {
+  const app = read("web/src/App.tsx");
+  assert.match(app, /<Segmented aria-label="工作模式"/);
+  assert.match(app, /<Segmented aria-label="多图布局"/);
+  assert.match(app, /<Segmented aria-label="四图联动周期"/);
+  assert.match(app, /className="workspace-mode"/);
+  assert.match(app, /className="layout-presets"/);
+  assert.match(app, /className="toolbar-periods"/);
+});

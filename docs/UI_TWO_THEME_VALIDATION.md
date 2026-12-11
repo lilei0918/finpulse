@@ -169,3 +169,11 @@ node web/scripts/review-chart-source-race.cjs --delay-tail
 ```
 
 覆盖：迟到 20000 根响应、延迟首条尾部、换源后恢复轮询与 OKX 105。
+
+## 2026-12-12 主工具栏接入 Segmented
+
+- 工作模式（监控/分析/热力）、多图布局、四图联动周期改用共享 `Segmented`。
+- 保留原有 `workspace-mode`、`layout-presets`、`toolbar-periods` 类名，布局脚本和
+  静态门禁继续可用。
+- 1920×1080 实测：工作模式 3 项、布局 5 项、周期 9 项，页面无横向溢出，
+  无 pageerror；截图 `docs/shots/ui-kit/toolbar-segmented-1920.png`。
