@@ -44,7 +44,10 @@ test("图上图例 / 收盘倒计时 / 区间预设", () => {
   // 且不再显示「收盘」二字。断言跟着改成新结构。
   assert.match(chart, /function countdownText/);
   // 倒计时是带涨跌色的模板字符串 className，这里只要求有这个类名
-  assert.match(chart, /className=\{`chart-cd /);
+  // 2026-12-11 改版：倒计时不再跟随涨跌色（那样像第二个价格标签），
+  // 改成中性附注；断言改为固定类名，并禁止回到 cd-up/cd-down。
+  assert.match(chart, /className="chart-cd"/);
+  assert.doesNotMatch(chart, /cd-up|cd-down/);
   assert.doesNotMatch(chart, /<i>收盘<\/i>/);
   assert.match(chart, /chart-ranges/);
   assert.match(chart, /RANGE_KEYS/);

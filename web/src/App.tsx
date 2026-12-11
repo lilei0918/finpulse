@@ -5,8 +5,6 @@ import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups
 import { AlertManager, AlertModal } from "./AlertModal";
 import { KlineHealthModal } from "./components/KlineHealthModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
-import { ChartDock } from "./components/ChartDock";
-import { InstrumentHeader } from "./components/InstrumentHeader";
 import {
   CONCEPT_ORDER, MARKET_ORDER, PRIMARY_ORDER,
   listingStatusOf, marketLabel, marketOf, primaryOf, subOf, tagsOf,
@@ -2748,25 +2746,6 @@ export default function App() {
           </div>
           <SpotTicker onOpen={openCard} motion={motion} />
         </div>
-
-        {/* 标的身份条：大字价格 + 涨跌 + 时段倒计时（参考图的核心差异） */}
-        <InstrumentHeader
-          item={mode === "heatmap" ? chartItems[activeChart] : chartItems[omsActive ? 0 : activeChart]}
-          onAlert={() => { setAlertDraft(null); setAlertOpen(true); }}
-        />
-
-        {(mode === "monitor" || mode === "analysis") && (
-          <ChartDock
-            symbol={chartItems[omsActive ? 0 : activeChart]?.symbol}
-            interval={slotPeriods[omsActive ? 0 : activeChart]}
-            layout={chartLayout}
-            focus={focusMode}
-            onPickSymbol={() => setPaletteOpen(true)}
-            onInterval={(value) => changeChartInterval(omsActive ? 0 : activeChart, value)}
-            onLayout={applyLayout}
-            onToggleFocus={() => setFocusMode(!focusMode)}
-          />
-        )}
 
         <div className={`terminal-layout ${omsActive ? "oms-mode" : ""}`}>
           <TradingAreaWrap oms={omsActive} onClose={() => setTradingDockOpen(false)}

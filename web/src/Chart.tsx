@@ -5,8 +5,9 @@ import { fetchExtended, fetchKlines } from "./api";
 import { chartDetailUrl } from "./chartLinks";
 import { buildSessionBoundaries } from "./sessionBoundaries";
 import { extendedLabel, extendedOf, type ExtendedQuote } from "./extended";
+import { SESSION_TEXT, remainText, sessionOf } from "./sessionPill";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
-import { primaryOf, subOf } from "./classification";
+import { baseOfSymbol, primaryOf, subOf } from "./classification";
 import { classificationSymbol } from "./marketBuckets";
 import { sectorFor } from "./heatSectors";
 import { heatIcon } from "./heatIcons";
@@ -803,23 +804,22 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     return () => window.clearInterval(timer);
   }, [chartPrefs.countdown]);
 
+  // 时段胶囊：每秒随 cdNow 重新计算剩余时间（与右侧轴倒计时同一个时钟）
+  const marketSessions = useApp((s) => s.marketSessions);
+  const session = useMemo(
+    () => sessionOf(item, marketSessions, cdNow),
+    [item, marketSessions, cdNow],
+  );
+
   const countdown = chartPrefs.countdown ? countdownText(latest?.time ?? null, interval, cdNow) : null;
-  const countdownBox = useMemo(() => {
+  /** 倒计时纵向位置：贴着现价虚线标签的下沿。宽度由 CSS 自适应，
+   *  曾经按轴宽铺满，结果是一大块浅色条 + 右端一个小数字，空得很明显。 */
+  const countdownY = useMemo(() => {
     const series = candleRef.current;
-    const chart = chartRef.current;
     const price = tick?.price;
     if (!series || price == null || !Number.isFinite(Number(price))) return null;
     const y = series.priceToCoordinate(Number(price));
-    if (y == null) return null;
-    // 宽度取价格轴实际宽度：原生现价标签就是铺满整条轴的，
-    // 倒计时用同一个宽度才会和它严丝合缝对齐。
-    let axisW = 0;
-    try {
-      axisW = chart?.priceScale("right").width() || 0;
-    } catch {
-      /* 轴尚未渲染时退回 CSS 里的 min-width */
-    }
-    return { y: Math.round(y), w: Math.round(axisW) };
+    return y == null ? null : Math.round(y);
   }, [tick?.price, cdNow, interval, item.key]);
 
   useEffect(() => {
@@ -1770,12 +1770,21 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       }} title="双击图头放大或还原">
         <div className="qh-main">
           <div className="qh-id">
-            <strong className="chart-sym" title={`${item.label} ${displaySymbol(item)}`}>
-              {item.source === "cn_stock" || item.source === "global_stock"
-                ? item.label.replace(/·正股$/, "")
-                : displaySymbol(item)}
-            </strong>
-            <small>{interval}</small>
+            {/* 徽章取基础资产首字母：中文名取首字会得到"英"这种没信息量的字 */}
+            <span className="qh-badge" aria-hidden="true">
+              {String(baseOfSymbol(item.symbol || item.label || "?")).slice(0, 1).toUpperCase()}
+            </span>
+            <span className="qh-names">
+              <strong className="chart-sym" title={`${item.label} ${displaySymbol(item)}`}>
+                {item.source === "cn_stock" || item.source === "global_stock"
+                  ? item.label.replace(/·正股$/, "")
+                  : item.label.replace(/·正股$/, "")}
+              </strong>
+              <small className="qh-ticker">
+                {displaySymbol(item)}{session.venue ? ` · ${session.venue}` : ""}
+              </small>
+            </span>
+            <small className="qh-iv">{interval}</small>
             {/* K 线来源优先：兜底到 OKX 时，报价可能还挂在 Binance，
                 这时只显示报价来源就会说谎（图是 OKX 的，徽章写 Binance）。 */}
             {feedSource === "okx-swap" ? (
@@ -1787,7 +1796,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               <span
                 className={`chart-src ${SOURCE_CLASS[tick.source] || "primary"}`}
                 title={`当前行情来源：${SOURCE_LABEL[tick.source]}`}
-              >{SOURCE_LABEL[tick.source]}</span>
+              >{/* ticker 行已写「美股永续/加密」，徽章再带一遍是重复 */}
+                {(SOURCE_LABEL[tick.source] || "").replace(" · 美股永续", "")}</span>
             )}
           </div>
           <div className="qh-price-col">
@@ -1818,13 +1828,25 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         {/* 第二行只放上下文与状态：数据源、时段、健康度、备注、指标读数。
             一行读完，不再重复「来源芯片 + 状态栏」，也不再给每项加边框。 */}
         <div className="qh-sub">
+          {session.session && (
+            <span className={`qh-session s-${session.session}`}
+                  title={session.tradfi ? "合约 24h 交易；时段为正股时段" : "标的所在市场时段"}>
+              <i className="qh-dot" aria-hidden="true" />
+              <b>{SESSION_TEXT[session.session]}</b>
+              {session.remainMs != null && session.nextAction ? (
+                <span className="qh-cd">距{session.nextAction} {remainText(session.remainMs)}</span>
+              ) : null}
+            </span>
+          )}
           <time title={quoteTime ? new Date(quoteTime).toLocaleString("zh-CN", { hour12: false }) : "行情时间"}>
             {quoteTime
               ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })
               : "—"}
           </time>
           {loading && <RefreshCw size={10} className="spin" aria-label="加载中" />}
-          <span className="quote-source" title="当前 K 线数据源">{sourceLabel}</span>
+          {/* K 线数据源单独标注（与第一行的实时行情来源不是同一件事：
+              兜底到 OKX / 走本地归档时两者会不同）。加"K线"前缀避免读成重复。 */}
+          <span className="quote-source" title="当前 K 线数据源">K线 {sourceLabel}</span>
           <span className="chart-sector" style={{ color: sector.color }} title={`所属板块：${sector.name}`}>
             <SectorIcon size={10} /><span>{sector.name}</span>
           </span>
@@ -2048,10 +2070,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
             ))}
           </div>
         )}
-        {countdown && countdownBox && (
+        {countdown && countdownY != null && (
           <span
-            className={`chart-cd ${(tick?.change_pct ?? 0) >= 0 ? "cd-up" : "cd-down"}`}
-            style={{ top: countdownBox.y + 9, width: countdownBox.w || undefined }}
+            className="chart-cd"
+            style={{ top: countdownY + 9 }}
             title="距本根 K 线收盘"
           >
             {countdown}
