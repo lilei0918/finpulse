@@ -305,11 +305,25 @@ async function perf() {
     };
     page.on("request", onReq);
     const a = await sample();
+    const beforeCanvas = await page.evaluate(() => {
+      const active = document.querySelector(".chart-slot.active canvas");
+      window.__activeCanvas = active;
+      return { active: Boolean(active), total: document.querySelectorAll(".chart-slot canvas").length };
+    });
     await buttons[0].click(); await page.waitForTimeout(800);
     await buttons[4].click(); await page.waitForTimeout(1500);
     const b = await sample();
+    const afterCanvas = await page.evaluate(() => {
+      const active = document.querySelector(".chart-slot.active canvas");
+      return {
+        active: Boolean(active),
+        total: document.querySelectorAll(".chart-slot canvas").length,
+        sameNode: window.__activeCanvas === active,
+      };
+    });
     page.off("request", onReq);
-    return { ...delta(a, b), klineRequests, klineHistoryRequests, klineTailRequests, klineHistoryUrls };
+    return { ...delta(a, b), klineRequests, klineHistoryRequests, klineTailRequests,
+      klineHistoryUrls, canvasBefore: beforeCanvas, canvasAfter: afterCanvas };
   })();
 
   await browser.close(); server.close();

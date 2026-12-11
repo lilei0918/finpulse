@@ -142,3 +142,18 @@ klineTailRequests    = 1
   关闭后 dialog 数 0、无 pageerror；截图：
   `docs/shots/ui-kit/settings-dark-1920.png`、`settings-light-1920.png`。
 - 新增静态门禁：设置页必须使用共享 Dialog/Button/Segmented/Select。
+
+## 2026-12-12 布局生命周期断言
+
+`ui-harness perf` 增加布局切换前后 canvas/节点断言：
+
+```text
+canvasBefore: active=true, total=28
+canvasAfter:  active=true, total=28, sameNode=true
+klineHistoryRequests=0
+klineTailRequests=1
+replayMisses=0
+```
+
+同一活动图在 4→1→4 后仍是同一个 canvas 节点；K 线历史不重复请求。
+WS 连接由回放路由接管，未用该工具统计订阅数；WS 生命周期仍待单独断言。

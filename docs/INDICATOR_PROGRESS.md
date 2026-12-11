@@ -259,3 +259,8 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
   ui.css 进入生产主入口，设置页不再是 UI Kit 孤岛。
 - 15 行设置、2 个 Select、12 个 Segmented；明暗切换、关闭、无 pageerror 已实测；
   截图 docs/shots/ui-kit/settings-{dark,light}-1920.png。
+
+## 2026-12-12 布局 canvas 生命周期
+
+- ui-harness 增加布局前后 canvas 计数与同一节点断言；4→1→4 活动图
+  `sameNode=true`，历史请求 0、尾部 1。WS 订阅数受回放路由接管，未据此声称。

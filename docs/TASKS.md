@@ -45,7 +45,8 @@
 - [ ] 统一 Price/ChangePercent/Volume/MetricCard/SourceStatus/MarketStatus/DataFreshness，缺值保持 —；方向与健康色独立。金融表格沿用行级行情订阅和节流。
 - [ ] 补审 shadcn-ui/ui、shadcn-admin、monoth、worldmonitor、Grafana、Tremor 实际源码与许可证，将选型 spike 脚本和结果移入仓库可复现目录；当前报告明确标注未审计项，禁止改成已验证。
 - [ ] 布局状态独立，storage.ts 版本化读写与损坏值回退；提供四图/单图/研究/总览/衍生品预设及自定义恢复。移动、折叠、最大化往返断言 canvas 同一节点、mount/unmount、WS 订阅数及 K 线请求数。
-  - 已修复布局往返 K 线重复请求：客户端有界历史缓存 + tail/retry/补洞绕过；`ui-harness perf` 的 `layoutSwitch.klineHistoryRequests` 为 0，尾部轮询单独计数。仍需补 canvas 节点/WS 订阅断言。
+  - 已修复布局往返 K 线重复请求：客户端有界历史缓存 + tail/retry/补洞绕过；`ui-harness perf` 的 `layoutSwitch.klineHistoryRequests` 为 0，尾部轮询单独计数。
+  - 已补 canvas 节点断言：4→1→4 后活动图 `sameNode=true`；WS 订阅生命周期仍待补。
 - [ ] 按需引入 Table/ECharts：列定义稳定，配置不随 tick 全量重建；lazy chunk、复用实例、节流 resize、dispose；缺数据明确显示不可用。
 - [ ] 同录像核对明暗两主题 1920×1080、2560×1600、2× DPI，检查截断、焦点和实际图表尺寸；性能至少重复三轮，记录 CPU、heap、长任务、帧率、启动、渲染与包体积。
 - [ ] Electron/NixOS Wayland/Windows 11 实机拖动、键盘、多屏与缩放验收。无环境标未验证。
