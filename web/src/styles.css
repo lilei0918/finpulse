@@ -3267,3 +3267,27 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .health-open:hover { border-color: var(--accent-2); color: var(--accent-2); }
 
 .health-blocked { color: var(--amber); font-size: var(--text-2xs); opacity: .85; }
+
+/* 行情来源徽章：跨所/降级必须可见（禁止 Binance 已切 OKX 但 UI 仍显示 Binance） */
+.chart-src {
+  font: 500 var(--text-3xs) var(--mono);
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chart-src.backup { color: var(--warn, #f0b90b); border-color: color-mix(in srgb, var(--warn, #f0b90b) 45%, transparent); }
+.chart-src.reference { color: var(--info, #4b9cd3); border-color: color-mix(in srgb, var(--info, #4b9cd3) 45%, transparent); }
+
+/* 行情来源徽章：跨所/降级必须可见（禁止 Binance 已切 OKX 但 UI 仍显示 Binance） */
+.chart-src {
+  font: 500 var(--text-3xs) var(--mono);
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chart-src.backup { color: var(--warn, #f0b90b); border-color: color-mix(in srgb, var(--warn, #f0b90b) 45%, transparent); }
+.chart-src.reference { color: var(--info, #4b9cd3); border-color: color-mix(in srgb, var(--info, #4b9cd3) 45%, transparent); }

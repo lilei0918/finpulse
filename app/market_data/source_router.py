@@ -64,6 +64,7 @@ class SourceRouter:
         up_after: float = DEFAULT_UP_AFTER_S,
         tick: float = DEFAULT_TICK_S,
         clock: Callable[[], float] = time.monotonic,
+        on_event: Optional[Callable[[dict], Any]] = None,
     ) -> None:
         if not tiers:
             raise ValueError("路由至少需要一级")
@@ -83,6 +84,7 @@ class SourceRouter:
         self._history: list[dict] = []
         self._task: Optional[asyncio.Task] = None
         self._stop = False
+        self._on_event = on_event
 
     # ---------------- 生命周期 ----------------
 
@@ -267,6 +269,15 @@ class SourceRouter:
             pass
 
     def _record(self, previous: str, current: str, reason: str) -> None:
-        self._history.append({"ts": int(time.time() * 1000), "from": previous,
-                              "to": current, "reason": reason})
+        event = {"ts": int(time.time() * 1000), "from": previous,
+                 "to": current, "reason": reason, "state": self.state,
+                 "switches": self._switches}
+        self._history.append(event)
         del self._history[:-100]
+        if self._on_event is not None:
+            try:
+                result = self._on_event(dict(event))
+                if asyncio.iscoroutine(result):
+                    asyncio.create_task(result)   # 告警不能阻塞路由
+            except Exception as exc:  # noqa: BLE001
+                log.warning("路由事件回调失败: %r", exc)

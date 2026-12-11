@@ -31,6 +31,22 @@ import { DRAW_TOOLS, drawKey, loadDrawings, saveDrawings, type Drawing, type Dra
 
 const SESSION_TAG: Record<string, string> = { pre: "盘前", open: "盘中", close: "收盘", post: "盘后", night: "夜盘" };
 
+/** 行情来源 → 展示文案。跨所/降级必须让用户一眼看出数据来自哪里。 */
+const SOURCE_LABEL: Record<string, string> = {
+  binance_futures: "Binance · 实时",
+  binance_spot: "Binance · 现货",
+  binance_us_perps: "Binance · 美股永续",
+  okx: "OKX · 自动备用",
+  hyperliquid: "Hyperliquid · 独立参考",
+  cn_stock: "A 股",
+  global_stock: "全球",
+};
+
+const SOURCE_CLASS: Record<string, string> = {
+  okx: "backup",
+  hyperliquid: "reference",
+};
+
 export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M", "1y"] as const;
 /** 每张图内的快捷周期条（与顶部工具栏的 16 个周期独立）。 */
 export const QUICK_INTERVALS = ["1m", "3m", "15m", "1h", "4h", "8h", "1d", "1w", "1M"] as const;
@@ -1738,6 +1754,12 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                 : displaySymbol(item)}
             </strong>
             <small>{interval}</small>
+            {tick?.source && SOURCE_LABEL[tick.source] && (
+              <span
+                className={`chart-src ${SOURCE_CLASS[tick.source] || "primary"}`}
+                title={`当前行情来源：${SOURCE_LABEL[tick.source]}`}
+              >{SOURCE_LABEL[tick.source]}</span>
+            )}
           </div>
           <div className="qh-price">
             <b className="quote-price">{fmtPrice(tick?.price)}</b>

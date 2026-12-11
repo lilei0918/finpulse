@@ -5,6 +5,7 @@ Token / Chat ID 只保存在本机（600），不会下发前端。
 from __future__ import annotations
 
 import asyncio
+import time
 import logging
 from typing import Any, Optional
 
@@ -127,6 +128,7 @@ class TelegramNotifier:
         self.enabled = bool(self.token and self.chat_id)
         self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=TELEGRAM_QUEUE_MAX)
         self.seen: set[str] = set()
+        self._alert_cooldown: dict[str, float] = {}
         self._task: Optional[asyncio.Task] = None
         self._stopping = False
 
@@ -170,6 +172,30 @@ class TelegramNotifier:
         if dropped:
             log.warning("Telegram 队列已满，丢弃 %d 条旧消息", dropped)
         self.queue.put_nowait(dict(item, provider=provider))
+
+    async def send_text(self, text: str, *, dedup_key: str | None = None,
+                        cooldown_s: float = 60.0) -> bool:
+        """发一条纯文本告警（带冷却去重）。
+
+        与新闻推送分开发：告警要"分级 + 冷却 + 恢复通知"，不能和资讯共用
+        去重集合（否则同一秒的新闻会把告警挤掉）。
+        """
+        if not self.enabled:
+            return False
+        if dedup_key:
+            now = time.monotonic()
+            last = self._alert_cooldown.get(dedup_key, 0.0)
+            if now - last < cooldown_s:
+                return False
+            self._alert_cooldown[dedup_key] = now
+            if len(self._alert_cooldown) > 200:
+                self._alert_cooldown.clear()
+        try:
+            await self._send_one(text)
+            return True
+        except Exception as exc:  # noqa: BLE001 - 告警失败不能影响主流程
+            log.warning("Telegram 告警发送失败: %r", exc)
+            return False
 
     async def _send_one(self, text: str) -> None:
         url = f"{API_BASE}/bot{self.token}/sendMessage"

@@ -392,6 +392,36 @@ def build_sources(cfg, store: SnapshotStore, gateway=None, v2_quotes=None,
     return [futures, spot, us_perps, okx, cn_stock, global_stock, hyperliquid]
 
 
+def _format_router_alert(event: dict) -> tuple[str, str]:
+    """把路由事件格式化成 (文案, 冷却键)。"""
+    state = event.get("state")
+    src, dst = event.get("from"), event.get("to")
+    stamp = time.strftime("%H:%M:%S", time.localtime(event.get("ts", 0) / 1000))
+    if state == "UNAVAILABLE":
+        return (f"🚨 行情全部不可用\n原因：{event.get('reason')}\n时间：{stamp}",
+                "router:unavailable")
+    if dst == "none":
+        return (f"🚨 行情源全部失效\n原因：{event.get('reason')}\n时间：{stamp}",
+                "router:none")
+    if dst == "binance_primary":
+        return (f"✅ 行情已恢复\n{dst}（原 {src}）\n原因：{event.get('reason')}\n时间：{stamp}",
+                f"router:to:{dst}")
+    return (f"⚠️ 行情降级\n{src} → {dst}\n原因：{event.get('reason')}\n时间：{stamp}",
+            f"router:to:{dst}")
+
+
+async def _router_alert(event: dict) -> None:
+    """路由事件 → Telegram。发送失败只记日志，绝不影响行情。"""
+    telegram = getattr(app.state, "telegram", None)
+    if telegram is None or not getattr(telegram, "enabled", False):
+        return
+    text, key = _format_router_alert(event)
+    try:
+        await telegram.send_text(text, dedup_key=key, cooldown_s=60.0)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("行情告警发送失败: %r", exc)
+
+
 async def _apply_market_mode(mode: str) -> None:
     """切换加密行情来源。
 
@@ -831,7 +861,8 @@ async def lifespan(app: FastAPI):
                 deactivate=lambda src=okx_src: src.set_active(False),
             ))
         if len(tiers) >= 2:
-            app.state.quote_router = SourceRouter(tiers, store=store)
+            app.state.quote_router = SourceRouter(tiers, store=store,
+                                                  on_event=_router_alert)
             await app.state.quote_router.start()
         else:
             app.state.quote_router = None
