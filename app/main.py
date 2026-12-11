@@ -5249,6 +5249,70 @@ async def api_market_data_v2_oi(symbol: str, interval: str = "5m",
     return JSONResponse(payload)
 
 
+@app.get("/api/analysis/vol-regime")
+async def api_vol_regime(symbol: str = "BTCUSDT", interval: str = "15m",
+                         market: str = "futures"):
+    """波动锥 + 状态雷达（只读本地 K 线库）。
+
+    波动锥答"当前波动相对自己的历史偏大还是偏小"；雷达答"压缩还是扩张"。
+    两者都是分位数，跨标的比绝对值没意义，所以只用百分位下结论。
+    """
+    from .analysis.screener import candles_from_rows
+    from .analysis.volatility import regime as vol_regime
+    from .analysis.volatility import vol_cone
+
+    # 1200 根足够覆盖最长回看（波动锥 400 根），多读无益
+    rows = app.state.kline_db.load_bars(symbol.upper(), interval, market=market,
+                                        last_n=1200)
+    candles = candles_from_rows(rows.values())
+    if not candles:
+        return JSONResponse(
+            {"error": f"{symbol} 在 {market}/{interval} 下没有本地 K 线"},
+            status_code=404)
+    bands = vol_cone(candles, interval=interval)
+    reg = vol_regime(candles)
+    return JSONResponse({
+        "symbol": symbol.upper(), "market": market, "interval": interval,
+        "bars": len(candles),
+        "last_ts": candles[-1].ts,
+        "price": candles[-1].close,
+        "cone": [b.to_dict() for b in bands],
+        "regime": reg.to_dict() if reg else None,
+        "note": "分位数口径：与自己历史比，不跨标的比绝对值；仅供观察",
+    })
+
+
+@app.get("/api/analysis/screener")
+async def api_screener(market: str = "futures", interval: str = "15m",
+                       limit: int = 20,
+                       rsi_min: float | None = None, rsi_max: float | None = None,
+                       atr_pct_min: float | None = None, atr_pct_max: float | None = None,
+                       rvol_min: float | None = None,
+                       change_pct_min: float | None = None,
+                       change_pct_max: float | None = None,
+                       states: str = "", min_score: float | None = None,
+                       sort: str = "score", symbols: str = ""):
+    """横截面扫描：在本地 K 线库上筛标的。
+
+    只读；结果只用于观察选股，不参与任何下单或风控计算。
+    """
+    from .analysis.screener import Filters, scan
+
+    filters = Filters(
+        rsi_min=rsi_min, rsi_max=rsi_max,
+        atr_pct_min=atr_pct_min, atr_pct_max=atr_pct_max,
+        rvol_min=rvol_min,
+        change_pct_min=change_pct_min, change_pct_max=change_pct_max,
+        states=tuple(s.strip().upper() for s in states.split(",") if s.strip()),
+        min_score=min_score, sort=sort, limit=limit,
+    )
+    wanted = [s.strip().upper() for s in symbols.split(",") if s.strip()] or None
+    result = await asyncio.to_thread(
+        scan, app.state.kline_db, market=market, interval=interval,
+        symbols=wanted, filters=filters)
+    return JSONResponse(result)
+
+
 @app.get("/api/market-data/okx/bars")
 async def api_okx_bars(base: str = "BTC", interval: str = "3m", limit: int = 300):
     """OKX 永续 K 线（独立命名空间）。

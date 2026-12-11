@@ -304,8 +304,14 @@ class KlineStore:
     def load_bars(self, symbol: str, interval: str,
                   start_ts: Optional[int] = None,
                   end_ts: Optional[int] = None,
-                  market: str = "futures") -> dict[int, list]:
-        """按 ts 读取历史。返回 `{ts: 12 列数组}`，供 FeedCache 直接挂载。"""
+                  market: str = "futures",
+                  last_n: Optional[int] = None) -> dict[int, list]:
+        """按 ts 读取历史。返回 `{ts: 12 列数组}`，供 FeedCache 直接挂载。
+
+        `last_n`：只取最近 N 根。走 `ORDER BY ts DESC LIMIT` 再反转，
+        避免把两万根历史全读进内存再截断 —— 选股器扫 98 个标的时，
+        这个差别是 8 秒和 1 秒的差别。
+        """
         sql = ("SELECT ts, o, h, l, c, v, quote_volume, taker_buy_base, "
                "taker_buy_quote, trades FROM bars "
                "WHERE symbol=? AND market=? AND interval=?")
@@ -316,13 +322,21 @@ class KlineStore:
         if end_ts is not None:
             sql += " AND ts<=?"
             params.append(end_ts)
-        sql += " ORDER BY ts"
+        if last_n:
+            sql += " ORDER BY ts DESC LIMIT ?"
+            params.append(int(last_n))
+        else:
+            sql += " ORDER BY ts"
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
         # 列顺序对齐币安 12 列：0=ts,1..5=OHLCV,6=收盘时间(本地无),7=成交额,
         # 8=笔数,9/10=主动买卖。第 6 列由调用方按需用 ts+step 补齐。
         # 注意 SELECT 里的顺序是 quote_volume, taker_buy_base, taker_buy_quote, trades，
         # 与 12 列布局不同，这里按 12 列语义重新排（trades 在 8，taker_buy_base 在 9）。
+        if last_n:
+            # LIMIT 走的是 DESC，翻回升序：调用方一直默认"字典按时间升序"，
+            # 悄悄反过来会让"取最后一根"之类的代码拿到旧数据。
+            rows = list(reversed(rows))
         return {
             int(r[0]): [int(r[0]), r[1], r[2], r[3], r[4], r[5], None,
                         r[6], r[9], r[7], r[8], None]
@@ -609,6 +623,22 @@ class KlineStore:
                 self._conn.rollback()
                 return False
             return True
+
+    def list_symbols(self, *, market: str = "futures",
+                     interval: str | None = None) -> list[str]:
+        """列出某市场（可选周期）下有数据的标的。只读，供横截面扫描用。"""
+        with self._lock:
+            if interval is None:
+                rows = self._conn.execute(
+                    "SELECT DISTINCT symbol FROM bars WHERE market=? ORDER BY symbol",
+                    (market,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT DISTINCT symbol FROM bars WHERE market=? AND interval=? "
+                    "ORDER BY symbol", (market, interval),
+                ).fetchall()
+        return [r[0] for r in rows]
 
     def next_repair(self, now: Optional[float] = None) -> Optional[dict]:
         # now 必须与 next_ts 同单位（毫秒）。曾用 time.time()（秒）来比，
