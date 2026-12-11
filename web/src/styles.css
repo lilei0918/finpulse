@@ -700,11 +700,12 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .qh-main { order: 1; flex: 1 1 auto; display: flex; align-items: center; gap: 7px; min-width: 0; }
 .qh-id { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
 .qh-id .chart-sym { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qh-price { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.qh-price { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.qh-price > span { font-size: var(--text-sm); font-weight: 600; }
 .qh-price > span { white-space: nowrap; }
 .qh-actions { order: 2; display: flex; align-items: center; gap: 5px; margin-left: auto; flex: none; }
 .qh-actions .chart-menu-buttons { margin-left: 0; }
-.qh-sub { order: 3; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; overflow-x: auto; scrollbar-width: none; display: flex; align-items: center; gap: 0 9px; min-width: 0; min-height: 16px; color: var(--muted); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qh-sub { order: 3; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; display: flex; align-items: center; gap: 0 8px; min-width: 0; min-height: 15px; color: var(--dim); font: var(--text-xs) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qh-sub > * { flex: none; min-width: 0; }
 .qh-sub time { opacity: .72; }
 .qh-countdown { display: inline-flex; align-items: baseline; gap: 4px; }
@@ -842,8 +843,26 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
   .quote-list .quote-note { min-height: 14px; }
 }
 .quote-list .quote-symbol { overflow: hidden; }
-.qh-price .quote-price { min-width: 8ch; text-align: right; white-space: nowrap; }
-.qh-price > span:not(.quote-ext) { min-width: 6ch; text-align: right; white-space: nowrap; }
+/* 价格是图头第一重点：24px 粗体，紧贴身份区。
+   原来 min-width: 8ch + 右对齐，短价格会被推到右边、和名字之间空出一块。 */
+.qh-price .quote-price {
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  font-size: var(--text-3xl);
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  line-height: 1.05;
+}
+/* 涨跌幅紧贴价格：原来 min-width:6ch + 右对齐，把它推得离价格很远，
+   24px 价格旁边就显得又小又飘。 */
+.qh-price > span:not(.quote-ext) {
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
 .qh-actions { flex: none; }
 .qh-sub { overflow: hidden; }
 @container watch-panel (max-width: 370px) {
@@ -3435,10 +3454,61 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   .chart-menu-buttons { gap: 2px; }
 }
 
-/* 卡片较窄时，图头操作只留图标：文字标签会把第一行挤到换行。
-   容器查询用 .quote-head 上已声明的 container: quote-toolbar / inline-size。 */
-@container quote-toolbar (max-width: 620px) {
-  .chart-menu-buttons .mini span { display: none; }
-  .chart-menu-buttons .mini { padding: 0 4px; }
-  .chart-menu-buttons { gap: 2px; }
+/* 图头三个操作默认"隐形"：图标 + 悬停才给底，避免右上角挂一排带框按钮。 */
+.qh-actions .chart-menu-buttons .mini {
+  border-color: transparent;
+  background: transparent;
+  color: var(--dim);
+  padding: 3px 5px;
+}
+.qh-actions .chart-menu-buttons .mini:hover {
+  border-color: var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.qh-actions .chart-menu-buttons .mini[aria-expanded="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 图头操作组不再画"容器框"：那个浅底+描边会让右上角看起来像一块控件，
+   和 24px 价格抢注意力。图标本身的悬停态已经足够表达可点击。 */
+.qh-actions .chart-menu-buttons {
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* 图头操作组不再画"容器框"：那个浅底+描边会让右上角看起来像一块控件，
+   和 24px 价格抢注意力。图标本身的悬停态已经足够表达可点击。 */
+.qh-actions .chart-menu-buttons {
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* 窄卡（四图 + 小窗口 ≈ 400px）：把图标与间距再收一档，
+   否则三个操作会被挤到第二行，图头从 50px 变成 75px。 */
+@container quote-toolbar (max-width: 460px) {
+  .qh-main { gap: 5px; }
+  .chart-menu-buttons { gap: 0; padding: 0; }
+  .chart-menu-buttons .mini { min-width: 20px; padding: 0 3px; }
+  .qh-price { gap: 5px; }
+  .qh-price .quote-price { letter-spacing: -0.6px; }
+}
+
+/* 窄卡（四图 + 小窗口 ≈ 400px）：把图标与间距再收一档，
+   否则三个操作会被挤到第二行，图头从 50px 变成 75px。 */
+@container quote-toolbar (max-width: 460px) {
+  .qh-main { gap: 5px; }
+  .chart-menu-buttons { gap: 0; padding: 0; }
+  .chart-menu-buttons .mini { min-width: 20px; padding: 0 3px; }
+  .qh-price { gap: 5px; }
+  .qh-price .quote-price { letter-spacing: -0.6px; }
+}
+
+/* 极窄卡（四图 + 小屏）：市场名让位，保住 24px 价格与三个操作在同一行。 */
+@container quote-toolbar (max-width: 460px) {
+  .qh-venue { display: none; }
 }

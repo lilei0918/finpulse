@@ -653,6 +653,21 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   }, [item.symbol, item.key]);
   const SectorIcon = heatIcon(sector.icon);
   const sourceLabel = klineSourceLabel(feedSource, feedCache, tick?.source);
+  /**
+   * K 线来源里**真正值得写出来**的部分：本地 / 归档 / 现货 / OKX 兜底。
+   * "Binance 流"就是实时本身，与上面的来源徽章重复，直接不写。
+   */
+  const klineNote = (() => {
+    const detail = sourceLabel.replace(/^Binance\s*/, "").trim();
+    return detail === "" || detail === "流" ? "" : detail;
+  })();
+
+  /** 只比"哪家"：Binance 与 Binance · 实时 视为同一个来源。 */
+  const normSource = (value: string) => String(value || "").split("·")[0].trim().toLowerCase();
+  // 徽章上的来源文案（去掉" · 美股永续"，ticker 行已写过）
+  const tickSourceText = tick?.source
+    ? (SOURCE_LABEL[tick.source] || "").replace(" · 美股永续", "")
+    : "";
   // 健康徽标只对币安加密 K 线有意义：股票/港股是 Yahoo 交易日数据，
   // TradFi 合约也有休市缺口，按币安连续 24/7 口径会误报「缺 N 根」。
   const showKlineHealth = item.source === "binance_futures" || item.source === "binance_spot";
@@ -675,6 +690,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         background: { color: p.bg }, textColor: p.text,
         fontFamily: rootStyle.getPropertyValue("--ui").trim(),
         fontSize: Math.round(12 * fontScale),
+        // 关掉左下角 "TV" 水印：四图时四个角各一个，像残留的图标
+        attributionLogo: false,
       },
       // 用户要求：默认不显示水平线与右侧文字。
       // 水平网格关掉，右侧价格轴整块隐藏（刻度与标签都在这里）。
@@ -1781,25 +1798,15 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                   : item.label.replace(/·正股$/, "")}
               </strong>
               <small className="qh-ticker">
-                {displaySymbol(item)}{session.venue ? ` · ${session.venue}` : ""}
+                {displaySymbol(item)}
+                {/* 市场名在窄卡里会挤掉操作按钮，交给第二行的板块/时段表达 */}
+                {session.venue ? <span className="qh-venue">{` · ${session.venue}`}</span> : null}
                 {` · ${interval}`}
               </small>
             </span>
 
-            {/* K 线来源优先：兜底到 OKX 时，报价可能还挂在 Binance，
-                这时只显示报价来源就会说谎（图是 OKX 的，徽章写 Binance）。 */}
-            {feedSource === "okx-swap" ? (
-              <span
-                className="chart-src backup"
-                title="Binance K 线不可用，已兜底到 OKX 自身序列（未拼接）"
-              >OKX · K线兜底</span>
-            ) : tick?.source && SOURCE_LABEL[tick.source] && (
-              <span
-                className={`chart-src ${SOURCE_CLASS[tick.source] || "primary"}`}
-                title={`当前行情来源：${SOURCE_LABEL[tick.source]}`}
-              >{/* ticker 行已写「美股永续/加密」，徽章再带一遍是重复 */}
-                {(SOURCE_LABEL[tick.source] || "").replace(" · 美股永续", "")}</span>
-            )}
+            {/* K 线来源徽章移到第二行：它夹在身份与价格之间，把"谁+多少钱"
+                这两件最该挨着的事硬生生掰开了。兜底到 OKX 时该徽章照样醒目。 */}
           </div>
           <div className="qh-price-col">
           <div className="qh-price">
@@ -1844,12 +1851,27 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               ? new Date(quoteTime).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" })
               : "—"}
           </time>
+          {feedSource === "okx-swap" ? (
+            <span
+              className="chart-src backup"
+              title="Binance K 线不可用，已兜底到 OKX 自身序列（未拼接）"
+            >OKX · K线兜底</span>
+          ) : tick?.source && SOURCE_LABEL[tick.source] && (
+            <span
+              className={`chart-src ${SOURCE_CLASS[tick.source] || "primary"}`}
+              title={`当前行情来源：${SOURCE_LABEL[tick.source]}`}
+            >{(SOURCE_LABEL[tick.source] || "").replace(" · 美股永续", "")}</span>
+          )}
           {loading && <RefreshCw size={10} className="spin" aria-label="加载中" />}
-          {/* K 线数据源单独标注（与第一行的实时行情来源不是同一件事：
-              兜底到 OKX / 走本地归档时两者会不同）。加"K线"前缀避免读成重复。 */}
-          <span className="quote-source" title="当前 K 线数据源">K线 {sourceLabel}</span>
+          {/* K 线数据源：与行情来源不同时才显示（兜底到 OKX / 本地归档）。
+              相同的时候上面已有来源徽章，再写一遍就是"Binance…K线 Binance"。 */}
+          {klineNote && (
+            <span className="quote-source" title={`当前 K 线数据源：${sourceLabel}`}>
+              K线 {klineNote}
+            </span>
+          )}
           <span className="chart-sector" style={{ color: sector.color }} title={`所属板块：${sector.name}`}>
-            <SectorIcon size={10} /><span>{sector.name}</span>
+            <span>{sector.name}</span>
           </span>
           {premium?.available && premium.premium_pct != null && (
             <span
