@@ -1,3 +1,15 @@
+## c36ad6b / e40a1b3 复审
+
+**需要修复一处并发换源回退。** 前次异源同根场景已通过实际挂载的 React ChartPanel 复验。OKX REST 105 和 Binance 合约 WS 120 交错后，缓存保持 okx-swap / 105。同源 WS 110 在重挂后保持 110。供应商原始行的收盘时间、笔数和尾列通过复验。
+
+**P1 · 迟到的“全部”历史响应撤销已经完成的换源。** 在币安历史已加载时从指标菜单点击“全部”，暂缓 20000 根请求。随后让尾部与强制恢复成功采用 OKX，等待 OKX 105 写入，再放行更早发出的币安响应。浏览器中 OKX 来源提示消失，“全部”缓存读回 binance-contract / 101。在同一标的与周期下，selectionRef 仍然匹配。缓存 fetch 收到旧响应后又用它的来源执行 invalidateIncompatible，清除较新的 OKX 档位。分别只修复缓存或渲染均不足以关闭此项。
+
+可重复运行的组件测试位于 web/scripts/review-chart-source-race.cjs。仓库根目录执行 `node web/scripts/review-chart-source-race.cjs`。使用 Playwright、系统 Chrome、真实组件及内存行情夹具，无需后端。脚本先断言 OKX 105 和原始行字段，再断言迟到响应到达后 OKX 标签与 20000 档来源仍然正确。目前作为独立复现用例，未加入默认测试套件。
+
+验收应检查每个标的与周期的来源代际，在响应接纳和缓存失效前判断其是否过时。三个断言须同时通过：图表保持新来源，已热的 5000 档仍可命中，20000 档只能展示当前来源。保留首次主动换源和常规布局复用行为。
+
+独立回归：pytest 909 passed / 1 skipped / 13 warnings。前端静态、交易、指标、类型和生产构建通过。同录像布局切换历史 0、尾部 1、未命中接口 0；Gallery 明暗均通过。
+
 ## 64a1c88 / 3f8fabe 复审
 
 **需要修复行情来源隔离。** 本次在 Chrome 中用 React 实际挂载 ChartPanel、Lightweight Charts 与 Zustand，向组件注入可控 REST 响应和 WS 柱。观察共享缓存及请求计数。输入报价是测试夹具，价格按同一根柱比较。
