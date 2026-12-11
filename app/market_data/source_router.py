@@ -40,7 +40,7 @@ from typing import Any, Callable, Optional
 log = logging.getLogger(__name__)
 
 DEFAULT_DOWN_AFTER_S = 20.0
-DEFAULT_UP_AFTER_S = 90.0
+DEFAULT_UP_AFTER_S = 30.0
 DEFAULT_TICK_S = 5.0
 #: 启动宽限期：进程刚起来时各源还在建连，不能立刻判"异常"。
 #: 没有这段宽限，每次重启都会先降级到 OKX，再等 90 秒观察窗切回来

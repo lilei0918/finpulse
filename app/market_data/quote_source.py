@@ -24,6 +24,22 @@ from .model import as_float
 
 log = logging.getLogger(__name__)
 
+#: 451 / 403 是地域或合规限制，重连不会改变结果；短重试只会持续打接口。
+_LEGAL_MARKERS = ("451", "legal", "restricted location", "restricted")
+
+#: 合法限制的探测窗口：先停 10 分钟，再探一次；恢复后正常 5 秒巡检。
+_LEGAL_PROBE_SECONDS = 600.0
+
+
+def _is_legal_restriction(detail: str | None) -> bool:
+    text = str(detail or "").lower()
+    return any(marker in text for marker in _LEGAL_MARKERS)
+
+
+def _transient_restart_delay(failures: int) -> float:
+    """短断线快重连：5/10/20/40/60 秒，避免 15 秒固定节奏。"""
+    return min(60.0, 5.0 * (2 ** max(0, min(failures - 1, 4))))
+
 
 class CryptofeedQuoteSource(DataSource):
     name = "binance_futures"
@@ -32,7 +48,7 @@ class CryptofeedQuoteSource(DataSource):
     def __init__(self, items, status_cb, adapter, *, ticker_interval_s: float = 20.0,
                  exchange: str = "binanceusdm", name: str = "binance_futures",
                  source_kinds: tuple[str, ...] = ("binance_futures",),
-                 should_pause: Any = None) -> None:
+                 should_pause: Any = None, is_legal: Any = None) -> None:
         self.status_cb = status_cb
         self.adapter = adapter
         self.ticker_interval_s = ticker_interval_s
@@ -62,8 +78,12 @@ class CryptofeedQuoteSource(DataSource):
         # 它走自己的 aiohttp，绕过我们的限频门 —— 重启一次就多一次 418，
         # 实测 supervisor 15 秒重试会把封禁越拖越久。
         self._should_pause = should_pause
+        self._is_legal = is_legal
         self._restart_lock = asyncio.Lock()
         self._supervisor_task: Optional[asyncio.Task] = None
+        self._failures = 0
+        self._legal_until = 0.0
+        self._legal_logged = False
 
     def status(self) -> SourceStatus:
         feed_stats = self._feed.stats if self._feed is not None else None
@@ -113,6 +133,9 @@ class CryptofeedQuoteSource(DataSource):
 
     def _on_event(self, payload: dict) -> None:
         self._last_msg = int(payload.get("received_at") or now_ms())
+        self._failures = 0
+        self._legal_until = 0.0
+        self._legal_logged = False
         symbol = str(payload.get("symbol") or "")
         if symbol not in self.by_symbol:
             return
@@ -173,16 +196,34 @@ class CryptofeedQuoteSource(DataSource):
 
     async def _supervisor_loop(self) -> None:
         while True:
-            await asyncio.sleep(15)
+            # 短断线用 5 秒巡检，不再固定 15 秒才动。
+            await asyncio.sleep(5)
             feed = self._feed
             if feed is None or feed.is_alive():
                 continue
+            self._connected = False
+            detail = str(getattr(feed.stats, "detail", "") or "")
+            now = time.monotonic()
+            legal = (_is_legal_restriction(detail)
+                     or bool(self._is_legal is not None and self._is_legal()))
+            if legal:
+                if now < self._legal_until:
+                    self._detail = "451 地域限制：暂停自动重连，10 分钟后探测"
+                    self._push()
+                    await asyncio.sleep(60)
+                    continue
+                self._legal_until = now + _LEGAL_PROBE_SECONDS
+                if not self._legal_logged:
+                    self._legal_logged = True
+                    log.warning("[%s] Binance 451 地域限制，停止快速重连；%d 秒后探测",
+                                self.name, int(_LEGAL_PROBE_SECONDS))
             if self._should_pause is not None and self._should_pause():
-                # 封禁中：保持静默，等解禁后再拉起，避免持续制造 418
+                # 418/429 封禁中：保持静默，等解禁后再拉起，避免持续制造请求。
                 self._detail = "banned: 暂停重启"
                 self._push()
                 await asyncio.sleep(60)
                 continue
+            self._failures += 1
             self._reconnects += 1
             self._detail = "cryptofeed restarting"
             self._push()
@@ -191,15 +232,24 @@ class CryptofeedQuoteSource(DataSource):
                     await feed.stop()
                     if self._emit is not None:
                         await self._create_feed()
-                log.warning("[%s] Cryptofeed feed 已重启", self.name)
+                log.warning("[%s] Cryptofeed feed 已重启（第 %d 次）",
+                            self.name, self._failures)
             except Exception as exc:  # noqa: BLE001
                 self._errors += 1
                 self._detail = f"restart failed: {type(exc).__name__}"
                 log.warning("[%s] Cryptofeed 重启失败: %s", self.name, exc)
+            delay = _transient_restart_delay(self._failures)
+            await asyncio.sleep(delay)
 
     async def _ticker_loop(self) -> None:
         await asyncio.sleep(2)
         while True:
+            if self._is_legal is not None and self._is_legal():
+                # 451 地域限制期间继续请求只会刷日志，也让 legal 记录永不过期。
+                self._detail = "451 地域限制：仅使用 WebSocket/归档/OKX 通道"
+                self._push()
+                await asyncio.sleep(60)
+                continue
             for symbol, inst in self.instruments.items():
                 try:
                     ticker = await self.adapter.fetch_ticker(inst)

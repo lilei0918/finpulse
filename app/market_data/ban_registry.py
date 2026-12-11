@@ -167,6 +167,18 @@ class BanRegistry:
 
     # ---------------- 查询 ----------------
 
+    def legal_blocked(self, scope: str = "futures", window_s: float = 600) -> bool:
+        """近期是否收到过 451/403 地域限制。
+
+        451 不做时间冷却（等不会恢复），但也不能让 cryptofeed 每 5 秒重试；
+        用“最近一次 legal 记录”做长探测窗口，避免把地域限制当成短断线。
+        """
+        now_ms = int(self.clock() * 1000)
+        with self._lock:
+            rec = self._bans.get(f"{VENUE}:{scope}")
+            return bool(rec and rec.kind == "legal"
+                        and now_ms - rec.last_seen_ms <= int(window_s * 1000))
+
     def blocked(self, scope: str = "futures") -> bool:
         now_ms = int(self.clock() * 1000)
         with self._lock:

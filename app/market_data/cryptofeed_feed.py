@@ -253,7 +253,11 @@ class CryptofeedRealtime:
         except Exception as exc:  # noqa: BLE001
             self.stats.errors += 1
             self.stats.detail = f"{type(exc).__name__}: {exc}"
-            log.exception("cryptofeed %s 失败: %s", self.exchange, exc)
+            if "451" in str(exc) or "restricted location" in str(exc).lower():
+                # 地域限制不是可重试异常，不打印整页 traceback，避免日志被刷爆。
+                log.warning("cryptofeed %s 被地域限制 (451)，等待恢复探测", self.exchange)
+            else:
+                log.exception("cryptofeed %s 失败: %s", self.exchange, exc)
         finally:
             self.stats.connected = False
             if not async_mode:

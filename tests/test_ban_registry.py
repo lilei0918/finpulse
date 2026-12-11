@@ -114,3 +114,13 @@ def test_corrupt_file_falls_back_to_conservative_cooldown(tmp_path):
 
     clock.now += 601                               # 到期自动恢复，不需人工干预
     assert registry.blocked("futures") is False
+
+
+def test_legal_block_is_long_probe_not_short_ban(tmp_path):
+    clock = _Clock()
+    registry = _registry(tmp_path, clock)
+    registry.record(451, "futures", text="restricted location")
+    assert registry.blocked("futures") is False, "451 不进入短时封禁"
+    assert registry.legal_blocked("futures") is True
+    clock.now += 601
+    assert registry.legal_blocked("futures") is False, "10 分钟后允许探测"

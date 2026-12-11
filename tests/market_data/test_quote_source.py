@@ -64,3 +64,16 @@ def test_spot_source_identity_and_symbols():
     assert source.items and source.items[0].key == "BTC.SPOT"
     from app.market_data.cryptofeed_feed import CryptofeedRealtime
     assert CryptofeedRealtime.cryptofeed_symbol("binance", "BTCUSDT") == "BTC-USDT"
+
+
+def test_legal_restriction_uses_long_probe_not_fast_restart():
+    from app.market_data.quote_source import (
+        _is_legal_restriction, _transient_restart_delay,
+    )
+    assert _is_legal_restriction("ClientResponseError: 451 restricted location")
+    assert _is_legal_restriction("451")
+    assert not _is_legal_restriction("ConnectionResetError")
+    assert not _is_legal_restriction("")
+    assert [_transient_restart_delay(n) for n in (1, 2, 3, 4, 5, 10)] == [
+        5.0, 10.0, 20.0, 40.0, 60.0, 60.0,
+    ]

@@ -893,6 +893,9 @@ async def lifespan(app: FastAPI):
             should_pause=lambda: bool(
                 getattr(app.state, "ban_registry", None)
                 and app.state.ban_registry.blocked("futures")),
+            is_legal=lambda: bool(
+                getattr(app.state, "ban_registry", None)
+                and app.state.ban_registry.legal_blocked("futures")),
             exchange="binanceusdm", name="binance_futures",
             source_kinds=("binance_futures",),
         )
@@ -901,6 +904,10 @@ async def lifespan(app: FastAPI):
                 all_items, store.update_status, app.state.market_data_v2.adapter,
                 exchange="binance", name="binance_spot",
                 source_kinds=("binance_spot",),
+                is_legal=lambda: bool(
+                    getattr(app.state, "ban_registry", None)
+                    and (app.state.ban_registry.legal_blocked("spot")
+                         or app.state.ban_registry.legal_blocked("futures"))),
             )
         log.info("V2 Cryptofeed quote sources 已启用（futures/spot）")
     app.state.sources = build_sources(
