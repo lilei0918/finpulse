@@ -66,7 +66,7 @@ K 线连接显式关闭看门狗（`@kline_4h` 冷门标的可能几十分钟无
 | systemd | `Restart=on-failure` | 崩溃会重启 |
 | 看门狗 | `WatchdogUSec=0` | **挂起不重启** |
 | OOM | `OOMScoreAdjust=200` | 更容易被内核杀 |
-| 备份 | 无定时任务，最近 12-03 | 库 640MB，磁盘故障即全丢 |
+| 备份 | **已有** `finpulse-backup.timer`（每日 03:30） | 原先只备份 kline.db，`market_data_v2.db`/`derivatives.db` 未纳入 → 本轮已补 |
 | 告警 | 只有日志 | 行情断不通知 |
 
 ## 2. 本轮已实施
@@ -183,6 +183,47 @@ SOL   state=normal  price=57.85    {binance:57.85, okx:57.85, hyperliquid:57.862
 HYPE  state=normal  price=59.742   {binance:59.742, okx:59.748, hyperliquid:59.7}      离散=8.0bps
 ```
 
+### 2.8 告警与运维
+
+**Telegram 告警**（实测发送成功）
+
+- 路由事件 → `⚠️ 降级 / ✅ 恢复 / 🚨 全挂`，60s 冷却去重
+- 告警独立冷却表，不与新闻推送共用去重集合
+- 回调异常只记日志，绝不影响行情
+
+**备份覆盖修正**
+
+审计时我写的是「无自动备份」，**这是错的**：`finpulse-backup.timer` 一直在跑
+（每日 03:30，备份 12-03~12-11 都在）。真实缺口是**只备份了 kline.db**。
+
+本轮扩展 `scripts/backup_kline.sh`：增加 `market_data_v2.db` 与 `derivatives.db`，
+沿用同一套在线备份（`.backup`）+ 完整性校验 + 保留天数轮转。
+
+实跑结果：
+
+```
+K 线备份完成 kline-20261211-083104.db        642M  elapsed=9s
+附加库备份完成 market_data_v2-20261211-083104.db  48M
+附加库备份完成 derivatives-20261211-083104.db     22M
+```
+
+### 2.9 故障注入（`tests/test_fault_injection.py`，9 个场景）
+
+| 场景 | 断言 |
+|---|---|
+| Cryptofeed 崩溃 | 降级到原生 WS |
+| Cryptofeed 静默冻结（connected 但无数据） | 同样判不健康并降级 |
+| 原生 WS 也死 | 继续降到 OKX |
+| Binance + OKX 同时不可用 | `UNAVAILABLE` + 原因 |
+| DNS/网络全断 | 三级全挂 → `UNAVAILABLE` |
+| 备用源缺标的 | 覆盖率报 missing，不用相近名替代 |
+| USDT vs USDC | 标记"可比较但不等同" |
+| 切换竞态 | 温备用期间不产 tick，无双写 |
+| 交易隔离 | 交易模块**不得**引用 composite/hyperliquid/okx_swap |
+
+最后一条是安全红线：用跨所价格触发 Binance 止损会造成真实资金损失，
+所以做成静态断言，任何人往 `app/trading` 里引入参考价都会让测试失败。
+
 ## 3. 未实施（按优先级）
 
 | # | 项 | 阻塞点 |
@@ -195,7 +236,7 @@ HYPE  state=normal  price=59.742   {binance:59.742, okx:59.748, hyperliquid:59.7
 | 6 | 前端来源标识（Binance·原生备用 等） | 依赖 3 的状态 |
 | 7 | Telegram 告警（冻结/切换/封禁） | 通道已有，待接事件 |
 | 8 | 故障注入矩阵（20+ 场景） | 需要 1、2 就位后才能覆盖跨所场景 |
-| 9 | 运维层：看门狗/备份/OOM 权重 | 纯配置，需授权改 systemd |
+| 9 | 运维层：**看门狗 / OOM 权重** | 需改 systemd 并重启服务 → 等授权（备份已完成） |
 
 ## 4. 验收口径（本轮已达成）
 

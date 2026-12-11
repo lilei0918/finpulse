@@ -290,6 +290,29 @@ chmod 600 -- "$DB_BACKUP" 2>/dev/null || warn "无法把备份权限设为 600: 
 elapsed=$(( $(date +%s) - started_at ))
 log "K 线备份完成 file=$DB_BACKUP size=$(du -h -- "$DB_BACKUP" | awk '{print $1}') elapsed=${elapsed}s"
 
+# ---- 其他 SQLite 库：V2 权威库 / 衍生品库 ----
+# 之前只备份 kline.db：market_data_v2.db（OI/资金费率/对账记录）和
+# derivatives.db 一直没进备份，库坏了只能重建。
+for extra_db in market_data_v2.db derivatives.db; do
+    extra_src="$(dirname -- "$DB")/$extra_db"
+    if [[ ! -f "$extra_src" ]]; then
+        log "跳过 $extra_db（不存在）"
+        continue
+    fi
+    extra_prefix="${extra_db%.db}"
+    extra_tmp="$BACKUP_DIR/.$extra_prefix-$STAMP.db.tmp"
+    extra_out="$BACKUP_DIR/$extra_prefix-$STAMP.db"
+    if online_backup "$extra_src" "$extra_tmp" && [[ -s "$extra_tmp" ]] \
+       && verify_integrity "$extra_tmp"; then
+        mv -f -- "$extra_tmp" "$extra_out"
+        chmod 600 -- "$extra_out" 2>/dev/null || true
+        log "附加库备份完成 file=$extra_out size=$(du -h -- "$extra_out" | awk '{print $1}')"
+    else
+        warn "附加库备份失败，已跳过: $extra_db"
+        rm -f -- "$extra_tmp"
+    fi
+done
+
 # ---- 用户配置只读复制 ----
 if [[ "$BACKUP_CONFIG" == "1" ]]; then
     if [[ ! -d "$CONFIG_DIR" ]]; then
@@ -326,7 +349,9 @@ while IFS= read -r -d '' old; do
     log "retention: 删除过期备份 $old"
     rm -f -- "$old"
     pruned=$((pruned + 1))
-done < <(find "$BACKUP_DIR" -maxdepth 1 -mindepth 1 -type f -name 'kline-*.db' -mtime +"$KEEP_DAYS" -print0 2>/dev/null || true)
+done < <(find "$BACKUP_DIR" -maxdepth 1 -mindepth 1 -type f \
+    \( -name 'kline-*.db' -o -name 'market_data_v2-*.db' -o -name 'derivatives-*.db' \) \
+    -mtime +"$KEEP_DAYS" -print0 2>/dev/null || true)
 
 while IFS= read -r -d '' old; do
     [[ "$old" == "$BACKUP_DIR"/config-* ]] || continue
