@@ -1691,7 +1691,12 @@ export default function App() {
   const [chartKeys, setChartKeys] = useState<string[]>(initialUi.chartKeys);
   const [activeChart, setActiveChart] = useState(initialUi.activeChart);
   const [slotPeriods, setSlotPeriods] = useState(initialUi.slotPeriods);
-  const [singleChart, setSingleChart] = useState(initialWorkspace.singleChart);
+  // 加载时纠偏：`singleChart` 只是"分析模式强制单图"的临时位。
+  // 旧版本切换模式时没复位，会把 true 持久化进 workspace，导致
+  // chartLayout="4" 却只挂一张图（另外三张等于空白）。
+  const [singleChart, setSingleChart] = useState(
+    initialWorkspace.singleChart && initialWorkspace.chartLayout === "1",
+  );
   const [chartLayout, setChartLayout] = useState<ChartLayout>(initialWorkspace.chartLayout);
   const [crosshairLink, setCrosshairLink] = useState(initialWorkspace.crosshairLink);
   const [focusMode, setFocusMode] = useState(initialWorkspace.focusMode);
@@ -2666,8 +2671,16 @@ export default function App() {
   // 顶部周期是四图联动：四图一致时高亮；图内单独改过则不高亮，点任一周期重新统一。
   const linkedPeriod = new Set(slotPeriods).size === 1 ? slotPeriods[0] : null;
   const changeMode = (next: WorkspaceMode) => {
+    if (next === "analysis") {
+      // 分析语境强制单图
+      setSingleChart(true);
+    } else if (next === "monitor" && chartLayout !== "1") {
+      // 退出分析时必须把 singleChart 复位：它只是"分析期间强制单图"的临时位，
+      // 不清就会带到监控里 —— 表现为点"监控"却只有一张图（网格是 layout-4，
+      // 实际只挂一个槽位），另三张等于空白。
+      setSingleChart(false);
+    }
     setMode(next);
-    if (next === "analysis") setSingleChart(true);
   };
   const changeLayout = (next: "four" | "one") => {
     if (next === "one") {

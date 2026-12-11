@@ -120,7 +120,9 @@ test("writeWorkspace 写入并回读 singleChart / focusMode", () => {
 });
 
 test("App 从工作区初始化并持久化两个布局字段", () => {
-  assert.match(appSource, /const \[singleChart, setSingleChart\] = useState\(initialWorkspace\.singleChart\);/);
+  // 2026-12-11：初始化时纠偏 —— singleChart 只是"分析模式强制单图"的临时位，
+  // 旧版本切换模式没复位会把它持久化，导致 chartLayout="4" 却只挂一张图。
+  assert.match(appSource, /const \[singleChart, setSingleChart\] = useState\([\s\S]{0,120}initialWorkspace\.singleChart && initialWorkspace\.chartLayout === "1"/);
   assert.match(appSource, /const \[focusMode, setFocusMode\] = useState\(initialWorkspace\.focusMode\);/);
   const writeCall = appSource.match(/writeWorkspace\(\{[^}]*\}\);/);
   assert.ok(writeCall, "应存在 writeWorkspace 调用");
