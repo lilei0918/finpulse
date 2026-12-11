@@ -1776,7 +1776,14 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                 : displaySymbol(item)}
             </strong>
             <small>{interval}</small>
-            {tick?.source && SOURCE_LABEL[tick.source] && (
+            {/* K 线来源优先：兜底到 OKX 时，报价可能还挂在 Binance，
+                这时只显示报价来源就会说谎（图是 OKX 的，徽章写 Binance）。 */}
+            {feedSource === "okx-swap" ? (
+              <span
+                className="chart-src backup"
+                title="Binance K 线不可用，已兜底到 OKX 自身序列（未拼接）"
+              >OKX · K线兜底</span>
+            ) : tick?.source && SOURCE_LABEL[tick.source] && (
               <span
                 className={`chart-src ${SOURCE_CLASS[tick.source] || "primary"}`}
                 title={`当前行情来源：${SOURCE_LABEL[tick.source]}`}

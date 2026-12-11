@@ -296,7 +296,16 @@ BTC-USDT-SWAP 3m 写入 300 根（最新收盘=False）
   router 直接进 FAILOVER（实测 switches=1），要等 90 秒才切回
 - 现在宽限期内只观察不切换；实测重启后 `HEALTHY / switches=0`
 
-尚未做：前端"切到 OKX 图表"、OKX 盘口/OI/资金费率频道。
+**K 线兜底（方案 A：后端自动续上）**
+
+回退阶梯：**新鲜 Binance → Binance 陈旧缓存(≤15min) → OKX 实时 → 503**
+
+- 只在 Binance 完全无数据时才用 OKX，短暂抖动不会跳源（跨所价差会跳）
+- 三条纪律：不拼接（返回 OKX 自身连续序列）、不进 `kline_cache`、必须标 `source="okx-swap"`
+- 前端：`okx-swap` 已映射为「OKX」；图表徽章**优先反映 K 线来源**，
+  兜底时显示「OKX · K线兜底」，避免"图是 OKX 的、徽章写 Binance"
+
+尚未做：OKX 盘口/OI/资金费率频道、前端手动切换器（方案 B）。
 
 ## 3. 未实施（按优先级）
 

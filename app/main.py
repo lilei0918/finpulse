@@ -356,6 +356,48 @@ def _kline_response(bars: list, source: str, cache_state: str | None = None):
     return JSONResponse(bars, headers=headers)
 
 
+def _symbol_base(symbol: str) -> str:
+    """BTCUSDT → BTC。只剥计价后缀，不做任何模糊匹配。"""
+    text = symbol.upper()
+    for suffix in ("USDT", "USDC", "BUSD", "USD"):
+        if text.endswith(suffix) and len(text) > len(suffix):
+            return text[: -len(suffix)]
+    return text
+
+
+async def _okx_swap_bars(symbol: str, interval: str, limit: int) -> list | None:
+    """Binance 完全取不到时的最后兜底：给 OKX **自己的**序列。
+
+    三条纪律：
+    1. 不拼接：返回的是 OKX 连续序列，不往 Binance 序列上接尾巴
+    2. 不缓存：不进 kline_cache，避免下次被当成 Binance 命中
+    3. 必须标注：调用方用 source="okx-swap"，前端会显示「OKX」
+    """
+    from .market_data.okx_klines import bar_param
+
+    svc = getattr(app.state, "okx_klines", None)
+    mapping = _instrument_map()
+    if svc is None or mapping is None or bar_param(interval) is None:
+        return None
+    base = _symbol_base(symbol)
+    inst = svc.inst_id(base)
+    if inst is None:
+        return None
+    try:
+        await svc.refresh(app.state.http, base, interval, pages=2, min_gap_s=15)
+    except Exception as exc:  # noqa: BLE001 - 兜底失败就继续走 503
+        log.warning("OKX 兜底拉取失败 %s %s: %r", base, interval, exc)
+    bars = app.state.kline_db.load_bars(inst, interval, market="okx_swap")
+    if not bars:
+        return None
+    step = INTERVAL_MS.get(interval, 60_000)
+    rows = []
+    for ts, r in sorted(bars.items())[-max(10, min(limit, 1500)):]:
+        rows.append([ts, r[1], r[2], r[3], r[4], r[5], ts + step - 1,
+                     r[6] if len(r) > 6 else None, None, None, None, None])
+    return rows
+
+
 _INSTRUMENT_MAP = None
 
 
@@ -1887,7 +1929,13 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
             await _schedule_local_sync(symbol, interval, rows, market="futures")
             return _kline_response(rows, "binance-contract-stream", "stream" if live else "archive")
         if hit and now - hit[0] < KLINE_STALE_TTL:
+            # 回退阶梯：新鲜 Binance → 陈旧 Binance(≤15min) → OKX 实时 → 503。
+            # 先给陈旧缓存是为了避免几秒抖动就跳到另一家交易所（价差会跳）。
             return _kline_response(hit[1], hit[2], "stale")
+        okx_rows = await _okx_swap_bars(symbol, interval, limit)
+        if okx_rows:
+            log.warning("Binance 无 K 线，兜底到 OKX：%s %s", symbol, interval)
+            return _kline_response(okx_rows, "okx-swap", "fallback")
         return JSONResponse({"error": "正在等待该合约的公开 K 线数据"}, status_code=503)
 
     if contract_eligible and app.state.contract_retry_at > now:
@@ -2021,6 +2069,12 @@ async def api_klines(symbol: str, interval: str = "1m", limit: int = 1500, spot:
 
     if hit and now - hit[0] < KLINE_STALE_TTL:
         return _kline_response(hit[1], hit[2], "stale")
+
+    if contract_eligible:
+        okx_rows = await _okx_swap_bars(symbol, interval, limit)
+        if okx_rows:
+            log.warning("Binance K 线不可用，兜底到 OKX：%s %s", symbol, interval)
+            return _kline_response(okx_rows, "okx-swap", "fallback")
 
     ban_until = int(getattr(app.state, "binance_ban_until", 0) or 0)
     if not spot and ban_until > now * 1000:
