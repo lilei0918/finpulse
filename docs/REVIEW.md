@@ -1,3 +1,17 @@
+## 2026-12-12 · 1c9d124 / 2e6b6ee 独立复审
+
+**结论：需要修复。** 起始工作区干净，HEAD 2e6b6ee。审查源码、两次提交 diff，独立运行测试与 Chrome。未修改业务源码。
+
+| 优先级 | 位置与证据 | 修复验收 |
+|---|---|---|
+| P1 | Chart.tsx:1076 将历史初载、5 秒尾部轮询、retry 与 klineEpoch 补洞全交给 120 秒缓存，clearKlineCache 无调用方。转译实际 klineCache.ts、注入可控时钟与 fetch：t=0 返回 close=100，上游改 110，t=5s 和 119s 仍返回 100且 fetch 仅 1 次，t=121s 才更新。REST 分支会将同时间 d 直接写回图表和指标，可能覆盖更新的 WS；非 WS 源也会延迟两分钟。补洞重跑仍可命中旧历史。0 请求不等于数据正确。 | 尾部刷新及显式重试/补洞绕过或失效缓存；仅布局恢复复用合适快照，不能让旧尾部覆盖新末根。补 fake-clock 数据变化、缺口恢复、非 WS 源、跨根、TTL/LRU/并发/取消测试。 |
+| P2 | ui-gallery.tsx:8–10 只加载 tokens/themes/ui.css，未加载定义字体与字号缩放的基础样式。Chrome 生产构建 /ui.html 实测 --font-scale=''、--ui=''，首按钮 fontSize=16px / fontFamily=Arial。market.css 与 typography/density 同样未接入。 | 抽取或复用生产基础样式，不另建主题系统；明暗与红涨/绿涨下断言 computed style，字体字号与终端一致，缺失变量失败。 |
+| P2 | ui-harness.cjs:319 的 gallery 命令访问 /gallery.html，而新构建是 /ui.html；serveDist 缺文件回退 index.html，会截到主界面。脚本只写主题 storage，但 Gallery 初始状态固定 dark 且不读取该键，即使修正 URL 仍不能保证明色截图。 | 改正确入口，等待 UI KIT 标识，显式初始化主题并断言 html data-theme；遇入口不存在或 pageerror 必须失败。明暗截图分别验证实际主题与画面。 |
+
+验证：pytest **909 passed / 1 skipped / 13 warnings**，不是 910 passed；tsc --noEmit、test:static、test:trading、test:indicators、tsc -b 与 Vite build 全通过。本机 Node runner 分别输出 20/4/1 个测试文件通过，不能直接等同用户报告的断言数。构建仍有既有重复 define 警告。两个实现提交均带 [skip ci]，本轮未核实远端 CI。
+
+Chrome 实测 UI Kit：0 pageerror，打开 Dialog 与 Escape 关闭通过；未据此认定焦点陷阱/返回、全部控件、明暗截图与跨平台通过。独立缓存复现只验证实际缓存函数返回行为，Chart 回写影响依据实际消费代码；未伪称完成行情端到端复现。原 0 请求性能数据本次未重跑。
+
 ## 2026-12-12 前端重构审查
 
 结论：双主题迁移通过本地功能回归；整体重构仍需要实施和复审，不能宣布全部交付。

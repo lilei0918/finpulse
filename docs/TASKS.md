@@ -1,3 +1,10 @@
+## 2026-12-12 · 2e6b6ee 复审返工（优先于主界面替换）
+
+1. 修复 klineCache 对尾部刷新、retry、补洞的 120 秒阻断。保持布局恢复复用历史；新鲜数据与补洞必须有绕过/失效路径。用可控时钟验证 5 秒上游变化可见、旧 REST 不覆盖新 WS、跨根与断流恢复。补 TTL/LRU、源身份、并发与取消行为测试，不以请求数为唯一验收。
+2. Gallery 复用生产字体、字号缩放、密度和市场配色基础样式。当前 Chrome 中按钮为 16px Arial、--font-scale 和 --ui 为空；补 computed style 门禁。
+3. 修复 ui-harness gallery 的 /gallery.html 与 /ui.html 不一致，以及主题 storage 未被 Gallery 读取的问题。等待页面标识并断言明暗实际生效，记录 pageerror，避免把 index 回退截图当组件截图。
+4. 修复后跑完整回归并更新 INDICATOR_PROGRESS.md 与本专项结果。主界面组件替换可待此轮复审通过后继续；canvas/WS 生命周期与桌面平台验收仍未完成。
+
 ## 2026-12-12 前端重构执行与验收
 
 - [x] 主题仅 dark/light；迁移 v1 与旧 tboard 键，保留原键；首屏初始化与运行时一致；CI 增加迁移行为测试。
