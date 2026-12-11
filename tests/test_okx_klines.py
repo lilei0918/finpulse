@@ -70,3 +70,67 @@ def test_persist_uses_okx_namespace_and_splits_by_closed():
     closed_flags = {c["closed"] for c in store.calls}
     assert closed_flags == {True, False}, "收盘/未收盘必须分开写"
     assert all(c["source"] == "okx" for c in store.calls)
+
+
+# ---------------- WS 流 ----------------
+
+def _stream():
+    from app.market_data.okx_klines import OkxKlineStream
+    store = _FakeStore()
+    svc = ok.OkxKlineService(store, mapping=None)
+    st = OkxKlineStream(svc, [("BTC-USDT-SWAP", "3m")])
+    return st, store
+
+
+def test_stream_channels_use_okx_bar_names():
+    st, _ = _stream()
+    assert st.channels() == [{"channel": "candle3m", "instId": "BTC-USDT-SWAP"}]
+
+
+def test_stream_message_persists_unclosed_bar():
+    st, store = _stream()
+    st.handle_message({
+        "arg": {"channel": "candle3m", "instId": "BTC-USDT-SWAP"},
+        "data": [_row(1796960880000, 46549.2, confirm="0")],
+    })
+    assert store.calls and store.calls[-1]["closed"] is False
+    assert store.calls[-1]["market"] == "okx_swap"
+    assert store.calls[-1]["symbol"] == "BTC-USDT-SWAP"
+    assert st._bars == 1
+
+
+def test_stream_ignores_other_channels():
+    st, store = _stream()
+    st.handle_message({"arg": {"channel": "tickers", "instId": "BTC-USDT-SWAP"},
+                       "data": [_row(1, 1)]})
+    st.handle_message({"arg": {}, "data": []})
+    assert store.calls == []
+
+
+def test_interval_reverse_mapping():
+    assert ok._interval_of("candle1H") == "1h"
+    assert ok._interval_of("candle3m") == "3m"
+    assert ok._interval_of("candle7m") is None
+
+
+# ---------------- 缺口 ----------------
+
+def test_missing_slots_detects_hole():
+    step = 180_000
+    ts = [0, step, step * 3, step * 4]      # 缺 step*2
+    assert ok.missing_slots(ts, "3m") == [step * 2]
+
+
+def test_missing_slots_ignores_leading_gap():
+    """序列从哪开始是覆盖范围问题，不算缺口（否则永远补不完）。"""
+    step = 180_000
+    assert ok.missing_slots([step * 10, step * 11], "3m") == []
+
+
+def test_missing_slots_unknown_interval_returns_empty():
+    assert ok.missing_slots([0, 1000], "7m") == []
+
+
+def test_missing_slots_empty_or_single():
+    assert ok.missing_slots([], "3m") == []
+    assert ok.missing_slots([0], "3m") == []

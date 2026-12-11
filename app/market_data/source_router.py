@@ -42,6 +42,10 @@ log = logging.getLogger(__name__)
 DEFAULT_DOWN_AFTER_S = 20.0
 DEFAULT_UP_AFTER_S = 90.0
 DEFAULT_TICK_S = 5.0
+#: 启动宽限期：进程刚起来时各源还在建连，不能立刻判"异常"。
+#: 没有这段宽限，每次重启都会先降级到 OKX，再等 90 秒观察窗切回来
+#: （实测重启后 router 直接进 FAILOVER，属于假故障）。
+DEFAULT_STARTUP_GRACE_S = 30.0
 
 
 @dataclass
@@ -63,6 +67,7 @@ class SourceRouter:
         down_after: float = DEFAULT_DOWN_AFTER_S,
         up_after: float = DEFAULT_UP_AFTER_S,
         tick: float = DEFAULT_TICK_S,
+        startup_grace: float = DEFAULT_STARTUP_GRACE_S,
         clock: Callable[[], float] = time.monotonic,
         on_event: Optional[Callable[[dict], Any]] = None,
     ) -> None:
@@ -73,6 +78,8 @@ class SourceRouter:
         self._down_after = float(down_after)
         self._up_after = float(up_after)
         self._tick = float(tick)
+        self._startup_grace = float(startup_grace)
+        self._armed_at = 0.0
         self._clock = clock
 
         self.tier = 0
@@ -89,6 +96,7 @@ class SourceRouter:
     # ---------------- 生命周期 ----------------
 
     async def start(self, *, spawn: bool = True) -> None:
+        self._armed_at = self._clock() + self._startup_grace
         if spawn:
             self._stop = False
             self._task = asyncio.create_task(self._run(), name="source-router")
@@ -148,6 +156,13 @@ class SourceRouter:
         now = self._clock()
         current = self.tiers[self.tier]
         cur_ok, cur_detail = self._health(current)
+
+        # 启动宽限期内只观察不切换：各源还在建连，此时判故障一定是假阳性。
+        if now < self._armed_at:
+            if self.tier == 0:
+                self.state = "HEALTHY"
+                self.reason = f"启动中（{self._armed_at - now:.0f}s 宽限）"
+            return "none"
 
         # 已在降级态：回退看的是**上一级**是否恢复，而不是当前级。
         # （当前级本来就是健康的，否则不会在这里。）

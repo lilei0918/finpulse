@@ -94,7 +94,7 @@ def _default_v2_quotes_mode() -> str:
 
 from .market_data.freqtrade_adapter import FreqtradeHistoryAdapter
 from .market_data.model import Bar
-from .market_data.okx_klines import OkxKlineService
+from .market_data.okx_klines import OkxKlineService, OkxKlineStream
 from .market_data.source_router import SourceRouter, Tier
 from .market_data.quote_source import CryptofeedQuoteSource
 from .market_data.cutover import evaluate_quote_cutover
@@ -598,6 +598,19 @@ async def lifespan(app: FastAPI):
     # OKX K 线服务：落库到 market="okx_swap" 的独立命名空间（不碰 Binance 序列）
     app.state.okx_klines = OkxKlineService(
         app.state.kline_db, _instrument_map(), http=app.state.http)
+
+    # OKX K 线实时流：只订核心标的（BTC/ETH/SOL/HYPE × 3m/15m），
+    # 保证切到 OKX 时图表是活的，而不是靠轮询。
+    _okx_map = _instrument_map()
+    _pairs: list[tuple[str, str]] = []
+    if _okx_map is not None:
+        for _base in ("BTC", "ETH", "SOL", "HYPE"):
+            _ref = _okx_map.get(_base, "okx_swap")
+            if _ref is not None and _ref.tradable:
+                _pairs.extend([(_ref.native_symbol, "3m"), (_ref.native_symbol, "15m")])
+    app.state.okx_kline_stream = (OkxKlineStream(
+        app.state.okx_klines, _pairs, status_cb=store.update_status)
+        if _pairs else None)
     # 归档日文件 T+1 延迟发布时，用币安 REST 按时间范围补齐缺口（全程币安数据源）。
     app.state.contract_klines = FuturesKlines(
         app.state.http, rest_fill=True,
@@ -883,6 +896,27 @@ async def lifespan(app: FastAPI):
 
     log.info("已启动 %d 个数据源", len(app.state.sources) - 1)
 
+    if getattr(app.state, "okx_kline_stream", None) is not None:
+        await app.state.okx_kline_stream.start()
+
+    # OKX 缺口巡检：每 10 分钟检查核心序列有没有空洞，用 REST 历史补上。
+    # WS 断线期间漏掉的根，只有这一步能补回来。
+    async def _okx_gap_loop() -> None:
+        from .market_data.okx_klines import OkxGapRepair
+
+        repair = OkxGapRepair(app.state.okx_klines, app.state.kline_db)
+        pairs = list(_pairs)
+        while True:
+            await asyncio.sleep(600)
+            for inst, interval in pairs:
+                try:
+                    await repair.repair(app.state.http, inst, interval, pages=3)
+                except Exception as exc:  # noqa: BLE001 - 单个失败不影响其他
+                    log.warning("OKX 缺口修复失败 %s %s: %r", inst, interval, exc)
+
+    if _pairs:
+        app.state.okx_gap_task = asyncio.create_task(_okx_gap_loop(), name="okx-gap-repair")
+
     # systemd 看门狗：告诉 systemd "启动完成"，之后定期报活。
     # 进程还活着但事件循环卡死时，只有看门狗能发现（Restart=on-failure 看不到）。
     app.state.watchdog = Watchdog(interval_s=20.0)
@@ -1160,6 +1194,11 @@ async def lifespan(app: FastAPI):
             await app.state.market_data_v2_history_guard.stop()
         if getattr(app.state, "watchdog", None) is not None:
             await app.state.watchdog.stop()
+        if getattr(app.state, "okx_gap_task", None) is not None:
+            app.state.okx_gap_task.cancel()
+            await asyncio.gather(app.state.okx_gap_task, return_exceptions=True)
+        if getattr(app.state, "okx_kline_stream", None) is not None:
+            await app.state.okx_kline_stream.stop()
         if getattr(app.state, "quote_router", None) is not None:
             await app.state.quote_router.stop()
         if getattr(app.state, "market_data_v2_realtime", None) is not None:

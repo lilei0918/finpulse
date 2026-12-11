@@ -148,3 +148,23 @@ def test_okx_deactivated_when_primary_returns():
     clock.advance(91)
     _run(r.step())
     assert o.on is False, "OKX 必须让出"
+
+
+def test_startup_grace_prevents_false_failover():
+    """进程刚起时各源还在建连，不能立刻降级（实测重启后直接进 FAILOVER）。"""
+    p, n = _Src(False, "connecting"), _Src()
+    clock = _Clock()
+    r = SourceRouter([Tier("binance_primary", p), Tier("binance_native", n)],
+                     clock=clock, down_after=20, up_after=90, startup_grace=30)
+    _run(r.start(spawn=False))
+    for _ in range(5):          # 30 秒内反复巡检
+        _run(r.step())
+        clock.advance(6)
+    assert r.tier == 0, "宽限期内不得降级"
+    assert n.starts == 0
+
+    clock.advance(31)           # 过宽限期后仍然异常 → 正常降级
+    _run(r.step())
+    clock.advance(21)
+    _run(r.step())
+    assert r.tier == 1

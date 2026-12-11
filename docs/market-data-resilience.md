@@ -281,7 +281,22 @@ BTC-USDT-SWAP 3m 写入 300 根（最新收盘=False）
 库内：market=okx_swap symbol=BTC-USDT-SWAP 300 根；market=futures 未受影响
 ```
 
-尚未做：WS `candle` 频道实时推送、缺口自动修复、前端"切到 OKX 图表"。
+**WS 实时流**（`OkxKlineStream`）
+- K 线频道在 **business** 端点（`/ws/v5/business`），public 端点订阅无响应
+- 订阅 `candle3m` / `candle15m` × BTC/ETH/SOL/HYPE = 8 个
+- 实测 30 秒 263 帧，库里 6 秒前更新，未收盘根 `closed=0` 持续刷新
+
+**缺口检测与修复**（`OkxGapRepair`）
+- `missing_slots()` 按周期步长找空洞，**只看"最早→最新"之间**：
+  序列从哪开始属于覆盖范围，不是缺口（否则永远补不完）
+- 每 10 分钟巡检一次，用 REST 历史只补缺口那几根
+
+**路由启动宽限期**（`startup_grace=30s`）
+- 修掉一个真 bug：重启后 cryptofeed 还在建连就被判"主源异常"，
+  router 直接进 FAILOVER（实测 switches=1），要等 90 秒才切回
+- 现在宽限期内只观察不切换；实测重启后 `HEALTHY / switches=0`
+
+尚未做：前端"切到 OKX 图表"、OKX 盘口/OI/资金费率频道。
 
 ## 3. 未实施（按优先级）
 
