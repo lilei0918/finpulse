@@ -338,24 +338,17 @@ function klineSourceLabel(source: string | null, cache: string | null, tickSourc
   return source || "—";
 }
 
-function CloseCountdown({ lastTime, interval }: { lastTime: number | null; interval: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+/** 距当前 K 线收盘的剩余时间文案（纯函数，便于复用与测试）。 */
+function countdownText(lastTime: number | null, interval: string, now: number): string | null {
   if (lastTime == null) return null;
   const step = INTERVAL_MS[interval] || 60_000;
   let close = lastTime * 1000 + step;
   // 数据可能落后一个周期：向后找到下一个收盘点，避免显示负数。
   while (close < now) close += step;
-  const remain = Math.max(0, close - now);
-  const seconds = Math.floor(remain / 1000);
-  const text = seconds >= 3600
+  const seconds = Math.max(0, Math.floor((close - now) / 1000));
+  return seconds >= 3600
     ? `${Math.floor(seconds / 3600)}h${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}m`
     : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  // 只显示剩余时间，不再带「收盘」二字（用户要求）
-  return <span className="qh-countdown" title="距离当前 K 线收盘">{text}</span>;
 }
 
 interface OmsChartSnapshot {
@@ -422,6 +415,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   );
   const [indicatorValues, setIndicatorValues] = useState<Record<string, number | null>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** 收盘倒计时的每秒心跳：同时驱动文案与价格坐标重算。 */
+  const [cdNow, setCdNow] = useState(() => Date.now());
   // 画线工具栏默认收起（用户要求：上方那排工具默认不占位）
   const [drawToolsOpen, setDrawToolsOpen] = useState(false);
   const [judgeOpen, setJudgeOpen] = useState(false);
@@ -800,6 +795,22 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       mode: logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
     });
   }, [logScale, item.key, interval]);
+
+  // 收盘倒计时：贴在实时价虚线标签下方（K 线最右侧），随价格每秒移动。
+  useEffect(() => {
+    if (!chartPrefs.countdown) return;
+    const timer = window.setInterval(() => setCdNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [chartPrefs.countdown]);
+
+  const countdown = chartPrefs.countdown ? countdownText(latest?.time ?? null, interval, cdNow) : null;
+  const countdownY = useMemo(() => {
+    const series = candleRef.current;
+    const price = tick?.price;
+    if (!series || price == null || !Number.isFinite(Number(price))) return null;
+    const y = series.priceToCoordinate(Number(price));
+    return y == null ? null : Math.round(y);
+  }, [tick?.price, cdNow, interval, item.key]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1776,9 +1787,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               </span>
             )}
           </div>
-          {chartPrefs.countdown && (
-            <CloseCountdown lastTime={latest?.time ?? null} interval={interval} />
-          )}
           </div>
         </div>
         <div className="qh-actions">
@@ -2022,6 +2030,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               </span>
             ))}
           </div>
+        )}
+        {countdown && countdownY != null && (
+          <span className="chart-cd" style={{ top: countdownY + 9 }} title="距本根 K 线收盘">
+            {countdown}
+          </span>
         )}
         {chartPrefs.highLow && extremes && (
           <>

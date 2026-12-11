@@ -40,7 +40,11 @@ test("每张图独立的 9 个快捷周期", () => {
 
 test("图上图例 / 收盘倒计时 / 区间预设", () => {
   assert.match(chart, /className="chart-legend"/);
-  assert.match(chart, /function CloseCountdown/);
+  // 需求变更（2026-12-11）：倒计时不再放头部，改为贴在右侧现价虚线标签下方，
+  // 且不再显示「收盘」二字。断言跟着改成新结构。
+  assert.match(chart, /function countdownText/);
+  assert.match(chart, /className="chart-cd"/);
+  assert.doesNotMatch(chart, /<i>收盘<\/i>/);
   assert.match(chart, /chart-ranges/);
   assert.match(chart, /RANGE_KEYS/);
   assert.match(css, /\.chart-legend \{/);

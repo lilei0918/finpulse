@@ -57,12 +57,26 @@ def _is_definitive_rejection(message: str) -> bool:
             or "rejected" in text or "insufficient" in text)
 
 
+def _trading_db_path() -> Path:
+    """交易库路径。
+
+    默认 `data_dir()/trading.db`。允许 `FINPULSE_TRADING_DB` 单独覆盖，
+    原因是 data_dir 可能指向 Windows 共享盘（NTFS）：SQLite 的 WAL 依赖
+    共享内存，ntfs3 的 POSIX 锁是模拟的，双系统同时访问会静默损坏。
+    用户配置（JSON）可以共享，交易库必须留在本地文件系统。
+    """
+    override = os.environ.get("FINPULSE_TRADING_DB")
+    if override:
+        return Path(override).expanduser()
+    return data_dir() / "trading.db"
+
+
 class TradingService:
     def __init__(self, repo: Optional[TradingRepository] = None,
                  limits: Optional[RiskLimits] = None, price_provider=None, *,
                  adapter_factory=None, credential_manager=None,
                  recovery_backoff=None, stream_factory=None) -> None:
-        self.repo = repo or TradingRepository(data_dir() / "trading.db")
+        self.repo = repo or TradingRepository(_trading_db_path())
         # 交易库身份：下单去重、对账基线、成交统计都在这一个文件里。静默换库比
         # 「没有数据」更危险（看起来一切正常，其实换了一本账），所以把它算成
         # 一等状态，并在不允许开仓时明确说明原因。

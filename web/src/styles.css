@@ -3299,3 +3299,22 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 /* 实时价格 + 收盘倒计时：倒计时贴在价格下方，随价格一起跳动 */
 .qh-price-col { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; min-width: 0; }
 .qh-price-col .qh-countdown { line-height: 1.1; }
+
+/* 收盘倒计时：贴在右侧现价虚线标签正下方，随价格移动 */
+.chart-cd {
+  position: absolute;
+  /* 占满整条价格轴宽度：右侧刻度数字与它同一行，只有盖住才不会糊在一起 */
+  right: 0;
+  min-width: 80px;
+  text-align: right;
+  z-index: 8;
+  pointer-events: none;
+  padding: 0 6px 0 3px;
+  border-radius: var(--radius-xs);
+  /* 不透明底色：右侧刻度数字与它同一列，半透明会和下面的数字糊在一起 */
+  background: var(--panel);
+  color: var(--text-3);
+  font: 500 var(--text-3xs) var(--mono);
+  line-height: 1.2;
+  white-space: nowrap;
+}
