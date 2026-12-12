@@ -19,10 +19,12 @@
         // 首屏主题必须和 theme.ts 的判定完全一致，否则会先闪一下旧主题再跳变。
         // 规则：无任何记录 → fiapp-dark（新默认）；存过 light → light；其余 → dark。
         const themeValue = savedTheme || legacyTheme;
+        // 注意：这里必须枚举所有已知主题 id。漏一个就会先按 dark 绘制，
+        // 图表在 React 挂载时拿到深色调色板，出现"外壳浅色、K 线深色"的割裂。
+        const KNOWN_THEMES = ["light", "dark", "fiapp-dark", "fiapp-light"];
         document.documentElement.dataset.theme = !themeValue
           ? "fiapp-dark"
-          : themeValue === "light" ? "light"
-          : themeValue === "fiapp-dark" ? "fiapp-dark"
+          : KNOWN_THEMES.includes(themeValue) ? themeValue
           : "dark";
         document.documentElement.dataset.updown = rawValue("finpulse_updown_v1") || "green-up";
         const ui = JSON.parse(localStorage.getItem("tboard_ui_v1") || "{}");

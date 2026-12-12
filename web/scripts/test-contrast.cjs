@@ -63,7 +63,7 @@ function resolve(token, vars) {
 
 test("主题集合固定（新增需同步文档）", () => {
   // 2026-12-12：新增 fiapp-dark 作为默认主题（参考站实测色），旧的 dark/light 保留可切。
-  assert.deepEqual(Object.keys(themes).sort(), ["dark", "fiapp-dark", "light"]);
+  assert.deepEqual(Object.keys(themes).sort(), ["dark", "fiapp-dark", "fiapp-light", "light"]);
 });
 
 for (const [name, vars] of Object.entries(themes)) {

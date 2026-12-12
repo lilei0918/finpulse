@@ -622,7 +622,20 @@ class FuturesKlines:
                 response.raise_for_status()
                 data = response.json()
             except Exception as exc:  # noqa: BLE001
-                log.debug("缺口修复取数失败 %s %s: %s", symbol, interval, exc)
+                # 限频/禁流不是"失败"，是"现在取不到"：先试归档，取不到就上报延后，
+                # 让调度器稍后重试（不消耗重试次数）。宽泛 except 直接 return False
+                # 会让这类任务在 7 次后变成假失败（线上实测 390 条）。
+                from ..kline_repair import RepairDeferred
+                if type(exc).__name__ in ("BinanceRateLimitError", "RateLimited", "HTTPStatusError"):
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
+                    if status in (418, 429):
+                        log.info("缺口修复限频，改走归档 %s %s（HTTP %s）", symbol, interval, status)
+                        if await self.fetch_repair_from_archive(symbol, interval, start_ts, end_ts, market):
+                            return True
+                        raise RepairDeferred(f"限频 HTTP {status}") from exc
+                # 其他异常：至少要能在日志里看到原因，而不是只留一句"执行器返回失败"
+                log.warning("缺口修复取数失败 %s %s: %s: %s",
+                            symbol, interval, type(exc).__name__, str(exc)[:160])
                 return False
             if not isinstance(data, list) or not data:
                 break

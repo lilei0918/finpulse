@@ -1,6 +1,7 @@
 import { readText, writeText } from "./storage";
 export const THEMES = [
   ["fiapp-dark", "Fiapp 暗色"],
+  ["fiapp-light", "Fiapp 明色"],
   ["dark", "暗色"],
   ["light", "明色"],
 ] as const;
@@ -21,6 +22,7 @@ const UPDOWN_KEY = "finpulse_updown_v1";
 export function normalizeTheme(value: string): ThemeId {
   if (value === "light") return "light";
   if (value === "fiapp-dark") return "fiapp-dark";
+  if (value === "fiapp-light") return "fiapp-light";
   return "dark";
 }
 
@@ -44,6 +46,13 @@ export function writeTheme(theme: ThemeId): void {
 
 export function readLastDark(): ThemeId {
   return "fiapp-dark";
+}
+
+/** 右上角主题按钮：在 Fiapp 明/暗之间切换（成对主题，不跳到别的设计语言）。 */
+export function toggleTheme(current: ThemeId): ThemeId {
+  if (current === "fiapp-light") return "fiapp-dark";
+  if (current === "fiapp-dark") return "fiapp-light";
+  return current === "light" ? readLastDark() : "light";
 }
 
 export function themeLabel(id: ThemeId): string {

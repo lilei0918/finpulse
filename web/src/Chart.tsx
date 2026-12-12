@@ -829,7 +829,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       layout: {
         background: { color: p.bg }, textColor: p.text,
         fontFamily: rootStyle.getPropertyValue("--ui").trim(),
-        fontSize: Math.round(12 * fontScale),
+        fontSize: Math.round(11 * fontScale),
         // 关掉左下角 "TV" 水印：四图时四个角各一个，像残留的图标
         attributionLogo: false,
       },
@@ -957,7 +957,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       chartRef.current?.applyOptions({
         layout: {
           fontFamily: rootStyle.getPropertyValue("--ui").trim(),
-          fontSize: Math.round(12 * scale),
+          fontSize: Math.round(11 * scale),
         },
       });
     };

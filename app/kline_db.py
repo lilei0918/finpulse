@@ -677,6 +677,22 @@ class KlineStore:
             self._purge_closed()
             self._conn.commit()
 
+    def defer_repair(self, task_id: int, *, next_ts: float, detail: str = "") -> None:
+        """延后重试，但**不增加 attempts**。
+
+        限频/归档未发布属于"现在取不到"，不是"取失败了"。
+        旧实现复用 finish_repair（attempts+1），一轮长时间封禁就能把重试次数烧光，
+        任务被误判成 failed —— 用户看到的「重试 7 次未完成：执行器返回失败」就是这么来的。
+        """
+        with self._lock:
+            self._conn.execute(
+                "UPDATE repair_tasks SET status='pending', next_ts=?, updated_at=?, detail=? "
+                "WHERE id=?",
+                (next_ts, _now_ms(), detail, task_id),
+            )
+            self._purge_closed()
+            self._conn.commit()
+
     def close_repair(self, task_id: int, *, status: str, detail: str = "") -> None:
         """把任务以**明确的终态**关闭，而不是借用 ok=True 假装成功。
 

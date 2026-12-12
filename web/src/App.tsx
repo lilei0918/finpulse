@@ -14,7 +14,7 @@ import { DEFAULT_GROUP, newGroupId, normalizeGroups, readGroups, writeGroups, ty
 import { LiveNews } from "./LiveNews";
 import { NewsVoice } from "./components/NewsVoice";
 import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale, type RowDensity } from "./prefs";
-import { THEMES, readLastDark, themeLabel, type ThemeId, type Updown } from "./theme";
+import { THEMES, readLastDark, themeLabel, toggleTheme, type ThemeId, type Updown } from "./theme";
 import { tierFor } from "./thresholds";
 import { CHART_LAYOUTS, DOCK_MAX, DOCK_MIN, LAYOUT_SLOTS, readWorkspace, writeWorkspace,
   type ChartLayout, type WorkspaceMode } from "./workspace";
@@ -2691,7 +2691,7 @@ export default function App() {
         if (mode === "analysis") setMode("monitor");
         break;
       case "theme":
-        useApp.getState().setTheme(useApp.getState().theme === "light" ? readLastDark() : "light");
+        useApp.getState().setTheme(toggleTheme(useApp.getState().theme));
         break;
       default:
         break;
@@ -2758,17 +2758,6 @@ export default function App() {
     if (next !== "1" && analysisMode) setMode("monitor");
   };
   /** 命名布局预设 + 自定义恢复。不删除用户当前的四图标的，只重置工作区尺寸。 */
-  const resetWorkspace = useCallback(() => {
-    setMode("monitor");
-    setChartLayout("4");
-    setSingleChart(false);
-    setCrosshairLink(false);
-    setFocusMode(false);
-    setSidebarWidth(440);
-    setNewsHeight(260);
-    setDockHeight(480);
-    setHeatWidth(240);
-  }, []);
 
   // data-selected：当前选中标的。端到端探针用它断言"列表高亮是否跟随图表焦点"，
   // 不必去翻 React 内部状态。
@@ -2782,13 +2771,14 @@ export default function App() {
         tools={<>
           <SearchBox onPick={() => setQuery("")} />
           <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
-          <Menu trigger={<Button size="xs">更多</Button>} entries={[
-            { id: "scanner", label: "扫描器", icon: <Radar size={13} />, onSelect: () => setScannerOpen(true) },
-            { id: "calendar", label: "Google 日历", icon: <CalendarDays size={13} />, onSelect: () => setCalendarOpen(true) },
-            { type: "separator", id: "tools-sep" },
-            { id: "reset-layout", label: "恢复默认布局", icon: <PanelsTopLeft size={13} />, onSelect: resetWorkspace },
-            { id: "settings", label: "设置", icon: <Settings size={13} />, onSelect: () => setSettingsOpen(true) },
-          ]} />
+          {/* 原来这些都收在「更多」菜单里，两点点击才能到；直接摊平成图标按钮，
+              原先的「布局复位」入口按用户要求删除，不再提供。 */}
+          <button className="command-launch" aria-label="扫描器" title="扫描器：按条件筛标的"
+            onClick={() => setScannerOpen(true)}><Radar size={14} /><span>扫描器</span></button>
+          <button className="command-launch" aria-label="Google 日历" title="Google 日历"
+            onClick={() => setCalendarOpen(true)}><CalendarDays size={14} /><span>日历</span></button>
+          <button className="command-launch" aria-label="设置" title="设置"
+            onClick={() => setSettingsOpen(true)}><Settings size={14} /><span>设置</span></button>
         </>} />
       <div className="page">
         <div className="toolbar">

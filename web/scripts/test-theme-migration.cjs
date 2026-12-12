@@ -39,6 +39,14 @@ test("旧主题迁移、优先级、旧键保留", () => {
   theme.writeTheme(theme.readLastDark()); assert.equal(theme.readTheme(), "fiapp-dark");
   // 显式保存的新主题必须原样读回（曾因 normalizeTheme 归一把它吃成 dark）
   theme.writeTheme("fiapp-dark"); assert.equal(theme.readTheme(), "fiapp-dark");
+  theme.writeTheme("fiapp-light"); assert.equal(theme.readTheme(), "fiapp-light");
+  // 右上角按钮在 Fiapp 明暗之间成对切换
+  assert.equal(theme.toggleTheme("fiapp-dark"), "fiapp-light");
+  assert.equal(theme.toggleTheme("fiapp-light"), "fiapp-dark");
+  theme.writeTheme("fiapp-light"); assert.equal(theme.readTheme(), "fiapp-light");
+  // 右上角按钮在 Fiapp 明暗之间成对切换
+  assert.equal(theme.toggleTheme("fiapp-dark"), "fiapp-light");
+  assert.equal(theme.toggleTheme("fiapp-light"), "fiapp-dark");
 });
 test("首屏引导与运行时主题一致", () => {
   const html = fs.readFileSync(path.join(web, "index.html"), "utf8");

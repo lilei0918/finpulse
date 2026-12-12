@@ -94,12 +94,13 @@ test("主界面接入 Toast / Price / ChangePercent / Menu 与命名布局", () 
   assert.match(chart, /<Price value=\{tick\?\.price\}/);
   assert.match(chart, /<ChangePercent value=\{tick\?\.change_pct\}/);
   assert.match(app, /import \{ Menu \} from "\.\/ui\/Menu"/);
-  // 布局入口 2026-12-12 合并：模式与预设用 Segmented，只留"恢复默认布局"在顶栏更多菜单，
-  // 避免三处重复的「四图/单图/分析」入口。这里只锁能力可达，不锁位置。
-  assert.match(app, /恢复默认布局/);
+  // 布局入口 2026-12-12：模式与预设用 Segmented；布局复位入口已按用户要求删除，
+  // 这里只锁"存在布局与模式的入口"，不锁具体位置。
+  assert.match(app, /aria-label="多图布局"/);
   assert.match(app, /aria-label="多图布局"/);
   assert.match(app, /aria-label="工作模式"/);
-  assert.match(app, /const resetWorkspace = useCallback/);
+  // 「恢复默认布局」已按用户要求移除（2026-12-12），不再要求该函数存在。
+  assert.doesNotMatch(app, /const resetWorkspace/);
 });
 
 test("数据表功能已移除（2026-12-12 用户要求）", () => {
@@ -111,11 +112,13 @@ test("数据表功能已移除（2026-12-12 用户要求）", () => {
   assert.doesNotMatch(app, /数据表/);
 });
 
-test("顶栏工具已收进共享 Menu", () => {
+test("顶栏工具直接可见（不再收进「更多」菜单）", () => {
+  // 2026-12-12 用户要求：把「更多」里的项摊平成顶栏按钮，并删掉「恢复默认布局」。
   const app = read("web/src/App.tsx");
-  assert.match(app, /<Menu trigger=\{<Button size="xs">更多<\/Button>\}/);
-  for (const label of ["扫描器", "Google 日历", "设置"]) {
-    assert.match(app, new RegExp(label));
+  assert.doesNotMatch(app, /更多<\/Button>/, "不应再有「更多」菜单");
+  assert.doesNotMatch(app, /重置布局|恢复默认布局|resetWorkspace/);
+  for (const label of ["扫描器", "日历", "设置"]) {
+    assert.match(app, new RegExp(label), `顶栏缺少 ${label} 按钮`);
   }
 });
 

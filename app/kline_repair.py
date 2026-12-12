@@ -26,6 +26,10 @@ BACKOFF_MAX_S = 1800.0
 # 巡检间隔：5s 足够快，且不会造成高频请求（无缺口时只读 SQLite）。
 POLL_INTERVAL_S = 5.0
 
+class RepairDeferred(Exception):
+    """现在取不到（限频/封禁/归档未发布），稍后重试——不是失败。"""
+
+
 # 缺口修复执行器签名：async (symbol, market, interval, start_ts, end_ts) -> bool
 # 旧版 4 参数执行器仍兼容（只服务 futures）。
 Fetcher = Callable[..., Awaitable[bool]]
@@ -163,12 +167,20 @@ class KlineRepairQueue:
                         else:
                             ok = await self._fetcher(
                                 symbol, interval, start_ts, end_ts)
+                    except RepairDeferred as exc:
+                        # 限频/禁流：延后重试且**不消耗 attempts**，否则长封禁会把
+                        # 重试次数烧光、任务变成假失败（实测 390 条）。
+                        self.db.defer_repair(
+                            task["id"], next_ts=int((time.time() + 600) * 1000),
+                            detail=f"延后：{exc}")
+                        self.stats["deferred_rate"] = self.stats.get("deferred_rate", 0) + 1
+                        continue
                     except ArchiveNotPublished as exc:
                         # 归档还没发布：币安日归档实测 UTC 00:14 仍 404，
                         # 具体时刻不可预测。探测一次只要几十字节（HEAD + TTL 缓存），
                         # 所以按 15 分钟重探，而不是死等某个时间点。
-                        self.db.finish_repair(
-                            task["id"], ok=False,
+                        self.db.defer_repair(
+                            task["id"],
                             next_ts=int((time.time() + 900) * 1000),
                             detail=f"等待归档发布：{exc}")
                         self.stats["deferred"] = self.stats.get("deferred", 0) + 1

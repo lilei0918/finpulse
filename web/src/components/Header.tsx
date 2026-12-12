@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Bell, Briefcase, ChevronDown, Moon, Server, Sun } from "lucide-react";
 import { useApp } from "../store";
-import { readLastDark } from "../theme";
+import { toggleTheme, readLastDark } from "../theme";
 import { MarketRibbon } from "./MarketRibbon";
 import type { MarketFocus, RibbonMarket } from "../marketBuckets";
 
@@ -355,7 +355,7 @@ export function Header({ onMarketFocus, marketFocus, tools }: {
             className="action-btn"
             aria-label={theme === "light" ? "切换回上次的深色主题" : "切换到浅色主题"}
             data-tip={theme === "light" ? "切换回上次的深色主题" : "切换到浅色主题"}
-            onClick={() => setTheme(theme === "light" ? readLastDark() : "light")}
+            onClick={() => setTheme(toggleTheme(theme))}
           >
             {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
           </button>
