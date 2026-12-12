@@ -3761,3 +3761,111 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   .chart-menu-buttons .mini { padding: 0 4px; }
   .qh-actions { gap: 2px; }
 }
+
+/* ── Markets 市场页（2026-12-12）────────────────────────────────────
+ * 结构：口径说明 + 市场涨跌宽度 + 左侧 Treemap + 右侧排行榜。
+ * 全部尺寸走 token，字号只引用 --text-*（设计系统门禁要求）。
+ */
+.markets-page {
+  flex: 1 1 auto; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+}
+.markets-head { display: flex; align-items: baseline; gap: var(--space-3); flex: none; }
+.markets-title { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.markets-title b { font-size: var(--text-xl); font-weight: 600; color: var(--text); }
+.markets-title span { font-size: var(--text-xs); color: var(--muted); }
+.markets-filter { margin-left: auto; display: flex; gap: var(--space-1); }
+.markets-filter button {
+  height: var(--control-xs); padding: 0 var(--space-2);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel-2); color: var(--text-2);
+  font-size: var(--text-xs); line-height: 1;
+}
+.markets-filter button.on { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+
+.markets-stats { flex: none; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.mk-stat {
+  display: flex; align-items: baseline; gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--panel); font-size: var(--text-xs);
+}
+.mk-stat-name { color: var(--text-2); }
+.mk-stat-breadth { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.mk-stat-breadth .up { color: var(--price-up); }
+.mk-stat-breadth .down { color: var(--price-down); }
+.mk-stat-avg { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--text-sm); }
+
+.markets-body { flex: 1 1 auto; min-height: 0; display: flex; gap: var(--space-2); }
+.markets-map { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); overflow: hidden; }
+.markets-rank { flex: 0 0 208px; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.mk-rank-col {
+  flex: 1 1 0; min-height: 0; overflow: auto;
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--panel); padding: var(--space-2);
+}
+.mk-rank-col h4 { margin: 0 0 var(--space-1-5); font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+.mk-rank-row {
+  width: 100%; display: flex; align-items: center; gap: var(--space-2);
+  height: var(--density-row-standard); padding: 0 var(--space-1);
+  border: 0; border-radius: var(--radius-xs); background: transparent;
+  color: var(--text-2); font-size: var(--text-xs); text-align: left;
+}
+.mk-rank-row:hover { background: var(--panel-2); }
+.mk-rank-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Markets 市场页（2026-12-12）────────────────────────────────────
+ * 结构：口径说明 + 市场涨跌宽度 + 左侧 Treemap + 右侧排行榜。
+ * 全部尺寸走 token，字号只引用 --text-*（设计系统门禁要求）。
+ */
+.markets-page {
+  flex: 1 1 auto; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+}
+.markets-head { display: flex; align-items: baseline; gap: var(--space-3); flex: none; }
+.markets-title { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.markets-title b { font-size: var(--text-xl); font-weight: 600; color: var(--text); }
+.markets-title span { font-size: var(--text-xs); color: var(--muted); }
+.markets-filter { margin-left: auto; display: flex; gap: var(--space-1); }
+.markets-filter button {
+  height: var(--control-xs); padding: 0 var(--space-2);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--panel-2); color: var(--text-2);
+  font-size: var(--text-xs); line-height: 1;
+}
+.markets-filter button.on { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+
+.markets-stats { flex: none; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.mk-stat {
+  display: flex; align-items: baseline; gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--panel); font-size: var(--text-xs);
+}
+.mk-stat-name { color: var(--text-2); }
+.mk-stat-breadth { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.mk-stat-breadth .up { color: var(--price-up); }
+.mk-stat-breadth .down { color: var(--price-down); }
+.mk-stat-avg { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--text-sm); }
+
+.markets-body { flex: 1 1 auto; min-height: 0; display: flex; gap: var(--space-2); }
+.markets-map { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); overflow: hidden; }
+.markets-rank { flex: 0 0 208px; display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.mk-rank-col {
+  flex: 1 1 0; min-height: 0; overflow: auto;
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--panel); padding: var(--space-2);
+}
+.mk-rank-col h4 { margin: 0 0 var(--space-1-5); font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
+.mk-rank-row {
+  width: 100%; display: flex; align-items: center; gap: var(--space-2);
+  height: var(--density-row-standard); padding: 0 var(--space-1);
+  border: 0; border-radius: var(--radius-xs); background: transparent;
+  color: var(--text-2); font-size: var(--text-xs); text-align: left;
+}
+.mk-rank-row:hover { background: var(--panel-2); }
+.mk-rank-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,6 @@
 import { readJson, writeJson } from "./storage";
 
-export type WorkspaceMode = "monitor" | "analysis" | "heatmap";
+export type WorkspaceMode = "monitor" | "analysis" | "heatmap" | "markets";
 
 /** 多图布局预设。2h = 左右并排，2v = 上下叠放。 */
 export type ChartLayout = "1" | "2h" | "2v" | "3" | "4";
@@ -58,7 +58,10 @@ export function readWorkspace(): Workspace {
   const stored = raw as Partial<Workspace> & Record<string, unknown>;
   return {
     version: 1,
-    mode: stored.mode === "analysis" ? "analysis" : stored.mode === "heatmap" ? "heatmap" : "monitor",
+    mode: stored.mode === "analysis" ? "analysis"
+      : stored.mode === "heatmap" ? "heatmap"
+      : stored.mode === "markets" ? "markets"
+      : "monitor",
     sidebarWidth: Math.max(320, Math.min(600, Number(stored.sidebarWidth) || fallback.sidebarWidth)),
     newsHeight: Math.max(140, Math.min(620, Number(stored.newsHeight) || fallback.newsHeight)),
     dockHeight: Math.max(140, Math.min(520, Number(stored.dockHeight) || fallback.dockHeight)),

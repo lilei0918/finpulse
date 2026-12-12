@@ -132,3 +132,16 @@ test("Chart 指标/OMS 菜单与其他页面 Select 接入", () => {
   assert.match(health, /import \{ Select \} from "\.\.\/ui\/Select"/);
   assert.doesNotMatch(health, /<select/);
 });
+
+test("Markets 页：口径必须写明「非全市场统计」", () => {
+  const page = read("web/src/components/MarketsPage.tsx");
+  const app = read("web/src/App.tsx");
+  // 数据来自 FP 覆盖标的，不得包装成全市场；否则就是伪造统计口径。
+  assert.match(page, /非全市场统计/);
+  assert.match(page, /FP 已覆盖的/);
+  // 面积用 sqrt(成交额)：线性映射会把小票压成碎块（已实测）。
+  assert.match(page, /Math\.sqrt\(Math\.max\(r\.turnover, 1\)\)/);
+  // 颜色必须读主题 token，不能硬编码红绿。
+  assert.match(page, /getPropertyValue\("--price-up"|--price-up/);
+  assert.match(app, /mode === "markets"/);
+});

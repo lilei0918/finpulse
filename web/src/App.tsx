@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CalendarDays, Check, Crosshair, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { CalendarDays, Check, Crosshair, Flag, Globe2, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { clampActiveIndex, isSlotHidden, resolveCardTarget, sameInstrument } from "./chartLinkage";
 import { AlertManager, AlertModal } from "./AlertModal";
@@ -41,6 +41,7 @@ function readResearchLayout(): { infoRatio: number; height: number } {
 
 const ScannerModal = lazy(() => import("./components/ScannerModal").then((m) => ({ default: m.ScannerModal })));
 const HeatmapSidebar = lazy(() => import("./components/HeatmapSidebar").then((m) => ({ default: m.HeatmapSidebar })));
+const MarketsPage = lazy(() => import("./components/MarketsPage").then((m) => ({ default: m.MarketsPage })));
 const CalendarPanel = lazy(() => import("./components/CalendarPanel").then((m) => ({ default: m.CalendarPanel })));
 import { HealthDashboard } from "./components/HealthDashboard";
 import { TradeNotices } from "./components/TradeNotices";
@@ -2716,7 +2717,9 @@ export default function App() {
   // 进分析前的布局：退出分析要还回去，否则"分析强制单图"会污染监控的布局。
   const layoutBeforeAnalysis = useRef<ChartLayout | null>(null);
   const changeMode = (next: WorkspaceMode) => {
-    if (next === "analysis") {
+    if (next === "markets") {
+      // 市场页是纯聚合视图，与图表布局无关，不要改写 singleChart。
+    } else if (next === "analysis") {
       // 分析语境强制单图
       if (mode !== "analysis") layoutBeforeAnalysis.current = chartLayout;
       setSingleChart(true);
@@ -2797,6 +2800,7 @@ export default function App() {
                   { value: "monitor", label: <><PanelsTopLeft size={14} />监控</> },
                   { value: "analysis", label: <><ChartNoAxesCombined size={14} />分析</> },
                   { value: "heatmap", label: <><LayoutGrid size={14} />板块</> },
+                  { value: "markets", label: <><Globe2 size={14} />市场</> },
                 ]} />
             </span>
             <span data-tip="布局预设：单图 / 左右双图 / 上下双图 / 三图 / 四图；少挂的图不取数">
@@ -2840,7 +2844,9 @@ export default function App() {
             favoritesPanel={renderFavoritesPanel} onPickWatchKey={openCard}
             onSelectChartSymbol={selectChartBySymbol}
             chartSymbol={chartItems[omsActive ? 0 : activeChart]?.symbol}>
-          {mode === "heatmap" ? (
+          {mode === "markets" ? (
+            <MarketsPage onPick={(key) => { openCard(key); changeMode("monitor"); }} />
+          ) : mode === "heatmap" ? (
             <div className="heatmap-workspace" style={{ "--heat-width": `${heatWidth}px` } as React.CSSProperties}>
               <Suspense fallback={<div className="heatmap-sidebar-loading">加载板块…</div>}>
                 <HeatmapSidebar watchKeys={watchKeys} onPick={openHeatInstrument} onResetLayout={resetResearchLayout} />
