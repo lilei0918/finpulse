@@ -3925,3 +3925,19 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .mk-tip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
 .mk-tip dd.down { color: #c25b5a; }
+
+/* 数据源开关：贴在筛选条里，与"绿涨红跌"并排，不额外占一行 */
+.markets-source {
+  height: 24px; padding: 0 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--mk-line); background: transparent;
+  color: var(--mk-muted); font-size: var(--text-2xs);
+}
+.markets-source.on { color: #fafafa; border-color: #4a7c59; background: #17251c; }
+
+/* 数据源开关：贴在筛选条里，与"绿涨红跌"并排，不额外占一行 */
+.markets-source {
+  height: 24px; padding: 0 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--mk-line); background: transparent;
+  color: var(--mk-muted); font-size: var(--text-2xs);
+}
+.markets-source.on { color: #fafafa; border-color: #4a7c59; background: #17251c; }

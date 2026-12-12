@@ -1648,6 +1648,37 @@ def _bar_to_kline(bar, interval: str) -> list:
             bar.taker_buy_base, bar.taker_buy_quote, None]
 
 
+@app.get("/api/markets/heatmap")
+async def api_markets_heatmap(market: str = "us", limit: int = 600):
+    """全市场热力图快照（美股/加密全量；A股/港股视数据源可用性）。
+
+    返回的是**第三方站点的公开快照**，不是 FP 逐笔校验过的行情：
+    美股为延迟数据，字段里带 delayed 标记，前端必须如实展示。
+    """
+    from app import markets_universe  # 局部导入，避免循环依赖
+
+    payload = await markets_universe.snapshot(app.state.http, market)
+    if not payload.get("available"):
+        return JSONResponse({
+            "available": False,
+            "reason": payload.get("reason", "unavailable"),
+            "market": market,
+            "rows": [],
+        })
+    rows = sorted(payload["rows"], key=lambda r: -r["weight"])
+    cap = max(50, min(int(limit), 2000))
+    return JSONResponse({
+        "available": True,
+        "market": market,
+        "source": payload.get("source"),
+        "delayed": payload.get("delayed", True),
+        "stale": payload.get("stale", False),
+        "asOf": payload.get("asOf"),
+        "total": payload.get("total", len(rows)),
+        "rows": rows[:cap],
+    })
+
+
 @app.get("/api/stock-profile")
 async def api_stock_profile(symbol: str, market: str):
     """A股/港股公司资料（东方财富 F10），供详情窗使用。"""

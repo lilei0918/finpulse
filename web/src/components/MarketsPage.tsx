@@ -35,8 +35,12 @@ interface Base {
   /** 色块上显示的文字：有字母用代码，纯数字用中文名（688825 没人认得）。 */
   display: string;
   market: string;
-  industry: string;
+  /** 热力图一级分组：自选模式=行业 id，全市场模式=行业名。 */
+  group: string;
+  groupLabel: string;
   turnover: number;
+  /** 全市场模式由接口直接给出；自选模式从 store 的 tick 补。 */
+  change?: number;
   source: string | null;
 }
 
@@ -65,6 +69,41 @@ const MARKETS: Array<[string, string]> = [
   ["cn", "A 股"],
   ["hk", "港股"],
 ];
+
+/** A 股板块：只看代码段（交易所规则，不是猜的）。 */
+function cnBoard(symbol: string): string {
+  if (/^(688|689)/.test(symbol)) return "科创板";
+  if (/^(300|301)/.test(symbol)) return "创业板";
+  if (/^(8|4|920)/.test(symbol)) return "北交所";
+  if (/^6/.test(symbol)) return "沪市主板";
+  return "深市主板";
+}
+
+/**
+ * 一级分组（自选与全市场两条来源必须得到**同一个组名**，否则会被拆成两个同名板块）。
+ * A股/港股按板块分；美股按行业分；加密单组。
+ */
+function groupForMarket(market: string, symbol: string, label: string): string {
+  if (market === "cn") return cnBoard(symbol);
+  if (market === "hk") return "港股";
+  if (market === "crypto") return "加密货币";
+  if (market === "us" || market === "us_perp") {
+    return industryName(industryOf({
+      sectorId: sectorFor(primaryOf(symbol), subOf(symbol)).id,
+      label,
+      market,
+    }));
+  }
+  return "其他";
+}
+
+/** 去重键：剥掉计价/合约后缀，BTCUSDT、BTC-USD、BTC.PERP 视为同一品种。 */
+function baseCode(symbol: string): string {
+  return symbol
+    .toUpperCase()
+    .replace(/\.?PERP$/, "")
+    .replace(/(USDT|USDC|USD)$/, "");
+}
 
 function fmtPct(v: number): string {
   return `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
@@ -99,6 +138,7 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
   const box = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [market, setMarket] = useState<string>("us");
+  const [universe, setUniverse] = useState<Record<string, { rows: Base[]; delayed: boolean; source: string; unavailable?: string }>>({});
   /** Fiapp 配色默认绿涨红跌；切到"跟随全局"时用 FP 的红涨绿跌。 */
   const [fiaapScale, setFiaapScale] = useState(true);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -118,12 +158,8 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
         symbol,
         display: /[A-Za-z]/.test(symbol) ? symbol : (item.label || symbol).replace(/·.*$/, ""),
         market: item.market || "other",
-        // 行业 = FP 细分板块（按分类表解析）→ Fiapp 行业归并
-        industry: industryOf({
-          sectorId: sectorFor(primaryOf(item.symbol || item.label), subOf(item.symbol || item.label)).id,
-          label: item.label,
-          market: item.market,
-        }),
+        group: groupForMarket(item.market || "other", symbol, item.label || symbol),
+        groupLabel: "",
         turnover: turnoverRef.current.get(item.key) ?? 0,
         source: item.source ?? null,
       });
@@ -142,27 +178,80 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
   }, [ticks]);
 
   const rows = useMemo(() => {
-    const filtered = base
-      .filter((item) => quotes.has(item.key))
-      .filter((item) => {
-        if (market === "all") return true;
-        if (market === "us") return item.market === "us" || item.market === "us_perp";
-        return item.market === market;
-      })
+    // 用户定的口径：**我的自选 ∪ 全市场头部 20**。
+    // 自选给"我在盯的"，头部 20 给"市场今天在交易什么"，两者合并才是可用的热力图。
+    const inMarket = (m: string) => {
+      if (market === "all") return true;
+      if (market === "us") return m === "us" || m === "us_perp";
+      return m === market;
+    };
+    const watch = base
+      .filter((item) => quotes.has(item.key) && inMarket(item.market))
       .map((item) => ({ ...item, change: quotes.get(item.key)!.change }));
 
-    // 去重：同一标的可能同时有现货/永续/多个来源（BTCUSDT 与 BTCUSDT.PERP），
-    // 热力图和排行榜里必须只出现一次，否则看起来像"重复数据"。
-    // 规则：按"基础代码 + 市场家族"归并，保留成交额最大的一条。
-    const best = new Map<string, (typeof filtered)[number]>();
-    for (const row of filtered) {
+    // 同一标的可能有现货/永续/多来源，先按"基础代码 + 市场家族"归并
+    const best = new Map<string, (typeof watch)[number]>();
+    for (const row of watch) {
       const family = row.market === "us_perp" || row.market === "us" ? "us" : row.market;
-      const id = `${family}:${row.symbol.replace(/(USDT|USD|\.PERP|-PERP|\.WATCH)/gi, "").toUpperCase()}`;
+      const id = `${family}:${baseCode(row.symbol)}`;
       const seen = best.get(id);
       if (!seen || row.turnover > seen.turnover) best.set(id, row);
     }
-    return [...best.values()];
-  }, [base, quotes, market]);
+    const out = [...best.values()];
+
+    // 再并入全市场头部（已在自选里的跳过，避免重复色块）
+    const taken = new Set(out.map((r) => `${r.market === "us_perp" ? "us" : r.market}:${baseCode(r.symbol)}`));
+    for (const [m, pack] of Object.entries(universe)) {
+      for (const row of pack.rows) {
+        const id = `${m === "us_perp" ? "us" : m}:${baseCode(row.symbol)}`;
+        if (taken.has(id)) continue;
+        taken.add(id);
+        out.push({ ...row, change: Number(row.change ?? 0) });
+      }
+    }
+    return out;
+  }, [base, quotes, market, universe]);
+
+  // 全市场快照：一次请求拿整个市场，后端有 TTL 缓存（不逐标的发请求）
+  useEffect(() => {
+    let cancelled = false;
+    const markets = market === "all" ? ["us", "crypto", "cn", "hk"] : [market === "us" ? "us" : market];
+    void Promise.all(markets.map(async (m) => {
+      try {
+        // 只要头部 20：热力图不是全量列表，上千个色块没有可读性
+        const r = await fetch(`/api/markets/heatmap?market=${m}&limit=20`, { cache: "no-store" });
+        const data = await r.json();
+        if (!data.available) {
+          return [m, { rows: [], delayed: true, source: "-", unavailable: data.reason }] as const;
+        }
+        const rows: Base[] = data.rows.map((row: {
+          symbol: string; name: string; sector: string; price: number | null;
+          changePct: number; weight: number;
+        }) => {
+          const sector = row.sector || "其他";
+          return {
+            key: `${m}:${row.symbol}`,
+            label: row.name,
+            symbol: row.symbol,
+            display: /[A-Za-z]/.test(row.symbol) ? row.symbol : row.name,
+            market: m,
+            group: sector,
+            groupLabel: sector,
+            turnover: row.weight,
+            change: row.changePct,
+            source: data.source,
+          };
+        });
+        return [m, { rows, delayed: Boolean(data.delayed), source: String(data.source || "-") }] as const;
+      } catch {
+        return [m, { rows: [], delayed: true, source: "-", unavailable: "fetch_failed" }] as const;
+      }
+    })).then((pairs) => {
+      if (cancelled) return;
+      setUniverse(Object.fromEntries(pairs));
+    });
+    return () => { cancelled = true; };
+  }, [market]);
 
   useEffect(() => {
     const el = box.current;
@@ -184,7 +273,7 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
     // 「全部」按**市场**分块（美股/加密/A股/港股），单市场则按**行业**分块。
     // 这是用户明确要求的信息层级：先看哪个市场在动，再看是哪个行业。
     const groupOf = (row: (typeof rows)[number]) => {
-      if (market !== "all") return row.industry;
+      if (market !== "all") return row.group;
       if (row.market === "us" || row.market === "us_perp") return "mkt-us";
       return `mkt-${row.market}`;
     };
@@ -200,7 +289,7 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
       const rank = { "mkt-us": 0, "mkt-crypto": 1, "mkt-cn": 2, "mkt-hk": 3 } as Record<string, number>;
       return (rank[a] ?? 9) - (rank[b] ?? 9);
     });
-    const groupName = (id: string) => (market === "all" ? MARKET_GROUP_NAME[id] || id : industryName(id));
+    const groupName = (id: string) => (market === "all" ? MARKET_GROUP_NAME[id] || id : id);
     const groupItems = ids.map((id) => {
       const children = buckets.get(id)!;
       return {
@@ -216,12 +305,13 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
     for (const group of groupItems) {
       const rect = outer.get(group.key);
       if (!rect || rect.w < 40 || rect.h < 40) continue;
+      // 单组最多 18 个色块：再多就只是噪声，行业整体涨跌看标题栏即可
+      // 每组上限按组数自适应：总目标约 230 个色块。
+      // 固定 18 会让「全部」（只有 4 个市场组）只剩 57 个块，反而比单市场还空。
+      const perGroup = Math.max(10, Math.round(230 / Math.max(1, groupItems.length)));
       const children = (buckets.get(group.key) || []).slice().sort((a, b) => (
-        market === "all"
-          // 市场分组内：同行业相邻，视觉上自然成簇（不加二级标题，避免文字挤爆）
-          ? (industryOrder(a.industry) - industryOrder(b.industry)) || (b.turnover - a.turnover)
-          : b.turnover - a.turnover
-      ));
+        b.turnover - a.turnover
+      )).slice(0, perGroup);
       const inner: Rect = {
         x: rect.x + GROUP_GAP / 2,
         y: rect.y + HEAD_H,
@@ -267,7 +357,10 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
               className={market === id ? "on" : ""} onClick={() => setMarket(id)}>{label}</button>
           ))}
         </div>
-        <span className="markets-note">口径：FP 覆盖的 {rows.length} 个标的，非全市场</span>
+        <span className="markets-note">
+          自选 + 全市场头部 20 · 显示 {groups.reduce((n, g) => n + g.tiles.length, 0)} 个
+          {Object.values(universe).some((pack) => pack.delayed) ? " · 含延迟数据" : ""}
+        </span>
         <button
           className={`markets-scale ${fiaapScale ? "on" : ""}`}
           onClick={() => setFiaapScale((v) => !v)}
@@ -323,7 +416,7 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
                 <span>{hovered.label}</span>
               </div>
               <dl>
-                <dt>行业</dt><dd>{industryName(hovered.industry)}</dd>
+                <dt>行业</dt><dd>{hovered.groupLabel || industryName(hovered.group)}</dd>
                 <dt>最新价</dt><dd>{quotes.get(hovered.key)?.price ?? "—"}</dd>
                 <dt>涨跌</dt><dd className={hovered.change >= 0 ? "up" : "down"}>{fmtPct(hovered.change)}</dd>
                 <dt>成交额</dt><dd>{fmtMoney(hovered.turnover)}</dd>

@@ -133,19 +133,19 @@ test("Chart 指标/OMS 菜单与其他页面 Select 接入", () => {
   assert.doesNotMatch(health, /<select/);
 });
 
-test("Markets 页：口径、行业分组、Fiapp 色阶", () => {
+test("Markets 页：自选 ∪ 全市场头部 20", () => {
   const page = read("web/src/components/MarketsPage.tsx");
   const app = read("web/src/App.tsx");
-  // 数据来自 FP 覆盖标的，不得包装成全市场
-  assert.match(page, /非全市场/);
-  // 分组必须是行业，不是市场（市场是顶部切换）
-  assert.match(page, /industryOf\(/);
-  assert.match(page, /MARKETS/);
-  // 面积权重：sqrt(成交额)；布局：自绘 squarify（不依赖图表库）
-  assert.match(page, /Math\.sqrt\(Math\.max\(r\.turnover, 1\)\)/);
+  // 口径（用户 2026-12-12 定）：自选 + 全市场头部 20，不是 5580 只全塞
+  assert.match(page, /自选 \+ 全市场头部 20/);
+  assert.match(page, /limit=20/);
+  // 同一品种多来源必须归并（BTCUSDT / BTC-USD / BTC.PERP 视为一个）
+  assert.match(page, /function baseCode/);
+  assert.match(page, /baseCode\(row\.symbol\)/);
+  // 分组与布局：行业/板块 + 自绘 squarify（不依赖图表库）
+  assert.match(page, /groupForMarket\(/);
   assert.match(page, /from "\.\.\/marketsTreemap"/);
-  assert.doesNotMatch(page, /echarts/, "热力图不得再依赖 ECharts");
-  // 色阶走 Fiapp 实测模型（oklab + ±3% 截断）
+  assert.doesNotMatch(page, /echarts/, "热力图不得依赖 ECharts");
   assert.match(page, /fiaapColor/);
   assert.match(app, /mode === "markets"/);
 });
