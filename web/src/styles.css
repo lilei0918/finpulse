@@ -3512,3 +3512,83 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 @container quote-toolbar (max-width: 460px) {
   .qh-venue { display: none; }
 }
+
+/* 状态按钮上的问题计数：有问题时必须是**可见的**，不能只藏在面板里。
+   之前后端算出的 problems 前端完全没消费，等于白算。 */
+.sh-problems {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--amber) 22%, transparent);
+  color: var(--amber);
+  font: 700 var(--text-2xs) var(--mono);
+  line-height: 15px;
+  text-align: center;
+}
+
+/* 状态面板里的问题清单 */
+.status-problems {
+  margin: 0 0 8px;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--line));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+.status-problems-head {
+  margin-bottom: 5px;
+  color: var(--amber);
+  font: 600 var(--text-2xs) var(--ui);
+  letter-spacing: 0.2px;
+}
+.status-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+  color: var(--text-2);
+  font: var(--text-2xs) var(--ui);
+  line-height: 1.45;
+}
+.status-problem > span { min-width: 0; word-break: break-word; }
+.status-problem .ss-dot { margin-top: 4px; flex: 0 0 auto; }
+
+/* 状态按钮上的问题计数：有问题时必须是**可见的**，不能只藏在面板里。
+   之前后端算出的 problems 前端完全没消费，等于白算。 */
+.sh-problems {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--amber) 22%, transparent);
+  color: var(--amber);
+  font: 700 var(--text-2xs) var(--mono);
+  line-height: 15px;
+  text-align: center;
+}
+
+/* 状态面板里的问题清单 */
+.status-problems {
+  margin: 0 0 8px;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--line));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+}
+.status-problems-head {
+  margin-bottom: 5px;
+  color: var(--amber);
+  font: 600 var(--text-2xs) var(--ui);
+  letter-spacing: 0.2px;
+}
+.status-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+  color: var(--text-2);
+  font: var(--text-2xs) var(--ui);
+  line-height: 1.45;
+}
+.status-problem > span { min-width: 0; word-break: break-word; }
+.status-problem .ss-dot { margin-top: 4px; flex: 0 0 auto; }

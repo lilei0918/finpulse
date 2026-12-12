@@ -22,6 +22,44 @@ _binance_lock = asyncio.Lock()
 _binance_cache: tuple[float, list[dict]] = (0.0, [])
 _binance_ban_until = 0.0
 
+# ---- 不可用状态 ----------------------------------------------------------
+# 451 / 403 是**区域或合规限制**：重试没有意义，只会刷屏并把真问题淹掉。
+# 实测：修前 24 小时 15243 条 451、4081 次/2 小时 exchangeInfo 请求（≈1.8s 一次）。
+BLOCK_COOLDOWN_S = 1800.0     # 451/403：冷却 30 分钟
+FAIL_COOLDOWN_S = 60.0        # 429/418/网络抖动：冷却 1 分钟
+NOTE_INTERVAL_S = 600.0       # 同一原因最多每 10 分钟记一条日志
+
+_binance_blocked_until = 0.0
+_binance_blocked_reason = ""
+_binance_fail_until = 0.0
+_binance_noted_at: dict[str, float] = {}
+
+
+class BinanceUnavailable(RuntimeError):
+    """Binance 搜索目录暂不可用（地区限制 / 限频 / 网络）。调用方应降级而不是重试。"""
+
+
+def _note(reason: str, message: str) -> None:
+    """同一原因按 NOTE_INTERVAL_S 去重，避免每次调用都写一条日志。"""
+    now = time.time()
+    if now - _binance_noted_at.get(reason, 0.0) < NOTE_INTERVAL_S:
+        return
+    _binance_noted_at[reason] = now
+    log.warning("[binance-universe] %s", message)
+
+
+def binance_universe_state() -> dict:
+    """给健康检查/UI 用的当前状态，不触发任何网络请求。"""
+    now = time.time()
+    return {
+        "blocked": _binance_blocked_until > now,
+        "blocked_reason": _binance_blocked_reason,
+        "blocked_until": _binance_blocked_until or None,
+        "cooling": _binance_fail_until > now or _binance_ban_until > now,
+        "cooling_until": max(_binance_fail_until, _binance_ban_until) or None,
+        "cached": bool(_binance_cache[1]),
+    }
+
 CRYPTO_NAMES: dict[str, str] = {
     "BTC": "比特币", "ETH": "以太坊", "SOL": "Solana", "XRP": "XRP（瑞波）",
     "BNB": "BNB（币安币）", "TRX": "TRON（波场）", "HYPE": "Hyperliquid", "USDC": "USDC（稳定币）",
@@ -57,21 +95,53 @@ async def binance_universe(client: httpx.AsyncClient, ttl: float = 3600,
                            gateway=None) -> list[dict]:
     """Binance 官方 exchangeInfo 的美股/商品/港股/A股/盘前 + 加密永续（缓存 1 小时）。"""
     global _binance_cache, _binance_ban_until
+    global _binance_blocked_until, _binance_blocked_reason, _binance_fail_until
     now = time.time()
     async with _binance_lock:
         ts, cached = _binance_cache
         if cached and now - ts < ttl:
             return cached
         if _binance_ban_until > now:
-            raise RuntimeError("binance rate limited")
-        if gateway is not None:
-            r = await gateway.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo", scope="futures")
-        else:
-            r = await client.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo")
-        if r.status_code in (418, 429, 451):
+            raise BinanceUnavailable("限频冷却中")
+        if _binance_blocked_until > now:
+            raise BinanceUnavailable(_binance_blocked_reason or "地区限制")
+        if _binance_fail_until > now:
+            raise BinanceUnavailable("上次请求失败，短暂冷却中")
+
+        try:
+            if gateway is not None:
+                r = await gateway.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo", scope="futures")
+            else:
+                r = await client.get(f"{BINANCE_FAPI}/fapi/v1/exchangeInfo")
+        except Exception as exc:  # noqa: BLE001 - 网络层异常统一降级
+            _binance_fail_until = now + FAIL_COOLDOWN_S
+            _note("network", f"目录请求失败，冷却 {FAIL_COOLDOWN_S:.0f}s：{type(exc).__name__}")
+            raise BinanceUnavailable("网络错误") from exc
+
+        status = r.status_code
+        if status in (451, 403):
+            # 区域/合规限制：重试无意义，长冷却，且只记一条。
+            _binance_blocked_until = now + BLOCK_COOLDOWN_S
+            _binance_blocked_reason = f"HTTP {status} 区域限制"
+            _note(f"blocked-{status}",
+                  f"HTTP {status} 地区限制，搜索目录暂停 {BLOCK_COOLDOWN_S / 60:.0f} 分钟"
+                  "（K 线与行情走归档/其他通道，不受影响）")
+            raise BinanceUnavailable(_binance_blocked_reason)
+
+        if status in (418, 429):
             match = re.search(r"banned until (\d{10,})", r.text or "", re.IGNORECASE)
             if match:
                 _binance_ban_until = int(match.group(1)) / 1000.0
+            else:
+                _binance_ban_until = now + FAIL_COOLDOWN_S
+            _note(f"limit-{status}", f"HTTP {status} 限频，冷却至 {_binance_ban_until:.0f}")
+            raise BinanceUnavailable("限频")
+
+        if status >= 400:
+            _binance_fail_until = now + FAIL_COOLDOWN_S
+            _note(f"http-{status}", f"HTTP {status}，冷却 {FAIL_COOLDOWN_S:.0f}s")
+            raise BinanceUnavailable(f"HTTP {status}")
+
         r.raise_for_status()
         rows = []
         for s in r.json().get("symbols") or []:
@@ -120,7 +190,11 @@ async def search_binance(client: httpx.AsyncClient, query: str, limit: int = 12,
     q = query.strip()
     if not q:
         return []
-    universe = await binance_universe(client, gateway=gateway)
+    try:
+        universe = await binance_universe(client, gateway=gateway)
+    except BinanceUnavailable:
+        # 搜索目录不可用 ≠ 搜索功能坏掉：腾讯通道仍可返回美股/港股/A股。
+        return []
     names = _binance_name_map()
     hits = []
     for row in universe:

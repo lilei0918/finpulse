@@ -701,6 +701,16 @@ class KlineStore:
             oldest = self._conn.execute(
                 "SELECT MIN(created_at) FROM repair_tasks WHERE status='pending'"
             ).fetchone()
+            # 反复失败的任务：attempts 高说明"执行器一直在失败"，不是排队慢。
+            # 只看等待时长会把"退避重试"误判成"积压"。
+            stuck = self._conn.execute(
+                "SELECT COUNT(*), COALESCE(MAX(attempts), 0) FROM repair_tasks "
+                "WHERE status='pending' AND attempts >= 3"
+            ).fetchone()
+            last_error = self._conn.execute(
+                "SELECT detail FROM repair_tasks WHERE status='pending' AND detail<>'' "
+                "ORDER BY updated_at DESC LIMIT 1"
+            ).fetchone()
         oldest_ms = int(oldest[0]) if oldest and oldest[0] else 0
         now_ms = int(time.time() * 1000)
         return {
@@ -710,6 +720,9 @@ class KlineStore:
             # 最老任务等了多久：判断"是不是卡住了"比 pending 数量更有用
             "oldest_pending_wait_s": (
                 round((now_ms - oldest_ms) / 1000, 1) if oldest_ms else None),
+            "retrying": int(stuck[0] or 0) if stuck else 0,
+            "max_attempts": int(stuck[1] or 0) if stuck else 0,
+            "last_error": (last_error[0] if last_error else "") or "",
         }
 
     def pending_repairs(self, symbol: str | None = None, limit: int = 20,

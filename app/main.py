@@ -119,6 +119,7 @@ from .paper_trading import PaperTradingEngine
 from .paths import cache_dir, env, web_dist
 from .premium import premium_batch, premium_for, yahoo_for
 from .search import UNDERLYING_TAG, binance_universe, search_binance, search_tencent
+from .health_rules import repair_problems, source_problems
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
 from .sources.okx_market import OkxMarketSource
@@ -4871,6 +4872,8 @@ def _health_payload() -> dict:
     # 跨模块问题汇总：单个模块自己「看起来正常」，但整体可能已经不该交易/不该相信。
     # 这里只做聚合展示，不改变 status 语义（systemd/探活仍依赖它）。
     problems: list[str] = []
+    # 源新鲜度：connected 不等于"有数据"，十分钟没消息也算问题。
+    problems.extend(source_problems(all_srcs, now_ms=int(time.time() * 1000)))
     trading_service = getattr(app.state, "trading_service", None)
     trading_view = None
     if trading_service is not None:
@@ -4911,6 +4914,8 @@ def _health_payload() -> dict:
         }
     repair = getattr(app.state, "kline_repair", None)
     repair_health = repair.health() if repair is not None else {}
+    # 补数积压：pending>0 且最老的等太久，说明补数通道卡住了。
+    problems.extend(repair_problems(repair_health))
     # 注意：`failed` 是进程内累计计数（只增不减），不能当成「当前有故障」，
     # 否则会永久报假警。这里只暴露数字，交给面板展示趋势。
     vision = getattr(app.state, "market_data_v2_vision_guard", None)

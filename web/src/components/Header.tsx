@@ -136,7 +136,11 @@ function StatusHub() {
   const sourceLevel: StatusLevel = !connected || (known > 0 && online === 0)
     ? "error"
     : online === core.length ? "ok" : known === 0 ? "unknown" : "warn";
-  const level: StatusLevel = sourceLevel === "ok" && v2Warn ? "warn" : sourceLevel;
+  // 后端已经算出「源不新鲜 / 补数反复失败 / 交易库降级」等问题，这里必须显示，
+  // 否则用户在界面上永远看不到，只能翻日志。
+  const problems = healthPayload?.problems ?? [];
+  const baseLevel: StatusLevel = sourceLevel === "ok" && v2Warn ? "warn" : sourceLevel;
+  const level: StatusLevel = baseLevel === "ok" && problems.length > 0 ? "warn" : baseLevel;
   // error_count 是**进程内累计**（只增不减，重启归零），直接显示会让人以为
   // 现在有 N 个故障。这里只显示"本次会话新增"的错误数，累计值放进 tooltip。
   const errors = Object.values(sources).reduce((sum, s) => sum + (s.error_count || 0), 0);
@@ -171,6 +175,9 @@ function StatusHub() {
         <i className="sh-dot" />
         <span className="sh-label">{engineLabel}</span>
         <span className="sh-count">{connected ? `${online}/${core.length}` : "—"}</span>
+        {problems.length > 0 && (
+          <span className="sh-problems" title={problems.join("\n")}>{problems.length}</span>
+        )}
         <ChevronDown size={11} className={`sh-chevron ${open ? "open" : ""}`} />
       </button>
       {open && (
@@ -185,6 +192,17 @@ function StatusHub() {
             <span>报价 {marketData?.quotes ?? "—"}</span>
             <span>实时 {marketData?.realtime ?? "—"}</span>
           </div>
+          {problems.length > 0 && (
+            <div className="status-problems" role="list" aria-label="需要处理的问题">
+              <div className="status-problems-head">需要处理（{problems.length}）</div>
+              {problems.map((text, idx) => (
+                <div className="status-problem" role="listitem" key={idx}>
+                  <i className="ss-dot warn" />
+                  <span>{text}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="status-source-list">
             {core.map(({ id, label }) => {
               const state = rowState(id);

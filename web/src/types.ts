@@ -81,6 +81,8 @@ export interface KlineCacheStats {
 
 export interface HealthPayload {
   status: "ok" | "degraded";
+  /** 后端聚合的问题清单：源不新鲜、补数反复失败、交易库降级、对账异常… */
+  problems?: string[];
   server_ts: number;
   uptime_ms: number;
   sources: Record<string, SourceStatus>;
