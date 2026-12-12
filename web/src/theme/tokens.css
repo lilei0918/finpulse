@@ -73,6 +73,10 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
+  /* 12px 只给「整块热力图容器」这类大面板用（Fiapp 实测 rounded-xl）。 */
+  --radius-xl: 12px;
+  /* 12px 只给「整块热力图容器」这类大面板用（Fiapp 实测 rounded-xl）。 */
+  --radius-xl: 12px;
   /* 数字排版：统一表格数字与等宽字形，避免价格跳动推挤相邻列。 */
   --numeric-features: "tnum" 1, "lnum" 1;
   /* 浮层阴影：只给真正悬浮的层使用，静态面板一律用 1px 边框。 */

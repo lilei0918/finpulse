@@ -133,15 +133,19 @@ test("Chart 指标/OMS 菜单与其他页面 Select 接入", () => {
   assert.doesNotMatch(health, /<select/);
 });
 
-test("Markets 页：口径必须写明「非全市场统计」", () => {
+test("Markets 页：口径、行业分组、Fiapp 色阶", () => {
   const page = read("web/src/components/MarketsPage.tsx");
   const app = read("web/src/App.tsx");
-  // 数据来自 FP 覆盖标的，不得包装成全市场；否则就是伪造统计口径。
-  assert.match(page, /非全市场统计/);
-  assert.match(page, /FP 已覆盖的/);
-  // 面积用 sqrt(成交额)：线性映射会把小票压成碎块（已实测）。
+  // 数据来自 FP 覆盖标的，不得包装成全市场
+  assert.match(page, /非全市场/);
+  // 分组必须是行业，不是市场（市场是顶部切换）
+  assert.match(page, /industryOf\(/);
+  assert.match(page, /MARKETS/);
+  // 面积权重：sqrt(成交额)；布局：自绘 squarify（不依赖图表库）
   assert.match(page, /Math\.sqrt\(Math\.max\(r\.turnover, 1\)\)/);
-  // 颜色必须读主题 token，不能硬编码红绿。
-  assert.match(page, /getPropertyValue\("--price-up"|--price-up/);
+  assert.match(page, /from "\.\.\/marketsTreemap"/);
+  assert.doesNotMatch(page, /echarts/, "热力图不得再依赖 ECharts");
+  // 色阶走 Fiapp 实测模型（oklab + ±3% 截断）
+  assert.match(page, /fiaapColor/);
   assert.match(app, /mode === "markets"/);
 });

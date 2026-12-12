@@ -1,98 +1,83 @@
 /**
- * Markets 市场页：把「FP 已覆盖的全部标的」按市场/板块聚合成一张可读的市场快照。
+ * Markets 市场页：按 Fiapp「板块热力图」的结构复刻（2026-12-12）。
  *
- * 三条硬约束（来自 UI/UX 2.0 方案 §11 / §14）：
- * 1. **不得伪造全市场**：这里统计的是 FP 覆盖标的，页面上必须写明口径。
- * 2. **布局稳定**：Treemap 的面积取自「成交额快照」，不随每个 tick 重排；
- *    涨跌只改颜色与标签，避免每秒抖动。
- * 3. **不新增行情请求**：完全复用 store 里已有的 ticks/meta，不发起任何 REST。
+ * 结构（实测 https://fiapp.pro/zh/markets 得出）：
+ *   市场切换 → 行业板块（标题栏）→ 个股色块
+ *
+ * 关键实测参数（写进代码常量，不靠肉眼估）：
+ * - 热力图容器宽高比 ≈ 2.19:1，外圆角 12px
+ * - 行业卡背景 #0A0A0A、圆角 8px；标题栏 22px，字号 12px，名称左 / 涨跌右
+ * - 色块圆角 6px，块间缝 2px，行业间缝 4px
+ * - 色块文字：代码 14px + 涨跌 12px，居中；颜色 #FAFAFA
+ * - 色阶：oklab 插值，±3% 截断（见 marketsHeat.ts）
+ *
+ * 数据约束：只用 store 里的 ticks / meta / turnover，不新增任何行情请求。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as echarts from "echarts/core";
-import { TreemapChart } from "echarts/charts";
-import { TooltipComponent } from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
+import { primaryOf, subOf } from "../classification";
+import { sectorFor } from "../heatSectors";
+import { fiaapColor } from "../marketsHeat";
+import { INDUSTRIES, industryName, industryOf, industryOrder } from "../marketsIndustry";
+import { squarify, type Rect } from "../marketsTreemap";
 import { useApp } from "../store";
 import type { MetaItem, Tick } from "../types";
 
-echarts.use([TreemapChart, TooltipComponent, CanvasRenderer]);
+/** 实测几何。 */
+const HEAD_H = 22;
+const GROUP_GAP = 4;
+const TILE_GAP = 2;
+const TILE_RADIUS = 6;
 
-/** 市场口径 → 中文名。顺序即页面展示顺序。 */
-const MARKET_ORDER: Array<[string, string]> = [
-  ["crypto", "加密货币"],
-  ["us_perp", "美股永续"],
-  ["us", "美股现货"],
-  ["hk", "港股"],
-  ["cn", "A 股"],
-];
-const MARKET_LABEL = new Map(MARKET_ORDER);
-
-interface Row {
+interface Base {
   key: string;
   label: string;
+  symbol: string;
   market: string;
-  change: number;
-  price: number | null;
+  industry: string;
   turnover: number;
+  source: string | null;
 }
 
-/** 主题里取 token：图表颜色必须跟着主题走，硬编码会在浅色下刺眼。 */
-function token(name: string, fallback: string): string {
-  if (typeof window === "undefined") return fallback;
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return value || fallback;
+interface GroupLayout {
+  id: string;
+  name: string;
+  rect: Rect;
+  headH: number;
+  avg: number;
+  tiles: Array<{ key: string; rect: Rect }>;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const value = hex.replace("#", "").trim();
-  const full = value.length === 3 ? value.split("").map((c) => c + c).join("") : value;
-  const n = Number.parseInt(full.slice(0, 6) || "000000", 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function mix(a: string, b: string, k: number): string {
-  const [r1, g1, b1] = hexToRgb(a);
-  const [r2, g2, b2] = hexToRgb(b);
-  const t = Math.max(0, Math.min(1, k));
-  const r = Math.round(r1 + (r2 - r1) * t);
-  const g = Math.round(g1 + (g2 - g1) * t);
-  const bl = Math.round(b1 + (b2 - b1) * t);
-  return `rgb(${r},${g},${bl})`;
-}
-
-/** 相对亮度（0–1）：浅色块上白字会看不清，必须按块色决定字色。 */
-function luminance(color: string): number {
-  const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  const [r, g, b] = match
-    ? [Number(match[1]), Number(match[2]), Number(match[3])]
-    : hexToRgb(color.startsWith("#") ? color : "#191e27");
-  const f = (c: number) => {
-    const v = c / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-}
-
-/**
- * 热力色：幅度决定浓度。
- *
- * 参考「板块热力图」的做法 —— 涨跌 0.1% 的格子几乎接近底色，只留一点点方向感；
- * 5% 才走到饱和。这样整张图的"红绿分布"一眼可读，而不是满屏高饱和噪点。
- */
-function heatColor(change: number, redUp: boolean, base: string): string {
-  const up = token(redUp ? "--price-up" : "--price-down", "#f05468");
-  const down = token(redUp ? "--price-down" : "--price-up", "#19b88a");
-  const abs = Math.abs(change);
-  // 底色越亮，饱和度下限越高：浅色主题下淡粉块压不住白字，
-  // 所以浅色主题从 0.62 起步，暗色主题 0.18 就够（本身就深）。
-  const floor = luminance(base) > 0.5 ? 0.62 : 0.18;
-  if (!Number.isFinite(abs) || abs < 0.02) return base;
-  const strength = floor + (0.98 - floor) * Math.pow(Math.min(abs / 5, 1), 0.55);
-  return mix(base, change > 0 ? up : down, strength);
-}
+/** 市场切换：只影响筛选，不参与分组。 */
+const MARKETS: Array<[string, string]> = [
+  ["all", "全部"],
+  ["us", "美股"],
+  ["crypto", "加密"],
+  ["cn", "A 股"],
+  ["hk", "港股"],
+];
 
 function fmtPct(v: number): string {
   return `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
+}
+
+function fmtMoney(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "—";
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return String(Math.round(v));
+}
+
+/** 文字宽度测量：按实际字体测，而不是按字符数拍脑袋截断。 */
+let measureCtx: CanvasRenderingContext2D | null = null;
+function textWidth(text: string, font: string): number {
+  if (typeof document === "undefined") return text.length * 7;
+  if (!measureCtx) {
+    measureCtx = document.createElement("canvas").getContext("2d");
+  }
+  if (!measureCtx) return text.length * 7;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
 }
 
 export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
@@ -100,246 +85,238 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
   const ticks = useApp((s) => s.ticks);
   const turnover = useApp((s) => s.turnover);
   const redUp = useApp((s) => s.updown === "red-up");
-  const theme = useApp((s) => s.theme);
-  const host = useRef<HTMLDivElement | null>(null);
-  const chart = useRef<echarts.ECharts | null>(null);
-  const [range, setRange] = useState<"all" | "up" | "down">("all");
 
-  // 成交额快照：Treemap 面积只认它，避免随价格每秒重排。
-  const turnoverRef = useRef<Record<string, number>>({});
-  const rows = useMemo(() => {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [market, setMarket] = useState<string>("us");
+  /** Fiapp 配色默认绿涨红跌；切到"跟随全局"时用 FP 的红涨绿跌。 */
+  const [fiaapScale, setFiaapScale] = useState(true);
+  const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
+
+  // 成交额快照：布局只认它，价格跳动不重排
+  const turnoverRef = useRef<Map<string, number>>(new Map());
+  const base = useMemo(() => {
     const items = Object.values(meta?.items || {}) as MetaItem[];
-    const out: Row[] = [];
+    const out: Base[] = [];
     for (const item of items) {
-      const tick = ticks[item.key] as Tick | undefined;
-      if (!tick || tick.price == null) continue;
-      const change = Number(tick.change_pct);
-      if (!Number.isFinite(change)) continue;
-      const t = Number(turnover?.[item.key] ?? 0);
+      const live = Number(turnover?.[item.key] ?? 0);
+      if (live > 0) turnoverRef.current.set(item.key, live);
       out.push({
         key: item.key,
         label: item.label || item.symbol,
-        market: item.market || tick.market || "other",
-        change,
-        price: tick.price,
-        turnover: t,
+        symbol: item.symbol,
+        market: item.market || "other",
+        // 行业 = FP 细分板块（按分类表解析）→ Fiapp 行业归并
+        industry: industryOf({
+          sectorId: sectorFor(primaryOf(item.symbol || item.label), subOf(item.symbol || item.label)).id,
+          label: item.label,
+          market: item.market,
+        }),
+        turnover: turnoverRef.current.get(item.key) ?? 0,
+        source: item.source ?? null,
       });
     }
-    // 稳定排序：先成交额降序，再按 key —— 保证同一份数据每次布局一致。
-    out.sort((a, b) => (b.turnover - a.turnover) || a.key.localeCompare(b.key));
-    for (const row of out) {
-      if (row.turnover > 0) turnoverRef.current[row.key] = row.turnover;
-      else row.turnover = turnoverRef.current[row.key] ?? 0;
+    return out;
+  }, [meta, turnover]);
+
+  const quotes = useMemo(() => {
+    const map = new Map<string, { change: number; price: number | null }>();
+    for (const [key, tick] of Object.entries(ticks) as Array<[string, Tick]>) {
+      const change = Number(tick.change_pct);
+      if (!Number.isFinite(change) || tick.price == null) continue;
+      map.set(key, { change, price: tick.price });
+    }
+    return map;
+  }, [ticks]);
+
+  const rows = useMemo(() => {
+    const filtered = base
+      .filter((item) => quotes.has(item.key))
+      .filter((item) => {
+        if (market === "all") return true;
+        if (market === "us") return item.market === "us" || item.market === "us_perp";
+        return item.market === market;
+      })
+      .map((item) => ({ ...item, change: quotes.get(item.key)!.change }));
+
+    // 去重：同一标的可能同时有现货/永续/多个来源（BTCUSDT 与 BTCUSDT.PERP），
+    // 热力图和排行榜里必须只出现一次，否则看起来像"重复数据"。
+    // 规则：按"基础代码 + 市场家族"归并，保留成交额最大的一条。
+    const best = new Map<string, (typeof filtered)[number]>();
+    for (const row of filtered) {
+      const family = row.market === "us_perp" || row.market === "us" ? "us" : row.market;
+      const id = `${family}:${row.symbol.replace(/(USDT|USD|\.PERP|-PERP|\.WATCH)/gi, "").toUpperCase()}`;
+      const seen = best.get(id);
+      if (!seen || row.turnover > seen.turnover) best.set(id, row);
+    }
+    return [...best.values()];
+  }, [base, quotes, market]);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
+  /**
+   * 两级布局：行业铺满 → 行业内部再铺个股。
+   *
+   * 依赖只有 rows 的 key/turnover 与容器尺寸；行情更新只改颜色，
+   * 不会触发重排（这是"实时不抖动"的关键）。
+   */
+  const groups = useMemo<GroupLayout[]>(() => {
+    if (size.w < 80 || size.h < 80 || !rows.length) return [];
+    const buckets = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const list = buckets.get(row.industry) ?? [];
+      list.push(row);
+      buckets.set(row.industry, list);
+    }
+    const ids = [...buckets.keys()].sort((a, b) => industryOrder(a) - industryOrder(b));
+    const groupItems = ids.map((id) => {
+      const children = buckets.get(id)!;
+      return {
+        key: id,
+        // 行业面积 = 成员 sqrt(成交额) 之和：与个股面积口径一致，
+        // 避免单一巨无霸标的把整个行业撑爆
+        value: children.reduce((sum, r) => sum + Math.sqrt(Math.max(r.turnover, 1)), 0),
+      };
+    }).filter((g) => g.value > 0);
+
+    const outer = squarify(groupItems, { x: 0, y: 0, w: size.w, h: size.h });
+    const out: GroupLayout[] = [];
+    for (const group of groupItems) {
+      const rect = outer.get(group.key);
+      if (!rect || rect.w < 40 || rect.h < 40) continue;
+      const children = (buckets.get(group.key) || []).slice().sort((a, b) => b.turnover - a.turnover);
+      const inner: Rect = {
+        x: rect.x + GROUP_GAP / 2,
+        y: rect.y + HEAD_H,
+        w: Math.max(0, rect.w - GROUP_GAP),
+        h: Math.max(0, rect.h - HEAD_H - GROUP_GAP / 2),
+      };
+      const innerLayout = squarify(
+        children.map((c, i) => ({ key: `${i}`, value: Math.sqrt(Math.max(c.turnover, 1)) })),
+        inner,
+      );
+      const tiles = children.map((child, i) => {
+        const t = innerLayout.get(`${i}`) ?? { x: inner.x, y: inner.y, w: 0, h: 0 };
+        return {
+          key: child.key,
+          // 转成**相对分组容器**的坐标：.mk-group 已定位在 rect.x/rect.y，
+          // .mk-group-body 又从头部下方开始，这里不做换算会让色块二次偏移（实测整组飞走）。
+          rect: {
+            x: t.x - rect.x + TILE_GAP / 2,
+            y: t.y - rect.y - HEAD_H + TILE_GAP / 2,
+            w: Math.max(0, t.w - TILE_GAP),
+            h: Math.max(0, t.h - TILE_GAP),
+          },
+        };
+      });
+      const weight = children.reduce((sum, r) => sum + Math.max(r.turnover, 1), 0);
+      const avg = children.reduce((sum, r) => sum + r.change * (Math.max(r.turnover, 1) / weight), 0);
+      out.push({ id: group.key, name: industryName(group.key), rect, headH: HEAD_H, avg, tiles });
     }
     return out;
-  }, [meta, ticks, turnover]);
-
-  const stats = useMemo(() => {
-    const byMarket = new Map<string, { up: number; down: number; flat: number; sum: number; n: number }>();
-    for (const row of rows) {
-      const bucket = byMarket.get(row.market) ?? { up: 0, down: 0, flat: 0, sum: 0, n: 0 };
-      if (row.change > 0.005) bucket.up += 1;
-      else if (row.change < -0.005) bucket.down += 1;
-      else bucket.flat += 1;
-      bucket.sum += row.change;
-      bucket.n += 1;
-      byMarket.set(row.market, bucket);
-    }
-    return byMarket;
-  }, [rows]);
+  }, [rows, size]);
 
   const leaders = useMemo(() => {
     const sorted = [...rows].sort((a, b) => b.change - a.change);
     return { gainers: sorted.slice(0, 6), losers: sorted.slice(-6).reverse() };
   }, [rows]);
 
-  const treeRows = useMemo(() => {
-    if (range === "up") return rows.filter((r) => r.change > 0.005);
-    if (range === "down") return rows.filter((r) => r.change < -0.005);
-    return rows;
-  }, [rows, range]);
-
-  useEffect(() => {
-    if (!host.current) return;
-    const inst = echarts.init(host.current, undefined, { renderer: "canvas" });
-    chart.current = inst;
-    const onResize = () => inst.resize();
-    const ro = new ResizeObserver(onResize);
-    ro.observe(host.current);
-    return () => {
-      ro.disconnect();
-      inst.dispose();
-      chart.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const inst = chart.current;
-    if (!inst) return;
-    // 分组按市场；面积用成交额（缺失则等权），颜色只表达涨跌。
-    const grouped = MARKET_ORDER
-      .map(([id]) => {
-        const children = treeRows.filter((r) => r.market === id);
-        if (!children.length) return null;
-        const weight = children.reduce((sum, r) => sum + Math.max(r.turnover, 1), 0);
-        const avg = children.reduce((sum, r) => sum + r.change * Math.max(r.turnover, 1) / weight, 0);
-        return {
-          name: MARKET_LABEL.get(id) || id,
-          avg,
-          value: children.reduce((sum, r) => sum + Math.sqrt(Math.max(r.turnover, 1)), 0),
-          itemStyle: { color: "transparent", borderWidth: 0 },
-          children: children
-            .slice()
-            .sort((a, b) => b.turnover - a.turnover)
-            .map((r) => ({
-              name: r.label,
-              // 面积取 sqrt(成交额)：线性映射下 1e9 vs 1e6 会让小票只剩几像素，
-              // 开方后仍能看出大小关系，又保证每个格子里放得下标签。
-              value: Math.sqrt(Math.max(r.turnover, 1)),
-              raw: r,
-            })),
-        };
-      })
-      .filter(Boolean) as Array<{ name: string; value: number; children: unknown[] }>;
-
-    const other = treeRows.filter((r) => !MARKET_LABEL.has(r.market));
-    if (other.length) {
-      const w = other.reduce((sum, r) => sum + Math.max(r.turnover, 1), 0);
-      grouped.push({
-        name: "其他",
-        avg: other.reduce((sum, r) => sum + r.change * Math.max(r.turnover, 1) / w, 0),
-        value: other.reduce((sum, r) => sum + Math.sqrt(Math.max(r.turnover, 1)), 0),
-        children: other.map((r) => ({ name: r.label, value: Math.sqrt(Math.max(r.turnover, 1)), raw: r })),
-      } as never);
-    }
-
-    inst.setOption({
-      backgroundColor: "transparent",
-      tooltip: {
-        backgroundColor: "rgba(16,19,24,0.94)",
-        borderColor: "#2d3644",
-        textStyle: { color: "#e7ecf4", fontSize: 12 },
-        formatter: (info: { data?: { raw?: Row } }) => {
-          const row = info.data?.raw;
-          if (!row) return "";
-          return `${row.label}<br/>涨跌 ${fmtPct(row.change)}${
-            row.price != null ? `<br/>价格 ${row.price}` : ""
-          }`;
-        },
-      },
-      series: [{
-        type: "treemap",
-        roam: false,
-        nodeClick: false,
-        breadcrumb: { show: false },
-        width: "100%",
-        height: "100%",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        itemStyle: { borderWidth: 0 },
-        label: {
-          show: true,
-          color: "#ffffff",
-          lineHeight: 16,
-          overflow: "truncate",
-          ellipsis: "",
-          // 只定义字号与字重；颜色由每个格子的 label.color 决定（浅色块要黑字）。
-          // rich 里写 color 会覆盖节点级设置，导致浅色主题下白字糊成一片。
-          rich: {
-            n: { fontSize: 12, fontWeight: 700, lineHeight: 17 },
-            p: { fontSize: 11, fontWeight: 500, lineHeight: 14 },
-          },
-          formatter: (p: { data?: { raw?: Row; name?: string } }) => {
-            const row = p.data?.raw;
-            if (!row) return `{n|${p.data?.name || ""}}`;
-            return `{n|${row.label}}\n{p|${fmtPct(row.change)}}`;
-          },
-        },
-        // 分组标题条：左侧市场名 + 右侧加权涨跌，底部一条细分隔线
-        upperLabel: {
-          show: true,
-          height: 21,
-          color: token("--text-2", "#a2adbd"),
-          backgroundColor: "transparent",
-          borderColor: token("--line", "#2d3644"),
-          borderWidth: 1,
-          formatter: (p: { data?: { name?: string; avg?: number } }) => {
-            const name = p.data?.name || "";
-            const avg = Number(p.data?.avg);
-            if (!Number.isFinite(avg)) return ` ${name}`;
-            return ` ${name}   ${fmtPct(avg)}`;
-          },
-        },
-        labelLayout: { hideOverlap: true },
-        // 两级：分组留出标题条高度，叶子之间只留 3px 缝（参考图无描边）
-        levels: [
-          { itemStyle: { borderWidth: 0, gapWidth: 6 } },
-          { itemStyle: { borderWidth: 0, gapWidth: 3, borderRadius: 2 } },
-        ],
-        data: grouped.map((group) => ({
-          ...group,
-          children: (group.children as Array<{ name: string; value: number; raw: Row }>).map((child) => {
-            // 面积占比 < 0.35% 的格子塞不下两行字，直接不画标签——
-            // 否则整片碎块里全是单字残屑，反而更乱。
-            const share = child.value / Math.max(group.value, 1);
-            // 底色取面板色：弱波动几乎与背景融为一体，图表不"发噪"
-            const fill = heatColor(child.raw.change, redUp, token("--panel", "#191e27"));
-
-            return {
-              ...child,
-              // treemap 不采纳逐块 label.color（实测），所以统一白字，
-              // 靠上面 heatColor 的饱和度下限保证对比度。
-              label: { show: share >= 0.0035 },
-              itemStyle: { color: fill },
-            };
-          }),
-        })),
-      }],
-    }, { notMerge: false });
-  }, [treeRows, redUp, theme]);
+  const byKey = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
+  const hovered = hover ? byKey.get(hover.key) : null;
+  // 默认绿涨红跌（Fiapp 国际市场口径）；切开关后跟随 FP 全局设置
+  const greenUp = fiaapScale ? true : !redUp;
 
   return (
     <div className="markets-page">
       <div className="markets-head">
-        <div className="markets-title">
-          <b>市场</b>
-          <span>口径：FP 已覆盖的 {rows.length} 个标的，非全市场统计</span>
-        </div>
-        <div className="markets-filter">
-          {([["all", "全部"], ["up", "上涨"], ["down", "下跌"]] as const).map(([id, label]) => (
-            <button key={id} className={range === id ? "on" : ""} onClick={() => setRange(id)}>{label}</button>
+        <div className="markets-switch" role="tablist" aria-label="市场">
+          {MARKETS.map(([id, label]) => (
+            <button key={id} role="tab" aria-selected={market === id}
+              className={market === id ? "on" : ""} onClick={() => setMarket(id)}>{label}</button>
           ))}
         </div>
-      </div>
-
-      <div className="markets-stats">
-        {MARKET_ORDER.map(([id, label]) => {
-          const s = stats.get(id);
-          if (!s) return null;
-          const avg = s.sum / Math.max(s.n, 1);
-          return (
-            <div key={id} className="mk-stat">
-              <span className="mk-stat-name">{label}</span>
-              <span className="mk-stat-breadth">
-                <i className="up">{s.up}</i>/<i className="down">{s.down}</i>
-              </span>
-              <span className={`mk-stat-avg ${avg >= 0 ? "up" : "down"}`}>{fmtPct(avg)}</span>
-            </div>
-          );
-        })}
+        <span className="markets-note">口径：FP 覆盖的 {rows.length} 个标的，非全市场</span>
+        <button
+          className={`markets-scale ${fiaapScale ? "on" : ""}`}
+          onClick={() => setFiaapScale((v) => !v)}
+          title="Fiapp 配色为绿涨红跌；关闭则跟随 FP 全局的红涨绿跌设置"
+        >{fiaapScale ? "绿涨红跌" : "红涨绿跌"}</button>
       </div>
 
       <div className="markets-body">
-        <div className="markets-map" ref={host} />
-        <div className="markets-rank">
+        <div className="markets-map" ref={box}>
+          {groups.map((group) => (
+            <div key={group.id} className="mk-group"
+              style={{ left: group.rect.x, top: group.rect.y, width: group.rect.w, height: group.rect.h }}>
+              <div className="mk-group-head" style={{ height: group.headH }}>
+                <span className="mk-group-name">{group.name}</span>
+                <span className="mk-group-pct">{fmtPct(group.avg)}</span>
+              </div>
+              <div className="mk-group-body" style={{ top: group.headH, height: Math.max(0, group.rect.h - group.headH) }}>
+                {group.tiles.map((tile) => {
+                  const row = byKey.get(tile.key);
+                  if (!row) return null;
+                  const fill = fiaapColor(row.change, { greenUp });
+                  const w = tile.rect.w;
+                  const h = tile.rect.h;
+                  // 文字按实际测量决定是否展示（参考站就是这样做的）
+                  const nameW = textWidth(row.symbol, "600 14px Inter, system-ui, sans-serif");
+                  const pctText = fmtPct(row.change);
+                  const pctW = textWidth(pctText, "400 12px Inter, system-ui, sans-serif");
+                  const showName = w >= nameW + 8 && h >= 20;
+                  const showPct = w >= pctW + 8 && h >= 38;
+                  return (
+                    <button key={tile.key} className="mk-tile"
+                      style={{ left: tile.rect.x, top: tile.rect.y, width: w, height: h, background: fill, borderRadius: Math.min(TILE_RADIUS, w / 4, h / 4) }}
+                      onMouseEnter={(e) => {
+                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        setHover({ key: tile.key, x: rect.right + 8, y: rect.top });
+                      }}
+                      onMouseLeave={() => setHover(null)}
+                      onClick={() => onPick(tile.key)}
+                    >
+                      {showName && <b className="mk-tile-name">{row.symbol}</b>}
+                      {showPct && <span className="mk-tile-pct">{pctText}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          {hovered && hover && (
+            <div className="mk-tip" style={{ left: hover.x, top: hover.y }}>
+              <div className="mk-tip-head">
+                <b>{hovered.symbol}</b>
+                <span>{hovered.label}</span>
+              </div>
+              <dl>
+                <dt>行业</dt><dd>{industryName(hovered.industry)}</dd>
+                <dt>最新价</dt><dd>{quotes.get(hovered.key)?.price ?? "—"}</dd>
+                <dt>涨跌</dt><dd className={hovered.change >= 0 ? "up" : "down"}>{fmtPct(hovered.change)}</dd>
+                <dt>成交额</dt><dd>{fmtMoney(hovered.turnover)}</dd>
+                <dt>来源</dt><dd>{hovered.source || "—"}</dd>
+              </dl>
+            </div>
+          )}
+        </div>
+
+      </div>
+
+      <div className="markets-rank">
           <div className="mk-rank-col">
             <h4>涨幅前 6</h4>
             {leaders.gainers.map((r) => (
               <button key={r.key} className="mk-rank-row" onClick={() => onPick(r.key)}>
-                <span className="mk-rank-name">{r.label}</span>
-                <span className="up">{fmtPct(r.change)}</span>
+                <span className="mk-rank-name">{r.symbol}</span>
+                <span className={r.change >= 0 ? "up" : "down"}>{fmtPct(r.change)}</span>
               </button>
             ))}
           </div>
@@ -347,12 +324,11 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
             <h4>跌幅前 6</h4>
             {leaders.losers.map((r) => (
               <button key={r.key} className="mk-rank-row" onClick={() => onPick(r.key)}>
-                <span className="mk-rank-name">{r.label}</span>
-                <span className="down">{fmtPct(r.change)}</span>
+                <span className="mk-rank-name">{r.symbol}</span>
+                <span className={r.change >= 0 ? "up" : "down"}>{fmtPct(r.change)}</span>
               </button>
             ))}
           </div>
-        </div>
       </div>
     </div>
   );

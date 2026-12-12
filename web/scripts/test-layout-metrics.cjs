@@ -18,6 +18,8 @@ const RADIUS_ALLOWED = new Set([
   "var(--radius-sm)",
   "var(--radius-md)",
   "var(--radius-lg)",
+  "var(--radius-xl)",
+  "var(--radius-xl)",
   "50%",
   "999px",
   "0",
