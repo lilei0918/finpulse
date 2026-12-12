@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+// 这个脚本是"工具"，不是测试。被 `node --test scripts/*.cjs` 扫到时会缺少子命令，
+// 此时应视为跳过而不是失败（否则门禁永远红一条，掩盖真实回归）。
+if (!process.argv[2]) {
+  console.log("[skip] ui-harness 需要子命令：record | shots | perf | gallery");
+  process.exit(0);
+}
 /**
  * FinPulse UI 回放 / 截图 / 性能基线工具。
  *
