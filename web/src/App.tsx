@@ -2495,7 +2495,11 @@ export default function App() {
     }
     // 命令面板的「最近」分组：去重、最多 5 个。
     pushRecentKey(key);
-  }, [selectKey, omsActive, chartLayout, singleLayout, chartKeys]);
+    // 点哪个标的，交易模块就跟着切哪个 —— 图表由这次点击决定，
+    // 下单品种却停在旧标的，是很容易下错单的错配（用户实测提过）。
+    const picked = meta?.items?.[key];
+    if (picked?.symbol) useApp.getState().setTradingSymbol(picked.symbol);
+  }, [selectKey, omsActive, chartLayout, singleLayout, chartKeys, meta]);
 
   /**
    * 只切换主 K 线、不动下单品种（解除联动时用）。

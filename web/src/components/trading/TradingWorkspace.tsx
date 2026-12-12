@@ -143,6 +143,21 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
   const selectedAccount = accounts.find((a) => a.account_id === accountId);
   const exchange = selectedAccount?.exchange || "okx";
   const mode = selectedAccount?.mode || account?.mode || "demo";
+  /**
+   * 外部选标（自选/搜索/热力图）→ 下单品种。
+   *
+   * 图表已经跟着点击走了，下单面板却停在旧标的，是最容易下错单的错配。
+   * 这里订阅 store 的 tradingDockSymbol：用户关闭「联动」时不跟（那是显式选择）。
+   */
+  const dockSymbol = useApp((st) => st.tradingDockSymbol);
+  useEffect(() => {
+    if (!prefs.linkChart || !dockSymbol) return;
+    const next = normalizeSymbol(dockSymbol, exchange);
+    if (!next || next === symbol) return;
+    setSymbol(next);
+    setSymbolInput(next);
+  }, [dockSymbol, exchange, prefs.linkChart, symbol]);
+
   const liveBook = useLiveBook(exchange, symbol, liveBookRef);
   const accountStatus = selectedAccount?.status || "";
   /** paper 没有外部连接；其他账户必须完成初始化/同步后才允许下单。 */

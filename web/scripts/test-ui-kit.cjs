@@ -152,3 +152,16 @@ test("Markets 页：自选 ∪ 全市场头部 20", () => {
   assert.match(page, /fiaapColor/);
   assert.match(app, /mode === "markets"/);
 });
+
+test("点标的要同步下单品种（图表与交易不能错配）", () => {
+  // 2026-12-12 实测：点自选行只切了图，下单面板还停在旧标的，容易下错单。
+  const app = read("web/src/App.tsx");
+  const dock = read("web/src/components/trading/TradingWorkspace.tsx");
+  const store = read("web/src/store.ts");
+  // 点击入口统一在 openCard：它必须把标的写进 store
+  assert.match(app, /setTradingSymbol\(picked\.symbol\)/);
+  // 面板订阅 store 变化（关闭「联动」时不跟随）
+  assert.match(dock, /useApp\(\(st\) => st\.tradingDockSymbol\)/);
+  assert.match(dock, /if \(!prefs\.linkChart \|\| !dockSymbol\) return;/);
+  assert.match(store, /setTradingSymbol: \(tradingDockSymbol\) => set\(\{ tradingDockSymbol \}\)/);
+});

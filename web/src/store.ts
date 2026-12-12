@@ -164,6 +164,7 @@ interface AppState {
   setHealthOpen: (open: boolean) => void;
   setHealthPayload: (payload: HealthPayload | null) => void;
   setTradingDockOpen: (open: boolean) => void;
+  setTradingSymbol: (symbol: string | null) => void;
   setTradingVenue: (venue: "binance" | "okx" | "oms") => void;
   openTradingDock: (symbol?: string | null, side?: "buy" | "sell") => void;
   closeTradingDock: () => void;
@@ -616,6 +617,8 @@ export const useApp = create<AppState>((set, get) => ({
   setHealthOpen: (healthOpen) => set({ healthOpen }),
   setHealthPayload: (healthPayload) => set({ healthPayload }),
   setTradingDockOpen: (tradingDockOpen) => set({ tradingDockOpen }),
+  /** 点任意标的（自选/搜索/热力图）时同步下单品种：只改代码，不动面板开关。 */
+  setTradingSymbol: (tradingDockSymbol) => set({ tradingDockSymbol }),
   setTradingVenue: (tradingVenue) => set({ tradingVenue }),
   openTradingDock: (symbol, side) => set({
     tradingDockOpen: true, tradingVenue: "oms",
