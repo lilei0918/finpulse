@@ -150,13 +150,49 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
    * 这里订阅 store 的 tradingDockSymbol：用户关闭「联动」时不跟（那是显式选择）。
    */
   const dockSymbol = useApp((st) => st.tradingDockSymbol);
+  const dockSeq = useApp((st) => st.tradingSymbolSeq);
   useEffect(() => {
     if (!prefs.linkChart || !dockSymbol) return;
     const next = normalizeSymbol(dockSymbol, exchange);
     if (!next || next === symbol) return;
-    setSymbol(next);
-    setSymbolInput(next);
-  }, [dockSymbol, exchange, prefs.linkChart, symbol]);
+    let cancelled = false;
+    void (async () => {
+      // 和面板内点收藏走同一套校验：拿不到盘口就是当前账户没有这个合约，
+      // 此时**只切图、不下单**，避免把单子提交到不存在的合约。
+      const tradable = await probeTradable(next);
+      if (cancelled) return;
+      if (tradable) {
+        setSymbol(next);
+        setSymbolInput(next);
+        return;
+      }
+      // 说清"为什么不能"：多数情况是该合约只在币安 TradFi 上线，
+      // 当前账户（OKX / 只读）没有它。含糊的"不可交易"会让人以为是配置问题。
+      const venue = selectedAccount?.exchange || exchange;
+      const meta = useApp.getState().meta;
+      const item = meta ? Object.values(meta.items).find((it) => it.symbol === dockSymbol) : undefined;
+      const tradifi = String(item?.source || "").includes("tradifi");
+      // 只在失败时多探一次模拟账户：能交易就给出可执行建议，而不是让用户自己猜。
+      let altPaper = false;
+      if (venue !== "paper" && accounts.some((a) => a.account_id === "paper")) {
+        try {
+          const alt = await tradingApi.depth("paper", next, 5);
+          altPaper = (alt as { quality?: string } | null)?.quality === "ok";
+        } catch { altPaper = false; }
+      }
+      if (cancelled) return;
+      pushToast({
+        kind: "warn",
+        text: `${dockSymbol} 在「${venue === "paper" ? "模拟账户" : venue}」不可交易`,
+        detail: [
+          tradifi ? "该合约只在币安 TradFi 永续上线" : "",
+          altPaper ? "切到「模拟账户」可以交易" : "",
+          "已只切换图表，下单品种保持不变（避免提交到不存在的合约）",
+        ].filter(Boolean).join("；"),
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [dockSymbol, dockSeq, exchange, prefs.linkChart, symbol]);
 
   const liveBook = useLiveBook(exchange, symbol, liveBookRef);
   const accountStatus = selectedAccount?.status || "";
@@ -381,8 +417,12 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
       const bids = body?.bids?.length ?? 0;
       const asks = body?.asks?.length ?? 0;
       if (bids || asks) return true;
-      // 模拟盘没有真实盘口，按品种格式放行
-      return mode === "paper";
+      // 服务端说 quality=ok 就代表"这个品种在该账户存在"（模拟盘会返回空簿，
+      // 因为它按最新价成交、本来就没有盘口）。这里以服务端判定为准：
+      // 之前用 mode === "paper" 兜底，而 mode 在账户未就绪时会回落成 demo，
+      // 结果模拟盘里所有品种都被判成"不可交易"。
+      if ((body as { quality?: string } | null)?.quality === "ok") return true;
+      return mode === "paper" || exchange === "paper";
     } catch (exc) {
       const status = exc instanceof TradingApiError ? exc.status : 0;
       // 409 = 账户还在初始化；5xx = 上游故障。都无法判定，放行并让下单校验兜底。

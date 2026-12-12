@@ -165,6 +165,8 @@ interface AppState {
   setHealthPayload: (payload: HealthPayload | null) => void;
   setTradingDockOpen: (open: boolean) => void;
   setTradingSymbol: (symbol: string | null) => void;
+  /** 每次"点标的"自增，供交易面板判断是否需要重新校验品种。 */
+  tradingSymbolSeq: number;
   setTradingVenue: (venue: "binance" | "okx" | "oms") => void;
   openTradingDock: (symbol?: string | null, side?: "buy" | "sell") => void;
   closeTradingDock: () => void;
@@ -332,6 +334,7 @@ export const useApp = create<AppState>((set, get) => ({
   tradingDockOpen: false,
   tradingVenue: "oms",
   tradingDockSymbol: null,
+  tradingSymbolSeq: 0,
   tradingDockSide: null,
   paperAccount: null,
   paperPositions: [],
@@ -617,8 +620,15 @@ export const useApp = create<AppState>((set, get) => ({
   setHealthOpen: (healthOpen) => set({ healthOpen }),
   setHealthPayload: (healthPayload) => set({ healthPayload }),
   setTradingDockOpen: (tradingDockOpen) => set({ tradingDockOpen }),
-  /** 点任意标的（自选/搜索/热力图）时同步下单品种：只改代码，不动面板开关。 */
-  setTradingSymbol: (tradingDockSymbol) => set({ tradingDockSymbol }),
+  /**
+   * 点任意标的（自选/搜索/热力图）时同步下单品种：只改代码，不动面板开关。
+   *
+   * 带自增序号：同标的再点一次时 store 值没变，订阅方收不到通知，
+   * 会出现"点了没反应"（上一次点它时被判定不可交易，这次想再试一次也没用）。
+   */
+  setTradingSymbol: (tradingDockSymbol) => set((s) => ({
+    tradingDockSymbol, tradingSymbolSeq: (s.tradingSymbolSeq || 0) + 1,
+  })),
   setTradingVenue: (tradingVenue) => set({ tradingVenue }),
   openTradingDock: (symbol, side) => set({
     tradingDockOpen: true, tradingVenue: "oms",

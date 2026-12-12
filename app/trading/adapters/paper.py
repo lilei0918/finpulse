@@ -72,6 +72,22 @@ class PaperAdapter:
         price, ts = await self._price(symbol)
         return {"symbol": symbol, "last": float(price), "timestamp": ts}
 
+    async def fetch_order_book(self, symbol: str, limit: int = 20) -> dict:
+        """模拟盘没有真实盘口。
+
+        返回**空簿**而不是拿最新价拼一个买卖档：合成深度会让用户以为有流动性、
+        也会让"可交易探测"误判。这里只校验该品种是否有价格，没有就抛错
+        （上层会返回 unsupported，前端据此判定不可交易）。
+        """
+        price, ts = await self._price(symbol)
+        return {"bids": [], "asks": [], "timestamp": ts,
+                "paper": True, "note": "模拟账户无盘口，按最新价成交",
+                "last": float(price)}
+
+    async def fetch_recent_trades(self, symbol: str, limit: int = 30) -> list[dict]:
+        """模拟盘没有逐笔成交。"""
+        return []
+
     async def fetch_account(self) -> AccountSnapshot:
         positions = await self.fetch_positions()
         balance = dec(self.state.get("balance"))

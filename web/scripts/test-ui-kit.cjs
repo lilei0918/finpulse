@@ -163,5 +163,10 @@ test("点标的要同步下单品种（图表与交易不能错配）", () => {
   // 面板订阅 store 变化（关闭「联动」时不跟随）
   assert.match(dock, /useApp\(\(st\) => st\.tradingDockSymbol\)/);
   assert.match(dock, /if \(!prefs\.linkChart \|\| !dockSymbol\) return;/);
-  assert.match(store, /setTradingSymbol: \(tradingDockSymbol\) => set\(\{ tradingDockSymbol \}\)/);
+  // 不可交易的品种绝不能塞进下单面板：同步前必须过可交易探测
+  assert.match(dock, /const tradable = await probeTradable\(next\);/);
+  assert.match(dock, /下单品种保持不变/);
+  // store 的 setter 要带自增序号，否则同标的二次点击订阅方收不到通知
+  assert.match(store, /setTradingSymbol: \(tradingDockSymbol\) => set\(\(s\) => \(\{/);
+  assert.match(store, /tradingSymbolSeq: \(s\.tradingSymbolSeq \|\| 0\) \+ 1/);
 });
