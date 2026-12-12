@@ -100,24 +100,19 @@ test("主界面接入 Toast / Price / ChangePercent / Menu 与命名布局", () 
   assert.match(app, /const resetWorkspace = useCallback/);
 });
 
-test("Data Studio 按需加载 Table/ECharts", () => {
+test("数据表功能已移除（2026-12-12 用户要求）", () => {
   const app = read("web/src/App.tsx");
-  const studio = read("web/src/components/DataStudio.tsx");
-  assert.match(app, /lazy\(\(\) => import\("\.\/components\/DataStudio"\)/);
-  assert.doesNotMatch(app, /^import .*components\/DataStudio/m);
-  assert.match(studio, /@tanstack\/react-table/);
-  assert.match(studio, /from "echarts\/core"/);
-  assert.match(studio, /new ResizeObserver/);
-  assert.match(studio, /chart\.dispose\(\)/);
-  assert.match(studio, /chart\.setOption/);
-  assert.match(studio, /暂无自选行情/);
-  assert.match(studio, /const COLUMNS/);
+  // 组件、菜单项、状态与挂载点都要清干净，避免留死代码 / 残留依赖入口。
+  assert.equal(fs.existsSync(path.join(root, "web/src/components/DataStudio.tsx")), false);
+  assert.doesNotMatch(app, /DataStudio/);
+  assert.doesNotMatch(app, /dataStudioOpen/);
+  assert.doesNotMatch(app, /数据表/);
 });
 
 test("顶栏工具已收进共享 Menu", () => {
   const app = read("web/src/App.tsx");
   assert.match(app, /<Menu trigger=\{<Button size="xs">更多<\/Button>\}/);
-  for (const label of ["扫描器", "Google 日历", "数据表", "设置"]) {
+  for (const label of ["扫描器", "Google 日历", "设置"]) {
     assert.match(app, new RegExp(label));
   }
 });

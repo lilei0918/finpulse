@@ -344,15 +344,6 @@ html[data-motion="off"] .fp-skeleton { animation: none; }
 .fp-setting-note { color: var(--text-tertiary); font-size: var(--text-2xs); line-height: 1.6; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
 
 /* ---------- Data Studio (lazy Table + ECharts) ---------- */
-.data-studio { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; }
-.data-studio-chart { height: 220px; min-height: 160px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--surface-panel); }
-.data-studio-table { overflow: auto; max-height: 360px; border: 1px solid var(--border-default); border-radius: var(--radius-md); }
-.data-studio-table table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
-.data-studio-table th, .data-studio-table td { padding: 6px 10px; border-bottom: 1px solid var(--border-subtle); text-align: right; white-space: nowrap; }
-.data-studio-table th:first-child, .data-studio-table td:first-child, .data-studio-table th:nth-child(2), .data-studio-table td:nth-child(2), .data-studio-table th:last-child, .data-studio-table td:last-child { text-align: left; }
-.data-studio-table th { color: var(--text-tertiary); font-weight: 500; position: sticky; top: 0; background: var(--surface-panel); z-index: 1; }
-.data-studio-table tr:hover td { background: var(--surface-raised); }
-.data-studio-empty { padding: 40px; text-align: center; color: var(--text-tertiary); }
 
 /* Chart right-click OMS menu anchors a 1px trigger at the pointer. */
 .chart-oms-trigger { position: fixed; width: 1px; height: 1px; pointer-events: none; }

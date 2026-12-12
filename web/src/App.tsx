@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CalendarDays, Check, Crosshair, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Table2, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
+import { CalendarDays, Check, Crosshair, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
 import { clampActiveIndex, isSlotHidden, resolveCardTarget, sameInstrument } from "./chartLinkage";
 import { AlertManager, AlertModal } from "./AlertModal";
@@ -58,7 +58,6 @@ import { InstrumentDetails } from "./components/InstrumentDetails";
 import { StockNewsPanel } from "./components/StockNewsPanel";
 import { setPinnedKeys } from "./sparklineStore";
 const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
-const DataStudio = lazy(() => import("./components/DataStudio").then((m) => ({ default: m.DataStudio })));
 import { bucketLabel, bucketOf, type MarketBucket, type MarketFocus, type RibbonMarket } from "./marketBuckets";
 import { pushRecentKey, readMarketFocusPrefs, writeMarketFocusPrefs } from "./uxPrefs";
 import { STORAGE_KEYS, readFlag, readJson, readText, writeFlag, writeJson, writeText } from "./storage";
@@ -1834,7 +1833,6 @@ export default function App() {
   const [groupOpen, setGroupOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [dataStudioOpen, setDataStudioOpen] = useState(false);
   const [tradfiCollapsed, setTradfiCollapsed] = useState<Set<string>>(() => {
     const raw = readJson<unknown>(STORAGE_KEYS.tradfiCollapsed, []);
     return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
@@ -2784,7 +2782,6 @@ export default function App() {
           <Menu trigger={<Button size="xs">更多</Button>} entries={[
             { id: "scanner", label: "扫描器", icon: <Radar size={13} />, onSelect: () => setScannerOpen(true) },
             { id: "calendar", label: "Google 日历", icon: <CalendarDays size={13} />, onSelect: () => setCalendarOpen(true) },
-            { id: "studio", label: "数据表", icon: <Table2 size={13} />, onSelect: () => setDataStudioOpen(true) },
             { type: "separator", id: "tools-sep" },
             { id: "settings", label: "设置", icon: <Settings size={13} />, onSelect: () => setSettingsOpen(true) },
           ]} />
@@ -3231,7 +3228,6 @@ export default function App() {
       <AlertModal />
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
-      <Suspense fallback={null}>{dataStudioOpen && <DataStudio open onClose={() => setDataStudioOpen(false)} />}</Suspense>
       <SettingsModal cardSize={cardSize} setCardSize={setCardSize} rowDensity={rowDensity} setRowDensity={setRowDensity} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} ttsVoice={ttsVoice} setTtsVoice={setTtsVoice} ttsRate={ttsRate} setTtsRate={setTtsRate} onOpenHealth={() => { setSettingsOpen(false); setHealthOpen(true); }} />
       <KlineHealthModal open={healthOpen} onClose={() => setHealthOpen(false)} />
       <NewsVoice enabled={voiceNews} voice={ttsVoice} rate={ttsRate} />
