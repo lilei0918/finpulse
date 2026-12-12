@@ -204,3 +204,9 @@ node web/scripts/review-chart-source-race.cjs --delay-tail
   主入口不包含 Table/ECharts。
 - 浏览器实测：表格 12 行/页、ECharts 1 canvas、关闭重开 canvas 仍为 1、无 pageerror；
   截图 `docs/shots/ui-kit/datastudio-1920.png`。
+
+## 2026-12-12 顶栏工具 Menu
+
+- 扫描器 / Google 日历 / 数据表 / 设置收进共享 `Menu`（触发器「更多」）。
+- 实测菜单 4 项；点击「设置」打开共享 Dialog，标题“设置”，无 pageerror。
+- 保留“Google 日历”等可检索文案，原有静态测试仍通过。

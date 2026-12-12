@@ -2717,10 +2717,13 @@ export default function App() {
         tools={<>
           <SearchBox onPick={() => setQuery("")} />
           <button className="command-launch" aria-label="打开命令面板" title="命令面板（Ctrl / ⌘ + K）" onClick={() => setPaletteOpen(true)}><Command size={14} /><span>命令</span></button>
-          <button className="icon-btn" aria-label="扫描器：正股溢价与涨跌排行" data-tip="扫描器：正股溢价与涨跌排行" onClick={() => setScannerOpen(true)}><Radar size={14} /></button>
-          <button className="icon-btn" aria-label="Google 日历" data-tip="Google 日历：只读日程" onClick={() => setCalendarOpen(true)}><CalendarDays size={14} /></button>
-          <button className="icon-btn" aria-label="数据表" data-tip="数据工作台：表格 + 涨跌分布图（按需加载）" onClick={() => setDataStudioOpen(true)}><Table2 size={14} /></button>
-          <button className="icon-btn" aria-label="设置" data-tip="设置" onClick={() => setSettingsOpen(true)}><Settings size={14} /></button>
+          <Menu trigger={<Button size="xs">更多</Button>} entries={[
+            { id: "scanner", label: "扫描器", icon: <Radar size={13} />, onSelect: () => setScannerOpen(true) },
+            { id: "calendar", label: "Google 日历", icon: <CalendarDays size={13} />, onSelect: () => setCalendarOpen(true) },
+            { id: "studio", label: "数据表", icon: <Table2 size={13} />, onSelect: () => setDataStudioOpen(true) },
+            { type: "separator", id: "tools-sep" },
+            { id: "settings", label: "设置", icon: <Settings size={13} />, onSelect: () => setSettingsOpen(true) },
+          ]} />
         </>} />
       <div className="page">
         <div className="toolbar">

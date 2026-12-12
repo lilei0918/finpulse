@@ -113,3 +113,11 @@ test("Data Studio 按需加载 Table/ECharts", () => {
   assert.match(studio, /暂无自选行情/);
   assert.match(studio, /const COLUMNS/);
 });
+
+test("顶栏工具已收进共享 Menu", () => {
+  const app = read("web/src/App.tsx");
+  assert.match(app, /<Menu trigger=\{<Button size="xs">更多<\/Button>\}/);
+  for (const label of ["扫描器", "Google 日历", "数据表", "设置"]) {
+    assert.match(app, new RegExp(label));
+  }
+});

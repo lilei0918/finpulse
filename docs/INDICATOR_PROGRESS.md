@@ -294,3 +294,7 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
 - `DataStudio` 通过 React.lazy 从「数据表」打开；TanStack Table 固定列定义，
   ECharts modular + 单实例 + rAF resize + dispose；独立 chunk 509 kB/gzip 167 kB。
 - 实测表格 12 行、ECharts canvas 1、关闭/重开无 error；缺数据显示空状态。
+
+## 2026-12-12 顶栏工具 Menu
+
+- 扫描器/日历/数据表/设置改由共享 Menu 触发；实测 4 项、设置 Dialog 正常。
