@@ -181,14 +181,28 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
         } catch { altPaper = false; }
       }
       if (cancelled) return;
+      // 交易所的模拟盘（okx demo / binance testnet）市场表比实盘小得多：
+      // OKX 沙箱只有 3217 个市场，ANTHROPIC-USDT-SWAP 这种 TradFi 永续只在实盘有。
+      // 不区分这一点就会误报成"这个合约不存在"，用户拿着官网链接会一头雾水。
+      const demoVenue = ["demo", "testnet"].includes(String(selectedAccount?.mode || mode));
+      const reason = demoVenue
+        ? `${venue} 模拟盘未提供该合约（交易所沙箱市场表不含它），需要 ${venue} 实盘账户`
+        : tradifi
+          ? "该合约只在币安 TradFi 永续上线"
+          : "";
       pushToast({
         kind: "warn",
         text: `${dockSymbol} 在「${venue === "paper" ? "模拟账户" : venue}」不可交易`,
         detail: [
-          tradifi ? "该合约只在币安 TradFi 永续上线" : "",
+          reason,
           altPaper ? "切到「模拟账户」可以交易" : "",
           "已只切换图表，下单品种保持不变（避免提交到不存在的合约）",
         ].filter(Boolean).join("；"),
+        // 能交易的地方就在一步之外，就别只给一句话。
+        action: altPaper ? {
+          label: "切到模拟账户",
+          run: () => { switchAccount("paper"); applySymbol(dockSymbol); },
+        } : undefined,
       });
     })();
     return () => { cancelled = true; };
@@ -254,7 +268,11 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
     return () => mq.removeEventListener("change", apply);
   }, []);
 
-  const pushToast = useCallback((t: { kind: ToastKind; text: string; detail?: string }) => {
+  const pushToast = useCallback((t: {
+    kind: ToastKind; text: string; detail?: string;
+    /** 可选动作：把"死路提示"变成一步可达（如切到能交易的账户）。 */
+    action?: { label: string; run: () => void };
+  }) => {
     const id = ++toastSeq;
     setToasts((prev) => [...prev.slice(-3), { id, ...t }]);
     const ttl = t.kind === "error" ? 9000 : t.kind === "warn" ? 7000 : 4000;
@@ -855,6 +873,12 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
           <div key={t.id} className={`tw-toast ${t.kind}`}>
             <b>{t.text}</b>
             {t.detail && <span>{t.detail}</span>}
+            {t.action && (
+              <button className="tw-toast-action" onClick={() => {
+                t.action!.run();
+                setToasts((prev) => prev.filter((x) => x.id !== t.id));
+              }}>{t.action.label}</button>
+            )}
             <button aria-label="关闭提示" onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}>
               <X size={11} />
             </button>

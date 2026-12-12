@@ -168,6 +168,9 @@ test("点标的要同步下单品种（图表与交易不能错配）", () => {
   // OKX 的 base 是全名(ANTHROPIC-USDT-SWAP)，只按代码永远匹配不上。
   assert.match(dock, /const resolveTradableSymbol = async/);
   assert.match(dock, /normalizeSymbol\(item\.label, exchange\)/);
+  // 交易所模拟盘的市场表比实盘小，提示必须区分"沙箱没有"和"合约不存在"
+  assert.match(dock, /模拟盘未提供该合约/);
+  assert.match(dock, /切到模拟账户/);
   assert.match(dock, /下单品种保持不变/);
   // store 的 setter 要带自增序号，否则同标的二次点击订阅方收不到通知
   assert.match(store, /setTradingSymbol: \(tradingDockSymbol\) => set\(\(s\) => \(\{/);

@@ -4110,3 +4110,21 @@ html[data-theme="fiapp-dark"] .flag-filter button.on {
   background: var(--panel-3);
   color: var(--text);
 }
+
+/* 交易提示里的行内动作（如「切到模拟账户」）：小号文字按钮，不抢主线 */
+.tw-toast-action {
+  margin-top: 4px; align-self: flex-start;
+  border: 1px solid var(--accent-line); background: var(--accent-soft);
+  color: var(--accent); border-radius: var(--radius-sm);
+  padding: 2px 8px; font-size: var(--text-2xs); font-weight: 600;
+}
+.tw-toast-action:hover { background: var(--panel-3); }
+
+/* 交易提示里的行内动作（如「切到模拟账户」）：小号文字按钮，不抢主线 */
+.tw-toast-action {
+  margin-top: 4px; align-self: flex-start;
+  border: 1px solid var(--accent-line); background: var(--accent-soft);
+  color: var(--accent); border-radius: var(--radius-sm);
+  padding: 2px 8px; font-size: var(--text-2xs); font-weight: 600;
+}
+.tw-toast-action:hover { background: var(--panel-3); }
