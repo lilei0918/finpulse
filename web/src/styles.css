@@ -3976,3 +3976,137 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 /* 多图：周期条常驻但压低存在感，悬停才清晰（Fiapp 只在工具栏给周期） */
 .chart-grid:not(.layout-1) .chart-periods { opacity: .55; transition: opacity 120ms ease; }
 .chart-grid:not(.layout-1) .chart-slot:hover .chart-periods { opacity: 1; }
+
+/* ── Fiapp Dark：去掉多余的描边与底色（作用域仅在 fiapp-dark）──────────
+ * 参考站的界面几乎没有"按钮框"：默认是文字 + 透明底，只有 hover/选中才出现浅底。
+ * 这里把顶栏状态胶囊、图标按钮、次级分割线统一降噪；其他主题完全不受影响。
+ */
+html[data-theme="fiapp-dark"] .ribbon-pill {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  padding: 0 6px;
+  height: 22px;
+}
+html[data-theme="fiapp-dark"] .ribbon-pill:hover { background: var(--panel-2); }
+html[data-theme="fiapp-dark"] .ribbon-pill.on { border-color: transparent; background: var(--panel-3); }
+
+html[data-theme="fiapp-dark"] .icon-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+html[data-theme="fiapp-dark"] .icon-btn:hover { background: var(--panel-3); color: var(--text); }
+html[data-theme="fiapp-dark"] .icon-btn[aria-pressed="true"],
+html[data-theme="fiapp-dark"] .icon-btn.on { background: var(--panel-3); color: var(--text); }
+
+/* 次级分割线：表头/面板头部用最淡的一条，正文不再画线 */
+html[data-theme="fiapp-dark"] .wl-cols { border-bottom-color: var(--line-2); }
+html[data-theme="fiapp-dark"] .watch-head { border-bottom-color: var(--line-2); }
+html[data-theme="fiapp-dark"] .live-news-head { border-bottom-color: var(--line-2); }
+
+/* ── Fiapp Dark：去掉多余的描边与底色（作用域仅在 fiapp-dark）──────────
+ * 参考站的界面几乎没有"按钮框"：默认是文字 + 透明底，只有 hover/选中才出现浅底。
+ * 这里把顶栏状态胶囊、图标按钮、次级分割线统一降噪；其他主题完全不受影响。
+ */
+html[data-theme="fiapp-dark"] .ribbon-pill {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  padding: 0 6px;
+  height: 22px;
+}
+html[data-theme="fiapp-dark"] .ribbon-pill:hover { background: var(--panel-2); }
+html[data-theme="fiapp-dark"] .ribbon-pill.on { border-color: transparent; background: var(--panel-3); }
+
+html[data-theme="fiapp-dark"] .icon-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+html[data-theme="fiapp-dark"] .icon-btn:hover { background: var(--panel-3); color: var(--text); }
+html[data-theme="fiapp-dark"] .icon-btn[aria-pressed="true"],
+html[data-theme="fiapp-dark"] .icon-btn.on { background: var(--panel-3); color: var(--text); }
+
+/* 次级分割线：表头/面板头部用最淡的一条，正文不再画线 */
+html[data-theme="fiapp-dark"] .wl-cols { border-bottom-color: var(--line-2); }
+html[data-theme="fiapp-dark"] .watch-head { border-bottom-color: var(--line-2); }
+html[data-theme="fiapp-dark"] .live-news-head { border-bottom-color: var(--line-2); }
+
+/* Fiapp Dark：分段控件/数字键/chip 一律去框，只用灰阶底表达选中 */
+html[data-theme="fiapp-dark"] .seg {
+  border-color: transparent;
+  background: var(--panel-2);
+  border-radius: var(--radius-sm);
+}
+html[data-theme="fiapp-dark"] .seg button { color: var(--muted); }
+html[data-theme="fiapp-dark"] .seg button.on { background: var(--panel-3); color: var(--text); }
+html[data-theme="fiapp-dark"] .seg button:hover { color: var(--text); }
+
+/* 右栏第三排的小 chip（列表/批量/显示资讯/标签）同样去框 */
+html[data-theme="fiapp-dark"] .watch-tools button.on {
+  color: var(--text);
+  background: var(--panel-3);
+  border-color: transparent;
+}
+
+/* Fiapp Dark：分段控件/数字键/chip 一律去框，只用灰阶底表达选中 */
+html[data-theme="fiapp-dark"] .seg {
+  border-color: transparent;
+  background: var(--panel-2);
+  border-radius: var(--radius-sm);
+}
+html[data-theme="fiapp-dark"] .seg button { color: var(--muted); }
+html[data-theme="fiapp-dark"] .seg button.on { background: var(--panel-3); color: var(--text); }
+html[data-theme="fiapp-dark"] .seg button:hover { color: var(--text); }
+
+/* 右栏第三排的小 chip（列表/批量/显示资讯/标签）同样去框 */
+html[data-theme="fiapp-dark"] .watch-tools button.on {
+  color: var(--text);
+  background: var(--panel-3);
+  border-color: transparent;
+}
+
+/* Fiapp Dark：右栏 tab 与"加载到 1-4"去框（实测类名 watch-tabs / slot-switch） */
+html[data-theme="fiapp-dark"] .watch-tabs button,
+html[data-theme="fiapp-dark"] .slot-switch button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+html[data-theme="fiapp-dark"] .watch-tabs button.on,
+html[data-theme="fiapp-dark"] .slot-switch button.on {
+  border-color: transparent;
+  background: var(--panel-3);
+  color: var(--text);
+}
+html[data-theme="fiapp-dark"] .watch-tabs button:hover,
+html[data-theme="fiapp-dark"] .slot-switch button:hover { color: var(--text); }
+
+/* Fiapp Dark：右栏 tab 与"加载到 1-4"去框（实测类名 watch-tabs / slot-switch） */
+html[data-theme="fiapp-dark"] .watch-tabs button,
+html[data-theme="fiapp-dark"] .slot-switch button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+html[data-theme="fiapp-dark"] .watch-tabs button.on,
+html[data-theme="fiapp-dark"] .slot-switch button.on {
+  border-color: transparent;
+  background: var(--panel-3);
+  color: var(--text);
+}
+html[data-theme="fiapp-dark"] .watch-tabs button:hover,
+html[data-theme="fiapp-dark"] .slot-switch button:hover { color: var(--text); }
+
+html[data-theme="fiapp-dark"] .flag-filter button.on {
+  border-color: transparent;
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+html[data-theme="fiapp-dark"] .flag-filter button.on {
+  border-color: transparent;
+  background: var(--panel-3);
+  color: var(--text);
+}

@@ -32,9 +32,13 @@ test("旧主题迁移、优先级、旧键保留", () => {
   assert.equal(load({tboard_theme_v3: "light"}).theme.readTheme(), "light");
   assert.equal(load({finpulse_theme_v2: "dark", finpulse_theme_v1: "light"}).theme.readTheme(), "dark");
   const {theme} = load();
-  assert.equal(theme.readTheme(), "dark");
+  // 2026-12-12：首次使用（无任何旧键）的默认主题改为 fiapp-dark。
+  // 旧主题仍统一迁移到 dark —— 不能把用户存过的 gruvbox 之类偷偷换成新主题。
+  assert.equal(theme.readTheme(), "fiapp-dark");
   theme.writeTheme("light"); assert.equal(theme.readTheme(), "light");
-  theme.writeTheme(theme.readLastDark()); assert.equal(theme.readTheme(), "dark");
+  theme.writeTheme(theme.readLastDark()); assert.equal(theme.readTheme(), "fiapp-dark");
+  // 显式保存的新主题必须原样读回（曾因 normalizeTheme 归一把它吃成 dark）
+  theme.writeTheme("fiapp-dark"); assert.equal(theme.readTheme(), "fiapp-dark");
 });
 test("首屏引导与运行时主题一致", () => {
   const html = fs.readFileSync(path.join(web, "index.html"), "utf8");

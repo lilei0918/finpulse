@@ -11,15 +11,28 @@ export type Updown = "red-up" | "green-up";
 const THEME_KEY = "finpulse_theme_v2";
 const UPDOWN_KEY = "finpulse_updown_v1";
 
-/** 旧主题统一归入明暗，不修改旧键，便于旧版本继续读取。 */
+/**
+ * 归一化主题 id。
+ *
+ * 历史版本把所有非 light 的值都归成 "dark" —— 这会把新增的 fiapp-dark 也吃掉，
+ * 表现是"设置里选了 Fiapp，页面却还是旧暗色"（本轮踩到，主题样式一条都没生效）。
+ * 现在显式放行已知 id，未知值才回退 dark。
+ */
 export function normalizeTheme(value: string): ThemeId {
-  return value === "light" ? "light" : "dark";
+  if (value === "light") return "light";
+  if (value === "fiapp-dark") return "fiapp-dark";
+  return "dark";
 }
 
 export function readTheme(): ThemeId {
   const saved = readText(THEME_KEY, "");
   if (saved) return normalizeTheme(saved);
   const legacy = readText("finpulse_theme_v1", "") || readText("tboard_theme_v3", "");
+  // 完全没有历史记录 → 用新的默认主题；有历史记录（哪怕是旧主题名）一律按老规则迁移到 dark。
+  if (!legacy) {
+    writeText(THEME_KEY, "fiapp-dark");
+    return "fiapp-dark";
+  }
   const theme = normalizeTheme(legacy);
   writeText(THEME_KEY, theme);
   return theme;
