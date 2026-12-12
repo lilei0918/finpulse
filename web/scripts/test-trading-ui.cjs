@@ -72,9 +72,11 @@ test("下单面板内部滚动、提交吸底、低频信息可折叠", () => {
 });
 
 test("交易模式只保留一张主 K 线", () => {
-  // 交易模式固定 1 张：slotCount 为 1，idx>0 全部不挂载
+  // 交易模式固定 1 张：slotCount 为 1，idx>0 全部不挂载。
+  // 判定已抽到 chartLinkage.isSlotHidden（纯函数，行为由 test-chart-linkage.cjs 覆盖），
+  // 这里只保证调用点传对了 omsActive 与 slotCount。
   assert.match(app, /const slotCount = omsActive \? 1 : LAYOUT_SLOTS\[chartLayout\];/);
-  assert.match(app, /const slotHidden = omsActive\n\s*\? idx > 0/);
+  assert.match(app, /isSlotHidden\(\{ index: idx, activeIndex: activeChart, slotCount, singleLayout, omsActive \}\)/);
   assert.match(css, /\.chart-grid\.oms-two \{[^}]*grid-template-columns: minmax\(0, 1fr\)/s);
   assert.match(css, /\.chart-grid\.oms-two \.chart-slot:nth-child\(n\+2\) \{ display: none; \}/);
 });

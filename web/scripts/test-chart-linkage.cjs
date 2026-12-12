@@ -99,3 +99,48 @@ test("身份相同但图卡在隐藏槽位 → 仍然替换", () => {
   });
   assert.deepEqual(t, { kind: "replace", index: 0 });
 });
+
+// ---- 槽位可见性 ----------------------------------------------------------
+// 回归：布局=1 且激活格是第 2 格时，曾把激活格也标成 is-hidden → 整片空白。
+
+test("单图 + 激活第 2 格：只有第 2 格可见（曾全部隐藏）", () => {
+  const visible = [0, 1, 2, 3].filter((i) => !mod.isSlotHidden({
+    index: i, activeIndex: 1, slotCount: 1, singleLayout: true, omsActive: false,
+  }));
+  assert.deepEqual(visible, [1], "激活格必须可见，否则整片空白");
+});
+
+test("单图 + 激活第 4 格（activeIndex=3）也只显示该格", () => {
+  const visible = [0, 1, 2, 3].filter((i) => !mod.isSlotHidden({
+    index: i, activeIndex: 3, slotCount: 1, singleLayout: true, omsActive: false,
+  }));
+  assert.deepEqual(visible, [3]);
+});
+
+test("四图布局：四格全可见", () => {
+  const visible = [0, 1, 2, 3].filter((i) => !mod.isSlotHidden({
+    index: i, activeIndex: 2, slotCount: 4, singleLayout: false, omsActive: false,
+  }));
+  assert.deepEqual(visible, [0, 1, 2, 3]);
+});
+
+test("双图布局：只显示前两格", () => {
+  const visible = [0, 1, 2, 3].filter((i) => !mod.isSlotHidden({
+    index: i, activeIndex: 3, slotCount: 2, singleLayout: false, omsActive: false,
+  }));
+  assert.deepEqual(visible, [0, 1]);
+});
+
+test("布局=1 但未置 singleLayout：仍按激活格显示", () => {
+  const visible = [0, 1, 2, 3].filter((i) => !mod.isSlotHidden({
+    index: i, activeIndex: 1, slotCount: 1, singleLayout: false, omsActive: false,
+  }));
+  assert.deepEqual(visible, [1]);
+});
+
+test("交易工作区：只保留第一格", () => {
+  const visible = [0, 1, 2, 3].filter((i) => !mod.isSlotHidden({
+    index: i, activeIndex: 2, slotCount: 4, singleLayout: false, omsActive: true,
+  }));
+  assert.deepEqual(visible, [0]);
+});

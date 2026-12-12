@@ -80,3 +80,31 @@ export function clampActiveIndex(
   if (singleLayout) return null;
   return activeIndex >= slotCount ? 0 : null;
 }
+
+export interface SlotVisibilityInput {
+  /** 槽位下标 0..3 */
+  index: number;
+  activeIndex: number;
+  /** 当前布局允许的槽位数（1/2/3/4）。 */
+  slotCount: number;
+  /** 单图语境（分析模式或用户选了单图）。 */
+  singleLayout: boolean;
+  /** 交易工作区：只保留第一张。 */
+  omsActive: boolean;
+}
+
+/**
+ * 这一格要不要隐藏。
+ *
+ * 规则曾写错并造成"整片空白"：布局=1 时 `slotCount` 也是 1，
+ * 若激活格是第 2 格（activeIndex=1），`index >= slotCount` 成立 →
+ * 激活格同时带 active 与 is-hidden → 四格全 display:none。
+ *
+ * 正确语义：单图语境下**可见的就是激活格**，与 slotCount 无关。
+ */
+export function isSlotHidden(input: SlotVisibilityInput): boolean {
+  const { index, activeIndex, slotCount, singleLayout, omsActive } = input;
+  if (omsActive) return index > 0;
+  if (singleLayout || slotCount === 1) return index !== activeIndex;
+  return index >= slotCount;
+}

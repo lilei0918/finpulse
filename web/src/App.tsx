@@ -2,7 +2,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CalendarDays, Check, Crosshair, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Table2, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
-import { clampActiveIndex, resolveCardTarget, sameInstrument } from "./chartLinkage";
+import { clampActiveIndex, isSlotHidden, resolveCardTarget, sameInstrument } from "./chartLinkage";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { KlineHealthModal } from "./components/KlineHealthModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -2905,11 +2905,7 @@ export default function App() {
               // 单图语境（singleLayout）或布局只给 1 格时，可见的就是**激活的那一格**。
               // 旧写法叠加了 `idx >= slotCount`：布局="1" 且 activeChart=1 时，
               // 激活格同时命中 is-hidden → 四格全 display:none → 整片空白。
-              const slotHidden = omsActive
-                ? idx > 0
-                : singleLayout || slotCount === 1
-                  ? idx !== activeChart
-                  : idx >= slotCount;
+              const slotHidden = isSlotHidden({ index: idx, activeIndex: activeChart, slotCount, singleLayout, omsActive });
               return (
                 <div
                   key={idx}
