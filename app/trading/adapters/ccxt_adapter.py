@@ -58,6 +58,8 @@ class CcxtAdapter:
         if allow_live:
             raise AdapterError("production trading is disabled")
         if ((account_id == "okx-demo" and (exchange != "okx" or mode not in ("demo", "testnet")))
+                or (account_id == "binance-demo"
+                    and (exchange not in ("binance", "binanceusdm") or mode != "demo"))
                 or (account_id == "binance-readonly" and mode != "readonly")):
             raise AdapterError("account mode conflicts with reserved account identity")
         self.allow_live = False
@@ -79,11 +81,24 @@ class CcxtAdapter:
         self.client = self._make_client(exchange, config)
         if mode in ("demo", "testnet"):
             if exchange in ("binance", "binanceusdm"):
-                # CCXT 4.5 removed Binance futures testnet; Binance now exposes
-                # demo trading through demo-fapi.binance.com.
-                self.client.enable_demo_trading(True)
+                self._apply_binance_demo(mode)
             else:
                 self.client.set_sandbox_mode(True)
+
+    def _apply_binance_demo(self, mode: str) -> None:
+        """把币安客户端切到对应环境。
+
+        - demo    → `enable_demo_trading(True)`：ccxt 4.5 把它指向币安 Demo Mode
+                    （`demo-api.binance.com` / `demo-fapi.binance.com`），
+                    行情与实盘同源，撮合规则一致
+        - testnet → `set_sandbox_mode(True)`：老测试网，独立行情、余额每月重置
+
+        不要手写 URL 覆盖：ccxt 已经处理，重复维护只会两边不一致。
+        """
+        if mode == "demo":
+            self.client.enable_demo_trading(True)
+        else:
+            self.client.set_sandbox_mode(True)
 
     @staticmethod
     def _make_client(exchange: str, config: dict) -> Any:
@@ -277,7 +292,14 @@ class CcxtAdapter:
         })
         return list((response.get("data") or []))
 
+    # 币安盘口只接受这几档；传别的值直接 -4021 报错（3/15 这类"顺手"的整数很常见）
+    BINANCE_DEPTH_STEPS = (5, 10, 20, 50, 100, 500, 1000)
+
     async def fetch_order_book(self, symbol: str, limit: int = 20) -> dict:
+        if self.exchange in ("binance", "binanceusdm"):
+            want = max(1, int(limit))
+            limit = next((step for step in self.BINANCE_DEPTH_STEPS if step >= want),
+                         self.BINANCE_DEPTH_STEPS[-1])
         return await self.client.fetch_order_book(symbol, limit)
 
     async def fetch_recent_trades(self, symbol: str, limit: int = 30) -> list[dict]:

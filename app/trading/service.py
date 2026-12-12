@@ -99,6 +99,7 @@ class TradingService:
         self.price_provider = price_provider
         self.bus = EventBus()
         self.adapters: dict[str, CcxtAdapter] = {}
+        self._public_adapters: dict[str, CcxtAdapter] = {}
         self.reconciler: Optional[ReconciliationEngine] = None
         self.credentials: Optional[CredentialManager] = credential_manager
         if self.credentials is None:
@@ -177,9 +178,13 @@ class TradingService:
         okx_mode = env("TRADING_OKX_MODE", "demo").lower()
         specs.append({"account_id": "okx-demo", "exchange": "okx",
                       "mode": okx_mode, "label": "okx-demo"})
-        binance_mode = env("TRADING_BINANCE_MODE", "readonly").lower()
-        binance_account = ("binance-testnet" if binance_mode in ("demo", "testnet")
-                           else "binance-readonly")
+        # 默认走币安 Demo Mode（用户要求 OMS 启动即模拟交易）。
+        # demo 与 testnet 是两个不同环境，账户 id 必须区分，否则状态会串。
+        binance_mode = env("TRADING_BINANCE_MODE", "demo").lower()
+        binance_account = {
+            "demo": "binance-demo",
+            "testnet": "binance-testnet",
+        }.get(binance_mode, "binance-readonly")
         specs.append({"account_id": binance_account, "exchange": "binance",
                       "mode": binance_mode, "label": binance_account})
         return specs
@@ -305,7 +310,16 @@ class TradingService:
 
     # ---------------------------------------------------- account lifecycle
     @staticmethod
-    def _env_prefix(exchange: str) -> str:
+    def _env_prefix(exchange: str, account_id: str = "") -> str:
+        """凭据环境变量前缀。
+
+        模拟盘与实盘必须是两套 key（币安 Demo 的 key 在 demo.binance.com 单独创建），
+        只按交易所取前缀会让两者互相覆盖——用错环境下单是灾难级事故。
+        """
+        if account_id == "binance-demo":
+            return "BINANCE_DEMO"
+        if account_id == "binance-testnet":
+            return "BINANCE_TESTNET"
         return {"okx": "OKX", "binance": "BINANCE",
                 "binanceusdm": "BINANCE"}.get(exchange, "")
 
@@ -389,13 +403,13 @@ class TradingService:
                 self._publish_account(state)
                 return state
             result: CredentialResult = await self.credentials.resolve(
-                account_id, env_prefix=self._env_prefix(state.exchange))
+                account_id, env_prefix=self._env_prefix(state.exchange, account_id))
             state.credential_status = result.state.value
             if not result.ok:
                 state.touch(status=self._credential_status(result.state.value),
                             trading_enabled=False,
                             last_error_code=result.state.value,
-                            last_error=result.detail)
+                            last_error=self._credential_hint(state, result.detail))
                 self._publish_account(state)
                 return state
             return await self._initialize_account(account_id, result.credentials, state)
@@ -867,8 +881,8 @@ class TradingService:
 
     def status(self) -> dict:
         self._refresh_account_health()
-        order = {"paper": 0, "okx-demo": 1, "binance-testnet": 2,
-                 "binance-readonly": 2}
+        order = {"binance-demo": 0, "paper": 1, "okx-demo": 2,
+                 "binance-testnet": 3, "binance-readonly": 3}
         states = sorted(self.account_states.values(),
                         key=lambda s: (order.get(s.account_id, 9), s.account_id))
         accounts = []
@@ -900,6 +914,39 @@ class TradingService:
             } for aid, s in self.streams.items()},
             "recovery": self.recovery.status(),
         }
+
+    @staticmethod
+    def _credential_hint(state: AccountState, detail: str) -> str:
+        """把"取不到密钥"翻译成能照做的动作。
+
+        原来直接把 `secret-tool exit 1; keyring may be locked` 甩给用户，
+        但绝大多数情况只是**还没配**——提示应该给出环境变量名与文档入口。
+        """
+        prefix = TradingService._env_prefix(state.exchange, state.account_id)
+        if not prefix:
+            return detail or "缺少 API 凭据"
+        names = f"{prefix}_API_KEY / {prefix}_API_SECRET"
+        tail = f"（底层错误：{detail}）" if detail else ""
+        return (f"未配置密钥：设置 {names}，或在系统密钥环写入账户 "
+                f"{state.account_id}；详见 docs/BINANCE-DEMO.md{tail}")
+
+    def _public_adapter(self, account_id: str) -> CcxtAdapter:
+        """只读的公开客户端：给"还没配密钥"的账户用。
+
+        盘口/成交/交易规则都是公开接口，不需要签名。账户没就绪就不给看行情，
+        会让人在配置密钥前完全看不到价——这不合常理。
+        """
+        cached = self._public_adapters.get(account_id)
+        if cached is not None:
+            return cached
+        state = self.account_states.get(account_id)
+        exchange = getattr(state, "exchange", "") or ""
+        if exchange in ("", "paper"):
+            raise TradingServiceError(f"no public market data for: {account_id}")
+        adapter = CcxtAdapter(account_id, exchange,
+                              mode=getattr(state, "mode", "demo"), credentials=None)
+        self._public_adapters[account_id] = adapter
+        return adapter
 
     def _adapter(self, account_id: str) -> CcxtAdapter:
         adapter = self.adapters.get(account_id)
@@ -1267,7 +1314,11 @@ class TradingService:
 
     async def market_depth(self, account_id: str, symbol: str, limit: int = 15) -> dict:
         try:
-            adapter = self._adapter(account_id)
+            try:
+                adapter = self._adapter(account_id)
+            except TradingServiceError:
+                # 没密钥也能看盘口（公开接口）；下单仍会被 _require_trading 拦住
+                adapter = self._public_adapter(account_id)
             await adapter.load_markets()
             # 新上市品种（如 OKX 的 ANTHROPIC-USDT-SWAP）不在进程级市场表里，
             # 先让适配器刷新一次再下结论，避免误报"该账户没有此合约"。

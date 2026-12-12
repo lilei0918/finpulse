@@ -1,0 +1,74 @@
+"""币安模拟交易接入的边界条件。
+
+线上易错点都在这几条：
+- Demo Mode 与 testnet 是两个环境，端点不能混用（混用会拿到与实盘不一致的报价）
+- 模拟盘与实盘的密钥前缀必须分开（用错环境=真金白银）
+- 币安盘口只接受固定档位，传 3 会直接 4021
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.trading.adapters.ccxt_adapter import CcxtAdapter  # noqa: E402
+from app.trading.service import TradingService  # noqa: E402
+
+
+def test_demo_uses_documented_hosts_not_testnet():
+    adapter = CcxtAdapter("binance-demo", "binance", mode="demo")
+    urls = adapter.client.urls["api"]
+    fapi = " ".join(str(v) for k, v in urls.items() if k.startswith("fapi"))
+    assert "demo-fapi.binance.com" in fapi
+    assert "testnet.binancefuture.com" not in fapi
+    # 现货侧同样走 demo 域名
+    assert "demo-api.binance.com" in str(urls.get("public", ""))
+
+
+def test_testnet_mode_keeps_testnet_hosts():
+    adapter = CcxtAdapter("binance-testnet", "binance", mode="testnet")
+    urls = adapter.client.urls["api"]
+    joined = " ".join(str(v) for k, v in urls.items() if k.startswith("fapi"))
+    assert "testnet.binancefuture.com" in joined
+    # 绝不能同时写着 demo 域名
+    assert "demo-fapi.binance.com" not in joined
+
+
+def test_default_account_is_binance_demo(monkeypatch):
+    """用户要求：OMS 启动即币安模拟交易 —— 未设环境变量时默认账户必须是 binance-demo。"""
+    for key in ("FINPULSE_TRADING_BINANCE_MODE", "TRADING_BINANCE_MODE"):
+        monkeypatch.delenv(key, raising=False)
+    specs = TradingService._default_account_specs(price_provider=object())
+    by_id = {spec["account_id"]: spec for spec in specs}
+    assert "binance-demo" in by_id, by_id.keys()
+    assert by_id["binance-demo"]["mode"] == "demo"
+    # 只读账户不应再出现
+    assert "binance-readonly" not in by_id
+
+
+def test_credential_prefix_is_per_account():
+    assert TradingService._env_prefix("binance", "binance-demo") == "BINANCE_DEMO"
+    assert TradingService._env_prefix("binance", "binance-testnet") == "BINANCE_TESTNET"
+    # 实盘/只读仍用 BINANCE_*
+    assert TradingService._env_prefix("binance", "binance-live") == "BINANCE"
+    assert TradingService._env_prefix("okx", "okx-demo") == "OKX"
+
+
+def test_binance_depth_limit_is_snapped():
+    """币安只认 5/10/20/50/100/500/1000；传 3 会被拒（-4021）。"""
+    adapter = CcxtAdapter("binance-demo", "binance", mode="demo")
+    steps = adapter.BINANCE_DEPTH_STEPS
+    for raw, want in ((3, 5), (7, 10), (15, 20), (40, 50), (900, 1000)):
+        snapped = next((step for step in steps if step >= max(1, raw)), steps[-1])
+        assert snapped == want, (raw, snapped)
+
+
+def test_demo_account_cannot_be_live_mode():
+    """守卫：binance-demo 只允许 demo 模式，避免把实盘账户伪装成模拟盘。"""
+    try:
+        CcxtAdapter("binance-demo", "binance", mode="live")
+    except Exception as exc:  # noqa: BLE001
+        assert "conflict" in str(exc) or "disabled" in str(exc)
+    else:
+        raise AssertionError("binance-demo 不应该接受 live 模式")

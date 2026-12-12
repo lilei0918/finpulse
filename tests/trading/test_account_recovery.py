@@ -150,7 +150,21 @@ def make_service(tmp_path, credentials, *, adapter: FakeAdapter | None = None,
     return svc, created, created_streams
 
 
-def test_configured_accounts_visible_before_credentials(tmp_path):
+@pytest.fixture(autouse=True)
+def _binance_readonly_env(monkeypatch):
+    """本文件验证的是只读账户与恢复流程。
+
+    产品默认已改为 demo（OMS 启动即币安模拟），所以这里显式固定为 readonly，
+    不依赖全局默认值——默认值本身另有测试覆盖。
+    注意变量名带 FINPULSE_ 前缀（app/paths.py::env）。
+    """
+    monkeypatch.setenv("FINPULSE_TRADING_BINANCE_MODE", "readonly")
+
+
+def test_configured_accounts_visible_before_credentials(tmp_path, monkeypatch):
+    # 默认模式已改为 demo（OMS 启动即币安模拟），本用例专门验证只读账户，显式声明
+    # 注意：项目读的是 FINPULSE_ 前缀（app/paths.py::env），不是裸 TRADING_*
+    monkeypatch.setenv("FINPULSE_TRADING_BINANCE_MODE", "readonly")
     svc, adapters, _ = make_service(
         tmp_path, FakeCredentials([result(CredentialState.KEYRING_LOCKED)]))
     status = svc.status()

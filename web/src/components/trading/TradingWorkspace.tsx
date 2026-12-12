@@ -79,6 +79,15 @@ let toastSeq = 0;
 /** 状态未到达时的稳定空数组，避免 effect 依赖每次渲染都变化。 */
 const EMPTY_ACCOUNTS: TradingStatus["accounts"] = [];
 
+/** 账户显示名：id 是技术标识，下拉里给人看的是业务叫法。 */
+const ACCOUNT_LABEL: Record<string, string> = {
+  "binance-demo": "币安模拟",
+  "binance-testnet": "币安测试网",
+  "binance-readonly": "币安只读",
+  "okx-demo": "OKX 模拟",
+  paper: "本地模拟",
+};
+
 export function TradingWorkspace({ onClose, children, favoritesPanel,
   onPickWatchKey, onSelectChartSymbol, chartSymbol }: {
   onClose: () => void;
@@ -96,7 +105,8 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
 }) {
   const setVenue = useApp((s) => s.setTradingVenue);
   const [prefs, setPrefs] = useState<TradingPrefs>(() => readTradingPrefs());
-  const [accountId, setAccountId] = useState("okx-demo");
+  // 用户要求：OMS 打开即币安模拟交易（Demo Mode）。账户不存在时下面会回退到第一个可用账户。
+  const [accountId, setAccountId] = useState("binance-demo");
   const [symbol, setSymbol] = useState(() => normalizeSymbol(useApp.getState().tradingDockSymbol || "BTCUSDT", "okx"));
   const [symbolInput, setSymbolInput] = useState(() => normalizeSymbol(useApp.getState().tradingDockSymbol || "BTCUSDT", "okx"));
   const [initialSide] = useState<"buy" | "sell">(() => useApp.getState().tradingDockSide || "buy");
@@ -140,6 +150,13 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
     : "权益口径：交易所返回的账户权益";
 
   const accounts = status?.accounts ?? EMPTY_ACCOUNTS;
+  // 默认账户（binance-demo）尚未配置/已被停用时，回退到第一个可用账户，
+  // 避免界面停在"账户不存在"的空壳上。
+  useEffect(() => {
+    if (!accounts.length) return;
+    if (accounts.some((a) => a.account_id === accountId)) return;
+    setAccountId(accounts[0].account_id);
+  }, [accounts, accountId]);
   const selectedAccount = accounts.find((a) => a.account_id === accountId);
   const exchange = selectedAccount?.exchange || "okx";
   const mode = selectedAccount?.mode || account?.mode || "demo";
@@ -581,7 +598,7 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
               {accounts.length === 0 && <option value={accountId}>{accountId}</option>}
               {accounts.map((a) => (
                 <option key={a.account_id} value={a.account_id}>
-                  {a.account_id} · {a.exchange}/{a.mode}
+                  {ACCOUNT_LABEL[a.account_id] || a.account_id} · {a.exchange}/{a.mode}
                   {a.status ? ` · ${ACCOUNT_STATUS_LABEL[a.status] || a.status}` : ""}
                 </option>
               ))}

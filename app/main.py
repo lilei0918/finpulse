@@ -4077,8 +4077,8 @@ async def api_trading_v1_portfolio(request: Request):
 async def api_trading_v1_accounts(request: Request):
     _trading_guard(request)
     service = _trading_service()
-    order = {"paper": 0, "okx-demo": 1, "binance-testnet": 2,
-             "binance-readonly": 2}
+    order = {"binance-demo": 0, "paper": 1, "okx-demo": 2,
+             "binance-testnet": 3, "binance-readonly": 3}
     states = sorted(service.account_states.values(),
                     key=lambda s: (order.get(s.account_id, 9), s.account_id))
     return JSONResponse({"accounts": [s.to_dict() for s in states]})
