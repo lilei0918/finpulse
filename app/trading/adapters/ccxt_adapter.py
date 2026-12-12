@@ -441,6 +441,17 @@ class CcxtAdapter:
             if self.is_definite_rejection(exc):
                 raise SubmitRejected(detail) from None
             raise SubmitUnknown(detail) from None
+        # 币安市价单的 create 响应里 avgPrice 常是 0（成交是异步撮合的），
+        # 直接落库会让界面显示"成交价 —"。已成交就用 id 回查一次补上。
+        try:
+            filled = float(order.get("filled") or 0)
+            if filled > 0 and not order.get("average"):
+                detail = await self.client.fetch_order(order.get("id"), intent.symbol)
+                for field in ("average", "price", "filled", "fee", "status"):
+                    if detail.get(field) not in (None, "", 0) and not order.get(field):
+                        order[field] = detail[field]
+        except Exception:  # noqa: BLE001 - 回查失败不影响已成交事实
+            pass
         return order
 
     async def edit_order(self, order: OrderState, *, price: Decimal,

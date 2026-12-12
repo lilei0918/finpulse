@@ -79,6 +79,9 @@ def test_demo_account_cannot_be_live_mode():
 class _StubClient:
     """替代 ccxt 客户端：只回放我们需要的方法。"""
 
+    # create_order 会校验 client.apiKey（真实 ccxt 客户端才有该属性）
+    apiKey = "stub-key"
+
     def __init__(self, *, can_trade: bool = True, sapi_supported: bool = False):
         self.can_trade = can_trade
         self.sapi_supported = sapi_supported
@@ -121,3 +124,47 @@ async def test_demo_permission_false_when_can_trade_false():
     adapter.client = _StubClient(can_trade=False)
     await adapter.fetch_permissions()
     assert adapter._trade_permission is False
+
+
+class _FillClient(_StubClient):
+    """create_order 不给 average，fetch_order 才有的场景（币安市价单就这样）。"""
+
+    def __init__(self):
+        super().__init__(can_trade=True)
+        self.fetched = False
+
+    async def create_order(self, symbol, type_, side, amount, price, params):
+        return {"id": "28726713818", "symbol": symbol, "status": "closed",
+                "filled": amount, "average": None, "price": None}
+
+    async def fetch_order(self, order_id, symbol):
+        self.fetched = True
+        return {"id": order_id, "symbol": symbol, "status": "closed",
+                "filled": 0.002, "average": 47882.2, "price": 47882.2}
+
+
+@pytest.mark.asyncio
+async def test_market_fill_backfills_average_price():
+    """币安市价单 create 响应里 avgPrice 为 0，必须回查，否则界面显示"成交价 —"。"""
+    from app.trading.adapters.ccxt_adapter import OrderIntent  # noqa: F401
+
+    adapter = CcxtAdapter("binance-demo", "binance", mode="demo")
+    stub = _FillClient()
+    adapter.client = stub
+    adapter._trade_permission = True
+    adapter._last_complete_sync = __import__("time").monotonic()
+
+    class _Intent:
+        symbol = "BTC/USDT:USDT"
+        order_type = type("T", (), {"value": "market"})()
+        side = type("S", (), {"value": "buy"})()
+        qty = 0.002
+        price = None
+        margin_mode = type("M", (), {"value": "cross"})()
+        reduce_only = False
+        time_in_force = type("F", (), {"value": "GTC"})()
+        def ensure_client_id(self): return "fp-test"
+
+    order = await adapter.create_order(_Intent())
+    assert stub.fetched is True
+    assert float(order["average"]) == 47882.2

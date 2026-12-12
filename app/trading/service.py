@@ -1515,11 +1515,29 @@ class TradingService:
         await adapter.load_markets()
         positions = await adapter.fetch_positions()
         requested_side = str(payload.get("position_side") or "").lower()
-        pos = next((p for p in positions if p.symbol == symbol
-                    and (not requested_side
-                         or (p.position_side or "both") == requested_side)), None)
+
+        def _match(name: str):
+            return next((p for p in positions if p.symbol == name
+                         and (not requested_side
+                              or (p.position_side or "both") == requested_side)), None)
+
+        pos = _match(symbol)
+        if pos is None:
+            # 用户/接口常按交易所代码平仓（BTCUSDT），而持仓用的是统一符号
+            # （BTC/USDT:USDT）。别名解析一次再报"没有持仓"，否则会误以为仓位没了。
+            try:
+                market = adapter.market(symbol) or {}
+                unified = str(market.get("symbol") or "")
+                if unified and unified != symbol:
+                    pos = _match(unified)
+                    if pos is not None:
+                        symbol = unified
+            except Exception:  # noqa: BLE001 - 解析失败按原样报错
+                pass
         if pos is None or pos.qty == 0:
-            raise TradingServiceError(f"no open position: {symbol}")
+            raise TradingServiceError(
+                f"no open position: {symbol}"
+                + (f"（当前持仓：{'、'.join(p.symbol for p in positions) or '无'}）" if positions else ""))
         total = abs(pos.qty)
         try:
             fraction = dec(payload.get("fraction", 1))
