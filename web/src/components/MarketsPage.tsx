@@ -43,12 +43,52 @@ function token(name: string, fallback: string): string {
   return value || fallback;
 }
 
-/** 涨跌色：跟随全局「红涨绿跌 / 绿涨红跌」设置与当前主题。 */
-function changeColor(change: number, redUp: boolean, flat: string): string {
-  if (!Number.isFinite(change) || Math.abs(change) < 0.005) return flat;
-  const upToken = redUp ? "--price-up" : "--price-down";
-  const downToken = redUp ? "--price-down" : "--price-up";
-  return token(change > 0 ? upToken : downToken, change > 0 ? "#f05468" : "#19b88a");
+function hexToRgb(hex: string): [number, number, number] {
+  const value = hex.replace("#", "").trim();
+  const full = value.length === 3 ? value.split("").map((c) => c + c).join("") : value;
+  const n = Number.parseInt(full.slice(0, 6) || "000000", 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mix(a: string, b: string, k: number): string {
+  const [r1, g1, b1] = hexToRgb(a);
+  const [r2, g2, b2] = hexToRgb(b);
+  const t = Math.max(0, Math.min(1, k));
+  const r = Math.round(r1 + (r2 - r1) * t);
+  const g = Math.round(g1 + (g2 - g1) * t);
+  const bl = Math.round(b1 + (b2 - b1) * t);
+  return `rgb(${r},${g},${bl})`;
+}
+
+/** 相对亮度（0–1）：浅色块上白字会看不清，必须按块色决定字色。 */
+function luminance(color: string): number {
+  const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  const [r, g, b] = match
+    ? [Number(match[1]), Number(match[2]), Number(match[3])]
+    : hexToRgb(color.startsWith("#") ? color : "#191e27");
+  const f = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+/**
+ * 热力色：幅度决定浓度。
+ *
+ * 参考「板块热力图」的做法 —— 涨跌 0.1% 的格子几乎接近底色，只留一点点方向感；
+ * 5% 才走到饱和。这样整张图的"红绿分布"一眼可读，而不是满屏高饱和噪点。
+ */
+function heatColor(change: number, redUp: boolean, base: string): string {
+  const up = token(redUp ? "--price-up" : "--price-down", "#f05468");
+  const down = token(redUp ? "--price-down" : "--price-up", "#19b88a");
+  const abs = Math.abs(change);
+  // 底色越亮，饱和度下限越高：浅色主题下淡粉块压不住白字，
+  // 所以浅色主题从 0.62 起步，暗色主题 0.18 就够（本身就深）。
+  const floor = luminance(base) > 0.5 ? 0.62 : 0.18;
+  if (!Number.isFinite(abs) || abs < 0.02) return base;
+  const strength = floor + (0.98 - floor) * Math.pow(Math.min(abs / 5, 1), 0.55);
+  return mix(base, change > 0 ? up : down, strength);
 }
 
 function fmtPct(v: number): string {
@@ -141,8 +181,11 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
       .map(([id]) => {
         const children = treeRows.filter((r) => r.market === id);
         if (!children.length) return null;
+        const weight = children.reduce((sum, r) => sum + Math.max(r.turnover, 1), 0);
+        const avg = children.reduce((sum, r) => sum + r.change * Math.max(r.turnover, 1) / weight, 0);
         return {
           name: MARKET_LABEL.get(id) || id,
+          avg,
           value: children.reduce((sum, r) => sum + Math.sqrt(Math.max(r.turnover, 1)), 0),
           itemStyle: { color: "transparent", borderWidth: 0 },
           children: children
@@ -161,8 +204,10 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
 
     const other = treeRows.filter((r) => !MARKET_LABEL.has(r.market));
     if (other.length) {
+      const w = other.reduce((sum, r) => sum + Math.max(r.turnover, 1), 0);
       grouped.push({
         name: "其他",
+        avg: other.reduce((sum, r) => sum + r.change * Math.max(r.turnover, 1) / w, 0),
         value: other.reduce((sum, r) => sum + Math.sqrt(Math.max(r.turnover, 1)), 0),
         children: other.map((r) => ({ name: r.label, value: Math.sqrt(Math.max(r.turnover, 1)), raw: r })),
       } as never);
@@ -193,26 +238,45 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
         left: 0,
         right: 0,
         bottom: 0,
-        itemStyle: { borderColor: "#101318", borderWidth: 2, gapWidth: 2 },
+        itemStyle: { borderWidth: 0 },
         label: {
           show: true,
           color: "#ffffff",
-          fontSize: 11,
-          lineHeight: 14,
+          lineHeight: 16,
           overflow: "truncate",
-          ellipsis: "…",
+          ellipsis: "",
+          // 只定义字号与字重；颜色由每个格子的 label.color 决定（浅色块要黑字）。
+          // rich 里写 color 会覆盖节点级设置，导致浅色主题下白字糊成一片。
+          rich: {
+            n: { fontSize: 12, fontWeight: 700, lineHeight: 17 },
+            p: { fontSize: 11, fontWeight: 500, lineHeight: 14 },
+          },
           formatter: (p: { data?: { raw?: Row; name?: string } }) => {
             const row = p.data?.raw;
-            if (!row) return p.data?.name || "";
-            return `${row.label}\n${fmtPct(row.change)}`;
+            if (!row) return `{n|${p.data?.name || ""}}`;
+            return `{n|${row.label}}\n{p|${fmtPct(row.change)}}`;
           },
         },
-        upperLabel: { show: true, height: 20, color: "#a2adbd", fontSize: 11, overflow: "truncate" },
-        // 格子小于标签时直接不画，避免一串单字碎屑
+        // 分组标题条：左侧市场名 + 右侧加权涨跌，底部一条细分隔线
+        upperLabel: {
+          show: true,
+          height: 21,
+          color: token("--text-2", "#a2adbd"),
+          backgroundColor: "transparent",
+          borderColor: token("--line", "#2d3644"),
+          borderWidth: 1,
+          formatter: (p: { data?: { name?: string; avg?: number } }) => {
+            const name = p.data?.name || "";
+            const avg = Number(p.data?.avg);
+            if (!Number.isFinite(avg)) return ` ${name}`;
+            return ` ${name}   ${fmtPct(avg)}`;
+          },
+        },
         labelLayout: { hideOverlap: true },
+        // 两级：分组留出标题条高度，叶子之间只留 3px 缝（参考图无描边）
         levels: [
-          { itemStyle: { borderWidth: 0, gapWidth: 3 } },
-          { itemStyle: { borderWidth: 1, gapWidth: 2, borderColor: "#101318" } },
+          { itemStyle: { borderWidth: 0, gapWidth: 6 } },
+          { itemStyle: { borderWidth: 0, gapWidth: 3, borderRadius: 2 } },
         ],
         data: grouped.map((group) => ({
           ...group,
@@ -220,10 +284,15 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
             // 面积占比 < 0.35% 的格子塞不下两行字，直接不画标签——
             // 否则整片碎块里全是单字残屑，反而更乱。
             const share = child.value / Math.max(group.value, 1);
+            // 底色取面板色：弱波动几乎与背景融为一体，图表不"发噪"
+            const fill = heatColor(child.raw.change, redUp, token("--panel", "#191e27"));
+
             return {
               ...child,
+              // treemap 不采纳逐块 label.color（实测），所以统一白字，
+              // 靠上面 heatColor 的饱和度下限保证对比度。
               label: { show: share >= 0.0035 },
-              itemStyle: { color: changeColor(child.raw.change, redUp, token("--line-2", "#394352")) },
+              itemStyle: { color: fill },
             };
           }),
         })),
