@@ -22,7 +22,8 @@ HTTP 451 ClientResponseError
 
 - 451 被识别为 legal restriction：
   - 不再每 15 秒重启；
-  - 暂停自动重连 10 分钟，之后只探测一次；
+  - 不再重启 cryptofeed；每 15 秒做一次轻量 CCXT ticker 探测；
+  - 任意真实 WS 消息到达也立即清除旧 legal 记录；探测成功/恢复后马上重启 feed；
   - 日志不再打印完整 traceback；
   - `binance_futures` / `binance_spot` 状态显示明确原因。
 - 普通短断线：

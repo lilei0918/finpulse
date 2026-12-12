@@ -124,3 +124,11 @@ def test_legal_block_is_long_probe_not_short_ban(tmp_path):
     assert registry.legal_blocked("futures") is True
     clock.now += 601
     assert registry.legal_blocked("futures") is False, "10 分钟后允许探测"
+
+def test_clear_legal_after_ip_recovery(tmp_path):
+    clock = _Clock()
+    registry = _registry(tmp_path, clock)
+    registry.record(451, "futures", text="restricted location")
+    assert registry.legal_blocked("futures") is True
+    registry.clear_legal("futures")
+    assert registry.legal_blocked("futures") is False

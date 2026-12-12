@@ -167,6 +167,15 @@ class BanRegistry:
 
     # ---------------- 查询 ----------------
 
+    def clear_legal(self, scope: str = "futures") -> None:
+        """清除 451 事实记录：探测到行情恢复后立即回切，不继续压制 10 分钟。"""
+        with self._lock:
+            key = f"{VENUE}:{scope}"
+            rec = self._bans.get(key)
+            if rec and rec.kind == "legal":
+                self._bans.pop(key, None)
+                self._save_locked()
+
     def legal_blocked(self, scope: str = "futures", window_s: float = 600) -> bool:
         """近期是否收到过 451/403 地域限制。
 

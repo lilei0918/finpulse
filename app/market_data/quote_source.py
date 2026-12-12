@@ -27,9 +27,6 @@ log = logging.getLogger(__name__)
 #: 451 / 403 是地域或合规限制，重连不会改变结果；短重试只会持续打接口。
 _LEGAL_MARKERS = ("451", "legal", "restricted location", "restricted")
 
-#: 合法限制的探测窗口：先停 10 分钟，再探一次；恢复后正常 5 秒巡检。
-_LEGAL_PROBE_SECONDS = 600.0
-
 
 def _is_legal_restriction(detail: str | None) -> bool:
     text = str(detail or "").lower()
@@ -48,7 +45,8 @@ class CryptofeedQuoteSource(DataSource):
     def __init__(self, items, status_cb, adapter, *, ticker_interval_s: float = 20.0,
                  exchange: str = "binanceusdm", name: str = "binance_futures",
                  source_kinds: tuple[str, ...] = ("binance_futures",),
-                 should_pause: Any = None, is_legal: Any = None) -> None:
+                 should_pause: Any = None, is_legal: Any = None,
+                 on_recovered: Any = None) -> None:
         self.status_cb = status_cb
         self.adapter = adapter
         self.ticker_interval_s = ticker_interval_s
@@ -79,10 +77,10 @@ class CryptofeedQuoteSource(DataSource):
         # 实测 supervisor 15 秒重试会把封禁越拖越久。
         self._should_pause = should_pause
         self._is_legal = is_legal
+        self._on_recovered = on_recovered
         self._restart_lock = asyncio.Lock()
         self._supervisor_task: Optional[asyncio.Task] = None
         self._failures = 0
-        self._legal_until = 0.0
         self._legal_logged = False
 
     def status(self) -> SourceStatus:
@@ -134,8 +132,15 @@ class CryptofeedQuoteSource(DataSource):
     def _on_event(self, payload: dict) -> None:
         self._last_msg = int(payload.get("received_at") or now_ms())
         self._failures = 0
-        self._legal_until = 0.0
-        self._legal_logged = False
+        # 出口 IP/地区恢复后 feed 可能先于探测恢复：拿到真实消息就立即清
+        # 旧 451 记录，恢复 ticker 和回切，不再被历史 legal 状态压制。
+        if self._legal_logged or (self._is_legal is not None and self._is_legal()):
+            if self._on_recovered is not None:
+                try:
+                    self._on_recovered()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._legal_logged = False
         symbol = str(payload.get("symbol") or "")
         if symbol not in self.by_symbol:
             return
@@ -194,6 +199,17 @@ class CryptofeedQuoteSource(DataSource):
         self._detail = "stopped"
         self._push()
 
+    async def _probe_recovery(self) -> bool:
+        """451 期间的轻量探测：一次公开 ticker 即可判断出口 IP 是否恢复。"""
+        if self.adapter is None or not self.instruments:
+            return False
+        inst = next(iter(self.instruments.values()))
+        try:
+            await self.adapter.fetch_ticker(inst)
+            return True
+        except Exception:  # noqa: BLE001 - 451/网络错误都继续等
+            return False
+
     async def _supervisor_loop(self) -> None:
         while True:
             # 短断线用 5 秒巡检，不再固定 15 秒才动。
@@ -207,16 +223,24 @@ class CryptofeedQuoteSource(DataSource):
             legal = (_is_legal_restriction(detail)
                      or bool(self._is_legal is not None and self._is_legal()))
             if legal:
-                if now < self._legal_until:
-                    self._detail = "451 地域限制：暂停自动重连，10 分钟后探测"
-                    self._push()
-                    await asyncio.sleep(60)
-                    continue
-                self._legal_until = now + _LEGAL_PROBE_SECONDS
+                # 不重启 cryptofeed（它启动必打 exchangeInfo，451 时只会刷错误）；
+                # 每 15 秒用轻量 CCXT ticker 探测。IP/地区恢复后立即清 legal 并拉起 feed。
                 if not self._legal_logged:
                     self._legal_logged = True
-                    log.warning("[%s] Binance 451 地域限制，停止快速重连；%d 秒后探测",
-                                self.name, int(_LEGAL_PROBE_SECONDS))
+                    log.warning("[%s] Binance 451，每 15 秒探测，恢复后立即回切", self.name)
+                self._detail = "451 地域限制：每 15 秒探测恢复"
+                self._push()
+                recovered = await self._probe_recovery()
+                if not recovered:
+                    await asyncio.sleep(15)
+                    continue
+                if self._on_recovered is not None:
+                    try:
+                        self._on_recovered()
+                    except Exception:  # noqa: BLE001
+                        pass
+                self._legal_logged = False
+                log.info("[%s] 451 已恢复，立即重启 Binance feed", self.name)
             if self._should_pause is not None and self._should_pause():
                 # 418/429 封禁中：保持静默，等解禁后再拉起，避免持续制造请求。
                 self._detail = "banned: 暂停重启"

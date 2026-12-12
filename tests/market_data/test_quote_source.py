@@ -77,3 +77,37 @@ def test_legal_restriction_uses_long_probe_not_fast_restart():
     assert [_transient_restart_delay(n) for n in (1, 2, 3, 4, 5, 10)] == [
         5.0, 10.0, 20.0, 40.0, 60.0, 60.0,
     ]
+
+
+def test_light_probe_detects_recovered_ip():
+    import asyncio
+    from types import SimpleNamespace
+    from app.market_data.quote_source import CryptofeedQuoteSource
+
+    class Adapter:
+        def __init__(self, ok):
+            self.ok = ok
+        async def fetch_ticker(self, inst):
+            if not self.ok:
+                raise OSError("451 restricted")
+            return {"price": 1}
+
+    item = SimpleNamespace(key="BTC.PERP", symbol="BTCUSDT", market="crypto",
+                           source="binance_futures", quality="realtime")
+    source = CryptofeedQuoteSource([item], lambda status: None, Adapter(False))
+    source.instruments["BTCUSDT"] = object()
+    assert asyncio.run(source._probe_recovery()) is False
+    source.adapter = Adapter(True)
+    assert asyncio.run(source._probe_recovery()) is True
+
+
+def test_first_live_message_clears_stale_legal_state():
+    source, ticks = make_source()
+    recovered = []
+    source._on_recovered = lambda: recovered.append(True)
+    source._legal_logged = True
+    source._on_event({"type": "trade", "symbol": "BTCUSDT", "price": 100.0,
+                      "ts": 1000, "received_at": 1000})
+    assert recovered == [True]
+    assert source._legal_logged is False
+    assert ticks and ticks[-1].price == 100.0
