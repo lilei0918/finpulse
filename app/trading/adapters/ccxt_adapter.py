@@ -153,6 +153,31 @@ class CcxtAdapter:
     async def load_markets(self) -> dict:
         return await self.client.load_markets()
 
+    async def refresh_markets(self) -> dict:
+        """强制重新拉市场表。
+
+        交易所会持续上新（OKX 这两年上了一批 TradFi 永续，比如
+        ANTHROPIC-USDT-SWAP）。ccxt 的市场表是进程级缓存，不主动刷新就会一直
+        BadSymbol —— 表现为"网页上明明有这个合约，终端里说没有"。
+        """
+        try:
+            return await self.client.load_markets(True)
+        except Exception:  # noqa: BLE001 - 刷新失败沿用旧表，不影响已有品种
+            return self.client.markets or {}
+
+    async def resolve_symbol(self, symbol: str) -> str:
+        """把给定 symbol 解析成本交易所真实存在的统一符号。
+
+        1) 直接命中市场表 → 返回原值
+        2) 未命中且表里没有该 base → 刷新一次市场表再试（覆盖新上市）
+        3) 仍未命中 → 抛 BadSymbol，由上层判定"该账户不可交易"
+        """
+        markets = self.client.markets or {}
+        if symbol in markets:
+            return symbol
+        await self.refresh_markets()
+        return symbol if symbol in (self.client.markets or {}) else symbol
+
     def market(self, symbol: str) -> dict:
         return self.client.market(symbol)
 

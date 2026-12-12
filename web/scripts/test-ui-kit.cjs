@@ -164,7 +164,10 @@ test("点标的要同步下单品种（图表与交易不能错配）", () => {
   assert.match(dock, /useApp\(\(st\) => st\.tradingDockSymbol\)/);
   assert.match(dock, /if \(!prefs\.linkChart \|\| !dockSymbol\) return;/);
   // 不可交易的品种绝不能塞进下单面板：同步前必须过可交易探测
-  assert.match(dock, /const tradable = await probeTradable\(next\);/);
+  // 解析要按「代码 → 标的名」两个候选探盘口：FP 用币安 ticker(ANTUSDT)，
+  // OKX 的 base 是全名(ANTHROPIC-USDT-SWAP)，只按代码永远匹配不上。
+  assert.match(dock, /const resolveTradableSymbol = async/);
+  assert.match(dock, /normalizeSymbol\(item\.label, exchange\)/);
   assert.match(dock, /下单品种保持不变/);
   // store 的 setter 要带自增序号，否则同标的二次点击订阅方收不到通知
   assert.match(store, /setTradingSymbol: \(tradingDockSymbol\) => set\(\(s\) => \(\{/);

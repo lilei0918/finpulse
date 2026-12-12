@@ -1269,6 +1269,11 @@ class TradingService:
         try:
             adapter = self._adapter(account_id)
             await adapter.load_markets()
+            # 新上市品种（如 OKX 的 ANTHROPIC-USDT-SWAP）不在进程级市场表里，
+            # 先让适配器刷新一次再下结论，避免误报"该账户没有此合约"。
+            resolve = getattr(adapter, "resolve_symbol", None)
+            if resolve is not None:
+                symbol = await resolve(symbol)
             book = await adapter.fetch_order_book(symbol, limit=limit)
             trades = await adapter.fetch_recent_trades(symbol, limit=min(limit, 30))
             market = adapter.market(symbol)

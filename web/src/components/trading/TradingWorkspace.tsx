@@ -159,11 +159,11 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
     void (async () => {
       // 和面板内点收藏走同一套校验：拿不到盘口就是当前账户没有这个合约，
       // 此时**只切图、不下单**，避免把单子提交到不存在的合约。
-      const tradable = await probeTradable(next);
+      const resolved = await resolveTradableSymbol(dockSymbol);
       if (cancelled) return;
-      if (tradable) {
-        setSymbol(next);
-        setSymbolInput(next);
+      if (resolved) {
+        setSymbol(resolved);
+        setSymbolInput(resolved);
         return;
       }
       // 说清"为什么不能"：多数情况是该合约只在币安 TradFi 上线，
@@ -430,6 +430,27 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
     }
   };
 
+  /**
+   * 把 FP 的标的解析成"当前账户真实存在"的交易所符号。
+   *
+   * FP 用的是币安 ticker（ANTUSDT），而各交易所的 base 不一定相同：
+   * OKX 上这个合约叫 ANTHROPIC-USDT-SWAP（base 是全名 ANTHROPIC）。
+   * 所以按"代码 → 标的名"两个候选依次探真实盘口，谁通用谁。
+   */
+  const resolveTradableSymbol = async (rawSymbol: string): Promise<string | null> => {
+    const primary = normalizeSymbol(rawSymbol, exchange);
+    const meta = useApp.getState().meta;
+    const item = meta ? Object.values(meta.items).find((it) => it.symbol === rawSymbol) : undefined;
+    const candidates = [primary];
+    const byName = item?.label ? normalizeSymbol(item.label, exchange) : "";
+    if (byName && byName !== primary) candidates.push(byName);
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      if (await probeTradable(candidate)) return candidate;
+    }
+    return null;
+  };
+
   /** 点收藏里的标的：按联动设置决定「只切图」还是「切图 + 切下单品种」。 */
   const pickFavorite = (key: string, rawSymbol: string) => {
     if (!prefs.linkChart) {
@@ -451,10 +472,11 @@ export function TradingWorkspace({ onClose, children, favoritesPanel,
     void (async () => {
       // 用盘口接口做一次真实校验：拿不到买/卖档说明该品种在当前交易所/账户不可交易，
       // 此时只切图、不改下单品种，避免「看起来切了、下单必失败」。
-      const tradable = await probeTradable(next);
+      // 与 store 同步链路共用解析：按「代码 → 标的名」依次探真实盘口
+      const resolved = await resolveTradableSymbol(rawSymbol);
       onPickWatchKey?.(key);
-      if (tradable) {
-        applySymbol(next);
+      if (resolved) {
+        applySymbol(resolved);
       } else {
         pushToast({
           kind: "warn",
