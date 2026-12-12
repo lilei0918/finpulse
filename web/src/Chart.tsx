@@ -31,6 +31,7 @@ import {
 } from "./indicators/config";
 import { IndicatorPicker } from "./components/IndicatorPicker";
 import { KlineHealthBadge } from "./components/KlineHealthBadge";
+import { EmptyState } from "./components/EmptyState";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
 import { hasForwardGap } from "./klineMerge";
 import { useChartPrefs } from "./chartPrefs";
@@ -38,14 +39,21 @@ import { publishCrosshair, subscribeCrosshair } from "./chartSync";
 import { DrawOverlay, type Viewport } from "./drawing/DrawOverlay";
 import { DRAW_TOOLS, drawKey, loadDrawings, saveDrawings, type Drawing, type DrawKind } from "./drawing/model";
 
-const SESSION_TAG: Record<string, string> = { pre: "盘前", open: "开盘", close: "收盘", post: "盘后", night: "夜盘" };
+// 时段用英文单词，比中文更短、在小图上不挤：
+// pre = 盘前、in = 盘中（开盘）、post = 盘后（收盘）。
+const SESSION_TAG: Record<string, string> = { pre: "pre", open: "in", close: "post", post: "post", night: "" };
 
-/** 边界的**美东钟点**（09:30 这种）。刻线画在本地时间轴上，标出 ET 时刻才不歧义。 */
-const ET_CLOCK = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+/**
+ * 边界的**北京时间**（17:00 这种）。
+ *
+ * 用户看的是本地时间轴，标美东反而要心算；统一按北京时间写。
+ * 冬令时 04:00 ET = 17:00 北京，夏令时 16:00 北京 —— 由 Intl 自动处理。
+ */
+const BJ_CLOCK = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
-function etClock(ts: number): string {
-  return ET_CLOCK.format(new Date(ts));
+function bjClock(ts: number): string {
+  return BJ_CLOCK.format(new Date(ts));
 }
 
 /** 行情来源 → 展示文案。跨所/降级必须让用户一眼看出数据来自哪里。 */
@@ -371,7 +379,7 @@ function buildSessionLines(item: MetaItem, interval: string, candles: { time: nu
     if (x != null && x >= 0 && x <= plotWidth) {
       // boundary.ts 是**秒**（lightweight-charts 口径），格式化要转毫秒，
       // 否则会算成 1970 年（实测标签显示"盘后 14:10"）。
-      marks.push({ x, kind: boundary.kind, clock: etClock(boundary.ts * 1000) });
+      marks.push({ x, kind: boundary.kind, clock: bjClock(boundary.ts * 1000) });
     }
   }
   marks.sort((a, b) => a.x - b.x);
@@ -383,7 +391,9 @@ function buildSessionLines(item: MetaItem, interval: string, candles: { time: nu
   // 并保证标签不越过右边界。
   // 标签优先级：开盘/收盘 > 盘前/盘后 > 夜盘（夜盘只画线）。
   // 周末窗口里只有「盘后」落在可见区，若不打标签会让人以为功能没生效。
-  const PRIORITY: Record<string, number> = { open: 4, close: 4, pre: 3, post: 2, night: 0 };
+  // 一天只留三个标签：pre(盘前) / in(开盘) / post(收盘)。
+  // 20:00 的盘后终点只画刻线——否则会出现两个 post，读者无法区分。
+  const PRIORITY: Record<string, number> = { open: 4, close: 3, pre: 2, post: 0, night: 0 };
   // 四行：开盘/收盘/盘前/盘后各占一行，互不挤压（两行时盘前必被挤掉）。
   const rowRight = [0, 0, 0, 0];
   const tags: { x: number; kind: string; clock: string; row: number }[] = [];
@@ -659,6 +669,37 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       try { chart.unsubscribeCrosshairMove(onMove); } catch { /* 图表已销毁 */ }
     };
   }, [slot, linkCrosshair, item.key, interval]);
+
+  // ---- 空白自愈 ----------------------------------------------------------
+  // 切到热力再切回监控/分析时，图表可能以 0 尺寸创建（容器当时还没布局），
+  // 或者挂载瞬间的数据请求没接上，表现就是"四块空白"。
+  // 这里：可见时补一次尺寸；有尺寸但一根 K 线都没有时补一次拉取（最多 2 次）。
+  const healTriesRef = useRef(0);
+  const loadingRef = useRef(false);
+  useEffect(() => { loadingRef.current = loading; }, [loading]);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    healTriesRef.current = 0;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting && e.intersectionRatio > 0)) return;
+      const w = el.clientWidth;
+      const h = height ?? el.clientHeight;
+      if (w > 0 && h > 0) {
+        chartRef.current?.applyOptions({ width: w, height: h });
+        setViewportTick((v) => v + 1);
+      }
+      window.setTimeout(() => {
+        if (healTriesRef.current >= 2) return;
+        if (candleListRef.current.length > 0 || loadingRef.current) return;
+        healTriesRef.current += 1;
+        setRetry((n) => n + 1);
+      }, 1200);
+    }, { threshold: 0.01 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [height, item.key, interval]);
 
   // 缩放/滚动/改尺寸后重算投影：订阅可视范围变化 + ResizeObserver。
   useEffect(() => {
@@ -2186,7 +2227,17 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         <button className="chart-shot" title="导出当前图表为 PNG（含指标，不含绘图对象）"
           onClick={saveScreenshot}>截图</button>
       </div>
-      {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}><RefreshCw size={12} />重试</button></div>}
+      {error && (
+        <div className="chart-failure">
+          {/* 与搜索/自选用同一个空态组件：三处的视觉与文案结构一致 */}
+          <EmptyState
+            compact
+            title="K 线加载失败"
+            hint={`${displaySymbol(item)} · ${interval} · ${error}`}
+            action={{ label: "重试", onClick: () => setRetry((n) => n + 1) }}
+          />
+        </div>
+      )}
       </div>
       <div className="chart-body">
         <div className="chart-host" ref={host} style={height ? { height } : undefined} />
@@ -2221,7 +2272,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
                 key={`${tag.x}-${tag.kind}-${index}`}
                 className={`session-tag ${tag.kind}`}
                 style={{ left: tag.x, top: 3 + tag.row * 13 }}
-                title={`美东 ${tag.clock}`}
+                title={`北京时间 ${tag.clock}`}
               >
                 {SESSION_TAG[tag.kind] || ""}{tag.clock ? ` ${tag.clock}` : ""}
               </em>

@@ -3639,3 +3639,39 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 @container quote-toolbar (max-width: 520px) {
   .qh-sub { gap: 0 5px; }
 }
+
+/* 图头信息分级：四图窄卡时把「板块」从第二行撤掉，只在悬停图头时以 tooltip 出现。
+   第二行从 8 项减到 7 项，密度下来后时间/来源这些更关键的项才不挤。 */
+@container quote-toolbar (max-width: 520px) {
+  .chart-sector { display: none; }
+}
+
+/* 图头信息分级：四图窄卡时把「板块」从第二行撤掉，只在悬停图头时以 tooltip 出现。
+   第二行从 8 项减到 7 项，密度下来后时间/来源这些更关键的项才不挤。 */
+@container quote-toolbar (max-width: 520px) {
+  .chart-sector { display: none; }
+}
+
+/* 自选行密度：紧凑档更矮、去掉溢价标签（次要信息），一屏多看几行。
+   默认"舒适"保持现状，不做任何改动。 */
+.app[data-density="compact"] .wl-row {
+  height: 22px;
+  gap: 6px;
+  padding: 0 5px;
+  font-size: var(--text-xs);
+}
+/* 只隐藏溢价标签：5m 列是表头的一部分，隐藏它会让表头与数据错位（实测踩过）。 */
+.app[data-density="compact"] .wl-row .ext-chip { display: none; }
+.app[data-density="compact"] .wl-row .wl-name { font-size: var(--text-2xs); }
+
+/* 自选行密度：紧凑档更矮、去掉溢价标签（次要信息），一屏多看几行。
+   默认"舒适"保持现状，不做任何改动。 */
+.app[data-density="compact"] .wl-row {
+  height: 22px;
+  gap: 6px;
+  padding: 0 5px;
+  font-size: var(--text-xs);
+}
+/* 只隐藏溢价标签：5m 列是表头的一部分，隐藏它会让表头与数据错位（实测踩过）。 */
+.app[data-density="compact"] .wl-row .ext-chip { display: none; }
+.app[data-density="compact"] .wl-row .wl-name { font-size: var(--text-2xs); }

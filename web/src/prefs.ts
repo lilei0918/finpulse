@@ -11,6 +11,7 @@ export const DEFAULT_CHART_KEYS = [
 ];
 
 export const DEFAULT_CHART_INTERVAL = "3m";
+export type RowDensity = "cozy" | "compact";
 export type CardSize = "auto" | "small" | "medium" | "large";
 export type FontFamily = "pro" | "wenkai" | "system" | "sans";
 export type FontScale = 0.9 | 1 | 1.12 | 1.25;
@@ -28,6 +29,8 @@ export interface UiPrefs {
   tab: Tab;
   category: string;
   cardSize: CardSize;
+  /** 自选行密度：舒适（默认，含溢价标签） / 紧凑（更矮、去掉次要标签）。 */
+  rowDensity: RowDensity;
   fontFamily: FontFamily;
   fontScale: FontScale;
   /** 价格闪烁等动效；关闭后行情变化只留静态高亮。 */
@@ -60,6 +63,7 @@ const DEFAULTS: UiPrefs = {
   tab: "watch",
   category: "全部",
   cardSize: "auto",
+  rowDensity: "cozy",
   fontFamily: "pro",
   fontScale: 1,
   motion: true,
@@ -139,6 +143,7 @@ export function readUiPrefs(): UiPrefs {
     tab: raw.tab === "other" || raw.tab === "futu" ? "watch" : (["tradfi", "all"].includes(raw.tab) ? raw.tab : "watch"),
     category: asString(raw.category) || DEFAULTS.category,
     cardSize: ["small", "medium", "large"].includes(raw.cardSize) ? raw.cardSize : "auto",
+    rowDensity: raw.rowDensity === "compact" ? "compact" : "cozy",
     fontFamily: family,
     fontScale: [0.9, 1, 1.12, 1.25].includes(raw.fontScale) ? raw.fontScale : 1,
     motion: raw.motion !== false,

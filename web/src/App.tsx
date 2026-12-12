@@ -13,7 +13,7 @@ import {
 import { DEFAULT_GROUP, newGroupId, normalizeGroups, readGroups, writeGroups, type GroupConfig } from "./groups";
 import { LiveNews } from "./LiveNews";
 import { NewsVoice } from "./components/NewsVoice";
-import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale } from "./prefs";
+import { DEFAULT_CHART_KEYS, readUiPrefs, writeUiPrefs, type CardSize, type FontFamily, type FontScale, type RowDensity } from "./prefs";
 import { THEMES, readLastDark, themeLabel, type ThemeId, type Updown } from "./theme";
 import { tierFor } from "./thresholds";
 import { CHART_LAYOUTS, DOCK_MAX, DOCK_MIN, LAYOUT_SLOTS, readWorkspace, writeWorkspace,
@@ -1478,8 +1478,9 @@ const TTS_VOICES = [
   ["zh-CN-XiaoyiNeural", "晓伊 · 活泼女声"],
 ] as const;
 
-function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion, voiceNews, setVoiceNews, ttsVoice, setTtsVoice, ttsRate, setTtsRate, onOpenHealth }: {
+function SettingsModal({ cardSize, setCardSize, rowDensity, setRowDensity, fontFamily, setFontFamily, fontScale, setFontScale, motion, setMotion, voiceNews, setVoiceNews, ttsVoice, setTtsVoice, ttsRate, setTtsRate, onOpenHealth }: {
   cardSize: CardSize; setCardSize: (size: CardSize) => void;
+  rowDensity: RowDensity; setRowDensity: (density: RowDensity) => void;
   fontFamily: FontFamily; setFontFamily: (font: FontFamily) => void;
   fontScale: FontScale; setFontScale: (scale: FontScale) => void;
   motion: boolean; setMotion: (on: boolean) => void;
@@ -1519,6 +1520,10 @@ function SettingsModal({ cardSize, setCardSize, fontFamily, setFontFamily, fontS
         <div className="fp-setting-row"><span>自选卡片</span>
           <Segmented aria-label="自选卡片" value={cardSize} onValueChange={(value) => setCardSize(value as CardSize)}
             items={[{ value: "auto", label: "自动" }, { value: "small", label: "小" }, { value: "medium", label: "中" }, { value: "large", label: "大" }]} />
+        </div>
+        <div className="fp-setting-row"><span>自选行密度</span>
+          <Segmented aria-label="自选行密度" value={rowDensity} onValueChange={(value) => setRowDensity(value as RowDensity)}
+            items={[{ value: "cozy", label: "舒适" }, { value: "compact", label: "紧凑" }]} />
         </div>
         <div className="fp-setting-row"><span>价格动效</span>
           <Segmented aria-label="价格动效" value={motion ? "on" : "off"} onValueChange={(value) => setMotion(value === "on")}
@@ -1720,6 +1725,7 @@ export default function App() {
   const [crosshairLink, setCrosshairLink] = useState(initialWorkspace.crosshairLink);
   const [focusMode, setFocusMode] = useState(initialWorkspace.focusMode);
   const [cardSize, setCardSize] = useState<CardSize>(initialUi.cardSize);
+  const [rowDensity, setRowDensity] = useState<RowDensity>(initialUi.rowDensity);
   const [fontFamily, setFontFamily] = useState<FontFamily>(initialUi.fontFamily);
   const [fontScale, setFontScale] = useState<FontScale>(initialUi.fontScale);
   const [motion, setMotion] = useState<boolean>(initialUi.motion);
@@ -1955,8 +1961,8 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   useEffect(() => {
-    writeUiPrefs({ chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews, ttsVoice, ttsRate });
-  }, [chartKeys, slotPeriods, activeChart, tab, cardSize, fontFamily, fontScale, motion, voiceNews, ttsVoice, ttsRate]);
+    writeUiPrefs({ chartKeys, slotPeriods, activeChart, tab, cardSize, rowDensity, fontFamily, fontScale, motion, voiceNews, ttsVoice, ttsRate });
+  }, [chartKeys, slotPeriods, activeChart, tab, cardSize, rowDensity, fontFamily, fontScale, motion, voiceNews, ttsVoice, ttsRate]);
   useEffect(() => {
     document.documentElement.dataset.font = fontFamily;
     document.documentElement.style.setProperty("--font-scale", String(fontScale));
@@ -2753,7 +2759,11 @@ export default function App() {
   // data-selected：当前选中标的。端到端探针用它断言"列表高亮是否跟随图表焦点"，
   // 不必去翻 React 内部状态。
   return (
-    <div className={`app ${focusMode ? "focus-mode" : ""}`} data-selected={selectedKey ?? ""}>
+    <div
+      className={`app ${focusMode ? "focus-mode" : ""}`}
+      data-selected={selectedKey ?? ""}
+      data-density={rowDensity}
+    >
       <Header onMarketFocus={handleMarketFocus} marketFocus={marketFocus}
         tools={<>
           <SearchBox onPick={() => setQuery("")} />
@@ -3208,7 +3218,7 @@ export default function App() {
       <AlertManager />
       <GroupManager open={groupOpen} onClose={() => setGroupOpen(false)} config={groups} keys={watchKeys} setConfig={setGroups} />
       <Suspense fallback={null}>{dataStudioOpen && <DataStudio open onClose={() => setDataStudioOpen(false)} />}</Suspense>
-      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} ttsVoice={ttsVoice} setTtsVoice={setTtsVoice} ttsRate={ttsRate} setTtsRate={setTtsRate} onOpenHealth={() => { setSettingsOpen(false); setHealthOpen(true); }} />
+      <SettingsModal cardSize={cardSize} setCardSize={setCardSize} rowDensity={rowDensity} setRowDensity={setRowDensity} fontFamily={fontFamily} setFontFamily={setFontFamily} fontScale={fontScale} setFontScale={setFontScale} motion={motion} setMotion={setMotion} voiceNews={voiceNews} setVoiceNews={setVoiceNews} ttsVoice={ttsVoice} setTtsVoice={setTtsVoice} ttsRate={ttsRate} setTtsRate={setTtsRate} onOpenHealth={() => { setSettingsOpen(false); setHealthOpen(true); }} />
       <KlineHealthModal open={healthOpen} onClose={() => setHealthOpen(false)} />
       <NewsVoice enabled={voiceNews} voice={ttsVoice} rate={ttsRate} />
       <TradeNotices />
