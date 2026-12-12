@@ -12,6 +12,25 @@ Demo 环境的密钥只在 demo 环境有效，与实盘 key 不通用。
 
 ## 2. 配置到 FP
 
+### 方式 A：写进系统密钥环（与 OKX 模拟盘同一套，推荐）
+
+OKX 模拟盘的凭据就是这么存的（`secret-tool`，service=`finpulse-trading`，
+account=`okx-demo`）。币安照做，account 换成 `binance-demo`：
+
+```bash
+cd ~/Documents/finpulse
+./scripts/set-trading-credentials.sh binance-demo
+# 按提示输入 API Key / Secret（隐藏输入，不进 shell 历史）
+systemctl --user restart finpulse-backend.service
+
+# 核对是否已写入（不显示密钥内容）
+./scripts/set-trading-credentials.sh --check binance-demo
+```
+
+币安不需要 passphrase，脚本只对 `okx*` 账户才询问。
+
+### 方式 B：环境变量
+
 临时（当前 shell 启动）：
 
 ```bash
