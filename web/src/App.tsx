@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CalendarDays, Check, Crosshair, Flag, FolderPlus, ListChecks, Minus, Newspaper, Pencil, Plus, Table2, Trash2, ChartNoAxesCombined, Command, Focus, LayoutGrid, ListFilter, PanelsTopLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink, GripVertical, Layers, Pin, Radar, Search, Settings, Star, X } from "lucide-react";
 import { addWatchRef, addWatchlist, fetchUiGroups, removeWatchlist, saveUiGroups, saveWatchOrder, searchSymbols } from "./api";
+import { clampActiveIndex, resolveCardTarget, sameInstrument } from "./chartLinkage";
 import { AlertManager, AlertModal } from "./AlertModal";
 import { KlineHealthModal } from "./components/KlineHealthModal";
 import { ChartPanel, INTERVAL_LABEL, QUICK_INTERVALS } from "./Chart";
@@ -1057,7 +1058,7 @@ function GroupedList({ sections, pinned, selected, selectMode, watchSet, favSet,
         k={k}
         item={item}
         pinned={pinned.has(k)}
-        selected={selectMode ? selected.has(k) : selectedKey === k}
+        selected={selectMode ? selected.has(k) : sameInstrument(selectedKey, k)}
         selectMode={selectMode}
         removable={removable}
         showRemove={showRemove}
@@ -1335,7 +1336,7 @@ function TradFiList({ sections, notes, watchSet, favSet, scrollRef, onToggleFav,
                 item={metaItem}
                 name={catalog?.name || metaItem.label}
                 brief={catalog?.brief || ""}
-                selected={selectedKey === key}
+                selected={sameInstrument(selectedKey, key)}
                 inWatch={watchSet.has(key)}
                 isFav={favSet.has(key)}
                 premiumPct={premiums[key] ?? null}
@@ -1630,6 +1631,8 @@ export default function App() {
   const tab = useApp((s) => s.tab);
   const setTab = useApp((s) => s.setTab);
   const selectKey = useApp((s) => s.selectKey);
+  // 供根节点 data-selected 用（端到端探针断言"列表高亮是否跟随图表焦点"）
+  const selectedKey = useApp((s) => s.selectedKey);
   const manual = useApp((s) => s.manual);
   const alerts = useApp((s) => s.alerts);
   const setAlertOpen = useApp((s) => s.setAlertOpen);
@@ -1696,6 +1699,9 @@ export default function App() {
   const [singleChart, setSingleChart] = useState(
     initialWorkspace.singleChart && initialWorkspace.chartLayout === "1",
   );
+  // 这两个是"派生状态"，被多处 effect/回调依赖，必须早于它们声明。
+  const analysisMode = mode === "analysis";
+  const singleLayout = singleChart || analysisMode;
   const [chartLayout, setChartLayout] = useState<ChartLayout>(initialWorkspace.chartLayout);
   const [crosshairLink, setCrosshairLink] = useState(initialWorkspace.crosshairLink);
   const [focusMode, setFocusMode] = useState(initialWorkspace.focusMode);
@@ -1979,6 +1985,14 @@ export default function App() {
     const item = key && meta ? meta.items[key] : undefined;
     if (item) selectKey(item.key);
   }, [chartKeys, activeChart, meta, selectKey]);
+
+  // 布局变窄（四图→双图/单图、进 OMS）时，焦点可能落在**已隐藏**的槽位上：
+  // 用户会看到"两张可见图都不是激活态"，列表高亮也指向看不见的图。
+  useEffect(() => {
+    const visible = omsActive ? 1 : LAYOUT_SLOTS[chartLayout];
+    const next = clampActiveIndex(activeChart, visible, singleLayout);
+    if (next !== null) setActiveChart(next);
+  }, [chartLayout, singleLayout, omsActive, activeChart]);
 
   useEffect(() => {
     if (!alertEvent) return;
@@ -2388,7 +2402,7 @@ export default function App() {
     if (!window.confirm("从自选移除 " + key + "？")) return;
     await removeWatchlist(key);
     await useApp.getState().reloadWatchlist();
-    if (useApp.getState().selectedKey === key) selectKey(null);
+    if (sameInstrument(useApp.getState().selectedKey, key)) selectKey(null);
   }, [selectKey]);
 
   const deleteFromAll = useCallback(async (key: string) => {
@@ -2445,11 +2459,24 @@ export default function App() {
   }, []);
 
   const openCard = useCallback((key: string) => {
+    // 决策逻辑抽到 chartLinkage.ts（纯函数 + 单测）：已有可见图则聚焦，
+    // 否则替换焦点图。否则四图会出现两个一样的标的。
+    const target = resolveCardTarget({
+      chartKeys,
+      activeIndex: activeChartRef.current,
+      key,
+      slotCount: omsActive ? 1 : LAYOUT_SLOTS[chartLayout],
+      singleLayout,
+    });
     selectKey(key);
-    setChartKeys((prev) => prev.map((k, i) => (i === activeChartRef.current ? key : k)));
+    if (target.kind === "focus") {
+      setActiveChart(target.index);
+    } else {
+      setChartKeys((prev) => prev.map((k, i) => (i === activeChartRef.current ? key : k)));
+    }
     // 命令面板的「最近」分组：去重、最多 5 个。
     pushRecentKey(key);
-  }, [selectKey]);
+  }, [selectKey, omsActive, chartLayout, singleLayout, chartKeys]);
 
   /**
    * 只切换主 K 线、不动下单品种（解除联动时用）。
@@ -2666,8 +2693,6 @@ export default function App() {
 
   // 「监控/分析」描述工作语境，「四图/单图/专注」描述布局。
   // 分析语境固定为单图并展示判读辅助条；切回四图时自动回到监控，避免两个控件语义冲突。
-  const analysisMode = mode === "analysis";
-  const singleLayout = singleChart || analysisMode;
   // 顶部周期是四图联动：四图一致时高亮；图内单独改过则不高亮，点任一周期重新统一。
   const linkedPeriod = new Set(slotPeriods).size === 1 ? slotPeriods[0] : null;
   const changeMode = (next: WorkspaceMode) => {
@@ -2711,8 +2736,10 @@ export default function App() {
     setHeatWidth(240);
   }, []);
 
+  // data-selected：当前选中标的。端到端探针用它断言"列表高亮是否跟随图表焦点"，
+  // 不必去翻 React 内部状态。
   return (
-    <div className={`app ${focusMode ? "focus-mode" : ""}`}>
+    <div className={`app ${focusMode ? "focus-mode" : ""}`} data-selected={selectedKey ?? ""}>
       <Header onMarketFocus={handleMarketFocus} marketFocus={marketFocus}
         tools={<>
           <SearchBox onPick={() => setQuery("")} />

@@ -95,3 +95,20 @@ def test_single_failure_attempt_is_not_alarming():
     out = repair_problems({"pending": 2, "oldest_pending_wait_s": 100,
                            "retrying": 2, "max_attempts": 2})
     assert out == []
+
+
+def test_given_up_repairs_are_reported():
+    """放弃且仍缺的任务必须报出来，否则缺口静默存在。"""
+    out = repair_problems({
+        "pending": 0, "failed_recent": 3,
+        "failed_detail": "重试 7 次未完成：仍缺 8 根",
+    })
+    assert len(out) == 1
+    assert "已放弃 3 个" in out[0]
+    assert "仍缺 8 根" in out[0]
+
+
+def test_old_failures_do_not_alarm_forever():
+    """历史失败保留 7 天供排查，但只报近 24 小时的。"""
+    out = repair_problems({"pending": 0, "failed": 99, "failed_recent": 0})
+    assert out == []

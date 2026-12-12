@@ -849,7 +849,10 @@ async def test_partial_repair_without_progress_converges(tmp_path, monkeypatch):
     stats = db.repair_stats()
     assert stats["pending"] == 0
     assert stats["running"] == 0
-    assert stats["done"] >= 1
+    # 2026-12-12 语义修正：这条路径是"上游本来就没有数据"，应记 skipped。
+    # 以前记成 done，导致完成数虚高、缺口被静默吞掉。
+    assert stats["skipped"] >= 1
+    assert stats["done"] == 0
     # 最多两次（首次空响应可能是归档未发布），之后不再无限重试同一窗口
     assert 1 <= len(calls) <= 3
     rows = db.pending_repairs()

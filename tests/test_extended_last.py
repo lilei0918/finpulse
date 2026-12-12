@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -12,7 +14,13 @@ from app import extended_last
 from app import main as main_module
 
 
-QUOTE_TS = 1_796_432_399_000  # 2026-12-04 19:59 ET（周五盘后）
+# 用"相对现在"的时间戳，而不是写死日期：
+# `extended_last.DEFAULT_MAX_AGE_DAYS = 7`，写死 2026-12-04 的夹具在 12-11 之后
+# 就会被判定过期 → 缓存不命中 → 断言 `calls == []` 失败。测试不该随时间腐烂。
+QUOTE_TS = int((time.time() - 86_400) * 1000)  # 昨天同一时刻
+# 日期按**美东**算：接口展示的是 ET 盘后日期，用本地时区会差一天（实测踩过）。
+QUOTE_DATE = datetime.fromtimestamp(
+    QUOTE_TS / 1000, ZoneInfo("America/New_York")).strftime("%m-%d")
 
 NVIDIA_QUOTE = {
     "session": "post",
@@ -69,7 +77,7 @@ def test_put_many_then_load_roundtrip(cache):
     assert row["change_pct"] == pytest.approx(-3.73)
     assert row["regular_price"] == pytest.approx(138.81)
     assert row["quote_ts"] == QUOTE_TS
-    assert row["quote_date"] == "12-04"
+    assert row["quote_date"] == QUOTE_DATE
     # 原子写：临时文件不得残留。
     assert [p.name for p in cache.iterdir()] == ["extended_last.json"]
 
@@ -105,7 +113,7 @@ def test_get_returns_none_beyond_max_age(cache):
     assert extended_last.get("NVDA", max_age_days=7, now=now) is None
     fresh = extended_last.get("NVDA", max_age_days=30, now=now)
     assert fresh is not None
-    assert fresh["quote_date"] == "12-04"
+    assert fresh["quote_date"] == QUOTE_DATE
 
 
 def test_prune_removes_expired_entries(cache):
@@ -148,7 +156,7 @@ async def test_extended_batch_returns_last_when_closed(cache, monkeypatch):
     assert data["last"]["NVDA.US"] == {
         "session": "post", "price": pytest.approx(133.63),
         "change_pct": pytest.approx(-3.73),
-        "regular_price": pytest.approx(138.81), "quote_date": "12-04",
+        "regular_price": pytest.approx(138.81), "quote_date": QUOTE_DATE,
     }
     assert calls == []
 
@@ -162,7 +170,7 @@ async def test_extended_batch_yahoo_fallback_persists(cache, monkeypatch):
     data = json.loads((await main_module.api_extended_batch({"keys": ["NVDA.US"]})).body)
 
     assert calls == ["NVDA"]
-    assert data["last"]["NVDA.US"]["quote_date"] == "12-04"
+    assert data["last"]["NVDA.US"]["quote_date"] == QUOTE_DATE
     # 兜底结果必须落盘，下次休市无需再打 Yahoo。
     assert extended_last.load()["items"]["NVDA"]["price"] == pytest.approx(133.63)
 

@@ -674,12 +674,43 @@ class KlineStore:
                 "updated_at=?, detail=? WHERE id=?",
                 (status, next_ts, _now_ms(), detail, task_id),
             )
-            # 已完成任务保留 1 天用于健康面板统计，之后清理。
-            self._conn.execute(
-                "DELETE FROM repair_tasks WHERE status='done' AND updated_at<?",
-                (_now_ms() - 86_400_000,),
-            )
+            self._purge_closed()
             self._conn.commit()
+
+    def close_repair(self, task_id: int, *, status: str, detail: str = "") -> None:
+        """把任务以**明确的终态**关闭，而不是借用 ok=True 假装成功。
+
+        三种终态：
+        - `done`    复核后确认不缺口（真成功）
+        - `skipped` 上游本来就没有这段数据（上市前区间 / 归档缺失），非错误
+        - `failed`  重试到上限仍缺，需要人看 —— 之前记成 done，
+                    导致 `done` 计数虚高、缺口被静默吞掉
+        """
+        if status not in ("done", "skipped", "failed"):
+            raise ValueError(f"未知终态：{status}")
+        with self._lock:
+            self._conn.execute(
+                "UPDATE repair_tasks SET status=?, attempts=attempts+1, next_ts=0, "
+                "updated_at=?, detail=? WHERE id=?",
+                (status, _now_ms(), detail, task_id),
+            )
+            self._purge_closed()
+            self._conn.commit()
+
+    def _purge_closed(self) -> None:
+        """保留终态任务用于健康统计，过期清理。
+
+        done/skipped 留 1 天，failed 留 7 天（要留够时间让人看到并处理）。
+        """
+        now = _now_ms()
+        self._conn.execute(
+            "DELETE FROM repair_tasks WHERE status IN ('done','skipped') AND updated_at<?",
+            (now - 86_400_000,),
+        )
+        self._conn.execute(
+            "DELETE FROM repair_tasks WHERE status='failed' AND updated_at<?",
+            (now - 7 * 86_400_000,),
+        )
 
     def unpark_deferred(self) -> int:
         """把"等待归档发布"的任务立刻解锁（归档刚发布时调用）。"""
@@ -711,6 +742,15 @@ class KlineStore:
                 "SELECT detail FROM repair_tasks WHERE status='pending' AND detail<>'' "
                 "ORDER BY updated_at DESC LIMIT 1"
             ).fetchone()
+            # 只统计近 24 小时放弃的：历史失败留 7 天供排查，但不应天天报警。
+            recent_cut = int(time.time() * 1000) - 86_400_000
+            failed_row = self._conn.execute(
+                "SELECT COUNT(*) FROM repair_tasks WHERE status='failed' AND updated_at>=?",
+                (recent_cut,)).fetchone()
+            failed_recent = int(failed_row[0] or 0) if failed_row else 0
+            failed_detail = self._conn.execute(
+                "SELECT detail FROM repair_tasks WHERE status='failed' "
+                "ORDER BY updated_at DESC LIMIT 1").fetchone()
         oldest_ms = int(oldest[0]) if oldest and oldest[0] else 0
         now_ms = int(time.time() * 1000)
         return {
@@ -723,6 +763,11 @@ class KlineStore:
             "retrying": int(stuck[0] or 0) if stuck else 0,
             "max_attempts": int(stuck[1] or 0) if stuck else 0,
             "last_error": (last_error[0] if last_error else "") or "",
+            # 终态统计：failed 是"放弃且仍缺"，必须能看见（done 不再混入）
+            "skipped": by_status.get("skipped", 0),
+            "failed": by_status.get("failed", 0),
+            "failed_recent": failed_recent,
+            "failed_detail": (failed_detail[0] if failed_detail else "") or "",
         }
 
     def pending_repairs(self, symbol: str | None = None, limit: int = 20,

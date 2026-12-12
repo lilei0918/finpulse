@@ -238,8 +238,10 @@ class KlineRepairQueue:
                         # 空响应可能只是归档尚未发布（T+1）；给两次退避机会，
                         # 仍无进展才按"上市前/不可得区间"收敛，避免永久自锁。
                         if task["attempts"] >= 2:
-                            detail = "上游无数据可补（上市前区间或归档缺失）"
-                            self.db.finish_repair(task["id"], ok=True, detail=detail)
+                            detail = "上游无数据（上市前区间或归档未发布）"
+                            # 用 skipped 而不是 done：这段区间本来就没有数据，
+                            # 不是"修好了"。混进 done 会让完成数虚高、缺口失真。
+                            self.db.close_repair(task["id"], status="skipped", detail=detail)
                             log.info("缺口任务收敛 %s %s [%s,%s]：%s（缺 %d 根）",
                                      symbol, interval, start_ts, end_ts, detail, remaining)
                             continue
@@ -248,7 +250,7 @@ class KlineRepairQueue:
                     else:
                         # 剩余区间已被其他运行中的任务覆盖，关闭当前任务避免自锁。
                         detail = "剩余区间已由其他任务覆盖"
-                        self.db.finish_repair(task["id"], ok=True, detail=detail)
+                        self.db.close_repair(task["id"], status="skipped", detail=detail)
                         log.info("缺口任务收敛 %s %s [%s,%s]：%s（缺 %d 根）",
                                  symbol, interval, start_ts, end_ts, detail, remaining)
                         continue
@@ -258,11 +260,14 @@ class KlineRepairQueue:
                     log.info("缺口修复完成并复核 %s %s [%s,%s]", symbol, interval,
                              start_ts, end_ts)
                 elif task["attempts"] >= 7:
-                    # 无数据/长期不可得区间：不永久重试；后续巡检可重新入队。
+                    # 重试到上限仍缺：这是**失败**，不是完成。
+                    # 之前记成 ok=True → done，缺口被静默吞掉、done 计数虚高。
+                    # 记 failed 并保留 7 天，健康面板能看见、巡检会重新入队。
                     self.stats["failed"] += 1
-                    self.db.finish_repair(
-                        task["id"], ok=True,
-                        detail=f"复核仍缺 {remaining} 根，达到重试上限，等待后续巡检")
+                    reason = detail or (f"仍缺 {remaining} 根" if remaining else "取数失败")
+                    self.db.close_repair(
+                        task["id"], status="failed",
+                        detail=f"重试 {task['attempts']} 次未完成：{reason}")
                     log.warning("缺口修复达到重试上限 %s %s [%s,%s]：仍缺 %d 根",
                                 task["symbol"], task["interval"], task["start_ts"],
                                 task["end_ts"], remaining)

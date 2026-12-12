@@ -75,11 +75,20 @@ def repair_problems(
     """
     if not repair_health:
         return []
+
+    # 顺序很重要：**已放弃**的任务不在 pending 里，必须先判，
+    # 否则 `pending<=0` 的提前返回会把它挡掉（实测踩过）。
+    failed_recent = int(repair_health.get("failed_recent") or 0)
+    if failed_recent > 0:
+        detail = str(repair_health.get("failed_detail") or "").strip()
+        suffix = f"：{detail}" if detail else ""
+        return [f"K 线补数已放弃 {failed_recent} 个（近 24 小时）{suffix}"]
+
     pending = int(repair_health.get("pending") or 0)
     if pending <= 0:
         return []
 
-    # 先看"是不是一直在失败"：attempts 高说明执行器有问题（例如上游取不到数据），
+    # 再看"是不是一直在失败"：attempts 高说明执行器有问题（例如上游取不到数据），
     # 这跟"排队久"是两回事。只看等待时长会把退避重试误判成积压。
     retrying = int(repair_health.get("retrying") or 0)
     max_attempts = int(repair_health.get("max_attempts") or 0)
@@ -87,6 +96,7 @@ def repair_problems(
         last_error = str(repair_health.get("last_error") or "").strip()
         suffix = f"：{last_error}" if last_error else ""
         return [f"K 线补数反复失败：{retrying} 个任务已重试至 {max_attempts} 次{suffix}"]
+
 
     oldest = float(repair_health.get("oldest_pending_wait_s") or 0.0)
     if oldest <= max_wait_s:
