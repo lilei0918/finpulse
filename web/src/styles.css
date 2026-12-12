@@ -3715,3 +3715,49 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 @media (max-width: 1100px) {
   .spot-ticker { display: none; }
 }
+
+/* 工具栏图标按钮：与文字按钮同高，但只占 26px。悬停/激活与文字按钮一致，
+   避免"图标按钮看起来不像按钮"。 */
+.toolbar .tb-icon {
+  width: var(--control-sm);
+  height: var(--control-xs);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.toolbar .tb-icon.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+
+/* 工具栏图标按钮：与文字按钮同高，但只占 26px。悬停/激活与文字按钮一致，
+   避免"图标按钮看起来不像按钮"。 */
+.toolbar .tb-icon {
+  width: var(--control-sm);
+  height: var(--control-xs);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.toolbar .tb-icon.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+
+/* ── 图头操作降噪（2026-12-12）──────────────────────────────────────
+ * 四图窄卡下「指标 / 详情 / 判读」三个带文字的按钮把价格往左挤，
+ * 而价格是这张图最该先被看到的信息。
+ * 规则：容器 ≤560px 时按钮只留图标（tooltip 保留说明），≥560px 恢复文字。
+ * 不做"悬停才出现"——指标是高频操作，藏起来反而增加一次移动成本。 */
+@container quote-toolbar (max-width: 560px) {
+  .chart-menu-buttons .mini > span { display: none; }
+  .chart-menu-buttons .mini { padding: 0 4px; }
+  .qh-actions { gap: 2px; }
+}
+
+/* ── 图头操作降噪（2026-12-12）──────────────────────────────────────
+ * 四图窄卡下「指标 / 详情 / 判读」三个带文字的按钮把价格往左挤，
+ * 而价格是这张图最该先被看到的信息。
+ * 规则：容器 ≤560px 时按钮只留图标（tooltip 保留说明），≥560px 恢复文字。
+ * 不做"悬停才出现"——指标是高频操作，藏起来反而增加一次移动成本。 */
+@container quote-toolbar (max-width: 560px) {
+  .chart-menu-buttons .mini > span { display: none; }
+  .chart-menu-buttons .mini { padding: 0 4px; }
+  .qh-actions { gap: 2px; }
+}

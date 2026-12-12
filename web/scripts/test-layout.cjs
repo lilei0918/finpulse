@@ -145,7 +145,9 @@ test("四图/单图/专注三种布局均可达，快捷键保留", () => {
   // 工具栏精简：不再保留「图表布局」下拉；双击图卡切换单图/四图。
   assert.doesNotMatch(appSource, /aria-label="图表布局"/);
   assert.match(appSource, /changeLayout\(singleLayout \? "four" : "one"\)/);
-  assert.match(appSource, /aria-pressed=\{focusMode\}[^\n]*data-tip="隐藏资讯/);
+  // 专注按钮 2026-12-12 改为多行图标按钮：断言属性同时存在即可，不锁同一行。
+  assert.match(appSource, /aria-pressed=\{focusMode\}/);
+  assert.match(appSource, /aria-label="专注模式"/);
   assert.match(appSource, /if \(analysisMode\) setMode\("monitor"\);/, "切回四图时应退出分析语境");
   assert.match(appSource, /\["1", "2", "3", "4"\]\.includes\(event\.key\)/);
   assert.match(appSource, /event\.key\.toLowerCase\(\) === "f"/);

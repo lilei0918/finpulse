@@ -2783,6 +2783,7 @@ export default function App() {
             { id: "scanner", label: "扫描器", icon: <Radar size={13} />, onSelect: () => setScannerOpen(true) },
             { id: "calendar", label: "Google 日历", icon: <CalendarDays size={13} />, onSelect: () => setCalendarOpen(true) },
             { type: "separator", id: "tools-sep" },
+            { id: "reset-layout", label: "恢复默认布局", icon: <PanelsTopLeft size={13} />, onSelect: resetWorkspace },
             { id: "settings", label: "设置", icon: <Settings size={13} />, onSelect: () => setSettingsOpen(true) },
           ]} />
         </>} />
@@ -2808,28 +2809,28 @@ export default function App() {
                     : value === "2v" ? "双图·上下" : value === "3" ? "三图（左大右二）" : "四图",
                 }))} />
             </span>
+            {/* 图标按钮 + tooltip：第二行要容纳 4 类信息，文字标签是最大的宽度浪费。 */}
             <button
-              className={crosshairLink ? "on" : ""}
+              className={`tb-icon ${crosshairLink ? "on" : ""}`}
               aria-pressed={crosshairLink}
+              aria-label="十字光标联动"
               data-tip={crosshairLink
                 ? "十字光标已跨图联动：在一张图移动光标，其他图同步同一时间/价位；点此关闭"
                 : "十字光标跨图联动（可选）：打开后多图对齐同一时间点看盘"}
               onClick={() => setCrosshairLink((v) => !v)}
-            ><Crosshair size={13} />联动</button>
+            ><Crosshair size={14} /></button>
             <span data-tip="四图联动：点一下四张图一起切；图内周期条只改当前图">
               <Segmented aria-label="四图联动周期" className="toolbar-periods" value={linkedPeriod}
                 onValueChange={(value) => changeInterval(value)}
                 items={QUICK_INTERVALS.map((iv) => ({ value: iv, label: INTERVAL_LABEL[iv] || iv }))} />
             </span>
-            <Menu trigger={<Button size="xs">布局</Button>} entries={[
-              { id: "monitor4", label: "四图监控", onSelect: () => { changeMode("monitor"); applyLayout("4"); } },
-              { id: "single", label: "单图", onSelect: () => applyLayout("1") },
-              { id: "analysis", label: "研究 / 分析", onSelect: () => changeMode("analysis") },
-              { id: "heatmap", label: "热力总览", onSelect: () => changeMode("heatmap") },
-              { type: "separator", id: "sep" },
-              { id: "reset", label: "恢复默认布局", onSelect: resetWorkspace },
-            ]} />
-            <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）"><Focus size={14} />专注</button>
+            <button
+              className={`tb-icon ${focusMode ? "on" : ""}`}
+              aria-pressed={focusMode}
+              aria-label="专注模式"
+              onClick={() => setFocusMode(!focusMode)}
+              data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）"
+            ><Focus size={14} /></button>
           </div>
           <SpotTicker onOpen={openCard} motion={motion} />
         </div>

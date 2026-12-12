@@ -94,9 +94,11 @@ test("主界面接入 Toast / Price / ChangePercent / Menu 与命名布局", () 
   assert.match(chart, /<Price value=\{tick\?\.price\}/);
   assert.match(chart, /<ChangePercent value=\{tick\?\.change_pct\}/);
   assert.match(app, /import \{ Menu \} from "\.\/ui\/Menu"/);
-  for (const label of ["四图监控", "单图", "研究 / 分析", "热力总览", "恢复默认布局"]) {
-    assert.match(app, new RegExp(label.replace("/", "\\/")));
-  }
+  // 布局入口 2026-12-12 合并：模式与预设用 Segmented，只留"恢复默认布局"在顶栏更多菜单，
+  // 避免三处重复的「四图/单图/分析」入口。这里只锁能力可达，不锁位置。
+  assert.match(app, /恢复默认布局/);
+  assert.match(app, /aria-label="多图布局"/);
+  assert.match(app, /aria-label="工作模式"/);
   assert.match(app, /const resetWorkspace = useCallback/);
 });
 
