@@ -500,6 +500,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   const positionLinesRef = useRef<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 响应先于图表实例到达时的重试计数（见取数效应里的"图表初始化未完成"分支）。 */
+  const refRetryRef = useRef(0);
   const [feedSource, setFeedSource] = useState<string | null>(null);
   const feedSourceRef = useRef<string | null>(null);
   feedSourceRef.current = feedSource;
@@ -1176,6 +1178,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   useEffect(() => {
     const controller = new AbortController();
     let timer: number;
+    refRetryRef.current = 0;
     let historySource = "";
     setLoading(true);
     setError(null);
@@ -1211,7 +1214,20 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           return;
         }
         const responseAt = Date.now();
-        if (controller.signal.aborted || !candleRef.current || !volRef.current) return;
+        if (controller.signal.aborted) return;
+        if (!candleRef.current || !volRef.current) {
+          // 图表还没建好（切模式/切布局的那一瞬间）时，**不能静默丢弃这次响应**：
+          // 丢弃后不会再排下一次轮询，这一格就永久空白了（用户报的"点完热力回来空白"）。
+          // 短退避重试；仍建不起来就报错，让人看见原因而不是留白。
+          refRetryRef.current += 1;
+          if (refRetryRef.current <= 6) {
+            timer = window.setTimeout(() => refresh(history, force), 400);
+          } else {
+            setLoading(false);
+            setError("图表初始化未完成，请重试");
+          }
+          return;
+        }
         if (!result.bars.length) throw new Error("暂无 K 线数据");
         const data: Candle[] = result.bars.map((r) => ({
           raw: r,
