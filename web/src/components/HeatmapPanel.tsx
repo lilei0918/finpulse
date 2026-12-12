@@ -104,7 +104,7 @@ export function HeatmapPanel({ open, onClose, watchKeys, onPick }: Props) {
     <div className="modal" onClick={onClose}>
       <div className="modal-panel heatmap-panel" ref={panelRef} onClick={(event) => event.stopPropagation()}>
         <div className="modal-head">
-          <h3>板块热力图</h3>
+          <h3>板块</h3>
           <button className="icon-btn" aria-label="关闭热力图" title="关闭" onClick={onClose}><X size={14} /></button>
         </div>
         <div className="scanner-tools">

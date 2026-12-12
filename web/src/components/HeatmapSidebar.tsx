@@ -97,7 +97,7 @@ export function HeatmapSidebar({ watchKeys, onPick, onResetLayout }: {
   return (
     <section className="heatmap-sidebar">
       <div className="heatmap-sidebar-head">
-        <b>板块热力图</b>
+        <b>板块</b>
         <span>{watchKeys.length} 个观察标的</span>
         {onResetLayout && (
           <button className="icon-btn" aria-label="恢复默认研究布局" title="恢复默认研究布局" onClick={onResetLayout}>

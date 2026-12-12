@@ -2796,7 +2796,7 @@ export default function App() {
                 items={[
                   { value: "monitor", label: <><PanelsTopLeft size={14} />监控</> },
                   { value: "analysis", label: <><ChartNoAxesCombined size={14} />分析</> },
-                  { value: "heatmap", label: <><LayoutGrid size={14} />热力</> },
+                  { value: "heatmap", label: <><LayoutGrid size={14} />板块</> },
                 ]} />
             </span>
             <span data-tip="布局预设：单图 / 左右双图 / 上下双图 / 三图 / 四图；少挂的图不取数">

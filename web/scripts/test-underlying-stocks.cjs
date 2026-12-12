@@ -258,7 +258,9 @@ test("K线标题中文名 / 健康徽标范围 / 收藏分组 / 语音播报", (
   assert.match(app, /mode === "heatmap"/);
   assert.match(app, /HeatmapSidebar/);
   assert.match(app, /heatmap-workspace/);
-  assert.match(app, />热力</);
+  // 2026-12-12：模式名从「热力」改为「板块」——它承担的是板块研究，
+  // 真正的矩形热力图属于 Markets 页。
+  assert.match(app, />板块</);
   assert.match(app, /resizeHeat/);
   assert.match(app, /--heat-width/);
   assert.match(app, /InstrumentDetails/);
