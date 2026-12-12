@@ -3948,3 +3948,31 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   color: var(--mk-muted); font-size: var(--text-2xs);
 }
 .markets-source.on { color: #fafafa; border-color: #4a7c59; background: #17251c; }
+
+/* ── 多图工作区的紧凑图头（Fiapp）─────────────────────────────────
+ * 单图保留完整摘要（名称/价格/时段/来源），多图只留"谁 + 多少钱"一行：
+ * 顶部摘要已经在工作区级展示完整信息，每张图再堆一遍就是噪声。
+ */
+.chart-grid:not(.layout-1) .quote-head .qh-sub { display: none; }
+.chart-grid:not(.layout-1) .quote-head { padding: 3px 8px; }
+.chart-grid:not(.layout-1) .qh-actions .mini > span { display: none; }
+
+/* 单图：周期切换已经在上方工具栏，图内再放一份是重复入口 */
+.chart-grid.layout-1 .chart-periods { display: none; }
+/* 多图：周期条常驻但压低存在感，悬停才清晰（Fiapp 只在工具栏给周期） */
+.chart-grid:not(.layout-1) .chart-periods { opacity: .55; transition: opacity 120ms ease; }
+.chart-grid:not(.layout-1) .chart-slot:hover .chart-periods { opacity: 1; }
+
+/* ── 多图工作区的紧凑图头（Fiapp）─────────────────────────────────
+ * 单图保留完整摘要（名称/价格/时段/来源），多图只留"谁 + 多少钱"一行：
+ * 顶部摘要已经在工作区级展示完整信息，每张图再堆一遍就是噪声。
+ */
+.chart-grid:not(.layout-1) .quote-head .qh-sub { display: none; }
+.chart-grid:not(.layout-1) .quote-head { padding: 3px 8px; }
+.chart-grid:not(.layout-1) .qh-actions .mini > span { display: none; }
+
+/* 单图：周期切换已经在上方工具栏，图内再放一份是重复入口 */
+.chart-grid.layout-1 .chart-periods { display: none; }
+/* 多图：周期条常驻但压低存在感，悬停才清晰（Fiapp 只在工具栏给周期） */
+.chart-grid:not(.layout-1) .chart-periods { opacity: .55; transition: opacity 120ms ease; }
+.chart-grid:not(.layout-1) .chart-slot:hover .chart-periods { opacity: 1; }

@@ -34,7 +34,7 @@ import { KlineHealthBadge } from "./components/KlineHealthBadge";
 import { EmptyState } from "./components/EmptyState";
 import { getKlineHealthSnapshot, pickIntegrity, subscribeKlineHealth } from "./klineHealth";
 import { hasForwardGap } from "./klineMerge";
-import { useChartPrefs } from "./chartPrefs";
+import { setChartPrefs, useChartPrefs } from "./chartPrefs";
 import { publishCrosshair, subscribeCrosshair } from "./chartSync";
 import { DrawOverlay, type Viewport } from "./drawing/DrawOverlay";
 import { DRAW_TOOLS, drawKey, loadDrawings, saveDrawings, type Drawing, type DrawKind } from "./drawing/model";
@@ -835,8 +835,11 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       },
       // 用户要求：默认不显示水平线与右侧文字。
       // 水平网格关掉，右侧价格轴整块隐藏（刻度与标签都在这里）。
-      // Fiapp：竖网格完全不画，水平网格默认也关（用户可在设置里开）。
-      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      // 网格线三档（设置里可选）：Fiapp 默认无网格，网格不能成为主要视觉元素。
+      grid: {
+        vertLines: { visible: chartPrefs.grid === "full", color: p.border },
+        horzLines: { visible: chartPrefs.grid !== "none", color: p.border },
+      },
       localization: { timeFormatter: localTimeText },
       timeScale: {
         lockVisibleTimeRangeOnResize: true,
@@ -919,12 +922,26 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     };
   }, [item.key, interval, height]);
 
+  // 网格线切换：只 applyOptions，不重建图表（重建会丢缩放与绘图）
+  useEffect(() => {
+    const p = palette(theme);
+    chartRef.current?.applyOptions({
+      grid: {
+        vertLines: { visible: chartPrefs.grid === "full", color: p.border },
+        horzLines: { visible: chartPrefs.grid !== "none", color: p.border },
+      },
+    });
+  }, [chartPrefs.grid, theme]);
+
   useEffect(() => {
     if (!chartRef.current) return;
     const p = palette(theme);
     chartRef.current.applyOptions({
       layout: { background: { color: p.bg }, textColor: p.text },
-      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      grid: {
+        vertLines: { visible: chartPrefs.grid === "full", color: p.border },
+        horzLines: { visible: chartPrefs.grid !== "none", color: p.border },
+      },
       timeScale: { borderColor: p.border },
       rightPriceScale: { borderColor: p.border },
     });
@@ -2051,6 +2068,13 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
               { type: "check" as const, id: "ind-log", label: "对数坐标", checked: logScale,
                 onChange: (checked: boolean) => setLogScale(checked) },
               { id: "ind-all", label: "全部历史", onSelect: () => { void toggleShowAll(); } },
+              { type: "separator" as const, id: "grid-sep" },
+              { type: "check" as const, id: "grid-none", label: "网格：无",
+                checked: chartPrefs.grid === "none", onChange: () => setChartPrefs({ grid: "none" }) },
+              { type: "check" as const, id: "grid-h", label: "网格：仅水平",
+                checked: chartPrefs.grid === "horizontal", onChange: () => setChartPrefs({ grid: "horizontal" }) },
+              { type: "check" as const, id: "grid-full", label: "网格：完整",
+                checked: chartPrefs.grid === "full", onChange: () => setChartPrefs({ grid: "full" }) },
             ]} />
             {detailUrl && (
               <a className="mini chart-detail-link" href={detailUrl.url} target="_blank" rel="noopener" aria-label={`详情 · ${detailUrl.venue}`} title={`在新页面查看${detailUrl.venue}行情`} data-tip={`在新页面查看${detailUrl.venue}行情`}><ExternalLink size={13} /><span>详情</span></a>
