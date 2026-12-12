@@ -121,3 +121,17 @@ test("顶栏工具已收进共享 Menu", () => {
     assert.match(app, new RegExp(label));
   }
 });
+
+test("Chart 指标/OMS 菜单与其他页面 Select 接入", () => {
+  const chart = read("web/src/Chart.tsx");
+  const alert = read("web/src/AlertModal.tsx");
+  const health = read("web/src/components/KlineHealthModal.tsx");
+  assert.match(chart, /import \{ Menu \} from "\.\/ui\/Menu"/);
+  assert.match(chart, /className="chart-oms-trigger"/);
+  assert.doesNotMatch(chart, /chart-oms-menu/);
+  assert.doesNotMatch(chart, /chart-indicators/);
+  assert.match(alert, /import \{ Select \} from "\.\/ui\/Select"/);
+  assert.doesNotMatch(alert, /<select/);
+  assert.match(health, /import \{ Select \} from "\.\.\/ui\/Select"/);
+  assert.doesNotMatch(health, /<select/);
+});

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, RefreshCw, Wrench, X } from "lucide-react";
 import { checkKlineConsistency, fetchKlineHealthSummary, repairKlineSeries } from "../api";
+import { Select } from "../ui/Select";
 
 type Row = {
   symbol: string;
@@ -153,10 +154,8 @@ export function KlineHealthModal({ open, onClose }: { open: boolean; onClose: ()
             <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} />
             只看有问题的
           </label>
-          <select value={interval} onChange={(e) => setIntervalFilter(e.target.value)} aria-label="周期筛选">
-            <option value="all">全部周期</option>
-            {INTERVALS.map((iv) => <option key={iv} value={iv}>{iv}</option>)}
-          </select>
+          <Select aria-label="周期筛选" value={interval} onValueChange={setIntervalFilter}
+            options={[{ value: "all", label: "全部周期" }, ...INTERVALS.map((iv) => ({ value: iv, label: iv }))]} />
           {note ? <span className="health-note">{note}</span> : null}
         </div>
 

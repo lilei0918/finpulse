@@ -21,6 +21,7 @@ import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
 import { ChartIndicatorLayer } from "./indicators/chartIndicators";
 import { ChangePercent, Price } from "./ui/Finance";
 import { toast } from "./ui/Toast";
+import { Menu } from "./ui/Menu";
 import { IndicatorJudge } from "./components/IndicatorJudge";
 import { RVOL } from "./indicators/compute/volume";
 import { ATR } from "./indicators/compute/volatility";
@@ -404,7 +405,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   locateToken?: number;
 }) {
   useRenderCount("ChartPanel");
-  const [menu, setMenu] = useState<"指标" | null>(null);
   const [noteEditing, setNoteEditing] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const noteCancelRef = useRef(false);
@@ -1016,18 +1016,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     el.addEventListener("contextmenu", handler);
     return () => el.removeEventListener("contextmenu", handler);
   }, [item.key, item.symbol, onQuickAlert]);
-
-  useEffect(() => {
-    if (!omsMenu) return;
-    const close = () => setOmsMenu(null);
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [omsMenu]);
 
   const runOmsMenu = async () => {
     const menu = omsMenu;
@@ -1913,7 +1901,31 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         </div>
         <div className="qh-actions">
           <div className="chart-menu-buttons">
-            <button className="mini" aria-label="指标" title="显示指标工具" aria-expanded={menu === "指标"} onClick={() => setMenu(menu === "指标" ? null : "指标")}><Activity size={14} /><span>指标</span></button>
+            <Menu trigger={<button className="mini" aria-label="指标" title="显示指标工具"><Activity size={14} /><span>指标</span></button>} entries={[
+              ...indicatorConfig.overlays.map((overlay) => ({
+                type: "check" as const, id: `ov-${overlay.id}`,
+                label: overlayLabel(overlay),
+                checked: overlay.visible,
+                onChange: () => setIndicatorConfig((prev) => ({
+                  ...prev,
+                  overlays: prev.overlays.map((entry) => entry.id === overlay.id ? { ...entry, visible: !entry.visible } : entry),
+                })),
+              })),
+              ...indicatorConfig.panes.map((pane) => ({
+                type: "check" as const, id: `pane-${pane.id}`,
+                label: paneLabel(pane),
+                checked: pane.visible,
+                onChange: () => setIndicatorConfig((prev) => ({
+                  ...prev,
+                  panes: prev.panes.map((entry) => entry.id === pane.id ? { ...entry, visible: !entry.visible } : entry),
+                })),
+              })),
+              { type: "separator" as const, id: "ind-sep" },
+              { id: "ind-manage", label: "添加 / 管理指标", onSelect: () => setPickerOpen(true) },
+              { type: "check" as const, id: "ind-log", label: "对数坐标", checked: logScale,
+                onChange: (checked: boolean) => setLogScale(checked) },
+              { id: "ind-all", label: "全部历史", onSelect: () => { void toggleShowAll(); } },
+            ]} />
             {detailUrl && (
               <a className="mini chart-detail-link" href={detailUrl.url} target="_blank" rel="noopener" aria-label={`详情 · ${detailUrl.venue}`} title={`在新页面查看${detailUrl.venue}行情`} data-tip={`在新页面查看${detailUrl.venue}行情`}><ExternalLink size={13} /><span>详情</span></a>
             )}
@@ -2110,36 +2122,6 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         <button className="chart-shot" title="导出当前图表为 PNG（含指标，不含绘图对象）"
           onClick={saveScreenshot}>截图</button>
       </div>
-      {menu === "指标" && <div className="chart-indicators">
-        {indicatorConfig.overlays.map((overlay) => (
-          <button
-            key={overlay.id}
-            className={overlay.visible ? "on" : ""}
-            style={overlay.visible ? { color: overlay.color } : undefined}
-            title={`${overlayLabel(overlay)} · ${indicatorValues[overlay.id] != null ? fmtPrice(indicatorValues[overlay.id]) : "—"}`}
-            onClick={() => setIndicatorConfig((prev) => ({
-              ...prev,
-              overlays: prev.overlays.map((entry) => entry.id === overlay.id ? { ...entry, visible: !entry.visible } : entry),
-            }))}
-          >{overlayLabel(overlay)}</button>
-        ))}
-        {indicatorConfig.panes.map((pane) => (
-          <button
-            key={pane.id}
-            className={pane.visible ? "on" : ""}
-            style={pane.visible ? { color: pane.color } : undefined}
-            title={`${paneLabel(pane)} · ${indicatorValues[pane.id] != null ? Number(indicatorValues[pane.id]).toFixed(2) : "—"}`}
-            onClick={() => setIndicatorConfig((prev) => ({
-              ...prev,
-              panes: prev.panes.map((entry) => entry.id === pane.id ? { ...entry, visible: !entry.visible } : entry),
-            }))}
-          >{paneLabel(pane)}</button>
-        ))}
-        <button className="ci-log" title="添加或管理指标" onClick={() => setPickerOpen(true)}><Plus size={12} />指标</button>
-        <button className={`ci-log ${logScale ? "on" : ""}`} onClick={() => setLogScale((v) => !v)}>对数</button>
-
-        <button className={`mini ${showAll ? "on" : ""}`} title="显示全部历史；再次点击自适应当前窗口" onClick={() => { void toggleShowAll(); }}>全部</button>
-      </div>}
       {error && <div className="chart-failure" role="status">{displaySymbol(item)} · {interval} · {error}<button className="mini" onClick={() => setRetry(n => n + 1)}><RefreshCw size={12} />重试</button></div>}
       </div>
       <div className="chart-body">
@@ -2243,10 +2225,10 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
         />
       )}
       {omsMenu && (
-        <div className="chart-oms-menu" style={{ left: omsMenu.x, top: omsMenu.y }}
-             onPointerDown={(event) => event.stopPropagation()}>
-          <button onClick={() => { void runOmsMenu(); }}>{omsMenu.label}</button>
-        </div>
+        <Menu open onOpenChange={(next) => { if (!next) setOmsMenu(null); }}
+          align="start" side="bottom"
+          trigger={<span className="chart-oms-trigger" style={{ left: omsMenu.x, top: omsMenu.y }} />}
+          entries={[{ id: "oms-action", label: omsMenu.label, onSelect: () => { void runOmsMenu(); } }]} />
       )}
     </div>
   );

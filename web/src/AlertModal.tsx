@@ -3,6 +3,7 @@ import { Bell, BellPlus, History, Layers, Pause, Play, Trash2, X } from "lucide-
 import { displaySymbol, fmtPct, fmtPrice, useApp } from "./store";
 import { readJson, writeJson } from "./storage";
 import type { Alert } from "./types";
+import { Select } from "./ui/Select";
 
 /** 提醒历史的已读状态只存本地（历史本身在后端，已读是个人偏好）。 */
 const READ_KEY = "finpulse_alert_read_v1";
@@ -88,21 +89,26 @@ export function AlertModal() {
           <button className="icon-btn" aria-label="关闭提醒窗口" title="关闭" onClick={close}><X size={14} /></button>
         </div>
         <div className="alert-form">
-          <label>类型<select value={kind} onChange={(e) => setKind(e.target.value as any)}><option value="price">价格</option><option value="change">区间涨跌幅</option></select></label>
-          <label>条件<select value={dir} onChange={(e) => setDir(e.target.value as any)}>{kind === "price" ? <><option value="above">价格 ≥</option><option value="below">价格 ≤</option></> : <><option value="above">涨幅 ≥</option><option value="below">跌幅 ≤</option></>}</select></label>
-          {kind === "change" && <label>窗口<select value={windowMin} onChange={(e) => setWindowMin(Number(e.target.value))}>{[2, 5, 15, 30, 60].map((m) => <option key={m} value={m}>{m} 分钟</option>)}</select></label>}
+          <label>类型<Select aria-label="提醒类型" value={kind} onValueChange={(value) => setKind(value as "price" | "change")}
+            options={[{ value: "price", label: "价格" }, { value: "change", label: "区间涨跌幅" }]} /></label>
+          <label>条件<Select aria-label="提醒条件" value={dir} onValueChange={(value) => setDir(value as "above" | "below")}
+            options={kind === "price"
+              ? [{ value: "above", label: "价格 ≥" }, { value: "below", label: "价格 ≤" }]
+              : [{ value: "above", label: "涨幅 ≥" }, { value: "below", label: "跌幅 ≤" }]} /></label>
+          {kind === "change" && <label>窗口<Select aria-label="提醒窗口" value={String(windowMin)}
+            onValueChange={(value) => setWindowMin(Number(value))}
+            options={[2, 5, 15, 30, 60].map((m) => ({ value: String(m), label: `${m} 分钟` }))} /></label>}
           <label>数值<input type="number" value={value} step="any" onChange={(e) => setValue(e.target.value)} /></label>
           <label className="check-label"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> 重复触发</label>
           <label>有效期
-            <select value={expiryHours} onChange={(e) => setExpiryHours(Number(e.target.value))}>
-              <option value={0}>永不</option>
-              <option value={1}>1 小时</option>
-              <option value={24}>24 小时</option>
-              <option value={72}>3 天</option>
-              <option value={168}>7 天</option>
-            </select>
+            <Select aria-label="提醒有效期" value={String(expiryHours)}
+              onValueChange={(value) => setExpiryHours(Number(value))}
+              options={[["0", "永不"], ["1", "1 小时"], ["24", "24 小时"], ["72", "3 天"], ["168", "7 天"]]
+                .map(([value, label]) => ({ value, label }))} />
           </label>
-          {repeat && <label>冷却<select value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))}>{[60, 300, 900, 1800, 3600].map((s) => <option key={s} value={s}>{s < 3600 ? `${s / 60} 分钟` : "1 小时"}</option>)}</select></label>}
+          {repeat && <label>冷却<Select aria-label="提醒冷却" value={String(cooldown)}
+            onValueChange={(value) => setCooldown(Number(value))}
+            options={[60, 300, 900, 1800, 3600].map((s) => ({ value: String(s), label: s < 3600 ? `${s / 60} 分钟` : "1 小时" }))} /></label>}
           <button className="btn primary" onClick={create}><BellPlus size={14} />创建提醒</button>
         </div>
         <div className="alert-hint">当前价格 {fmtPrice(tick?.price)}；提醒由后端常驻监控，触发记录保存在本地，窗口打开时弹窗/声音通知。</div>

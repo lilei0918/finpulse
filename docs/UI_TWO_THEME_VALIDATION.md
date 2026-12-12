@@ -210,3 +210,16 @@ node web/scripts/review-chart-source-race.cjs --delay-tail
 - 扫描器 / Google 日历 / 数据表 / 设置收进共享 `Menu`（触发器「更多」）。
 - 实测菜单 4 项；点击「设置」打开共享 Dialog，标题“设置”，无 pageerror。
 - 保留“Google 日历”等可检索文案，原有静态测试仍通过。
+
+## 2026-12-12 Chart 菜单与页面 Select 继续收敛
+
+- Chart「指标」面板改为共享 Menu：
+  - 指标覆盖线/副图可见性为 check 项
+  - 添加/管理指标、对数坐标、全部历史
+  - 选中状态与原有 `indicatorConfig` 完全一致
+- Chart 右键 OMS 菜单改为受控共享 Menu：1px 固定定位 trigger，Base UI 负责
+  外点/Esc 关闭；移除了自定义 `pointerdown` 关闭监听（避免点击菜单项先被关闭）。
+- AlertModal 的 4 个原生 `<select>` 改为共享 Select。
+- KlineHealthModal 周期筛选改为共享 Select。
+- 静态门禁：Chart 不得再出现 `chart-indicators` / `chart-oms-menu`；两个页面
+  不得再使用原生 `<select>`。

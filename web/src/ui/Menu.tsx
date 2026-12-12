@@ -41,12 +41,15 @@ export interface MenuProps {
   entries: readonly MenuEntry[];
   align?: "start" | "center" | "end";
   side?: "top" | "bottom" | "left" | "right";
+  /** 可选受控开合：用于右键菜单 / 定位到坐标的菜单。 */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /** 下拉菜单：方向键移动、首字母定位、Esc 与外点关闭。 */
-export function Menu({ trigger, entries, align = "start", side = "bottom" }: MenuProps) {
+export function Menu({ trigger, entries, align = "start", side = "bottom", open, onOpenChange }: MenuProps) {
   return (
-    <Base.Root>
+    <Base.Root open={open} onOpenChange={onOpenChange}>
       <Base.Trigger render={trigger} />
       <Base.Portal>
         <Base.Positioner className="fp-positioner" side={side} align={align} sideOffset={5} collisionPadding={8}>

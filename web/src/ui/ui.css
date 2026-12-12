@@ -353,3 +353,6 @@ html[data-motion="off"] .fp-skeleton { animation: none; }
 .data-studio-table th { color: var(--text-tertiary); font-weight: 500; position: sticky; top: 0; background: var(--surface-panel); z-index: 1; }
 .data-studio-table tr:hover td { background: var(--surface-raised); }
 .data-studio-empty { padding: 40px; text-align: center; color: var(--text-tertiary); }
+
+/* Chart right-click OMS menu anchors a 1px trigger at the pointer. */
+.chart-oms-trigger { position: fixed; width: 1px; height: 1px; pointer-events: none; }

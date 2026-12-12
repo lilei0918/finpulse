@@ -298,3 +298,9 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
 ## 2026-12-12 顶栏工具 Menu
 
 - 扫描器/日历/数据表/设置改由共享 Menu 触发；实测 4 项、设置 Dialog 正常。
+
+## 2026-12-12 Chart 菜单与 Select 收敛
+
+- Chart 指标面板和右键 OMS 菜单改为共享 Menu；移除自定义 pointerdown 关闭监听。
+- AlertModal 4 个 select、KlineHealthModal 周期筛选改为共享 Select。
+- 前端静态 160、交易 72、后端 915；构建通过。
