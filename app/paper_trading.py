@@ -235,6 +235,73 @@ class PaperTradingEngine:
         except Exception as exc:  # noqa: BLE001
             log.warning("保存模拟交易状态失败: %s", exc)
 
+    def resolve_symbol(self, symbol: str) -> str:
+        """把用户填的名字/ticker 解析成**注册表里的交易所代码**。
+
+        模拟盘原来只按 symbol 精确查价，于是「Anthropic」这类显示名必然查不到价，
+        报「无可用行情」就拒单——用户明明在配置里加了这个合约
+        （真实代码 ANTUSDT，ticker ANT，名字 Anthropic）。
+
+        解析顺序（越靠前越权威）：
+          1. 注册表 code 精确相等（ANTUSDT）
+          2. 注册表名称/ticker 相等（Anthropic / ANT）
+          3. 去掉计价后缀再比（ANTHROPICUSDT → ANTHROPIC）
+          4. 行情裸代码兜底（只有行情、没有注册项时）
+        解析不出来的原样返回，由调用方按原逻辑给出"无可用行情"。
+        """
+        raw = (symbol or "").strip()
+        if not raw:
+            return raw
+        up = raw.upper()
+        base = up.split(".")[0]
+        # 允许用户带计价单位/合约后缀与分隔符：ANTHROPICUSDT、ANT-USD、ANT_USDT、ANT.PERP
+        compact = base.replace("-", "").replace("_", "").replace("/", "")
+        stripped = compact
+        for suffix in ("USDT", "USDC", "USD", "PERP"):
+            if stripped.endswith(suffix) and len(stripped) > len(suffix):
+                stripped = stripped[: -len(suffix)]
+                break
+
+        ticks = self.store.prices()
+        bare = {str(key).split(".")[0].upper(): str(key) for key in ticks}
+        items = getattr(getattr(self.store, "config", None), "items", {}) or {}
+
+        def has_price(code: str) -> bool:
+            return code.upper() in bare
+
+        # 1) code 精确
+        for item in items.values():
+            code = str(getattr(item, "symbol", "") or "").upper()
+            if code and code in (up, base):
+                return code
+        # 2) 名称 / ticker 精确（Anthropic、ANT）
+        for item in items.values():
+            code = str(getattr(item, "symbol", "") or "").upper()
+            label = str(getattr(item, "label", "") or "").upper()
+            if not code:
+                continue
+            if label and label in (up, base, compact, stripped):
+                return code
+        # 3) 前缀（避免单字符全量命中，至少 3 位）。
+        #    多个候选时优先"带计价单位的真实交易对"，否则会落到同名的裸 ticker 上，
+        #    导致同一个产品在持仓里出现两个 symbol。
+        if len(stripped) >= 3:
+            quotes = ("USDT", "USDC", "USD")
+            hits = [
+                str(getattr(item, "symbol", "") or "").upper()
+                for item in items.values()
+                if str(getattr(item, "symbol", "") or "").upper().startswith(stripped)
+            ]
+            hits.sort(key=lambda code: (0 if code.endswith(quotes) else 1, -len(code)))
+            for code in hits:
+                if has_price(code):
+                    return code
+        # 4) 行情兜底：用户直接写了行情里存在的裸代码
+        for candidate in (up, base, stripped):
+            if candidate in bare:
+                return candidate
+        return up
+
     def _find_symbol_price(self, symbol: str) -> Optional[float]:
         """从快照中查找 symbol 的最新成交价。"""
         ticks = self.store.prices()
@@ -295,6 +362,7 @@ class PaperTradingEngine:
     def place_order(self, side: str, symbol: str, qty: float,
                     order_type: str = OrderType.MARKET,
                     price: Optional[float] = None) -> PaperOrder:
+        symbol = self.resolve_symbol(symbol)
         ok, reason = self._validate_order(side, symbol, qty, order_type, price)
         order = PaperOrder(
             id=str(uuid.uuid4())[:8],
@@ -318,7 +386,7 @@ class PaperTradingEngine:
                 fill_price = self._find_symbol_price(order.symbol)
                 if fill_price is None or fill_price <= 0:
                     order.status = OrderStatus.REJECTED
-                    order.reason = "无可用行情"
+                    order.reason = "无可用行情（该合约行情代码应为 " + order.symbol + "）"
                     self._account.orders.insert(0, order)
                     self._save()
                     return order
@@ -432,7 +500,7 @@ class PaperTradingEngine:
 
     def close_position(self, symbol: str, qty: Optional[float] = None) -> Optional[PaperOrder]:
         """市价平仓指定标的，未指定数量时全部平仓。"""
-        symbol = symbol.upper().strip()
+        symbol = self.resolve_symbol(symbol).upper().strip()
         if not symbol:
             return None
         pos = self._account.positions.get(symbol)
