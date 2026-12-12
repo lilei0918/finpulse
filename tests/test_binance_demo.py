@@ -12,6 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest  # noqa: E402
+
 from app.trading.adapters.ccxt_adapter import CcxtAdapter  # noqa: E402
 from app.trading.service import TradingService  # noqa: E402
 
@@ -72,3 +74,50 @@ def test_demo_account_cannot_be_live_mode():
         assert "conflict" in str(exc) or "disabled" in str(exc)
     else:
         raise AssertionError("binance-demo 不应该接受 live 模式")
+
+
+class _StubClient:
+    """替代 ccxt 客户端：只回放我们需要的方法。"""
+
+    def __init__(self, *, can_trade: bool = True, sapi_supported: bool = False):
+        self.can_trade = can_trade
+        self.sapi_supported = sapi_supported
+        self.calls: list[str] = []
+
+    async def fapiPrivateV2GetAccount(self):
+        self.calls.append("fapi.v2.account")
+        return {"canTrade": self.can_trade, "totalWalletBalance": "0.00000000"}
+
+    async def sapiGetAccountApiRestrictions(self):
+        self.calls.append("sapi.restrictions")
+        if not self.sapi_supported:
+            raise RuntimeError("NotSupported: binanceusdm does not have a testnet/sandbox URL for sapi")
+        return {"enableFutures": True}
+
+
+@pytest.mark.asyncio
+async def test_demo_permission_uses_futures_account_not_spot_sapi():
+    """币安 Demo 没有 sapi 端点：perm 判定必须走合约账户，否则账户永远是只读。
+
+    这是接 Demo 时踩到的真实问题——`sapiGetAccountApiRestrictions` 在 demo 上抛
+    NotSupported，`_trade_permission` 恒为 False，界面显示"可交易：否"。
+    """
+    import asyncio
+
+    adapter = CcxtAdapter("binance-demo", "binance", mode="demo")
+    stub = _StubClient(can_trade=True, sapi_supported=False)
+    adapter.client = stub
+    info = await adapter.fetch_permissions()
+    assert adapter._trade_permission is True
+    assert info.get("source") == "fapi.v2.account"
+    assert "sapi.restrictions" not in stub.calls
+
+
+@pytest.mark.asyncio
+async def test_demo_permission_false_when_can_trade_false():
+    import asyncio
+
+    adapter = CcxtAdapter("binance-demo", "binance", mode="demo")
+    adapter.client = _StubClient(can_trade=False)
+    await adapter.fetch_permissions()
+    assert adapter._trade_permission is False

@@ -150,6 +150,19 @@ class CcxtAdapter:
                 return {"perm": data.get("perm", ""), "acctLv": data.get("acctLv", ""),
                         "posMode": data.get("posMode", "")}
             if self.exchange in ("binance", "binanceusdm"):
+                # 币安 Demo Mode 没有 sapi（现货）端点：ccxt 会直接 NotSupported，
+                # 于是 perm 永远判定失败、账户永远是只读。这里改用合约账户接口的
+                # canTrade 判定；只有实盘才走 apiRestrictions（那里能看提现权限）。
+                if self.mode in ("demo", "testnet"):
+                    try:
+                        acct = await self.client.fapiPrivateV2GetAccount()
+                        self._trade_permission = bool(acct.get("canTrade"))
+                        return {"canTrade": acct.get("canTrade"),
+                                "balance": acct.get("totalWalletBalance"),
+                                "source": "fapi.v2.account"}
+                    except Exception as exc:  # noqa: BLE001
+                        self._trade_permission = False
+                        return {"error": f"{type(exc).__name__}: {str(exc)[:80]}"}
                 try:
                     response = await self.client.sapiGetAccountApiRestrictions()
                     data = response or {}
