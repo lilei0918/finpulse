@@ -83,3 +83,19 @@ test("主工具栏已接入 Segmented", () => {
   assert.match(app, /className="layout-presets"/);
   assert.match(app, /className="toolbar-periods"/);
 });
+
+test("主界面接入 Toast / Price / ChangePercent / Menu 与命名布局", () => {
+  const main = read("web/src/main.tsx");
+  const chart = read("web/src/Chart.tsx");
+  const app = read("web/src/App.tsx");
+  assert.match(main, /<UiProvider>/);
+  assert.match(chart, /import \{ ChangePercent, Price \} from "\.\/ui\/Finance"/);
+  assert.match(chart, /toast\(\{ title: "图表已导出"/);
+  assert.match(chart, /<Price value=\{tick\?\.price\}/);
+  assert.match(chart, /<ChangePercent value=\{tick\?\.change_pct\}/);
+  assert.match(app, /import \{ Menu \} from "\.\/ui\/Menu"/);
+  for (const label of ["四图监控", "单图", "研究 / 分析", "热力总览", "恢复默认布局"]) {
+    assert.match(app, new RegExp(label.replace("/", "\\/")));
+  }
+  assert.match(app, /const resetWorkspace = useCallback/);
+});

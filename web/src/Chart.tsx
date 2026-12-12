@@ -19,6 +19,8 @@ import { heatIcon } from "./heatIcons";
 import { useRenderCount } from "./perf";
 import type { Alert, MetaItem, PaperAccount, PaperPosition } from "./types";
 import { ChartIndicatorLayer } from "./indicators/chartIndicators";
+import { ChangePercent, Price } from "./ui/Finance";
+import { toast } from "./ui/Toast";
 import { IndicatorJudge } from "./components/IndicatorJudge";
 import { RVOL } from "./indicators/compute/volume";
 import { ATR } from "./indicators/compute/volatility";
@@ -542,8 +544,9 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       link.href = canvas.toDataURL("image/png");
       link.download = name;
       link.click();
+      toast({ title: "图表已导出", description: name, type: "success" });
     } catch {
-      /* 浏览器不支持 canvas 导出时静默放弃，不打断看盘 */
+      toast({ title: "图表导出失败", description: "浏览器不支持 canvas 导出", type: "error" });
     }
   }, [item.symbol, interval]);
   const drawingKey = drawKey(item.source || "unknown", item.symbol, interval);
@@ -1894,8 +1897,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           </div>
           <div className="qh-price-col">
           <div className="qh-price">
-            <b className="quote-price">{fmtPrice(tick?.price)}</b>
-            <span className={tick?.change_pct == null ? "" : tick.change_pct >= 0 ? "up" : "down"} title="24 小时涨跌幅">{fmtPct(tick?.change_pct)}</span>
+            <b className="quote-price"><Price value={tick?.price} /></b>
+            <ChangePercent value={tick?.change_pct} title="24 小时涨跌幅" />
             {extended && (
               <span
                 className={`quote-ext ${extended.change_pct >= 0 ? "up" : "down"}`}

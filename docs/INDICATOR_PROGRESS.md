@@ -282,3 +282,9 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
 
 - 工作模式、多图布局、四图联动周期改用共享 Segmented；保留原类名供布局脚本。
 - 1920×1080 实测 3/5/9 项、无横向溢出、无 pageerror；截图 toolbar-segmented。
+
+## 2026-12-12 UI Kit：Toast/Price/Menu/命名布局
+
+- App 挂 UiProvider；Chart 图头价格/涨跌与导出 Toast 接入共享组件。
+- 工具栏「布局」Menu 提供四图/单图/研究/热力/恢复默认；实测单图 slot=1。
+- 1920 截图更新 toolbar-segmented；静态门禁覆盖组件 import 与预设名称。

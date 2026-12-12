@@ -23,6 +23,7 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Select } from "./ui/Select";
 import { Segmented } from "./ui/Tabs";
+import { Menu } from "./ui/Menu";
 import { EmptyState } from "./components/EmptyState";
 import { IndexFuturesPills } from "./components/IndexFuturesPills";
 import { extendedLabel, extendedOf, extendedOfWatch } from "./extended";
@@ -2695,6 +2696,18 @@ export default function App() {
     setSingleChart(next === "1");
     if (next !== "1" && analysisMode) setMode("monitor");
   };
+  /** 命名布局预设 + 自定义恢复。不删除用户当前的四图标的，只重置工作区尺寸。 */
+  const resetWorkspace = useCallback(() => {
+    setMode("monitor");
+    setChartLayout("4");
+    setSingleChart(false);
+    setCrosshairLink(false);
+    setFocusMode(false);
+    setSidebarWidth(440);
+    setNewsHeight(260);
+    setDockHeight(480);
+    setHeatWidth(240);
+  }, []);
 
   return (
     <div className={`app ${focusMode ? "focus-mode" : ""}`}>
@@ -2741,6 +2754,14 @@ export default function App() {
                 onValueChange={(value) => changeInterval(value)}
                 items={QUICK_INTERVALS.map((iv) => ({ value: iv, label: INTERVAL_LABEL[iv] || iv }))} />
             </span>
+            <Menu trigger={<Button size="xs">布局</Button>} entries={[
+              { id: "monitor4", label: "四图监控", onSelect: () => { changeMode("monitor"); applyLayout("4"); } },
+              { id: "single", label: "单图", onSelect: () => applyLayout("1") },
+              { id: "analysis", label: "研究 / 分析", onSelect: () => changeMode("analysis") },
+              { id: "heatmap", label: "热力总览", onSelect: () => changeMode("heatmap") },
+              { type: "separator", id: "sep" },
+              { id: "reset", label: "恢复默认布局", onSelect: resetWorkspace },
+            ]} />
             <button aria-pressed={focusMode} onClick={() => setFocusMode(!focusMode)} data-tip="隐藏资讯/时钟/现货条，专注图表（快捷键 F）"><Focus size={14} />专注</button>
           </div>
           <SpotTicker onOpen={openCard} motion={motion} />

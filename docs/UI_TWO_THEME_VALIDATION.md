@@ -177,3 +177,17 @@ node web/scripts/review-chart-source-race.cjs --delay-tail
   静态门禁继续可用。
 - 1920×1080 实测：工作模式 3 项、布局 5 项、周期 9 项，页面无横向溢出，
   无 pageerror；截图 `docs/shots/ui-kit/toolbar-segmented-1920.png`。
+
+## 2026-12-12 UI Kit 继续接入：Toast / Price / Menu
+
+- App 根部挂 `UiProvider`；Chart 导出 PNG 成功/失败改用共享 Toast。
+- Chart 图头主价格与涨跌幅分别改用 `Price` / `ChangePercent`；缺失值保持「—」，
+  涨跌色仍由 market.css 的 `--positive/--negative` 控制。
+- 工具栏新增共享 `Menu` 的「布局」菜单：
+  - 四图监控
+  - 单图
+  - 研究 / 分析
+  - 热力总览
+  - 恢复默认布局（工作区尺寸、布局、专注、联动复位）
+- 实测：布局菜单 5 项，点击“单图”后可见 chart slot 从 4 变 1；Toast 点击截图按钮
+  显示“图表已导出”；无 pageerror。
