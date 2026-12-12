@@ -3620,3 +3620,15 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
   font: var(--text-2xs) var(--ui);
   line-height: 1.4;
 }
+
+/* 四图 + 小窗口时第二行会溢出（实测 470 > 461），最后一项被切掉且没有滚动提示。
+   收紧间距即可容纳，不必隐藏任何信息。 */
+@container quote-toolbar (max-width: 520px) {
+  .qh-sub { gap: 0 5px; }
+}
+
+/* 四图 + 小窗口时第二行会溢出（实测 470 > 461），最后一项被切掉且没有滚动提示。
+   收紧间距即可容纳，不必隐藏任何信息。 */
+@container quote-toolbar (max-width: 520px) {
+  .qh-sub { gap: 0 5px; }
+}
