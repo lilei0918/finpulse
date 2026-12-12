@@ -259,8 +259,10 @@ function palette(theme: string): Palette {
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
   const value: Palette = {
     bg: read("--panel", "#1e222d"),
-    text: read("--muted", "#8a93a6"),
-    border: read("--line", "#2a2e39"),
+    // 坐标轴文字/网格走图表专用 token：Fiapp 主题下是 #707070 / #242424，
+    // 其他主题没定义就回退到原来的 muted/line，视觉不变。
+    text: read("--chart-axis", read("--muted", "#8a93a6")),
+    border: read("--chart-grid", read("--line", "#2a2e39")),
     // --up-red / --down-green 由 market.css 按 data-updown 重映射：
     // red-up 时 up=红、green-up 时 up=绿，K 线与列表语义天然一致。
     up: read("--up-red", "#f6465d"),
@@ -286,7 +288,9 @@ function volumeBar(candle: Candle, p: Palette) {
   return {
     time: candle.time as any,
     value: candle.volume,
-    color: candle.close >= candle.open ? `${p.up}66` : `${p.down}66`,
+    // 透明度 0x40 ≈ 25%：Fiapp 的成交量明显弱于 K 线，只是"背景音量"。
+    // 原 0x66(40%) 在四图小尺寸下会盖过蜡烛。
+    color: candle.close >= candle.open ? `${p.up}40` : `${p.down}40`,
   };
 }
 
@@ -831,7 +835,8 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
       },
       // 用户要求：默认不显示水平线与右侧文字。
       // 水平网格关掉，右侧价格轴整块隐藏（刻度与标签都在这里）。
-      grid: { vertLines: { color: p.border }, horzLines: { visible: false } },
+      // Fiapp：竖网格完全不画，水平网格默认也关（用户可在设置里开）。
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       localization: { timeFormatter: localTimeText },
       timeScale: {
         lockVisibleTimeRangeOnResize: true,
@@ -919,7 +924,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     const p = palette(theme);
     chartRef.current.applyOptions({
       layout: { background: { color: p.bg }, textColor: p.text },
-      grid: { vertLines: { color: p.border }, horzLines: { color: p.border } },
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       timeScale: { borderColor: p.border },
       rightPriceScale: { borderColor: p.border },
     });

@@ -44,3 +44,36 @@ html[data-theme="light"] {
   --scrim: #0b0f14;
   --shadow-popover: 0 10px 24px rgb(15 23 34 / 12%), 0 1px 2px rgb(15 23 34 / 8%);
 }
+
+/* ── Fiapp Dark（2026-12-12）────────────────────────────────────────
+ * 中性炭黑、极简、紧凑。这是本轮改造的默认主题。
+ * 色值来自参考站实测（body #0A0A0A / 主区 #1E1E1E / 工具条 #252525），
+ * 并映射到 FP 既有的变量名，保证组件与 K 线同时生效。
+ */
+html[data-theme="fiapp-dark"] {
+  color-scheme: dark;
+  --bg: #1e1e1e; --bg-2: #0a0a0a;
+  --panel: #1e1e1e; --panel-2: #252525; --panel-3: #292929;
+  --line: #303030; --line-2: #3a3a3a; --line-3: #4a4a4a;
+  /* 参考站原值 muted #707070 / disabled #525252 在 #1E1E1E 上只有 3.37 / 2.13，
+     低于正文 AA(4.5)。这里按可读性上调到 4.8+ —— 复刻配色但不复刻不可读的灰。 */
+  --text: #f0f0f0; --text-2: #a3a3a3; --muted: #8f8f8f; --dim: #8a8a8a;
+  /* 强调色改成中性浅灰：Fiapp 不用蓝色高亮，激活态是灰阶差 */
+  --accent: #bbbbbb; --accent-2: #d4d4d4; --accent-soft: #353535; --accent-line: #454545; --accent-on: #1e1e1e;
+  --blue: #a3a3a3;
+  --violet: #a3a3a3;
+  --amber: #d4a72c; --tangerine: #e08a5c;
+  --price-up: #ef4444;      /* --price-up 始终是"红"，方向上由 data-updown 决定 */
+  --price-down: #22c55e;
+  --success: #22c55e; --warning: #d4a72c; --error: #ef4444; --info: #a3a3a3;
+  --status-ok: #22c55e; --status-error: #f25c5c;
+  --scrim: #0a0a0a;
+  --shadow-popover: 0 12px 28px rgb(0 0 0 / 55%), 0 1px 2px rgb(0 0 0 / 40%);
+  /* 图表专用：网格几乎隐形，十字光标中灰 */
+  --chart-grid: #242424;
+  --chart-axis: #707070;
+  --chart-crosshair: #666666;
+  --chart-ext-label-bg: #454545;
+  --chart-ext-label-text: #f0f0f0;
+}
+

@@ -1,5 +1,6 @@
 import { readText, writeText } from "./storage";
 export const THEMES = [
+  ["fiapp-dark", "Fiapp 暗色"],
   ["dark", "暗色"],
   ["light", "明色"],
 ] as const;
@@ -29,7 +30,7 @@ export function writeTheme(theme: ThemeId): void {
 }
 
 export function readLastDark(): ThemeId {
-  return "dark";
+  return "fiapp-dark";
 }
 
 export function themeLabel(id: ThemeId): string {
@@ -37,8 +38,12 @@ export function themeLabel(id: ThemeId): string {
 }
 
 export function readUpdown(): Updown {
-  if (readText(UPDOWN_KEY, "") === "green-up") return "green-up";
-  return "red-up";
+  // 首次使用（从未保存过）采用国际惯例绿涨红跌 —— 与 Fiapp 参考一致。
+  // 只要用户保存过偏好，这里一律以保存值为准，绝不覆盖。
+  const saved = readText(UPDOWN_KEY, "");
+  if (saved === "red-up") return "red-up";
+  if (saved === "green-up") return "green-up";
+  return "green-up";
 }
 
 export function writeUpdown(updown: Updown): void {

@@ -264,7 +264,14 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .chart-grid.layout-3 .chart-slot:nth-child(1) { grid-row: span 2; }
 .chart-grid.layout-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(180px, 1fr)); }
 
-.chart-slot { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.chart-slot {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius-xl); overflow: hidden;
+  transition: border-color 120ms ease;
+}
+/* 激活图表：Fiapp 用"浅灰细边"表示焦点，不用蓝色底/蓝色描边。 */
+.chart-slot.active { border-color: var(--accent-line); }
 
 .chart-slot .chart-panel { flex: 1; min-height: 0; }
 
