@@ -8,7 +8,7 @@ import {
   candleToBar, liveSourceForItem, preferLiveOverRest, restSupportsBinanceWs, sourceStillValid,
 } from "./klineFreshness";
 import { chartDetailUrl } from "./chartLinks";
-import { buildSessionBoundaries } from "./sessionBoundaries";
+import { buildSessionBoundaries, sessionMarketOf } from "./sessionBoundaries";
 import { extendedLabel, extendedOf, type ExtendedQuote } from "./extended";
 import { SESSION_TEXT, remainText, sessionOf } from "./sessionPill";
 import { displaySymbol, fmtCompact, fmtPct, fmtPrice, fmtQty, useApp, useLiveKline, useTickQuality } from "./store";
@@ -38,7 +38,15 @@ import { publishCrosshair, subscribeCrosshair } from "./chartSync";
 import { DrawOverlay, type Viewport } from "./drawing/DrawOverlay";
 import { DRAW_TOOLS, drawKey, loadDrawings, saveDrawings, type Drawing, type DrawKind } from "./drawing/model";
 
-const SESSION_TAG: Record<string, string> = { pre: "盘前", open: "盘中", close: "收盘", post: "盘后", night: "夜盘" };
+const SESSION_TAG: Record<string, string> = { pre: "盘前", open: "开盘", close: "收盘", post: "盘后", night: "夜盘" };
+
+/** 边界的**美东钟点**（09:30 这种）。刻线画在本地时间轴上，标出 ET 时刻才不歧义。 */
+const ET_CLOCK = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+function etClock(ts: number): string {
+  return ET_CLOCK.format(new Date(ts));
+}
 
 /** 行情来源 → 展示文案。跨所/降级必须让用户一眼看出数据来自哪里。 */
 export const SOURCE_LABEL: Record<string, string> = {
@@ -309,13 +317,34 @@ function nearestCandleTime(candles: { time: number }[], target: number, from: nu
   return Math.abs(next - target) <= Math.abs(prev - target) ? next : prev;
 }
 
+/** 标签真实宽度（canvas 测量）。按字符数估算会低估中文，右边缘的标签会被裁掉。 */
+let tagMeasureCtx: CanvasRenderingContext2D | null = null;
+function tagWidth(text: string): number {
+  if (!tagMeasureCtx && typeof document !== "undefined") {
+    tagMeasureCtx = document.createElement("canvas").getContext("2d");
+  }
+  if (tagMeasureCtx) {
+    tagMeasureCtx.font = "600 10px ui-sans-serif, system-ui, sans-serif";
+    return Math.ceil(tagMeasureCtx.measureText(text).width) + 9;  // 左右 padding 4 + 边框余量
+  }
+  return 12 + text.length * 8;
+}
+
 /** 股票 K 线时段分隔线；只算可见区间，夜盘规则按历史日期而非查看日期决定。 */
-function buildSessionLines(item: MetaItem, interval: string, candles: { time: number }[], chart: IChartApi) {
-  if (candles.length < 2) return [];
-  if (!(item.source === "cn_stock" || item.source === "global_stock")) return [];
+type SessionMarks = {
+  lines: { x: number; kind: string }[];
+  tags: { x: number; kind: string; clock: string; row: number }[];
+};
+const NO_MARKS: SessionMarks = { lines: [], tags: [] };
+
+function buildSessionLines(item: MetaItem, interval: string, candles: { time: number }[], chart: IChartApi): SessionMarks {
+  if (candles.length < 2) return NO_MARKS;
+  const market = sessionMarketOf(item);
+  if (!market) return NO_MARKS;
   const stepMs = INTERVAL_MS[interval] || 0;
-  if (!stepMs || stepMs > 3_600_000) return [];
-  const market = item.source === "cn_stock" ? "CN" : item.market === "hk" ? "HK" : "US";
+  // 周期大于 1 小时时，边界无法精确落在某根 K 线上（会吸附到最近的柱子，看着像错位），
+  // 因此只在小周期显示刻线。
+  if (!stepMs || stepMs > 3_600_000) return NO_MARKS;
   const range = chart.timeScale().getVisibleLogicalRange();
   let firstIndex = 0;
   let lastIndex = candles.length - 1;
@@ -323,11 +352,15 @@ function buildSessionLines(item: MetaItem, interval: string, candles: { time: nu
     firstIndex = Math.max(0, Math.floor(range.from));
     lastIndex = Math.min(candles.length - 1, Math.ceil(range.to));
   }
-  if (lastIndex <= firstIndex) return [];
+  if (lastIndex <= firstIndex) return NO_MARKS;
   const from = candles[firstIndex].time * 1000 - stepMs;
   const to = candles[lastIndex].time * 1000 + stepMs;
   const width = chart.timeScale().width();
-  const lines: { x: number; kind: string }[] = [];
+  // timeScale().width() 是**容器**宽度，右侧价格轴会盖住最后一段；
+  // 不减掉它，右边缘的标签会画到轴面板下面（实测被裁掉半截）。
+  const axisWidth = chart.priceScale("right").width?.() ?? 0;
+  const plotWidth = Math.max(0, width - axisWidth);
+  const marks: { x: number; kind: string; clock: string }[] = [];
   for (const boundary of buildSessionBoundaries(market, from, to)) {
     let x = chart.timeScale().timeToCoordinate(boundary.ts as Time);
     if (x == null) {
@@ -335,9 +368,40 @@ function buildSessionLines(item: MetaItem, interval: string, candles: { time: nu
       if (Math.abs(nearest - boundary.ts) > Math.max(stepMs / 1000 * 1.5, 180)) continue;
       x = chart.timeScale().timeToCoordinate(nearest as Time);
     }
-    if (x != null && x >= 0 && x <= width) lines.push({ x, kind: boundary.kind });
+    if (x != null && x >= 0 && x <= plotWidth) {
+      // boundary.ts 是**秒**（lightweight-charts 口径），格式化要转毫秒，
+      // 否则会算成 1970 年（实测标签显示"盘后 14:10"）。
+      marks.push({ x, kind: boundary.kind, clock: etClock(boundary.ts * 1000) });
+    }
   }
-  return lines;
+  marks.sort((a, b) => a.x - b.x);
+  const lines = marks.map(({ x, kind }) => ({ x, kind }));
+
+  // ---- 标签避让 ------------------------------------------------------------
+  // 1h 周期下 20:00 与 21:00 只隔几像素，标签会叠在一起；右边缘还会被裁。
+  // 做法：按重要性排序后贪心放两行，放不下就不打标签（刻线仍在），
+  // 并保证标签不越过右边界。
+  // 标签优先级：开盘/收盘 > 盘前/盘后 > 夜盘（夜盘只画线）。
+  // 周末窗口里只有「盘后」落在可见区，若不打标签会让人以为功能没生效。
+  const PRIORITY: Record<string, number> = { open: 4, close: 4, pre: 3, post: 2, night: 0 };
+  // 四行：开盘/收盘/盘前/盘后各占一行，互不挤压（两行时盘前必被挤掉）。
+  const rowRight = [0, 0, 0, 0];
+  const tags: { x: number; kind: string; clock: string; row: number }[] = [];
+  const ordered = [...marks].sort((a, b) =>
+    ((PRIORITY[b.kind] ?? 1) - (PRIORITY[a.kind] ?? 1)) || (a.x - b.x));
+  for (const mark of ordered) {
+    if ((PRIORITY[mark.kind] ?? 1) === 0) continue;   // 夜盘只画线，标签是噪音
+    const text = `${SESSION_TAG[mark.kind] || ""} ${mark.clock}`.trim();
+    const w = tagWidth(text);
+    let left = mark.x + 3;
+    // 右边缘：钳在**绘图区**内，留 6px 余量，避免压到价格轴与「提醒」标签
+    if (left + w > plotWidth - 6) left = Math.max(0, plotWidth - w - 6);
+    const row = rowRight.findIndex((right) => left > right + 4);
+    if (row < 0) continue;
+    rowRight[row] = left + w;
+    tags.push({ x: left, kind: mark.kind, clock: mark.clock, row });
+  }
+  return { lines, tags };
 }
 
 function klineSourceLabel(source: string | null, cache: string | null, tickSource?: string): string {
@@ -627,7 +691,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
     yToPrice: (y) => candleRef.current?.coordinateToPrice(y) ?? null,
   };
 
-  const [sessionLines, setSessionLines] = useState<{ x: number; kind: string }[]>([]);
+  const [sessionMarks, setSessionMarks] = useState<SessionMarks>(NO_MARKS);
   const [serverExtended, setServerExtended] = useState<ExtendedQuote | null>(null);
   const extendedLineRef = useRef<IPriceLine | null>(null);
   const livePriceLineRef = useRef<IPriceLine | null>(null);
@@ -1660,7 +1724,7 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    const refresh = () => setSessionLines(buildSessionLines(item, interval, candleListRef.current, chart));
+    const refresh = () => setSessionMarks(buildSessionLines(item, interval, candleListRef.current, chart));
     chart.timeScale().subscribeVisibleLogicalRangeChange(refresh);
     const onResize = () => refresh();
     window.addEventListener("resize", onResize);
@@ -2138,20 +2202,30 @@ function ChartPanelImpl({ item, alerts, interval, onZoom, onIntervalChange, heig
           formatPrice={(value) => fmtPrice(value)}
           stepMs={INTERVAL_MS[interval] ?? 60_000}
         />
-        {sessionLines.length > 0 && (
+        {sessionMarks.lines.length > 0 && (
           <div className="session-lines" aria-hidden="true">
-            {sessionLines.map((line, index) => {
-              const next = sessionLines[index + 1];
+            {sessionMarks.lines.map((line, index) => {
+              const next = sessionMarks.lines[index + 1];
               const bandKind = line.kind === "pre" && next?.kind === "open" ? "pre"
                 : line.kind === "close" && next?.kind === "post" ? "post" : null;
               return (
                 <span key={`${line.x}-${line.kind}-${index}`}>
                   {bandKind && next && <i className={`session-band ${bandKind}`} style={{ left: line.x, width: Math.max(0, next.x - line.x) }} />}
                   <b className={`session-line ${line.kind}`} style={{ left: line.x }} />
-                  <em className={`session-tag ${line.kind}`} style={{ left: line.x }}>{SESSION_TAG[line.kind] || ""}</em>
                 </span>
               );
             })}
+            {/* 标签单独一层：位置已做过避让（两行 + 右边缘钳制） */}
+            {sessionMarks.tags.map((tag, index) => (
+              <em
+                key={`${tag.x}-${tag.kind}-${index}`}
+                className={`session-tag ${tag.kind}`}
+                style={{ left: tag.x, top: 3 + tag.row * 13 }}
+                title={`美东 ${tag.clock}`}
+              >
+                {SESSION_TAG[tag.kind] || ""}{tag.clock ? ` ${tag.clock}` : ""}
+              </em>
+            ))}
           </div>
         )}
         {chartPrefs.legend && legendItems.length > 0 && (

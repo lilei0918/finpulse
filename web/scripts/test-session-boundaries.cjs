@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildSessionBoundaries, US_23H_START_MS } = require("../.tmp-session-tests/sessionBoundaries.js");
+const { buildSessionBoundaries, sessionMarketOf, US_23H_START_MS } = require("../.tmp-session-tests/sessionBoundaries.js");
 
 const ET = "America/New_York";
 const at = (y, m, d, h, min = 0) => Math.round(new Date(Date.UTC(y, m - 1, d, h + 5, min)).getTime());
@@ -37,4 +37,35 @@ test("A股/港股只画开盘收盘，不画夜盘", () => {
   assert.deepEqual(cn.map((x) => x.kind), ["open", "close"]);
   const hk = buildSessionBoundaries("HK", atBeijing(2026, 12, 4, 8, 0), atBeijing(2026, 12, 4, 18, 0));
   assert.deepEqual(hk.map((x) => x.kind), ["open", "close"]);
+});
+
+// ---- 市场判定 ------------------------------------------------------------
+// 之前只认 source（cn_stock/global_stock），币安美股**永续**（market=us_perp、
+// source=binance_tradifi）拿不到时段刻线，用户在图上看不到开盘收盘。
+
+test("美股永续（us_perp）也属于美股时段", () => {
+  assert.equal(sessionMarketOf({ market: "us_perp", source: "binance_tradifi" }), "US");
+});
+
+test("美股现货（us / global_stock）属于美股时段", () => {
+  assert.equal(sessionMarketOf({ market: "us", source: "global_stock" }), "US");
+});
+
+test("A 股与港股各自归位", () => {
+  assert.equal(sessionMarketOf({ market: "cn", source: "cn_stock" }), "CN");
+  assert.equal(sessionMarketOf({ market: "hk", source: "global_stock" }), "HK");
+});
+
+test("加密没有股票时段（不能画出开盘收盘线）", () => {
+  assert.equal(sessionMarketOf({ market: "crypto", source: "binance_futures" }), null);
+  assert.equal(sessionMarketOf({ market: "", source: "okx" }), null);
+});
+
+test("US 边界包含盘前 04:00 / 开盘 09:30 / 收盘 16:00", () => {
+  const day = Date.UTC(2026, 11, 10, 0, 0, 0);
+  const list = buildSessionBoundaries("US", day, day + 86_400_000);
+  const kinds = list.map((b) => b.kind);
+  assert.ok(kinds.includes("pre"), "应有盘前边界");
+  assert.ok(kinds.includes("open"), "应有开盘边界");
+  assert.ok(kinds.includes("close"), "应有收盘边界");
 });

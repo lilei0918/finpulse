@@ -575,12 +575,19 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 .session-band.post { background: color-mix(in srgb, var(--text) 5.5%, transparent); }
 .session-line { position: absolute; top: 12px; bottom: 24px; width: 0; border-left: 1px dashed color-mix(in srgb, var(--line-3) 65%, transparent); opacity: .7; }
 .session-line.open, .session-line.close { border-left-style: solid; border-left-color: var(--line-3); opacity: .9; }
+/* 时段标签放**顶部**：原来贴底 26px，正好压在时间轴刻度上，还会被成交量柱盖住。
+   加一层半透明底，避免压在 K 线上看不清。 */
 .session-tag {
-  position: absolute; bottom: 26px; transform: translateX(4px);
-  padding: 0; border: 0; background: none;
-  color: var(--dim); font: var(--text-2xs)/1.2 var(--ui); font-style: normal;
-  white-space: nowrap; text-shadow: 0 1px 2px var(--bg), 0 0 4px var(--bg);
+  position: absolute; transform: none;
+  padding: 0 4px; border: 0; border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  color: var(--text-2); font: 600 var(--text-2xs)/1.4 var(--ui); font-style: normal;
+  white-space: nowrap;
 }
+/* 盘前/盘后是弱边界，开盘/收盘才是关键：用颜色区分主次。 */
+.session-tag.pre, .session-tag.post { color: var(--dim); font-weight: 500; }
+.session-tag.open { color: var(--status-ok); }
+.session-tag.close { color: var(--amber); }
 
 /* 区间预设：图表底部独立一窄行，避免盖住成交量与时间轴。 */
 .chart-ohlc { position: absolute; z-index: 6; top: 22px; left: 8px; max-width: calc(100% - 16px); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; padding: 0; border: 0; background: none; font-family: var(--mono); font-size: var(--text-2xs); line-height: 1.4; text-shadow: 0 1px 2px var(--bg), 0 0 5px var(--bg); }

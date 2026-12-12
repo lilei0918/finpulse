@@ -101,3 +101,18 @@ export function buildSessionBoundaries(
   }
   return result.sort((a, b) => a.ts - b.ts);
 }
+
+/**
+ * 标的自带的交易时段市场。
+ *
+ * 不能只看 `source`：币安的美股/港股**永续**是 `source: binance_tradifi`
+ * 且 `market: us_perp`，它们 24 小时连续交易，但用户仍需要看"底层股票什么时候开盘"。
+ * 所以按 market 判定，永续与现货一视同仁。
+ */
+export function sessionMarketOf(item: { market?: string; source?: string }): "CN" | "HK" | "US" | null {
+  const market = String(item.market || "");
+  if (item.source === "cn_stock" || market === "cn" || market === "cn_perp") return "CN";
+  if (market === "hk" || market === "hk_perp") return "HK";
+  if (item.source === "global_stock" || market === "us" || market === "us_perp") return "US";
+  return null;
+}
