@@ -2715,10 +2715,23 @@ export default function App() {
   // 分析语境固定为单图并展示判读辅助条；切回四图时自动回到监控，避免两个控件语义冲突。
   // 顶部周期是四图联动：四图一致时高亮；图内单独改过则不高亮，点任一周期重新统一。
   const linkedPeriod = new Set(slotPeriods).size === 1 ? slotPeriods[0] : null;
+  // 进分析前的布局：退出分析要还回去，否则"分析强制单图"会污染监控的布局。
+  const layoutBeforeAnalysis = useRef<ChartLayout | null>(null);
   const changeMode = (next: WorkspaceMode) => {
     if (next === "analysis") {
       // 分析语境强制单图
+      if (mode !== "analysis") layoutBeforeAnalysis.current = chartLayout;
       setSingleChart(true);
+    } else if (next === "monitor" && mode === "analysis") {
+      // 退出分析：恢复进分析前的布局（原来四图就回四图，原来单图就保持单图）。
+      const prev = layoutBeforeAnalysis.current;
+      if (prev && prev !== "1") {
+        setChartLayout(prev);
+        setSingleChart(false);
+      } else {
+        setSingleChart(false);
+      }
+      layoutBeforeAnalysis.current = null;
     } else if (next === "monitor" && chartLayout !== "1") {
       // 退出分析时必须把 singleChart 复位：它只是"分析期间强制单图"的临时位，
       // 不清就会带到监控里 —— 表现为点"监控"却只有一张图（网格是 layout-4，
@@ -2889,9 +2902,14 @@ export default function App() {
               // 分析区全部给主图，便于短线/趋势看盘。
               // 交易模式固定 1 张；否则按布局预设决定挂载几张（多出的不取数）。
               const slotCount = omsActive ? 1 : LAYOUT_SLOTS[chartLayout];
+              // 单图语境（singleLayout）或布局只给 1 格时，可见的就是**激活的那一格**。
+              // 旧写法叠加了 `idx >= slotCount`：布局="1" 且 activeChart=1 时，
+              // 激活格同时命中 is-hidden → 四格全 display:none → 整片空白。
               const slotHidden = omsActive
                 ? idx > 0
-                : (singleLayout && activeChart !== idx) || idx >= slotCount;
+                : singleLayout || slotCount === 1
+                  ? idx !== activeChart
+                  : idx >= slotCount;
               return (
                 <div
                   key={idx}
