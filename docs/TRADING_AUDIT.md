@@ -56,3 +56,31 @@
 # 前端结构门禁（含价格语义、逐笔通道、存储横幅）
 cd web && node --test scripts/test-trading-ui.cjs
 ```
+
+
+---
+
+## 2026-12-12 第五轮：币安 Demo 接入后的审计
+
+> 本轮首次在 **Binance Demo Mode**（`demo-fapi.binance.com`）真实下单，
+> 期间发现并修复 4 个 P0。实盘仍由代码硬锁禁止（`allow_live` 构造即抛错）。
+
+| ID | 级别 | 模块 | 问题 | 证据 | 修复 | 回归 |
+|---|---|---|---|---|---|---|
+| TR-14 | **P0** | 下单/幂等 | **并发双击会下两笔单**：两个几乎同时到达的相同请求全部成交，等于双击开双倍仓 | 并发两请求实测 `FILLED` + `FILLED`，余额多出 0.002 持仓 | `_claim_intent()` 在**风控之前**用 `asyncio.Lock` + TTL 原子占位；DB UNIQUE 作第二道 | `trading_demo_acceptance.py` T002：并发 → `REJECTED`(9ms) + `FILLED` |
+| TR-15 | **P0** | 下单/幂等 | 重复检测只查"在途"状态，**已成交订单不在视野内**：市价单几百毫秒 FILLED，"提交后 1 秒再点"不会被拦 | 顺序提交相隔 1s 的两笔全部成交 | 查全部状态（仅排除 REJECTED）；占位窗口改为**完成后重新计时**，覆盖"点了没反应再点" | 同上 T002 + 手工顺序复测 |
+| TR-16 | **P0** | 交易规则 | **tickSize/stepSize/MIN_NOTIONAL/MARKET_LOT_SIZE 一条都没校验**：精度错、名义不足、超市价单上限全靠交易所拒单，用户只看到 `-1013`/`-4164`/`-4003` | 0.001 BTC（47.8 USDT）被币安 `-4164` 拒；代码中无任何 tickSize 引用 | 新增 `app/trading/rules.py`（源自 exchangeInfo，经 ccxt 归一化），下单前校验并给**修正建议** | `tests/test_trading_rules.py` 9 条；实测 0.001 → "至少需 0.0011 张" |
+| TR-17 | **P0** | 持久化 | 规则拒单落库时 `client_order_id` 为空 → `UNIQUE constraint failed` 裸抛给用户 | API 返回 `{"quality":"error","error":"UNIQUE constraint failed..."}` | 落库前 `intent.ensure_client_id()` | T005/T006 通过（拒单可审计落库，不再 500） |
+| TR-18 | P1 | 性能 | 下单确认 3.5–8s（冷启动 8s）：风控前置 5.7s + 发送确认 2.3s | 分段日志 `下单耗时 7.99s（风控前置 5.71s，发送/确认 2.28s）` | 账户快照 1.5s 短缓存；挂单查询带 symbol（不带会走异常路径）→ 热态 3.55s | 日志复测 |
+| TR-19 | P1 | 私有 WS | **无 `ORDER_TRADE_UPDATE` 私有流**，成交回报靠 `poll_fills()` 轮询 + REST 对账兜底 | 全仓无 listenKey / ORDER_TRADE_UPDATE 引用 | 未实现（**实盘阻断**） | — |
+| TR-20 | P1 | 平仓 | 平仓按 symbol 精确匹配，传交易所代码 `BTCUSDT` 报 `no open position`（持仓实为 `BTC/USDT:USDT`），用户会误以为仓位消失 | 实测 `{"error":"no open position: BTCUSDT"}` | 先别名解析再匹配；失败时错误里列出当前持仓 | T007 传 `BTCUSDT` 平仓成功 |
+
+### 本轮经实测确认「已具备」的安全属性
+
+| 属性 | 证据 |
+|---|---|
+| 实盘硬锁 | `CcxtAdapter.__init__` 中 `allow_live=True` 直接 `raise AdapterError("production trading is disabled")` |
+| 环境绑定 | `binance-demo` 只接受 `mode=demo`；凭据前缀 `BINANCE_DEMO_*` 与实盘 `BINANCE_*` 分离 |
+| 订单唯一 | `UNIQUE(account_id, client_order_id)` |
+| 未知态不重试 | `SubmitUnknown` → UNKNOWN，等对账，不盲目重发 |
+| 空仓再平仓不反向开仓 | T010：`rejected: no open position` |

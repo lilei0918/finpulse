@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import csv
 import io
 import json
@@ -100,6 +101,12 @@ class TradingService:
         self.bus = EventBus()
         self.adapters: dict[str, CcxtAdapter] = {}
         self._public_adapters: dict[str, CcxtAdapter] = {}
+        # 并发下单占位：(account, 内容指纹) → 占位时间(monotonic)。
+        # 必须在**风控/对账之前**占位：这些步骤要几秒，等它们跑完再查库，
+        # 双击的两笔都已经在路上了（实测两笔并发全部成交）。
+        self._snapshot_cache: dict[tuple[str, str], tuple[float, object]] = {}
+        self._intent_slots: dict[tuple[str, str], float] = {}
+        self._intent_lock = asyncio.Lock()
         self.reconciler: Optional[ReconciliationEngine] = None
         self.credentials: Optional[CredentialManager] = credential_manager
         if self.credentials is None:
@@ -1280,9 +1287,19 @@ class TradingService:
         if market.get("contract") and not market.get("contractSize"):
             raise TradingServiceError("contract size unavailable")
         intent.metadata["contract_size"] = str(market.get("contractSize") or 1)
-        account = await adapter.fetch_account()
+        account = await self._account_snapshot(adapter)
         positions = account.positions
-        open_orders = await adapter.fetch_open_orders()
+        # 尽量带 symbol：币安不支持"查全部挂单"，不带会走异常路径。
+        # 适配器签名可能没有这个参数（测试替身/旧实现），按签名自适应。
+        try:
+            params = inspect.signature(adapter.fetch_open_orders).parameters
+            accepts_symbol = len([p for p in params.values()
+                                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD,
+                                                p.VAR_POSITIONAL)]) >= 2
+        except (TypeError, ValueError):
+            accepts_symbol = False
+        open_orders = (await adapter.fetch_open_orders(intent.symbol)
+                       if accepts_symbol else await adapter.fetch_open_orders())
         quote_price = intent.price
         quote_ts = None
         if quote_price is None:
@@ -1420,6 +1437,48 @@ class TradingService:
                     else self.limits.max_daily_loss),
                 "max_daily_loss_pct": str(self.limits.max_daily_loss_pct)}
 
+    @staticmethod
+    def _intent_fingerprint(intent: OrderIntent) -> str:
+        return "|".join(str(x) for x in (
+            intent.exchange, intent.symbol, intent.side.value,
+            intent.order_type.value, intent.qty, intent.price,
+            int(intent.reduce_only)))
+
+    async def _claim_intent(self, intent: OrderIntent) -> None:
+        """原子占位：同一账户、同一内容在窗口期内只允许一笔在途。
+
+        这是进程内的第一道闸；DB 的 UNIQUE(account_id, client_order_id) 是第二道。
+        两道的检查时机都很早，不会因为后面的风控/对账耗时而被绕过。
+        """
+        try:
+            window_s = max(0.0, int(env("TRADING_DUPLICATE_WINDOW_MS", "2000")) / 1000)
+        except ValueError:
+            window_s = 2.0
+        if window_s <= 0:
+            return
+        key = (intent.account_id, self._intent_fingerprint(intent))
+        async with self._intent_lock:
+            now = time.monotonic()
+            for stale in [k for k, ts in self._intent_slots.items() if now - ts > window_s]:
+                self._intent_slots.pop(stale, None)
+            if key in self._intent_slots:
+                raise TradingServiceError(
+                    "duplicate order blocked: 相同的订单刚提交过，"
+                    f"{int(window_s * 1000)}ms 内不允许重复下单（如确需，请修改数量或稍后再试）")
+            self._intent_slots[key] = now
+
+    async def _release_intent(self, intent: OrderIntent) -> None:
+        """释放占位，但**保留时间戳**。
+
+        如果直接删掉，慢单（币安 demo 一笔 3~8s）完成后窗口已过，
+        用户在"点了没反应"时再点一次就会真的下两笔。
+        这里改成完成后重新计时，往后 2 秒内仍视为重复。
+        """
+        async with self._intent_lock:
+            key = (intent.account_id, self._intent_fingerprint(intent))
+            if key in self._intent_slots:
+                self._intent_slots[key] = time.monotonic()
+
     def _check_duplicate(self, intent: OrderIntent) -> None:
         try:
             window_ms = int(env("TRADING_DUPLICATE_WINDOW_MS", "2000"))
@@ -1428,32 +1487,124 @@ class TradingService:
         if window_ms <= 0:
             return
         now = int(time.time() * 1000)
-        open_states = ["CREATED", "VALIDATING", "SUBMITTING", "ACKNOWLEDGED",
-                       "OPEN", "PARTIALLY_FILLED", "CANCEL_PENDING", "UNKNOWN"]
-        rows = self.repo.list_orders(account_id=intent.account_id,
-                                     statuses=open_states, limit=100)
+        # 必须把**已终态**也算进来：市价单从提交到 FILLED 只要几百毫秒，
+        # 只盯"在途"状态等于放行双击 —— 实测第二笔照样成交，直接开双倍仓。
+        rows = self.repo.list_orders(account_id=intent.account_id, limit=100)
         for row in rows:
             if now - row.created_at > window_ms:
+                continue
+            if row.status == OrderStatus.REJECTED:
+                # 被拒的不算重复（用户可能改参数后立刻重试）
                 continue
             if (row.symbol == intent.symbol and row.side == intent.side
                     and row.order_type == intent.order_type
                     and row.qty == intent.qty and row.price == intent.price
                     and row.reduce_only == intent.reduce_only):
                 raise TradingServiceError(
-                    "duplicate order blocked: identical order is already in flight")
+                    "duplicate order blocked: identical order was just submitted "
+                    f"({window_ms}ms 内)；如确需再下一笔，请稍候或修改数量")
 
     async def submit(self, payload: dict) -> dict:
         adapter, intent = self._parse_intent(payload)
+        # 先占位再干活：风控/对账要几秒，晚一步就等于放行双击。
+        await self._claim_intent(intent)
+        try:
+            return await self._submit_claimed(adapter, intent)
+        finally:
+            await self._release_intent(intent)
+            # 成交会改变持仓/余额，缓存的快照立即失效——否则紧接着的平仓
+            # 会拿着"开仓前"的仓位算可平数量，直接判"数量不符"拒单。
+            self._snapshot_cache.pop((adapter.account_id, adapter.exchange), None)
+
+    async def _submit_claimed(self, adapter: CcxtAdapter, intent: OrderIntent) -> dict:
+        # 分段计时：下单是用户能直接感知的延迟，慢在哪必须能在日志里看见。
+        t0 = time.monotonic()
         ctx = await self._risk_context(adapter, intent)
+        t_risk = time.monotonic()
         if self._adapter(intent.account_id) is not adapter:
             raise TradingServiceError("account changed during risk evaluation")
         if not self.repo.get_by_client_id(intent.account_id, intent.client_order_id):
             self._check_duplicate(intent)
+        # 交易规则前置校验：精度/最小名义/市价单上限不合法就别发出去，
+        # 否则用户只会看到交易所的 -1013 / -4164 英文错误码。
+        rule_problems = await self._check_trading_rules(adapter, intent, ctx)
+        if rule_problems:
+            return self._reject_by_rules(intent, rule_problems)
+        t_pre = time.monotonic()
         om = OrderManager(self.repo, adapter, self.risk, self.bus)
         order = await om.submit(intent, ctx)
+        total = time.monotonic() - t0
+        if total > 2.0:
+            log.info("下单耗时 %.2fs（风控前置 %.2fs，发送/确认 %.2fs）%s %s %s",
+                     total, t_risk - t0, time.monotonic() - t_risk,
+                     intent.account_id, intent.symbol, intent.side.value)
         quality = ("rejected" if order.status == OrderStatus.REJECTED
                    else "unknown" if order.status == OrderStatus.UNKNOWN else "ok")
         return {"quality": quality, "order": self._order_dict(order)}
+
+    async def _account_snapshot(self, adapter):
+        """账户快照短缓存（1.5s）。
+
+        风控与提交前后都要读账户，而币安 demo 一次 fetch_account 约 1.3s
+        （余额 + 持仓两个请求）。1.5 秒内复用同一份快照，避免同一笔下单重复等两次。
+        超过 TTL 一定重新拉，风险判断不能拿旧数据。
+        """
+        key = (adapter.account_id, adapter.exchange)
+        now = time.monotonic()
+        cached = self._snapshot_cache.get(key)
+        if cached and now - cached[0] <= 1.5:
+            return cached[1]
+        account = await adapter.fetch_account()
+        self._snapshot_cache[key] = (now, account)
+        return account
+
+    async def _check_trading_rules(self, adapter, intent, ctx) -> list[str]:
+        """按交易所元数据校验订单参数；拿不到规则时放行（不能因元数据缺失拦死交易）。"""
+        rules_fn = getattr(adapter, "trading_rules", None)
+        if rules_fn is None:
+            return []
+        try:
+            raw = await rules_fn(intent.symbol)
+        except Exception:  # noqa: BLE001 - 取不到规则不阻断，交给交易所判定
+            return []
+        from .rules import TradingRules
+
+        rules = TradingRules(
+            symbol=raw.get("symbol") or intent.symbol,
+            tick_size=raw.get("tick_size"), step_size=raw.get("step_size"),
+            min_qty=raw.get("min_qty"), max_qty=raw.get("max_qty"),
+            market_max_qty=raw.get("market_max_qty"),
+            min_notional=raw.get("min_notional"),
+            price_min=raw.get("price_min"), price_max=raw.get("price_max"),
+            contract_size=raw.get("contract_size") or Decimal("1"),
+            active=raw.get("active", True),
+        )
+        reference = None
+        try:
+            reference = getattr(ctx, "quote_price", None)
+        except Exception:  # noqa: BLE001
+            reference = None
+        return rules.validate(
+            qty=intent.qty, price=intent.price,
+            order_type=intent.order_type.value, reference_price=reference)
+
+    def _reject_by_rules(self, intent, problems: list[str]) -> dict:
+        """规则不通过：落库一条 REJECTED 订单（可审计），不发送请求。"""
+        from .models import OrderState
+
+        order = OrderState(
+            local_id=f"ord-{uuid.uuid4().hex[:20]}",
+            account_id=intent.account_id, exchange=intent.exchange,
+            symbol=intent.symbol, client_order_id=intent.ensure_client_id(),
+            side=intent.side, order_type=intent.order_type, qty=intent.qty,
+            price=intent.price, leverage=intent.leverage,
+            margin_mode=intent.margin_mode, reduce_only=intent.reduce_only,
+            status=OrderStatus.REJECTED, reason="；".join(problems),
+        )
+        self.repo.save_order(order)
+        self.repo.record_risk_event(intent.account_id, intent.symbol, False,
+                                    "trading_rules", "；".join(problems), {})
+        return {"quality": "rejected", "order": self._order_dict(order)}
 
     def capabilities(self) -> list[dict]:
         rows = []

@@ -209,6 +209,13 @@ class CcxtAdapter:
     def market(self, symbol: str) -> dict:
         return self.client.market(symbol)
 
+    async def trading_rules(self, symbol: str) -> dict:
+        """该合约的下单约束（tick/step/minNotional/市价上限等）。"""
+        from ..rules import TradingRules
+        await self.load_markets()
+        market = self.client.market(symbol)
+        return TradingRules.from_market(market).__dict__
+
     async def fetch_ticker(self, symbol: str) -> dict:
         return await self.client.fetch_ticker(symbol)
 
