@@ -1,29 +1,46 @@
-/* Two semantic theme palettes. Legacy preferences migrate in theme.ts. */
+/* Two semantic theme palettes. Legacy preferences migrate in theme.ts.
+   2026-12-12：按"专业金融终端"重做暗色板 —— 中性冷灰、四层表面（画布/面板/浮起/悬停）
+   拉开层次，文字三级对比度按 WCAG AA 校过；涨跌色同时支持红涨/绿涨两套习惯。 */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #131722; --bg-2: #0f1218;
-  --panel: #1e222d; --panel-2: #252a37; --panel-3: #2a2e39;
-  --line: #2a2e39; --line-2: #363a45; --line-3: #434b5a;
-  --text: #e8ecf3; --text-2: #c9d1e0; --muted: #8a93a6; --dim: #808a9c;
-  --accent: #2962ff; --accent-2: #5b8cff; --accent-soft: #101c3a; --accent-line: #1e3a78; --accent-on: #ffffff;
-  --blue: #5b8cff;
+  /* 表面：越靠上的层越亮，避免"一片黑" */
+  --bg: #101318; --bg-2: #0b0e12;
+  --panel: #191e27; --panel-2: #222936; --panel-3: #293241;
+  /* 边框：默认几乎看不见，只在需要分隔时出现 */
+  --line: #2d3644; --line-2: #394352; --line-3: #4a5668;
+  /* 文字：主/次/弱三级 */
+  --text: #e7ecf4; --text-2: #a2adbd; --muted: #8491a3; --dim: #7d8a9f;
+  /* 强调：冷蓝，克制使用 */
+  --accent: #528cff; --accent-2: #7aa5ff; --accent-soft: #16223a; --accent-line: #2b4373; --accent-on: #ffffff;
+  --blue: #528cff;
   --violet: #9b86ff;
-  --amber: #f5a623; --tangerine: #ff7a45; --up: var(--price-up); --down: var(--price-down);
-  --price-up: #f6465d; --price-down: #0ecb81;
-  --success: #0ecb81; --warning: #f5a623; --error: #f6465d; --info: #5b8cff;
-  --status-ok: var(--success); --status-error: var(--error);
+  --amber: #e0a02c; --tangerine: #f07a45; --up: var(--price-up); --down: var(--price-down);
+  --price-up: #f05468; --price-down: #19b88a;
+  --success: #19b88a; --warning: #e0a02c; --error: #f05468; --info: #528cff;
+  --status-ok: #17a67d; --status-error: #e8607a;
+  /* 暗色底用近黑字：红/绿都足够亮，白字反而只有 2.5–3.4:1。 */
+  --on-price: #04060c;
+  --scrim: #05070a;
+  --shadow-popover: 0 10px 28px rgb(0 0 0 / 45%), 0 1px 3px rgb(0 0 0 / 30%);
 }
 html[data-theme="light"] {
   color-scheme: light;
-  --bg: #f9fdfc; --bg-2: #eff1f1;
-  --panel: #ffffff; --panel-2: #eff1f1; --panel-3: #e4e7e7;
-  --line: #dce5e5; --line-2: #d0d8d8; --line-3: #a8b0b0;
-  --text: #04060c; --text-2: #2f3837; --muted: #697270; --dim: #6b7574;
-  --accent: #22a293; --accent-2: #178175; --accent-soft: #e0f9f4; --accent-line: #9ac9c1; --accent-on: #04060c;
-  --blue: #3999de;
-  --violet: #8f6bff;
-  --amber: #c68603; --tangerine: #ec6c34; --up: var(--price-up); --down: var(--price-down);
-  --price-up: #d75c75; --price-down: #199670;
-  --success: #199670; --warning: #c68603; --error: #d75c75; --info: #3999de;
-  --status-ok: #157a58; --status-error: #a82845;
+  /* 浅色同样分四层，但用极轻的灰阶，避免纯白刺眼 */
+  --bg: #f6f8fa; --bg-2: #eceff3;
+  --panel: #ffffff; --panel-2: #f2f5f8; --panel-3: #e7ecf2;
+  --line: #dde3ea; --line-2: #cbd3dd; --line-3: #a9b4c1;
+  --text: #131820; --text-2: #3d4753; --muted: #5f6b7a; --dim: #6a7683;
+  --accent: #2f6fe4; --accent-2: #1f56bf; --accent-soft: #e8f0fd; --accent-line: #b9cdf2; --accent-on: #ffffff;
+  /* 涨跌块上的文字：浅色底必须用白（深字只有 4.25:1）。 */
+  --on-price: #ffffff;
+  /* 涨跌块上的文字用白：浅色下深字与红/绿底只有 4.25:1。 */
+  --on-price: #ffffff;
+  --blue: #2f6fe4;
+  --violet: #7b5cff;
+  --amber: #b4790a; --tangerine: #d9602f; --up: var(--price-up); --down: var(--price-down);
+  --price-up: #cf3b52; --price-down: #0f8168;
+  --success: #10876a; --warning: #b4790a; --error: #cf3b52; --info: #2f6fe4;
+  --status-ok: #0f7a5f; --status-error: #a82845;
+  --scrim: #0b0f14;
+  --shadow-popover: 0 10px 24px rgb(15 23 34 / 12%), 0 1px 2px rgb(15 23 34 / 8%);
 }

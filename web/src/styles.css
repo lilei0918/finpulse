@@ -801,7 +801,7 @@ html[data-motion="off"] .spot-pill .spot-price::before { animation: none !import
 @media (max-width: 1100px) {
   .quote-spark-line { display: none; }
 }
-.quote-list .wl-row { height: 34px; }
+.quote-list .wl-row { height: var(--density-row); }
 .quote-list .wl-cols { height: 25px; }
 .quote-caption { grid-column: span 5; }
 .selecting .quote-caption { grid-column: span 5; }
@@ -3654,11 +3654,17 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 
 /* 自选行密度：紧凑档更矮、去掉溢价标签（次要信息），一屏多看几行。
    默认"舒适"保持现状，不做任何改动。 */
+/* 三档行密度：紧凑 26 / 标准 32 / 舒适 36（默认）。只改行高与内边距，
+   不隐藏列——隐藏列会让表头与数据错位（踩过）。 */
 .app[data-density="compact"] .wl-row {
-  height: 22px;
+  height: var(--density-row-compact);
   gap: 6px;
   padding: 0 5px;
   font-size: var(--text-xs);
+}
+.app[data-density="standard"] .wl-row {
+  height: var(--density-row-standard);
+  gap: 7px;
 }
 /* 只隐藏溢价标签：5m 列是表头的一部分，隐藏它会让表头与数据错位（实测踩过）。 */
 .app[data-density="compact"] .wl-row .ext-chip { display: none; }
@@ -3666,12 +3672,46 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 
 /* 自选行密度：紧凑档更矮、去掉溢价标签（次要信息），一屏多看几行。
    默认"舒适"保持现状，不做任何改动。 */
+/* 三档行密度：紧凑 26 / 标准 32 / 舒适 36（默认）。只改行高与内边距，
+   不隐藏列——隐藏列会让表头与数据错位（踩过）。 */
 .app[data-density="compact"] .wl-row {
-  height: 22px;
+  height: var(--density-row-compact);
   gap: 6px;
   padding: 0 5px;
   font-size: var(--text-xs);
 }
+.app[data-density="standard"] .wl-row {
+  height: var(--density-row-standard);
+  gap: 7px;
+}
 /* 只隐藏溢价标签：5m 列是表头的一部分，隐藏它会让表头与数据错位（实测踩过）。 */
 .app[data-density="compact"] .wl-row .ext-chip { display: none; }
 .app[data-density="compact"] .wl-row .wl-name { font-size: var(--text-2xs); }
+
+/* ── 顶栏信息分级（2026-12-12）─────────────────────────────────────────
+ * 字号整体 +1px 后，1280 宽下市场条与行情跑马灯开始被裁。
+ * 规则：窄屏只留"名称 + 状态点"，倒计时/涨跌细节走 tooltip；
+ * 跑马灯最多显示 3 个，其余通过点击进入自选查看。
+ * 这不是隐藏功能，是把低频细节从"永远占位"降级到"需要时展开"。
+ */
+@media (max-width: 1399px) {
+  .rp-detail { display: none; }
+  .spot-ticker .spot-pill:nth-child(n + 4) { display: none; }
+}
+@media (max-width: 1100px) {
+  .spot-ticker { display: none; }
+}
+
+/* ── 顶栏信息分级（2026-12-12）─────────────────────────────────────────
+ * 字号整体 +1px 后，1280 宽下市场条与行情跑马灯开始被裁。
+ * 规则：窄屏只留"名称 + 状态点"，倒计时/涨跌细节走 tooltip；
+ * 跑马灯最多显示 3 个，其余通过点击进入自选查看。
+ * 这不是隐藏功能，是把低频细节从"永远占位"降级到"需要时展开"。
+ */
+@media (max-width: 1399px) {
+  .rp-detail { display: none; }
+  .spot-ticker .spot-pill:nth-child(n + 4) { display: none; }
+}
+@media (max-width: 1100px) {
+  .spot-ticker { display: none; }
+}

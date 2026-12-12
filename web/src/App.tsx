@@ -1522,7 +1522,7 @@ function SettingsModal({ cardSize, setCardSize, rowDensity, setRowDensity, fontF
         </div>
         <div className="fp-setting-row"><span>自选行密度</span>
           <Segmented aria-label="自选行密度" value={rowDensity} onValueChange={(value) => setRowDensity(value as RowDensity)}
-            items={[{ value: "cozy", label: "舒适" }, { value: "compact", label: "紧凑" }]} />
+            items={[{ value: "compact", label: "紧凑" }, { value: "standard", label: "标准" }, { value: "cozy", label: "舒适" }]} />
         </div>
         <div className="fp-setting-row"><span>价格动效</span>
           <Segmented aria-label="价格动效" value={motion ? "on" : "off"} onValueChange={(value) => setMotion(value === "on")}

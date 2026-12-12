@@ -83,9 +83,12 @@ for (const [name, vars] of Object.entries(themes)) {
 }
 
 test("买卖按钮文字令牌 --on-price 与主题涨跌色对比度达标", () => {
-  const onPrice = resolve("--on-price", tokens[":root"] || {});
-  assert.ok(onPrice, "--on-price 必须定义");
+  // --on-price 必须**按主题解析**：不存在一个颜色同时压得住明暗两套涨跌底
+  // （近黑字在浅色红底只有 4.25:1，白字在暗色绿底只有 2.54:1）。
+  assert.ok(resolve("--on-price", tokens[":root"] || {}), "--on-price 必须有 :root 兜底");
   for (const [name, vars] of Object.entries(themes)) {
+    const onPrice = resolve("--on-price", vars) || resolve("--on-price", tokens[":root"] || {});
+    assert.ok(onPrice, `${name}: --on-price 必须可解析`);
     for (const token of ["--price-up", "--price-down"]) {
       const value = resolve(token, vars);
       const ratio = contrastRatio(onPrice, value);

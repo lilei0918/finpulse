@@ -11,7 +11,7 @@ export const DEFAULT_CHART_KEYS = [
 ];
 
 export const DEFAULT_CHART_INTERVAL = "3m";
-export type RowDensity = "cozy" | "compact";
+export type RowDensity = "cozy" | "standard" | "compact";
 export type CardSize = "auto" | "small" | "medium" | "large";
 export type FontFamily = "pro" | "wenkai" | "system" | "sans";
 export type FontScale = 0.9 | 1 | 1.12 | 1.25;
@@ -143,7 +143,7 @@ export function readUiPrefs(): UiPrefs {
     tab: raw.tab === "other" || raw.tab === "futu" ? "watch" : (["tradfi", "all"].includes(raw.tab) ? raw.tab : "watch"),
     category: asString(raw.category) || DEFAULTS.category,
     cardSize: ["small", "medium", "large"].includes(raw.cardSize) ? raw.cardSize : "auto",
-    rowDensity: raw.rowDensity === "compact" ? "compact" : "cozy",
+    rowDensity: raw.rowDensity === "compact" ? "compact" : raw.rowDensity === "standard" ? "standard" : "cozy",
     fontFamily: family,
     fontScale: [0.9, 1, 1.12, 1.25].includes(raw.fontScale) ? raw.fontScale : 1,
     motion: raw.motion !== false,

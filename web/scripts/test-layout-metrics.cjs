@@ -40,7 +40,7 @@ test("字号只来自 type scale", () => {
   for (const value of values) {
     assert.match(value, /^(var\(--text-[a-z0-9]+\)|inherit)$/, `字号 ${value} 不在 type scale 内`);
   }
-  assert.match(tokens, /--text-2xs:\s*calc\(9px \* var\(--font-scale\)\)/);
+  assert.match(tokens, /--text-2xs:\s*calc\(10px \* var\(--font-scale\)\)/);
 });
 
 test("断点集合固定，不随手新增", () => {
@@ -53,11 +53,12 @@ test("断点集合固定，不随手新增", () => {
 
 test("行高与面板留白锁在 DESIGN.md 的数值上", () => {
   // 行情列表
-  assert.match(styles, /\.quote-list \.wl-row \{ height: 34px; \}/);
+  assert.match(styles, /\.quote-list \.wl-row \{ height: var\(--density-row\); \}/);
   assert.match(styles, /\.quote-list \.wl-cols \{ height: 25px; \}/);
   // 密度变量：默认行 34px、紧凑行 28px
-  assert.match(density, /--density-row: 34px;/);
-  assert.match(density, /--density-row-compact: 28px;/);
+  assert.match(density, /--density-row: 36px;/);
+  assert.match(density, /--density-row-standard: 32px;/);
+  assert.match(density, /--density-row-compact: 26px;/);
   // 卡片
   assert.match(styles, /\.card \{[^}]*min-height: 82px;/);
   assert.match(styles, /\.card \{[^}]*padding: 7px 8px;/);

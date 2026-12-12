@@ -1,6 +1,8 @@
 :root {
-  --density-row: 34px;
-  --density-row-compact: 28px;
+  /* 字号 +1px 后行高同步上调：34 → 36，紧凑 22 → 26。 */
+  --density-row: 36px;
+  --density-row-compact: 26px;
+  --density-row-standard: 32px;
   --density-header: 24px;
   --density-subheader: 21px;
   --density-toolbar: 32px;

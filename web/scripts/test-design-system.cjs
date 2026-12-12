@@ -23,7 +23,7 @@ test("禁止装饰性渐变与玻璃拟态", () => {
 test("字号不得低于 9px", () => {
   assert.doesNotMatch(styles, /font-size:\s*(?:[0-8](?:\.\d+)?)px/, "不得出现 8px 及以下字号");
   assert.doesNotMatch(styles, /font-size:\s*8\.5px/, "不得出现 8.5px 字号");
-  assert.match(tokens, /--text-2xs:\s*calc\(9px \* var\(--font-scale\)\)/);
+  assert.match(tokens, /--text-2xs:\s*calc\(10px \* var\(--font-scale\)\)/);
 });
 
 test("禁止大圆角，圆角层级由 token 提供", () => {

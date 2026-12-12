@@ -36,14 +36,16 @@
   --font-mono: var(--mono);
   --font-note: "LXGW WenKai", var(--ui);
   /* 7 档 type scale（终端密度适配）。所有组件统一引用这些令牌，
-     不再散写 calc(Xpx * var(--font-scale))。最小字号 9px。 */
-  --text-2xs: calc(9px * var(--font-scale));
-  --text-xs: calc(10px * var(--font-scale));
-  --text-sm: calc(11px * var(--font-scale));
-  --text-md: calc(12px * var(--font-scale));
-  --text-lg: calc(13px * var(--font-scale));
-  --text-xl: calc(15px * var(--font-scale));
-  --text-2xl: calc(17px * var(--font-scale));
+     不再散写 calc(Xpx * var(--font-scale))。
+     2026-12-12：整体 +1px —— 原 9–13px 的实际字高在 1080p 上偏小（用户反馈"字体偏小"），
+     正文基准 12 → 13px，最小档 9 → 10px。 */
+  --text-2xs: calc(10px * var(--font-scale));
+  --text-xs: calc(11px * var(--font-scale));
+  --text-sm: calc(12px * var(--font-scale));
+  --text-md: calc(13px * var(--font-scale));
+  --text-lg: calc(14px * var(--font-scale));
+  --text-xl: calc(16px * var(--font-scale));
+  --text-2xl: calc(18px * var(--font-scale));
   /* 标的身份条的大字价格（参考图约 24px）。卡片内仍用 --text-2xl。 */
   --text-3xl: calc(24px * var(--font-scale));
   /* 控件高度三档：密集表格内 / 默认 / 表单。与 DESIGN.md §5.1–5.2 的 22 / 26 / 29 一致。 */
