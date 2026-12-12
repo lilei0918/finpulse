@@ -3798,13 +3798,13 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .markets-scale.on { color: var(--mk-text); border-color: #3a3a3a; }
 
-.markets-body { flex: 1 1 auto; min-height: 0; display: flex; gap: var(--space-2); align-items: flex-start; }
+.markets-body { flex: 1 1 auto; min-height: 0; display: flex; gap: var(--space-2); }
 
 /* 热力图：宽高比 2.19:1（参考站实测），不再拉满窗口高度 */
 .markets-map {
   position: relative;
-  flex: 1 1 auto; min-width: 0;
-  width: 100%; aspect-ratio: 2.19 / 1; max-height: 100%;
+  flex: 1 1 auto; min-width: 0; min-height: 320px; min-height: 320px;
+  width: 100%; height: 100%; max-height: 76vh;
   border-radius: var(--radius-xl); background: var(--mk-bg); overflow: hidden;
 }
 .mk-group { position: absolute; border-radius: var(--radius-lg); background: var(--mk-card); overflow: hidden; }
@@ -3843,26 +3843,6 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .mk-tip dt { color: var(--mk-muted); }
 .mk-tip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
-/* 排行：紧凑两栏，不占满整页高度 */
-.markets-rank { flex: 0 0 auto; display: flex; gap: var(--space-2); min-height: 0; }
-.mk-rank-col {
-  flex: 1 1 0; min-width: 0; overflow: auto;
-  border-radius: var(--radius-lg); background: var(--mk-card);
-  padding: 8px 10px; color: var(--mk-muted);
-}
-.mk-rank-col + .mk-rank-col { margin-left: 0; }
-.mk-rank-col h4 { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 550; color: var(--mk-text); }
-.mk-rank-row {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  height: 26px; padding: 0 4px; border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: var(--mk-text); font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-.mk-rank-row:hover { background: #1a1a1a; }
-.mk-rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-rank-row .up { color: #269b4c; }
-.mk-rank-row .down { color: #c25b5a; }
-.mk-tip dd.up { color: #269b4c; }
 .mk-tip dd.down { color: #c25b5a; }
 
 /* ── Markets 市场页（2026-12-12 实测复刻 Fiapp）─────────────────────
@@ -3899,13 +3879,13 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .markets-scale.on { color: var(--mk-text); border-color: #3a3a3a; }
 
-.markets-body { flex: 1 1 auto; min-height: 0; display: flex; gap: var(--space-2); align-items: flex-start; }
+.markets-body { flex: 1 1 auto; min-height: 0; display: flex; gap: var(--space-2); }
 
 /* 热力图：宽高比 2.19:1（参考站实测），不再拉满窗口高度 */
 .markets-map {
   position: relative;
   flex: 1 1 auto; min-width: 0;
-  width: 100%; aspect-ratio: 2.19 / 1; max-height: 100%;
+  width: 100%; height: 100%; max-height: 76vh;
   border-radius: var(--radius-xl); background: var(--mk-bg); overflow: hidden;
 }
 .mk-group { position: absolute; border-radius: var(--radius-lg); background: var(--mk-card); overflow: hidden; }
@@ -3944,24 +3924,4 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 .mk-tip dt { color: var(--mk-muted); }
 .mk-tip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
-/* 排行：紧凑两栏，不占满整页高度 */
-.markets-rank { flex: 0 0 auto; display: flex; gap: var(--space-2); min-height: 0; }
-.mk-rank-col {
-  flex: 1 1 0; min-width: 0; overflow: auto;
-  border-radius: var(--radius-lg); background: var(--mk-card);
-  padding: 8px 10px; color: var(--mk-muted);
-}
-.mk-rank-col + .mk-rank-col { margin-left: 0; }
-.mk-rank-col h4 { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 550; color: var(--mk-text); }
-.mk-rank-row {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  height: 26px; padding: 0 4px; border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: var(--mk-text); font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-.mk-rank-row:hover { background: #1a1a1a; }
-.mk-rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-rank-row .up { color: #269b4c; }
-.mk-rank-row .down { color: #c25b5a; }
-.mk-tip dd.up { color: #269b4c; }
 .mk-tip dd.down { color: #c25b5a; }

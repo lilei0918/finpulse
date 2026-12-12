@@ -32,6 +32,8 @@ interface Base {
   key: string;
   label: string;
   symbol: string;
+  /** 色块上显示的文字：有字母用代码，纯数字用中文名（688825 没人认得）。 */
+  display: string;
   market: string;
   industry: string;
   turnover: number;
@@ -46,6 +48,14 @@ interface GroupLayout {
   avg: number;
   tiles: Array<{ key: string; rect: Rect }>;
 }
+
+/** 「全部」模式下的分组名。 */
+const MARKET_GROUP_NAME: Record<string, string> = {
+  "mkt-us": "美股",
+  "mkt-crypto": "加密货币",
+  "mkt-cn": "A 股",
+  "mkt-hk": "港股",
+};
 
 /** 市场切换：只影响筛选，不参与分组。 */
 const MARKETS: Array<[string, string]> = [
@@ -101,10 +111,12 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
     for (const item of items) {
       const live = Number(turnover?.[item.key] ?? 0);
       if (live > 0) turnoverRef.current.set(item.key, live);
+      const symbol = item.symbol || item.label;
       out.push({
         key: item.key,
         label: item.label || item.symbol,
-        symbol: item.symbol,
+        symbol,
+        display: /[A-Za-z]/.test(symbol) ? symbol : (item.label || symbol).replace(/·.*$/, ""),
         market: item.market || "other",
         // 行业 = FP 细分板块（按分类表解析）→ Fiapp 行业归并
         industry: industryOf({
@@ -169,13 +181,26 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
    */
   const groups = useMemo<GroupLayout[]>(() => {
     if (size.w < 80 || size.h < 80 || !rows.length) return [];
+    // 「全部」按**市场**分块（美股/加密/A股/港股），单市场则按**行业**分块。
+    // 这是用户明确要求的信息层级：先看哪个市场在动，再看是哪个行业。
+    const groupOf = (row: (typeof rows)[number]) => {
+      if (market !== "all") return row.industry;
+      if (row.market === "us" || row.market === "us_perp") return "mkt-us";
+      return `mkt-${row.market}`;
+    };
     const buckets = new Map<string, typeof rows>();
     for (const row of rows) {
-      const list = buckets.get(row.industry) ?? [];
+      const id = groupOf(row);
+      const list = buckets.get(id) ?? [];
       list.push(row);
-      buckets.set(row.industry, list);
+      buckets.set(id, list);
     }
-    const ids = [...buckets.keys()].sort((a, b) => industryOrder(a) - industryOrder(b));
+    const ids = [...buckets.keys()].sort((a, b) => {
+      if (market !== "all") return industryOrder(a) - industryOrder(b);
+      const rank = { "mkt-us": 0, "mkt-crypto": 1, "mkt-cn": 2, "mkt-hk": 3 } as Record<string, number>;
+      return (rank[a] ?? 9) - (rank[b] ?? 9);
+    });
+    const groupName = (id: string) => (market === "all" ? MARKET_GROUP_NAME[id] || id : industryName(id));
     const groupItems = ids.map((id) => {
       const children = buckets.get(id)!;
       return {
@@ -191,7 +216,12 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
     for (const group of groupItems) {
       const rect = outer.get(group.key);
       if (!rect || rect.w < 40 || rect.h < 40) continue;
-      const children = (buckets.get(group.key) || []).slice().sort((a, b) => b.turnover - a.turnover);
+      const children = (buckets.get(group.key) || []).slice().sort((a, b) => (
+        market === "all"
+          // 市场分组内：同行业相邻，视觉上自然成簇（不加二级标题，避免文字挤爆）
+          ? (industryOrder(a.industry) - industryOrder(b.industry)) || (b.turnover - a.turnover)
+          : b.turnover - a.turnover
+      ));
       const inner: Rect = {
         x: rect.x + GROUP_GAP / 2,
         y: rect.y + HEAD_H,
@@ -218,15 +248,10 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
       });
       const weight = children.reduce((sum, r) => sum + Math.max(r.turnover, 1), 0);
       const avg = children.reduce((sum, r) => sum + r.change * (Math.max(r.turnover, 1) / weight), 0);
-      out.push({ id: group.key, name: industryName(group.key), rect, headH: HEAD_H, avg, tiles });
+      out.push({ id: group.key, name: groupName(group.key), rect, headH: HEAD_H, avg, tiles });
     }
     return out;
-  }, [rows, size]);
-
-  const leaders = useMemo(() => {
-    const sorted = [...rows].sort((a, b) => b.change - a.change);
-    return { gainers: sorted.slice(0, 6), losers: sorted.slice(-6).reverse() };
-  }, [rows]);
+  }, [rows, size, market]);
 
   const byKey = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
   const hovered = hover ? byKey.get(hover.key) : null;
@@ -267,7 +292,7 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
                   const w = tile.rect.w;
                   const h = tile.rect.h;
                   // 文字按实际测量决定是否展示（参考站就是这样做的）
-                  const nameW = textWidth(row.symbol, "600 14px Inter, system-ui, sans-serif");
+                  const nameW = textWidth(row.display, "600 14px Inter, system-ui, sans-serif");
                   const pctText = fmtPct(row.change);
                   const pctW = textWidth(pctText, "400 12px Inter, system-ui, sans-serif");
                   const showName = w >= nameW + 8 && h >= 20;
@@ -282,7 +307,7 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
                       onMouseLeave={() => setHover(null)}
                       onClick={() => onPick(tile.key)}
                     >
-                      {showName && <b className="mk-tile-name">{row.symbol}</b>}
+                      {showName && <b className="mk-tile-name">{row.display}</b>}
                       {showPct && <span className="mk-tile-pct">{pctText}</span>}
                     </button>
                   );
@@ -310,26 +335,6 @@ export function MarketsPage({ onPick }: { onPick: (key: string) => void }) {
 
       </div>
 
-      <div className="markets-rank">
-          <div className="mk-rank-col">
-            <h4>涨幅前 6</h4>
-            {leaders.gainers.map((r) => (
-              <button key={r.key} className="mk-rank-row" onClick={() => onPick(r.key)}>
-                <span className="mk-rank-name">{r.symbol}</span>
-                <span className={r.change >= 0 ? "up" : "down"}>{fmtPct(r.change)}</span>
-              </button>
-            ))}
-          </div>
-          <div className="mk-rank-col">
-            <h4>跌幅前 6</h4>
-            {leaders.losers.map((r) => (
-              <button key={r.key} className="mk-rank-row" onClick={() => onPick(r.key)}>
-                <span className="mk-rank-name">{r.symbol}</span>
-                <span className={r.change >= 0 ? "up" : "down"}>{fmtPct(r.change)}</span>
-              </button>
-            ))}
-          </div>
-      </div>
     </div>
   );
 }
