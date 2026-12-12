@@ -288,3 +288,9 @@ cdd2d14 已通过常规回归。断流恢复后的 5m 样本、浏览器断线�
 - App 挂 UiProvider；Chart 图头价格/涨跌与导出 Toast 接入共享组件。
 - 工具栏「布局」Menu 提供四图/单图/研究/热力/恢复默认；实测单图 slot=1。
 - 1920 截图更新 toolbar-segmented；静态门禁覆盖组件 import 与预设名称。
+
+## 2026-12-12 Data Studio（Table/ECharts 按需）
+
+- `DataStudio` 通过 React.lazy 从「数据表」打开；TanStack Table 固定列定义，
+  ECharts modular + 单实例 + rAF resize + dispose；独立 chunk 509 kB/gzip 167 kB。
+- 实测表格 12 行、ECharts canvas 1、关闭/重开无 error；缺数据显示空状态。

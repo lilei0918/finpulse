@@ -191,3 +191,16 @@ node web/scripts/review-chart-source-race.cjs --delay-tail
   - 恢复默认布局（工作区尺寸、布局、专注、联动复位）
 - 实测：布局菜单 5 项，点击“单图”后可见 chart slot 从 4 变 1；Toast 点击截图按钮
   显示“图表已导出”；无 pageerror。
+
+## 2026-12-12 Data Studio：Table / ECharts 按需接入
+
+- 新增 `DataStudio`，由 `React.lazy` 从顶栏「数据表」按需加载；主包不静态 import。
+- TanStack Table 列定义在模块级固定，行数据约 4 秒随 quoteClock 刷新。
+- ECharts 使用 `echarts/core` 模块化引入 Bar/Grid/Tooltip/CanvasRenderer；实例只
+  init 一次，tick 只 `setOption` 更新 series data；ResizeObserver + rAF 节流 resize，
+  卸载 `dispose`。
+- 缺行情时显示「暂无自选行情」，不伪造 0。
+- 构建产物：`DataStudio-*.js` 独立 lazy chunk（约 509 kB / gzip 167 kB），
+  主入口不包含 Table/ECharts。
+- 浏览器实测：表格 12 行/页、ECharts 1 canvas、关闭重开 canvas 仍为 1、无 pageerror；
+  截图 `docs/shots/ui-kit/datastudio-1920.png`。

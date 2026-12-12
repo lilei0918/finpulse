@@ -99,3 +99,17 @@ test("主界面接入 Toast / Price / ChangePercent / Menu 与命名布局", () 
   }
   assert.match(app, /const resetWorkspace = useCallback/);
 });
+
+test("Data Studio 按需加载 Table/ECharts", () => {
+  const app = read("web/src/App.tsx");
+  const studio = read("web/src/components/DataStudio.tsx");
+  assert.match(app, /lazy\(\(\) => import\("\.\/components\/DataStudio"\)/);
+  assert.doesNotMatch(app, /^import .*components\/DataStudio/m);
+  assert.match(studio, /@tanstack\/react-table/);
+  assert.match(studio, /from "echarts\/core"/);
+  assert.match(studio, /new ResizeObserver/);
+  assert.match(studio, /chart\.dispose\(\)/);
+  assert.match(studio, /chart\.setOption/);
+  assert.match(studio, /暂无自选行情/);
+  assert.match(studio, /const COLUMNS/);
+});
