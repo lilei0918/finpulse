@@ -218,6 +218,9 @@ function SearchBox({ onPick }: { onPick: () => void }) {
   const [q, setQ] = useState("");
   const [items, setItems] = useState<SearchItem[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
+  // 降级说明（如"币安目录被地区限制，仅腾讯通道可用"）。与 errors 分开：
+  // errors 是"全挂了"，notes 是"少了一个源但还能用"。
+  const [notes, setNotes] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -246,6 +249,7 @@ function SearchBox({ onPick }: { onPick: () => void }) {
         if (controller.signal.aborted) return;
         setItems((data.items || []).filter((it) => it.source !== "futu"));
         setErrors(data.errors || []);
+        setNotes(data.notes || []);
       } catch (error) {
         if (!controller.signal.aborted) setErrors([String(error)]);
       } finally {
@@ -322,8 +326,18 @@ function SearchBox({ onPick }: { onPick: () => void }) {
             <EmptyState
               compact
               title={errors.length ? "搜索源暂时不可用" : "没有找到结果"}
-              hint={errors.length ? errors.join("，") : `币安 + 腾讯里没有匹配「${q}」的合约/正股`}
+              hint={
+                errors.length
+                  ? errors.join("，")
+                  : notes.length
+                    ? notes.join("；")
+                    : `币安 + 腾讯里没有匹配「${q}」的合约/正股`
+              }
             />
+          )}
+          {/* 有结果但某个源降级：给一行说明，避免用户以为"币安没有这个标的" */}
+          {!loading && items.length > 0 && notes.length > 0 && (
+            <div className="pop-note" role="status">{notes.join("；")}</div>
           )}
           {items.map((it) => (
             <div className="pop-item" key={`${it.source}:${it.symbol}`}>

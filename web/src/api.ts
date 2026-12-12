@@ -76,7 +76,8 @@ export function saveWatchOrder(order: string[]) {
 }
 
 export function searchSymbols(q: string, signal?: AbortSignal) {
-  return json<{ q: string; items: SearchItem[]; errors: string[] }>(
+  // notes：某个源降级（如币安 451 地区限制）时的说明，与 errors（全挂）区分
+  return json<{ q: string; items: SearchItem[]; errors: string[]; notes?: string[] }>(
     `/api/search?q=${encodeURIComponent(q)}&limit=12`, { signal },
   );
 }

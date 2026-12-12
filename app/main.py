@@ -118,7 +118,8 @@ from .news.symbols import normalize_symbol, register_alias
 from .paper_trading import PaperTradingEngine
 from .paths import cache_dir, env, web_dist
 from .premium import premium_batch, premium_for, yahoo_for
-from .search import UNDERLYING_TAG, binance_universe, search_binance, search_tencent
+from .search import (UNDERLYING_TAG, binance_universe, binance_universe_state,
+                     search_binance, search_tencent)
 from .health_rules import repair_problems, source_problems
 from .sources.binance_futures import BinanceFuturesSource, BinanceUsPerpsSource
 from .sources.futures_klines import DAY_AGG_INTERVALS, FuturesKlines, aggregate_rows
@@ -3047,7 +3048,7 @@ async def api_search(q: str, limit: int = 12):
     query = (q or "").strip()
     limit = max(1, min(int(limit), 20))
     if not query:
-        return JSONResponse({"q": query, "items": [], "errors": []})
+        return JSONResponse({"q": query, "items": [], "errors": [], "notes": []})
 
     store: SnapshotStore = app.state.store
     tasks = [
@@ -3078,7 +3079,20 @@ async def api_search(q: str, limit: int = 12):
             # 现货结果即使尚未注册也带候选 key，前端可直接加入自选。
             item["key"] = found.key if found else item.get("key")
             items.append(item)
-    return JSONResponse({"q": query, "items": items, "errors": errors})
+    # 降级说明与"致命错误"分开：
+    # errors = 某个源直接抛异常；notes = 该源暂不可用但其他源正常。
+    # 之前 search_binance 把 BinanceUnavailable 吞成 []，用户只看到"没有找到结果"，
+    # 完全不知道是币安目录被地区限制挡住了。
+    notes: list[str] = []
+    try:
+        bstate = binance_universe_state()
+        if bstate.get("blocked"):
+            notes.append(f"币安目录暂不可用（{bstate.get('blocked_reason') or '地区限制'}），仅腾讯通道可用")
+        elif bstate.get("cooling"):
+            notes.append("币安目录限频冷却中，仅腾讯通道可用")
+    except Exception:  # noqa: BLE001 - 状态查询失败不影响搜索本身
+        pass
+    return JSONResponse({"q": query, "items": items, "errors": errors, "notes": notes})
 
 
 @app.get("/api/tts/voices")

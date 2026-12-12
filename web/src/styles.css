@@ -3592,3 +3592,31 @@ html[data-motion="off"] .cmdk-panel { transition: none; }
 }
 .status-problem > span { min-width: 0; word-break: break-word; }
 .status-problem .ss-dot { margin-top: 4px; flex: 0 0 auto; }
+
+/* 搜索结果顶部的降级说明：某个源不可用时告诉用户"为什么少了结果"，
+   不能只显示"没有找到"——那会让人以为标的真的不存在。 */
+.pop-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  color: var(--amber);
+  font: var(--text-2xs) var(--ui);
+  line-height: 1.4;
+}
+
+/* 搜索结果顶部的降级说明：某个源不可用时告诉用户"为什么少了结果"，
+   不能只显示"没有找到"——那会让人以为标的真的不存在。 */
+.pop-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  color: var(--amber);
+  font: var(--text-2xs) var(--ui);
+  line-height: 1.4;
+}
