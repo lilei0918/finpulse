@@ -38,8 +38,8 @@
 | 杠杆 | `POST /fapi/v1/leverage` | ⚠️ | 代码有路径，本轮未实测 |
 | 保证金模式 | `POST /fapi/v1/marginType` | ⚠️ | 未实测（账户为全仓单向） |
 | 条件单（Algo） | `POST /fapi/v1/algoOrder` 系列 | ⚠️ | 现有实现走条件单，demo 未完整验证 |
-| 私有 WS | `wss://demo-fstream.binance.com/ws/<listenKey>` | ❌ | **未实现**（仅 REST 轮询 + 对账） |
-| listenKey 续期 | `PUT /fapi/v1/listenKey` | ❌ | 同上，未实现 |
+| 私有 WS | `wss://demo-fstream.binance.com/ws/<listenKey>` | ✅ | 已接入（ccxt.pro）；实测收到 ORDER_TRADE_UPDATE（一笔单 2 个事件） |
+| listenKey 续期 | `PUT /fapi/v1/listenKey` | ✅ | ccxt.pro 自动续期；断线后重连（实测 0 次异常重连） |
 | API 权限查询 | `GET /sapi/v1/account/apiRestrictions` | 🚫 | **Demo 无 sapi**，ccxt 抛 NotSupported；已改用 `fapi/v2/account.canTrade` |
 
 ## 3. 关键差异与坑（实测）
@@ -50,6 +50,10 @@
 3. **市价单单笔上限**受 `MARKET_LOT_SIZE.maxQty`（BTCUSDT=120）限制，与 `LOT_SIZE.maxQty`(1000) 不同。
 4. **最小名义 50 USDT**（`MIN_NOTIONAL`），且市价单按**标记价**计算。
 5. `quantityPrecision=4` 是**小数位**，`stepSize=0.0001` 是**步进**，不可互相替代。
+6. **`enable_demo_trading(True)` 只把现货 WS 换到 demo 域名**，
+   合约 WS 仍指 `wss://fstream.binancefuture.com/ws`（老 testnet）。
+   demo 密钥在 testnet 上认证必然失败，私有流会无限重连。
+   必须显式覆盖为 `wss://demo-fstream.binance.com/ws`（已在 `streams.py` 修复）。
 
 ## 4. 签名与时序
 

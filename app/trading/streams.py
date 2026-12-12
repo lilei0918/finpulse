@@ -40,8 +40,16 @@ def make_pro_client(adapter: CcxtAdapter):
         return client
     if adapter.exchange in ("binance", "binanceusdm"):
         client = ccxtpro.binanceusdm(config)
-        if adapter.mode in ("demo", "testnet"):
+        if adapter.mode == "demo":
             client.enable_demo_trading(True)
+            # ccxt.pro 只把**现货** WS 换到 demo 域名，合约 WS 仍指老 testnet
+            # （wss://fstream.binancefuture.com/ws）。demo 密钥在 testnet 上认证必然失败，
+            # 结果就是私有流无限重连、订单状态只能靠轮询。
+            # 官方 Demo Mode 的 U 本位流地址：wss://demo-fstream.binance.com
+            ws = client.urls.setdefault("api", {}).setdefault("ws", {})
+            ws["future"] = "wss://demo-fstream.binance.com/ws"
+        elif adapter.mode == "testnet":
+            client.set_sandbox_mode(True)
         return client
     raise ValueError(f"unsupported stream exchange: {adapter.exchange}")
 

@@ -84,3 +84,13 @@ cd web && node --test scripts/test-trading-ui.cjs
 | 订单唯一 | `UNIQUE(account_id, client_order_id)` |
 | 未知态不重试 | `SubmitUnknown` → UNKNOWN，等对账，不盲目重发 |
 | 空仓再平仓不反向开仓 | T010：`rejected: no open position` |
+
+### 补充（同日）：私有 WS 打通
+
+| ID | 级别 | 模块 | 问题 | 证据 | 修复 |
+|---|---|---|---|---|---|
+| TR-21 | **P0** | 私有 WS | 私有流**连的是老 testnet** 而非 Demo Mode，demo 密钥认证失败 → 无限重连、订单状态只能靠轮询 | 日志 `[binance-demo] private stream 重连: unhandled errors in a TaskGroup`；ccxt.pro 显示 `ws.future = wss://fstream.binancefuture.com/ws` | `streams.py::make_pro_client` 显式覆盖 `ws["future"]="wss://demo-fstream.binance.com/ws"`。实测：`orders_connected=true`、一笔单收到 2 个事件（NEW+FILLED）、`reconnects=0` |
+| TR-22 | P1 | 性能 | 下单前置里的 `fetch_ticker` 走 24hr 全量行情（权重 40），单次 3s | 风控分段日志 `ticker 3.04s` | 改用 `/fapi/v1/ticker/price`（权重 1）→ 2.0s；仍偏高，见 TR-18 |
+
+**结论修正**：私有 WS 已不再是"未实现"，但延迟（TR-18）仍未达标，
+且 `orders_connected` 在冷启动初期为 false（订阅完成前），UI 需区分"连接中"与"不可用"。

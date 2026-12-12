@@ -1282,12 +1282,17 @@ class TradingService:
         return adapter, intent
 
     async def _risk_context(self, adapter: CcxtAdapter, intent: OrderIntent) -> RiskContext:
+        # 分段打点：一笔下单要等 5 秒，必须能看出是哪一步慢（历史上这里混着
+        # 交易库查询与交易所请求，出问题只能靠猜）。
+        _t = {"start": time.monotonic()}
         await adapter.load_markets()
+        _t["markets"] = time.monotonic()
         market = adapter.market(intent.symbol)
         if market.get("contract") and not market.get("contractSize"):
             raise TradingServiceError("contract size unavailable")
         intent.metadata["contract_size"] = str(market.get("contractSize") or 1)
         account = await self._account_snapshot(adapter)
+        _t["snapshot"] = time.monotonic()
         positions = account.positions
         # 尽量带 symbol：币安不支持"查全部挂单"，不带会走异常路径。
         # 适配器签名可能没有这个参数（测试替身/旧实现），按签名自适应。
@@ -1300,14 +1305,18 @@ class TradingService:
             accepts_symbol = False
         open_orders = (await adapter.fetch_open_orders(intent.symbol)
                        if accepts_symbol else await adapter.fetch_open_orders())
+        _t["open_orders"] = time.monotonic()
         quote_price = intent.price
         quote_ts = None
         if quote_price is None:
-            ticker = await adapter.fetch_ticker(intent.symbol)
+            price_fn = getattr(adapter, "last_price", None)
+            ticker = (await price_fn(intent.symbol) if price_fn is not None
+                      else await adapter.fetch_ticker(intent.symbol))
             quote_price = dec(ticker.get("last"))
             quote_ts = ticker.get("timestamp")
             if quote_ts is None:
                 raise TradingServiceError("quote timestamp unavailable")
+        _t["ticker"] = time.monotonic()
         today_start = int((time.time() // 86400) * 86400 * 1000)
         try:
             today_fills = [f for f in self.repo.list_account_fills(
@@ -1324,6 +1333,13 @@ class TradingService:
             daily_loss = max(Decimal("0"), day_start_equity - account.total_equity)
         except Exception:  # noqa: BLE001
             daily_loss = Decimal("0")
+        _t["db"] = time.monotonic()
+        if _t["db"] - _t["start"] > 2.0:
+            log.info("风控分段：markets %.2fs / snapshot %.2fs / open_orders %.2fs / "
+                     "ticker %.2fs / 本地库 %.2fs",
+                     _t["markets"] - _t["start"], _t["snapshot"] - _t["markets"],
+                     _t["open_orders"] - _t["snapshot"], _t["ticker"] - _t["open_orders"],
+                     _t["db"] - _t["ticker"])
         return RiskContext(account=account, quote_price=quote_price,
                            quote_ts=quote_ts, open_orders=len(open_orders),
                            positions=positions, realized_pnl_today=realized_today,

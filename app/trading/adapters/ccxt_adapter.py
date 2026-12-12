@@ -209,6 +209,28 @@ class CcxtAdapter:
     def market(self, symbol: str) -> dict:
         return self.client.market(symbol)
 
+    async def last_price(self, symbol: str) -> dict:
+        """最新成交价（轻量）。
+
+        `fetch_ticker` 走的是 24hr 全量行情（币安权重 40），实测一次 3 秒；
+        下单前只需要一个价格，用 `/fapi/v1/ticker/price`（权重 1）足够。
+        """
+        client = getattr(self, "client", None)
+        try:
+            if client is not None and self.exchange in ("binance", "binanceusdm"):
+                market = client.market(symbol)
+                row = await client.fapiPublicGetTickerPrice({"symbol": market["id"]})
+                return {"last": float(row["price"]),
+                        "timestamp": int(row.get("time") or row.get("closeTime")
+                                         or time.time() * 1000)}
+        except Exception:  # noqa: BLE001 - 退回通用实现
+            pass
+        fetch = getattr(client or self, "fetch_ticker", None)
+        if fetch is None:
+            raise AdapterError("last price unavailable")
+        ticker = await fetch(symbol)
+        return {"last": ticker.get("last"), "timestamp": ticker.get("timestamp")}
+
     async def trading_rules(self, symbol: str) -> dict:
         """该合约的下单约束（tick/step/minNotional/市价上限等）。"""
         from ..rules import TradingRules
